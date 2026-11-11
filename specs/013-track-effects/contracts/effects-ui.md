@@ -1,0 +1,143 @@
+# Contract: the effects UI — section, cards, plots, handles, knobs, the master's screen, keys, semantics, tests
+
+The rack as the user meets it: a section of the track settings (the settings screen under
+840 dp, the inline row from 840 dp) and the master's screen opened from the mixer. Spec
+FR-001 to FR-008, FR-011 to FR-020, FR-022, FR-025 to FR-027, FR-029, FR-030, FR-032, FR-035,
+FR-043 to FR-049, FR-057 to FR-067, FR-070; SC-001, SC-004, SC-010 to SC-012. Research R1,
+R2, R4, R20 to R25. State and intents: [effects-session.md](effects-session.md); curves:
+[curve-toolkit.md](curve-toolkit.md); what each plot draws: [effect-dsp.md](effect-dsp.md).
+
+## Components (one file each, package `ui.effects` unless stated)
+
+| Component | Signature (parameters after `modifier` are optional) | Contract |
+|---|---|---|
+| `EffectRackSection` | `(rack: RackUi, callbacks: RackCallbacks, telemetry: EffectTelemetry, layout: RackLayout, modifier)` | the plain content composable both hosts and every test drive; a `Column`: `RackHeader`, the cards (one or two columns by `layout`), `AddEffectButton`; never scrolls by itself (the settings screen, the master's screen and the track list scroll it); replaces `EffectsPlaceholder` in `TrackSettingsForm` |
+| `RackHeader` | `(title, on, onOn, canUndo, canRedo, onUndo, onRedo, showHistory, modifier)` | the title "Effects", the rack's `TembraToggle`, and Undo and Redo as `TransportButton`s when `showHistory` (the two screens; not inline, where the toolbar's are in view) |
+| `EffectCard` | `(effect: EffectUi, index, callbacks, telemetry, layout, modifier)` | `TembraCard`; `EffectCardHeader` always, the body inside `AnimatedVisibility(expandVertically / shrinkVertically)` so a collapsed card composes no plot and no knob; dimmed through `graphicsLayer { alpha }` when it does not sound |
+| `EffectCardHeader` | `(effect, onToggleCard, onOn, onMenu, modifier)` | glyph, name, the preset caption, `EffectMiniature` when collapsed, the `TembraToggle`, the menu `TransportButton`; the row outside the two controls toggles the card |
+| `EffectMiniature` | `(effect, modifier)` | the effect's curve at 72 × 24 dp through the same plot builder and `CurvePath`, no handles, no grid |
+| `EffectCardMenu` | `(expanded, effect, isFirst, isLast, onDismiss, onSelect, anchor)` | `TembraMenu`: Presets ▸ (the type's presets, the current one checked), Move up, Move down, Reset to default, Remove; an unknown effect offers the moves and Remove only |
+| `EffectPicker` | `(expanded, onDismiss, onPick, anchor)` | `TembraMenu` of the five types, each row its glyph, name and one-line description |
+| `AddEffectButton` | `(enabled, onAdd, modifier)` | a full-width 44 dp button; disabled with the reason as its text at eight |
+| `EffectPlot` | `(effect, callbacks, telemetry, modifier)` | the plot box: grid and labels (measured once), the curves through one reused `Path` each, bars, markers, the area under the equaliser's curve; owns one `CurveGlide`; a `LaunchedEffect(effect.settings)` glides on a jump and snaps while a control of the card is held or reduce motion is on; the handles are `CurveHandle` children laid over it; the hover readout |
+| `PlotStyle` | resolved once per theme and density (`remember`) | strokes, colours, pixel sizes; the caching idiom of `ClipStyle` and `OverviewStyle` |
+| `EffectKnobs` | `(effect, callbacks, modifier)` | a `FlowRow` of `KnobField`s in the DSP contract's order, plus the type's chips (`TembraChipRow`): the distortion's character, the selected band's type and slope, the delay's Sync and Ping-pong |
+| `KnobField` | `(name, readout, travel, onTravel, onSettled, description, home, modifier, enabled, testTag)` | a `Knob` over its name (`labelSmall`) and value (`tabularParam`); at least 64 dp wide |
+| `EqBandRows` | `(bands, selected, onSelect, onBandOn, modifier)` | one row per band: number, type, values, the band's switch; two columns from 480 dp of card width |
+| `ReductionMeter` | `(slot, telemetry, tick, modifier, testTag)` | the compressor's bar from 0 to −24 dB with six marks and the number; read in `drawBehind` on its own `graphicsLayer`; its `stateDescription` from a 10 Hz mirror |
+| `EffectLevelMirror` | class, one per open compressor card | the 10 Hz readings for semantics only (the pattern of `MixerLevelMirror`) |
+| `MasterEffectsScreen` / `MasterEffectsScreenContent` | wiring `(onBack, modifier, viewModel = metroViewModel())`; content `(state, callbacks, transportCallbacks, telemetry, effectTelemetry, onBack, modifier)` | the track settings screen's frame: a back button and the title "Master", the section in `verticalScrollWithScrollbar`, the `TransportBar`, a `SnackbarHost`; tag `screen.masterEffects` |
+| `Knob`, `KnobDefaults`, `KnobOrigin` (`ui.designsystem`) | `Knob(travel: Float, onTravel: (Float) -> Unit, onSettled: () -> Unit, description: String, readout: String, modifier, origin: KnobOrigin = Start, step: Float, page: Float, home: Float, enabled, interactionSource, testTag, section: PerfSection = TIMELINE_KNOB_DRAG)` | `PanKnob`'s drawing, gestures, wheel, keys, hover, focus ring, tooltip and semantics over a 0…1 travel, shaped like `Fader`'s signature; the lit arc from the start, or from the centre for `KnobOrigin.Centre`; a jump of the value (double tap, preset) turns the pointer through an `Animatable`, not under reduce motion; `PanKnob` becomes a caller of `Knob` and its tests stay as they are |
+| `FxButton` (`ui.mixer`) | `(count, lit, onClick, description, modifier, testTag)` | 36 dp like the strips' Solo and Mute, the letters "FX" and the count; takes the place of the master strip's empty spacer row, so the fader keeps its throw |
+| `CurveGallery` (`ui.devtools`) | `(modifier)` | curve contract §C |
+
+Hosts changed: `TrackSettingsForm` (the section in the placeholder's place, before "Delete
+track"), `TrackSettingsScreenContent` (a `SnackbarHost`; the form scrolled to the section when
+the key asks for it), `TrackSettingsInlineRow` (forwards its messages to the Timeline's host;
+brings the section into view), `MasterStrip` (the button), `TrackMenu` (the entry, three call
+sites), `TembraNavDisplay` (the `MasterEffectsKey` entry), `DeveloperViewScreen` (the gallery).
+
+## Layout rules (`RackLayout.from(width, height)`; FR-017, FR-063)
+
+| Section width | Window height | Columns | Cards open | Open card |
+|---|---|---|---|---|
+| under 600 dp | any | 1 | one at a time | plot above the knobs |
+| any | under 480 dp | 1 | one at a time | plot beside the knobs, both within the height between the screen's header and the transport bar |
+| 600 to 839 dp | 480 dp or more | 1 | any number | plot above the knobs |
+| 840 dp or more | 480 dp or more | 2 | any number | plot above the knobs |
+
+The width is the section's own (the Timeline's content width for the inline row, as
+`TimelineLayout` measures it). A plot is as wide as its card and at least 120 dp tall (160 dp
+where the height allows); a collapsed card is 56 dp; knobs wrap. A newly added card opens
+and is brought into view. A change of layout keeps the open cards, the latest opened one
+where only one may stay, and a drag in progress (FR-006).
+
+## Gestures (FR-018, FR-020, FR-027)
+
+- A knob takes a vertical drag after the touch slop, a handle a drag in any direction after
+  the slop; both consume from then on, so the screen or the track list never scrolls under
+  them. A one-finger drag that starts anywhere else, the empty part of a plot included, is
+  not consumed and scrolls the host.
+- Two knobs, or a knob and a handle, may be held at once.
+- A two-finger pinch on the equaliser's plot sets the selected band's width; the wheel over a
+  knob or a handle is one step, over an equaliser node the width.
+- A double tap on a knob or a handle returns its settings to their defaults (an equaliser
+  node: the gain to 0 dB).
+
+## Keyboard (FR-065)
+
+- Traversal: the settings' fields, the rack's switch, Undo and Redo where shown, then per
+  card the switch, the menu, the handles in the DSP contract's order, the chips and the
+  knobs, then "Add effect". Each card is a `focusGroup`.
+- A focused knob: Up or Right one step, Down or Left one step back, Page Up and Page Down one
+  page, Home the default. A focused handle: Left and Right along its horizontal setting, Up
+  and Down along its vertical one, pages and Home the same. Steps and pages are FR-019's.
+  Each control consumes exactly these keys.
+- `e` on Timeline opens the selected track's effects. Undo, redo, play and skip-to-start work
+  on the two screens (session contract, Keys).
+- Keyboard tests are declared per lane with `supportsKeyboardInputMode`, as the mixer's are.
+
+## Semantics and anchors (FR-066)
+
+- Knob and handle: `contentDescription` = "<target>, <effect>, <setting>" ("Track 1,
+  Parametric EQ, band 3" for a node), `stateDescription` = the readout in words,
+  `progressBarRangeInfo` and `setProgress` over the travel; a node exposes its frequency as
+  the progress and its gain through custom accessibility actions "Raise gain" and "Lower gain".
+- Plot: `contentDescription` = the settings in words ("Compressor: threshold −18 dB, ratio 4
+  to 1, knee 6 dB"). Switches: `Role.Switch` with the effect's or "All effects" as the name.
+  `ReductionMeter`: `stateDescription` from the mirror. A card's header is a heading.
+- Test tags are the anchors of the perf contract: `effects.section`, `effects.rack.on`,
+  `effects.undo`, `effects.redo`, `effects.add`, `effects.picker.<type>`, `effects.card.<i>`,
+  `effects.card.header.<i>`, `effects.card.on.<i>`, `effects.card.menu.<i>` and
+  `effects.card.menu.<i>.<entry>`, `effects.plot.<i>`, `effects.handle.<i>.<handle>`,
+  `effects.knob.<i>.<setting>`, `effects.chip.<i>.<choice>`, `effects.band.<i>.<b>`,
+  `effects.band.on.<i>.<b>`, `effects.reduction.<i>`, `screen.masterEffects`,
+  `masterEffects.close`, `mixer.master.fx`, `timeline.track.menu.effects`.
+- Focus identities are the tags (`focusIdentity`), unique within Timeline.
+
+## Copy (`EffectsCopy`)
+
+"Effects", "All effects", "Add effect", "A rack holds eight effects", "No effects yet. Add
+one to shape this track.", "No effects yet. Add one to shape the whole mix.", "Master",
+"Presets", "Default", "Custom", "Move up", "Move down", "Reset to default", "Remove",
+"<Effect> removed", "Undo", "Undone: <step>", "Redone: <step>", "Unavailable effect", "This
+device can't keep up with all the effects. Turn some off to stop the crackling.", the five
+names and their lines (FR-011), the setting names (Drive, Tone, Mix, Output, Frequency, Gain,
+Width, Threshold, Ratio, Attack, Release, Knee, Make-up, Decay, Pre-delay, Damping, Time,
+Feedback), the choices (Tube, Tape, Clip; Low cut, Low shelf, Bell, Notch, High shelf, High
+cut; 12 dB/oct, 24 dB/oct; Sync, Ping-pong; the ten note values), the track menu's
+"Effects" and "Effects · N", the button's "Master effects", the shortcut's "Open effects".
+
+## Design conformance
+
+Tokens only, none added: plot background `daw.canvasLevel0`, grid `daw.gridOverlayFaint` and
+`daw.gridOverlay`, curve and nodes `daw.lavenderPrimary` with an `onSurface` centre, the
+second curve and the reference line `colors.outline`, the area `lavenderPrimary` at the grid
+tint's alpha, a held handle the `clipGlow`, readouts `tabularParam` on `surfaceLevel4` with a
+`seam` border; meter colours as the mixer's. New glyphs through
+`tools/fetch-material-symbols.sh` and `TembraIcon`: `bolt`, `equalizer`, `compress`, `waves`,
+`repeat`, `power_settings_new` (listed in `IconAssetsTest`). `DESIGN.md` gains an "Effects"
+component entry and the Stitch project the states of quickstart §13.
+
+## Tests (first)
+
+- `uiTest`, `designsystem`: `KnobTest` (drag, double tap with the animated return and the
+  jump under reduce motion, wheel, keys, semantics, hover through an injected interaction
+  source, `KnobOrigin.Centre`); `PanKnobTest` unchanged and green.
+- `uiTest`, `effects`: `EffectCardTest` (open and collapsed forms, the dim when off, the
+  menu's entries and their limits, the unknown effect); `EffectRackSectionTest` (empty, eight
+  and the disabled button, one-open at 360 dp, two columns at 840 dp, the plot beside the
+  knobs at 360 dp of height, the largest font, a layout change keeping the open card);
+  one plot test per type (`DistortionPlotTest`, `EqPlotTest`, `CompressorPlotTest`,
+  `ReverbPlotTest`, `DelayPlotTest`: each handle's drag changes the right settings and only
+  them; a drag outside a handle changes nothing; the keys; the semantics; a pixel probe on the
+  curve; with a frozen clock the glide's middle frame and its absence under reduce motion);
+  `ReductionMeterTest` with `ScriptedEffectTelemetry`; `EffectPickerTest`;
+  `MasterEffectsScreenTest` (the frame, the transport bar reachable, the snackbar);
+  `TrackSettingsScreenTest` and `TrackSettingsInlineRowTest` changed (the section in place of
+  the sentence; brought into view when asked); `MasterStripTest` changed (the button; the
+  fader's throw still at least `MinThrow`); `TrackMenu` call-site tests; `CurveGalleryTest`.
+- `commonTest`: `RackLayoutTest`, `EffectsCopyTest` (readout formats of FR-019),
+  `PerfAnchorsCatalogueTest` (the count), `IconAssetsTest`, `DeveloperViewRequestTest` (+).
+- Compose report (`-PcomposeReports=true`): every new composable skippable; `RackUi`,
+  `EffectUi`, `RackLayout`, `RackCallbacks` stable.
