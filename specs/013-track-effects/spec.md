@@ -37,9 +37,9 @@ Reviewed on 2026-11-11, element by element:
 
 | Element | Where it appears | Verdict |
 |---|---|---|
-| "Effects" as an item of the bottom bar (Timeline, Tuner, Effects, Pads, Projects) and of the rail (with Remote), drawn with the sliders glyph | Both effects screens and every concept screen | **Kept**: Effects joins the navigation with this feature, as feature 002 promised ("Effects and Pads remain primary destinations and are added to the navigation when their features land") and the constitution requires (FR-001). Pads and Remote stay out. The sliders glyph is **not** carried over: feature 012 gave it to the toolbar's Mixer button, so the item gets a glyph of its own |
+| "Effects" as an item of the bottom bar (Timeline, Tuner, Effects, Pads, Projects) and of the rail (with Remote), drawn with the sliders glyph | Both effects screens and every concept screen | **Not followed**: the owner decided on 2026-11-11 (Clarifications) that there is no Effects destination. A track's effects live in the track's settings, where feature 009 left their place, and the master's on a screen opened from the mixer's master strip (FR-001 to FR-005). The navigation stays as feature 002 built it; the constitution, which lists Effects among the primary destinations, is amended before the plan |
 | Top bar "Tembra Audio / Effects" with menu, cloud, folder, sliders and avatar | Both effects screens | **Excluded**: feature 002 removed the top bar (FR-007 there); cloud and avatar are collaboration |
-| Header card "FX Rack Chain · CH 01 · Track 1: Lead Guitar" | Both effects screens | **Kept** as the rack's header: the track's number, name and instrument label (FR-007). The screens show one track and no way to reach another; the selector of tracks and the master is **designed here** (FR-005) |
+| Header card "FX Rack Chain · CH 01 · Track 1: Lead Guitar" | Both effects screens | **Kept** as what the track's settings already show: the track's name as the screen's title, or its header above the inline form (009 FR-042). The "Effects" section adds its own header with the rack's switch (FR-003). The master's screen is titled "Master" (FR-004) |
 | "A / B" switch ("State A", "State B", a compare glyph) | Both effects screens | **Excluded**: two complete settings per rack is a feature of its own; switching the rack off and on (below) and undo give the comparison a musician needs first |
 | Power button in the header, titled "Master FX Toggle" (phone) and "Master Rack Bypass" (tablet) | Both effects screens | **Kept** as the rack's own on/off switch: all of the rack's effects at once, without touching each effect's switch (FR-013). "Master" in the title means the rack's main switch, not the master track |
 | Preset menu "Crunch Studio Tube" with "Dreamy Space Reverb", "Punchy VCA", "Clean Master"; the line "Drive Solo • High Gain Precision Stack"; a bookmark glyph | Both effects screens | Whole-rack presets are **excluded** (they replace a rack; a later feature). **Kept** in a smaller form: every effect has built-in presets, and the caption under an effect's name shows the chosen one, as "Vocal & Guitar Cut" sits under "Parametric EQ" (FR-061, FR-062) |
@@ -50,12 +50,12 @@ Reviewed on 2026-11-11, element by element:
 | Reverb card: "Studio Reverb", caption "Plate Reverb Acoustic"; a curve "Impulse Response Decay" that falls from a dashed marker "35ms PRE"; "RT60: 2.4s"; (tablet) "Width: 120% Stereo"; Decay 2.4 s, Pre-Delay 35 ms, Damping 45 %, Dry / Wet 38 % | Both effects screens | **Kept** as "Reverb": the decay curve with the pre-delay marker and the four controls (FR-031 to FR-033). "RT60" is the decay time under a laboratory name and is shown as Decay; "Dry / Wet" is named Mix as on the distortion card; Width is **excluded** (it is on one screen only, with no control) |
 | No delay card | Neither screen | **Designed here** on the same card: the owner asks for delay, and the original mockup lists it first (FR-034 to FR-036) |
 | Dashed "Insert FX Plugin" button at the end of the rack | Both effects screens | **Kept** as "Add effect" (FR-011). The effects are the app's own; there are no plugins |
-| Cards in one long column, all open (phone); a grid of two columns (tablet) | The two screens | The two-column grid is **kept** from 840 dp. On a phone the column is kept but one card is open at a time: the design's four open cards are about 1,300 px tall on its own canvas, more than two screens of a phone, under controls that are themselves dragged up and down (FR-017, FR-020) |
+| Cards in one long column, all open (phone); a grid of two columns (tablet) | The two screens | The two-column grid is **kept** from 840 dp (the inline form and the master's screen, FR-063). On a phone the column is kept but one card is open at a time: the design's four open cards are about 1,300 px tall on its own canvas, more than two screens of a phone, under controls that are themselves dragged up and down (FR-017, FR-020) |
 | Knobs on the distortion card, slider bars on the compressor card, value rows on the reverb card (phone); value tiles on every card (tablet) | The two screens | Drift between cards and widths. **One** control is kept for every continuous setting on every card and width: the knob, the part feature 012 built for pan (FR-018) |
 | Rose and magenta on the distortion card, the gain-reduction bar and some power buttons; lavender on the others | The two screens | **Not followed**: the design system reserves rose for recorded clips, alerts and loop regions and gives lavender to "automation curve lines, frequency nodes". Every curve, node and switch uses the design system's roles (FR-067) |
-| Transport bar under the rack (volume, rewind, play, fast-forward, "1x", a stack glyph) | Both effects screens | **Kept** as the Timeline's transport bar, unchanged, on Effects (FR-003), as the constitution places it on every DAW screen. The speed pill and the stack glyph stay excluded, as feature 009 decided |
-| Chips "Delay 017", "Reverb 101", "Bass 033", "Distortion 003", "Noise 022" inside an expanded track, beside an automation curve with draggable points and a readout "Speed 257hz, Time 12, Ease 0.01,1.1, Blend 0.7" | Original mockup 04 | The chips are **kept** as the summary of a track's effects in its settings, where feature 009 left a placeholder (FR-058). The automation curve is **excluded** (the next feature) and is the curve toolkit's next user. "Bass" and "Noise" are not effects the owner asks for now |
-| "FX" dial on the master strip of the mixer drawer | `mixer-timeline/phone-drawer` | **Kept** as an "FX" button on every mixer strip and on the master strip that opens that rack (FR-059); feature 012 set it aside for this feature |
+| Transport bar under the rack (volume, rewind, play, fast-forward, "1x", a stack glyph) | Both effects screens | **Kept**: a rack is edited on the track settings screen, which already carries Timeline's transport bar (009 FR-004), on the master effects screen, which carries the same bar (FR-005), or inline on Timeline itself. The speed pill and the stack glyph stay excluded, as feature 009 decided |
+| Chips "Delay 017", "Reverb 101", "Bass 033", "Distortion 003", "Noise 022" inside an expanded track, beside an automation curve with draggable points and a readout "Speed 257hz, Time 12, Ease 0.01,1.1, Blend 0.7" | Original mockup 04 | **Followed** by the owner's decision of 2026-11-11: the mockup shows a track's effects inside the track's own expansion, and that is where the rack lives from 840 dp (FR-002). Each chip becomes a card, one row when collapsed (FR-017). The automation curve is **excluded** (the next feature) and is the curve toolkit's next user. "Bass" and "Noise" are not effects the owner asks for now |
+| "FX" dial on the master strip of the mixer drawer | `mixer-timeline/phone-drawer` | **Kept** as the "FX" button of the master strip, where the design shows it: it opens the master's rack (FR-059). Feature 012 set it aside for this feature. The track strips get no button: a track's effects are opened from the track |
 | "Continuous Bezier curves", draggable round nodes in lavender with a white centre, a floating readout on a dark card with a 1 px border, a soft glow on active nodes | `DESIGN.md`, "Automation Lanes & Control Curves" and "Elevation & Depth" | **Kept** as the look of every effect's curve, handle and readout (FR-046, FR-067) |
 | Any motion | No screen; Stitch screens are still images | **Designed here** (FR-043 to FR-049) |
 
@@ -102,51 +102,86 @@ Assumptions.
 The constitution's build order (v1.3.5) is: project scaffold, navigation shell, tuner, metronome,
 audio spine with transport and timeline (009), recording (010), large screens and desktop (011),
 mixer (012), **effects and automation**, loops and speed, collaboration. The owner describes
-effects, not automation, so the step is delivered in two features, in order: **this feature
-(013), effects**, then **automation** (014), which records and plays changes of the settings this
-feature introduces and draws its lanes with the curve toolkit built here. Nothing is pulled
-forward, so the order stands; a clarifying amendment through `/speckit-constitution` that names
-the two features is recommended before `/speckit-plan`, as earlier renumberings were recorded.
+effects, not automation, and confirmed the cut on 2026-11-11 (Clarifications): the step is
+delivered in two features, in order: **this feature (013), effects**, then **automation** (014),
+which records and plays changes of the settings this feature introduces and draws its lanes with
+the curve toolkit built here. Nothing is pulled forward, so the order stands.
+
+The same session decided that effects have no destination of their own (FR-001). The
+constitution lists Effects among the primary destinations and places the transport bar on "the
+Timeline, Effects and Pads destinations". One amendment through `/speckit-constitution` MUST
+therefore be made before `/speckit-plan`: it names the two features of the step, and it takes
+Effects out of the primary destinations (a track's effects are part of its settings, a screen
+opened from Timeline, which the transport-bar sentence already covers). `CLAUDE.md`'s navigation
+note and the architecture brief's navigation keys follow that amendment.
 
 Earlier specifications left work to this feature and are amended by it:
 
-- **002** FR-002 (five destinations) becomes six with Effects (FR-001); FR-010 (Back returns to
-  Timeline) applies to Effects unchanged.
-- **009** FR-004 (the transport bar on Timeline and the track settings) gains Effects (FR-003);
-  FR-008a (the stop-and-leave question) no longer applies between Timeline and Effects (FR-004);
-  FR-026 (the track menu) gains "Effects" (FR-057); FR-035 (undo) gains the edits of FR-014;
-  FR-041 (the "Effects" placeholder in the track settings) is replaced by the summary of FR-058;
-  FR-049 (the project document) gains the racks (FR-068).
-- **010** FR-001 (an armed track is disarmed on leaving Timeline) keeps the arm between Timeline
-  and Effects (FR-004); FR-016 (monitoring through the track's gain) now also passes the track's
-  effects (FR-054); its exclusion of effects ends here.
-- **011** FR-017 (the modifier with 1 to 5 opens a destination) becomes 1 to 6 (FR-065).
-- **012** FR-002 and FR-011 (the strips) gain the "FX" button (FR-059); FR-033's exclusion of
+- **009** FR-026 (the track menu) gains "Effects" (FR-057); FR-035 (undo) gains the edits of
+  FR-014; FR-041 (the "Effects" placeholder in the track settings) is replaced by the rack, in
+  both forms of FR-042 (FR-002); FR-049 (the project document) gains the racks (FR-068).
+- **010** FR-016 (monitoring through the track's gain) now also passes the track's effects
+  (FR-054); its exclusion of effects ends here. Its rules for the track settings screen (FR-001,
+  FR-022) extend to the master effects screen (FR-005).
+- **012** FR-011 (the master strip) gains the "FX" button (FR-059); FR-033's exclusion of
   inserts and EQ ends here; sends, buses, a limiter and automation stay excluded.
+- **002** and **011** are not amended: the navigation and its shortcuts stay as they are.
+  Feature 002's assumption that Effects would join the navigation is superseded (FR-001).
+
+## Clarifications
+
+### Session 2026-11-11
+
+- Q: Should this feature deliver effects only, leaving automation (recording and playing back
+  changes of a setting over time) to the next feature? → A: Effects only in 013. Automation
+  becomes the next feature (014) and reuses this feature's settings and curve toolkit; the
+  constitution gets a small amendment naming the split ("Where this feature sits in the build
+  order", FR-072).
+- Q: Where should the effects of a track and of the master open: on their own Effects
+  destination in the navigation, in a sheet over the timeline as the mixer does, or inside the
+  track settings? → A: Inside the track settings, where feature 009 left the placeholder: the
+  rack sits with the track's other settings (a screen on phones, inline under the track on
+  tablets), and the master's rack opens from the mixer's master strip. No navigation item and no
+  selector; the constitution is amended (FR-001 to FR-008, FR-057 to FR-060; User Stories 1, 3,
+  5 and 6).
+- Q: On a phone, how should the effects of a rack be shown inside the track settings: one card
+  open at a time, every card open as the Stitch screen shows, or a list of rows where tapping an
+  effect opens it alone on its own screen? → A: One card open at a time: closed cards are one
+  row each (name, switch, a small picture of the curve), tapping one opens it in place and
+  closes the other; on tablets several may be open (FR-017).
+- Q: Should each effect come with built-in presets (named starting points such as "Vocal
+  Presence" or "Large Hall") in this feature? → A: Yes, built-in presets per effect: four or
+  five named starting points each, chosen from the card's menu; no saving of the user's own and
+  no whole-rack presets (FR-061, FR-062, FR-072).
+- Q: When pause is pressed while a reverb is still ringing or echoes are still repeating,
+  should they stop at once with everything else, or ring out until they have died away? → A:
+  Stop at once: pause silences everything within 10 ms, rings and echoes included; play from the
+  same place continues them as if there had been no pause, and play after moving the playhead
+  starts clean (FR-053).
 
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Put an effect on a track and hear it (Priority: P1)
 
-A musician has a guitar recorded on a track and wants it to sound less plain. They open Effects
-from the navigation. The selected track's rack is there, empty, under the track's name, and the
-project keeps playing. They tap "Add effect", choose Distortion, and a card appears with the
-effect switched on: the guitar is distorted at once. They turn the Drive knob while listening,
-switch the effect off and on to compare, and go back to the timeline. The effect is part of the
-project from then on.
+A musician has a guitar recorded on a track and wants it to sound less plain. They open the
+track's menu and choose "Effects". The track's settings open at their "Effects" section, which is
+empty, and the project keeps playing. They tap "Add effect", choose Distortion, and a card
+appears with the effect switched on: the guitar is distorted at once. They turn the Drive knob
+while listening, switch the effect off and on to compare, and go back to the timeline. The effect
+is part of the project from then on.
 
 **Why this priority**: it is the feature's reason to exist. Everything else (curves, chains, the
 master) improves on a track that can carry an effect.
 
-**Independent Test**: open the demo project, press play, open Effects, add a distortion to the
-first track, turn Drive up and down, switch the effect off and on, undo twice, return to
-Timeline, reopen the project from the library and hear and see what remains.
+**Independent Test**: open the demo project, press play, choose "Effects" in the first track's
+menu, add a distortion, turn Drive up and down, switch the effect off and on, undo twice, go
+back to Timeline, reopen the project from the library and hear and see what remains.
 
 **Acceptance Scenarios**:
 
-1. **Given** the demo project with its first track selected, **When** the user chooses Effects in
-   the navigation, **Then** the Effects destination shows that track's rack under the track's
-   number and name, with the transport bar at the bottom, and playback, if it was running,
+1. **Given** the demo project on a phone, **When** the user chooses "Effects" in the first
+   track's menu, **Then** the track's settings screen opens with its "Effects" section in view
+   under the track's name, the transport bar at the bottom, and playback, if it was running,
    continues without a question.
 2. **Given** an empty rack and the project playing, **When** the user taps "Add effect" and
    chooses Distortion, **Then** a Distortion card appears, open, switched on, at its default
@@ -169,7 +204,7 @@ Timeline, reopen the project from the library and hear and see what remains.
 
 Every effect draws what it does to the sound as a curve: the equaliser its rise and fall across
 the pitches, the compressor its bend at the threshold, the distortion its S-shape, the reverb its
-dying tail, the delay its fading echoes. The musician shapes the sound by dragging the curve's
+dying ring, the delay its fading echoes. The musician shapes the sound by dragging the curve's
 handles as well as by the knobs, and whatever changes a setting (a knob, a handle, a character
 chip, a preset, Undo) moves the curve: under the finger at once, and with a smooth glide when
 the change is a jump.
@@ -198,8 +233,8 @@ glide back; turn on the platform's reduce-motion setting and see every jump show
 4. **Given** a distortion in the Tube character, **When** the user taps "Clip", **Then** the
    sound changes at once without a click, and the curve glides from the rounded shape to the
    flat-topped one over the design system's standard transition time, never jumping.
-5. **Given** a reverb, **When** the user drags the end of the tail to the right, **Then** the
-   tail lengthens under the finger, the Decay knob and readout follow, and the reverb rings
+5. **Given** a reverb, **When** the user drags the end of the ring to the right, **Then** the
+   ring's curve lengthens under the finger, the Decay knob and readout follow, and the reverb rings
    longer; dragging the dashed marker moves the pre-delay the same way.
 6. **Given** a delay in time with the project (a quarter note), **When** the user drags the
    first echo sideways, **Then** it moves from note value to note value on the beat lines, the
@@ -216,25 +251,26 @@ glide back; turn on the platform's reduce-motion setting and see every jump show
 
 ### User Story 3 - Polish the whole mix on the master (Priority: P2)
 
-The mix is balanced but the song is uneven and dull as a whole. The musician chooses "Master" in
-the Effects selector, adds a compressor and an equaliser, and every track is shaped together:
-the same cards, the same curves, on the sum of all tracks. The metronome click stays clean, the
-master volume still sets the final level, and the mixer's master meter shows the result.
+The mix is balanced but the song is uneven and dull as a whole. The musician opens the mixer and
+taps "FX" on the master strip: a screen titled "Master" opens with the master's rack. They add a
+compressor and an equaliser, and every track is shaped together: the same cards, the same curves,
+on the sum of all tracks. The metronome click stays clean, the master volume still sets the final
+level, and the mixer's master meter shows the result.
 
 **Why this priority**: the owner asks for effects on the master by name and the project's
 research places them there. It is P2 because it is the same rack on a second place: the track
 rack must exist first.
 
-**Independent Test**: with three tracks playing, choose Master, add a compressor, lower its
-threshold until the gain-reduction meter moves, hear all tracks tighten together, switch the
-metronome on and hear the click unchanged, lower the master volume and hear everything follow,
-open the mixer and see the master meter fall.
+**Independent Test**: with three tracks playing, open the mixer, tap "FX" on the master strip,
+add a compressor, lower its threshold until the gain-reduction meter moves, hear all tracks
+tighten together, switch the metronome on and hear the click unchanged, lower the master volume
+and hear everything follow, go back and see the master meter fall.
 
 **Acceptance Scenarios**:
 
-1. **Given** Effects open on a track, **When** the user taps "Master" at the end of the
-   selector, **Then** the master's rack is shown under the name "Master" with the same header,
-   cards and "Add effect" as a track's rack.
+1. **Given** the mixer open, **When** the user taps "FX" on the master strip, **Then** a screen
+   titled "Master" opens over Timeline with the master's rack (the same section header, cards
+   and "Add effect" as a track's rack) and the transport bar at the bottom.
 2. **Given** a compressor on the master, **When** two tracks play, **Then** both are shaped by
    it together: the compressor's meter moves with the sum, not with either track alone.
 3. **Given** a delay on the master and the metronome on, **When** the project plays, **Then**
@@ -285,63 +321,74 @@ and on.
 
 ---
 
-### User Story 5 - Reach a track's effects from where I am (Priority: P2)
+### User Story 5 - Reach a track's effects from the track (Priority: P2)
 
-Effects are reached from the places a musician already is: the track's menu on the timeline, the
-"Effects" section of the track's settings (which lists the track's effects instead of the old
-placeholder), and an "FX" button on every mixer strip, the master's included. Each opens the
-Effects destination on that track or on the master. The transport bar is there, the music keeps
-playing, an armed track stays armed, and Back returns to the timeline as it was.
+Effects live with their track. "Effects" in the track's menu on the timeline (or the "E" key)
+opens the track's settings at the rack: on a phone as a screen over the timeline, on a tablet
+inline under the track, with the other tracks still in view. The master's rack opens from the
+"FX" button of the mixer's master strip. Wherever a rack is open the transport bar is in reach,
+the music keeps playing, an armed track stays armed, and going back returns the timeline as it
+was.
 
-**Why this priority**: without these doors Effects is a place one must know about; with them it
-is one step from the track being worked on. It is P2 because the navigation item already reaches
-every rack.
+**Why this priority**: the owner chose to keep effects with their track rather than in a place of
+their own (Clarifications); these doors and the two forms are how that place works on every
+window. It is P2 because the first door, on a phone, is already part of User Story 1.
 
-**Independent Test**: while the demo project plays, open the second track's menu and choose
-"Effects"; go Back; open the mixer and tap the master's "FX"; go Back; open a track's settings
-and tap an effect in its list; choose the Tuner from the navigation and answer the question.
+**Independent Test**: while the demo project plays on a phone, choose "Effects" in the second
+track's menu and go Back; open the mixer, tap the master's "FX" and go Back; on a tablet choose
+"Effects" and see the rack open under the track; resize the window across 840 dp with a card
+open; choose the Tuner from the navigation while the rack is open and answer the question.
 
 **Acceptance Scenarios**:
 
-1. **Given** Timeline with the project playing, **When** the user chooses "Effects" in the
-   second track's menu, **Then** Effects opens on that track's rack, the track is the selected
-   track, and playback continues without a question.
-2. **Given** a track with a distortion (on) and a reverb (off), **When** its settings are
-   opened, **Then** the "Effects" section lists "Distortion" and, dimmed, "Reverb", in rack
-   order, with an "Open effects" action, and no placeholder sentence.
-3. **Given** that list, **When** the user taps "Reverb", **Then** Effects opens on that track
-   with the reverb's card open.
-4. **Given** the mixer open at full height, **When** the user taps the "FX" button on the master
-   strip, **Then** Effects opens on the master's rack; Back returns to Timeline with the mixer
+1. **Given** Timeline in a window narrower than 840 dp with the project playing, **When** the
+   user chooses "Effects" in the second track's menu, **Then** that track's settings screen
+   opens with the "Effects" section at the top of the view, the track is the selected track, and
+   playback continues without a question.
+2. **Given** a window 840 dp or wider, **When** the user chooses "Effects" in a track's menu,
+   **Then** the track's settings expand inline under its header with the rack in view, the
+   tracks below move down and stay reachable by scrolling, and only one track is expanded at a
+   time, as feature 009 defines.
+3. **Given** a track with two effects, **Then** its menu entry reads "Effects · 2"; with none it
+   reads "Effects".
+4. **Given** the settings opened through "Track settings" or the header's chevron, **Then** they
+   open at their top as before, with the rack in the "Effects" section below the track's other
+   settings.
+5. **Given** the mixer open, **When** the user taps "FX" on the master strip and later goes
+   Back, **Then** the master effects screen opens, and Back returns to Timeline with the mixer
    open as it was.
-5. **Given** Effects with the project playing, **When** the user chooses the Tuner in the
-   navigation, **Then** the question of feature 009 ("Stop and leave" or "Keep playing") is
-   asked, as it is from Timeline.
-6. **Given** Effects, **When** the user presses play, pause, skip to start or the metronome
-   toggle, or moves the master volume, in the transport bar, **Then** each works as on Timeline.
+6. **Given** a rack open on the settings screen or on the master effects screen with the project
+   playing, **When** the user presses play, pause, skip to start or the metronome toggle, or
+   moves the master volume, **Then** each works as on Timeline; **When** the user chooses the
+   Tuner in the navigation, **Then** the question of feature 009 ("Stop and leave" or "Keep
+   playing") is asked, as it is from the track settings today.
+7. **Given** a card open and a handle being dragged, **When** the window is resized across
+   840 dp (a foldable opening, a desktop window), **Then** the rack moves between the screen and
+   the inline form with the card still open and the drag still held.
 
 ---
 
 ### User Story 6 - Hear the effects while I play (Priority: P2)
 
-A guitarist arms a track, puts on headphones, switches on input monitoring and opens Effects.
-What they play is heard through the track's distortion and delay as they turn the knobs: they set
-their tone with the instrument in their hands. When they record, the take holds the plain
-guitar; the effects are applied when it plays back, so the tone can still be changed after the
-take.
+A guitarist arms a track, puts on headphones, switches on input monitoring and opens the track's
+effects. What they play is heard through the track's distortion and delay as they turn the knobs:
+they set their tone with the instrument in their hands. When they record, the take holds the
+plain guitar; the effects are applied when it plays back, so the tone can still be changed after
+the take.
 
 **Why this priority**: for a guitarist or a singer this is the difference between guessing a
 sound and playing with it. It is P2 because recorded tracks are served without it.
 
 **Independent Test**: with wired headphones, arm a track that has a distortion, turn monitoring
-on, open Effects, play and turn Drive; go back to Timeline, record a take, play it back, switch
-the distortion off and hear the plain take.
+on, open the track's effects, play and turn Drive; record a take while turning it, play the take
+back, switch the distortion off and hear the plain take.
 
 **Acceptance Scenarios**:
 
 1. **Given** an armed track with monitoring on and headphones connected, **When** the user opens
-   Effects from Timeline, **Then** the track stays armed, monitoring keeps sounding, and the
-   input is heard through the track's effects, then its fader, and the master's effects.
+   that track's effects, **Then** the track stays armed and monitoring keeps sounding, as feature
+   010 rules for the track settings, and the input is heard through the track's effects, then
+   its fader, and the master's effects.
 2. **Given** that state, **When** the user turns a knob of an effect on the armed track,
    **Then** the monitored sound follows within 20 ms as the track's clips would.
 3. **Given** a take recorded through a monitored distortion, **When** the distortion is switched
@@ -349,9 +396,9 @@ the distortion off and hear the plain take.
    only.
 4. **Given** monitoring through any effects of this feature, **Then** the delay from the input
    to the headphones stays within feature 010's limit (below 30 ms on the reference devices).
-5. **Given** a take running on Timeline, **When** the user chooses Effects, **Then** feature
-   010's question is asked ("Stop recording and leave" or "Keep recording"): a take is started,
-   watched and ended on Timeline.
+5. **Given** a take running, **When** the user opens the armed track's effects and turns a knob,
+   **Then** the take continues without a question (010 FR-022), the monitored sound follows the
+   knob, and the take still holds the input alone.
 
 ---
 
@@ -396,7 +443,7 @@ under the effect's name shows the preset. They adjust from there.
 **Why this priority**: presets make the effects usable without knowledge and show the curves at
 their best, but every setting can be reached without them.
 
-**Independent Test**: add a reverb, choose "Large Hall", watch the tail lengthen and hear it;
+**Independent Test**: add a reverb, choose "Large Hall", watch the ring lengthen and hear it;
 turn one knob and see the caption read "Custom"; undo twice.
 
 **Acceptance Scenarios**:
@@ -426,26 +473,27 @@ VoiceOver and change one handle with each.
 
 **Acceptance Scenarios**:
 
-1. **Given** a window 360 dp wide, **Then** the selector, the rack header, one open card with its
-   whole curve and all its knobs, and the transport bar are usable with no clipped text, no
-   overlap and nothing under a bar, at the default and at the largest font size.
+1. **Given** a window 360 dp wide, **Then** the settings screen's "Effects" header, one open card
+   with its whole curve and all its knobs, and the transport bar are usable with no clipped
+   text, no overlap and nothing under a bar, at the default and at the largest font size.
 2. **Given** a phone held sideways (shorter than 480 dp), **Then** the open card shows its curve
    beside its knobs and both fit above the transport bar.
 3. **Given** a window 840 dp wide or more, **Then** the cards stand in two columns, several open
-   at once, as the tablet design shows.
+   at once, as the tablet design shows, in the inline form and on the master effects screen.
 4. **Given** a pointer, **Then** every knob, handle, switch, chip and menu button shows a hover
    state and a tooltip, the wheel over a knob or a handle changes it by one step, a secondary
    click on a card opens its menu at the pointer, and the plot shows the values under the
    pointer.
-5. **Given** the keyboard alone, **Then** focus reaches the selector, the rack's switch, every
-   card's switch, menu, handles and knobs, and "Add effect", in that order; the arrow keys move
-   the focused handle or knob by one step and Home returns it to its default.
+5. **Given** the keyboard alone, **Then** focus reaches the settings' own fields, the rack's
+   switch, every card's switch, menu, handles and knobs, and "Add effect", in that order; the
+   arrow keys move the focused handle or knob by one step and Home returns it to its default.
 6. **Given** a screen reader, **When** focus is on the equaliser's third node, **Then** it is
    announced as an adjustable control with the track, the effect, the band and its value
    ("Track 1, Parametric EQ, band 3, 3.2 kilohertz, plus 4.2 decibels"), and the reader's adjust
    gestures change it step by step.
 7. **Given** a window resized across 600 dp or 840 dp, a fold or a rotation while a card is open
-   or a handle is being dragged, **Then** the rack keeps its target, its open card and the drag.
+   or a handle is being dragged, **Then** the rack keeps its open card and the drag, moving
+   between the settings screen and the inline form where the width asks for it.
 
 ---
 
@@ -460,7 +508,7 @@ to guess.
 the limits are checked by the performance journey after the behaviour above.
 
 **Independent Test**: build the load project of SC-005 (eight tracks, 26 effects), play it for
-ten minutes with Effects open while dragging handles; on the slowest available device add effects
+ten minutes with a rack open while dragging handles; on the slowest available device add effects
 until the sound breaks up and read the notice; run the automated random-settings test.
 
 **Acceptance Scenarios**:
@@ -479,19 +527,22 @@ until the sound breaks up and read the notice; run the automated random-settings
 
 ### Edge Cases
 
-- The project has no tracks: the selector shows "Master" alone and its rack is usable.
-- The track whose rack is shown is deleted (from the mixer window, or by Undo of its creation):
-  Effects shows the track that took its place in the order, or the master when none is left.
-- A project with 24 tracks: the selector scrolls sideways; "Master" stays pinned at its end.
-- A track is renamed, re-labelled or moved in the order while Effects is open: its chip and the
-  rack header follow.
+- The project has no tracks: the master's rack is still opened from the mixer's master strip and
+  is usable.
+- The track whose settings are open is deleted, or its creation is undone: the settings close as
+  feature 009 defines, the rack with them; undoing the deletion brings the track back with its
+  rack.
+- The inline form with several open cards is taller than the window: the track list scrolls; the
+  toolbar, the ruler and the transport bar stay in place.
+- The mixer sheet is open in a window of 840 dp or more when a track's effects are opened: the
+  sheet closes, since the inline form and the sheet use the same area (FR-058).
 - A rack holds eight effects: "Add effect" is unavailable and says why; presets, moves and
   removals still work.
 - An effect is removed, switched off or moved while its reverb or echoes still ring: the change
   is a fade of at most 50 ms, never a cut that clicks.
 - An effect is switched off and on again: it starts clean, without the ring it held before.
-- A muted track, or one silenced by another track's solo: its effects' tails are silenced with it
-  by feature 009's fade.
+- A muted track, or one silenced by another track's solo: the rings and echoes of its effects are
+  silenced with it by feature 009's fade.
 - A track with no clips: its rack works and shapes the monitored input when the track is armed.
 - Two equaliser nodes at the same place: the selected band's node is on top and takes the touch;
   with none selected, the nearest centre does.
@@ -505,7 +556,7 @@ until the sound breaks up and read the notice; run the automated random-settings
 - A compressor's make-up lifts the curve above the plot: the curve stops at the plot's top edge;
   the track may clip the master, which the mixer's indicator shows (feature 012).
 - Distortion with Drive or Mix at 0 %: the curve lies on the diagonal and the sound is unchanged.
-- Reverb or delay with Mix at 0 %: the tail or the echoes are drawn at zero height and their
+- Reverb or delay with Mix at 0 %: the ring or the echoes are drawn at zero height and their
   handles stay reachable at the plot's floor.
 - The project's tempo changes while a delay is in time with it: the echoes move to the new tempo
   without a click; the plot's beat lines stay where they are and the readout keeps its note value.
@@ -517,7 +568,7 @@ until the sound breaks up and read the notice; run the automated random-settings
   defines; the effects change nothing about that rule.
 - A call or another app takes the audio: playback stops as feature 009 defines; the racks are
   unchanged.
-- Effects is open and the app goes to the background or the screen locks: playback continues
+- A rack is open and the app goes to the background or the screen locks: playback continues
   with its effects (009 FR-008).
 - The window is resized so that only one card may be open while several are: the card opened
   last stays open and the others collapse.
@@ -525,8 +576,9 @@ until the sound breaks up and read the notice; run the automated random-settings
   each is its own undo step.
 - An effect's switch is tapped ten times in a second: no click, and the final state is the one
   shown.
-- Undo is pressed on Timeline and the step it undoes is an effect's setting (or on Effects and
-  the step is a clip move): the step is undone and a short message names it (FR-015).
+- Undo is pressed on Timeline and the step it undoes is a setting of an effect whose track's
+  settings are closed (or on the settings screen and the step is a clip move): the step is undone
+  and a short message names it (FR-015).
 - A project saved by a later version carries an effect this version does not know: its card
   reads "Unavailable effect", the sound passes through it unchanged, it can be moved and removed
   but not edited, and the project keeps it when saved (FR-038).
@@ -537,46 +589,37 @@ until the sound breaks up and read the notice; run the automated random-settings
 
 ### Functional Requirements
 
-**The Effects destination**
+**Where the effects live**
 
-- **FR-001**: The navigation MUST contain six destinations in this order: Timeline, Tuner,
-  Metronome, Effects, Projects, Profile (amending 002 FR-002). The Effects item MUST follow
-  feature 002's rules for every item (icon only, the name "Effects" as its accessible name and
-  tooltip, hover and focus states, 44 dp) and MUST use a glyph that cannot be mistaken for the
-  toolbar's Mixer button.
-- **FR-002**: The Effects destination MUST show, from the top: the target selector (FR-005), the
-  rack header (FR-007), the rack (the cards and "Add effect") and, at the bottom, the transport
-  bar (FR-003). It shows no top bar (002 FR-007) and always concerns the open project (there
-  always is one, 009 FR-052).
-- **FR-003**: The transport bar on Effects MUST be Timeline's bar (009 FR-004 to FR-007, FR-038)
-  with the same controls, state and behaviour: master volume, skip to start, step back, play and
-  pause, step forward, the position and length readout and the metronome toggle. It MUST NOT
-  carry the Record control: a take is started and ended on Timeline. Space MUST toggle play on
-  Effects as on Timeline.
-- **FR-004**: Moving between Timeline (or its track settings) and Effects MUST NOT interrupt or
-  question playback (amending 009 FR-008a), MUST keep an armed track armed and its monitoring
-  sounding (amending 010 FR-001), and MUST save pending edits as leaving Timeline does (009
-  FR-046). Leaving Effects for any other destination MUST behave as leaving Timeline does (the
-  stop-and-leave question while playing, the track disarmed). Choosing Effects while a take runs
-  MUST ask feature 010's question (010 FR-022), and during a count-in MUST cancel the count-in,
-  as leaving Timeline does.
-- **FR-005**: The target selector MUST be one row of chips: one per track in the project's order,
-  showing the track's number and name with its colour, and after them "Master", which stays in
-  view at the row's end while the track chips scroll sideways. The chip of the rack on show MUST
-  be marked as chosen. A chip MUST show the number of effects in its rack when the rack is not
-  empty. The row MUST follow tracks being added, removed, renamed, recoloured and reordered.
-- **FR-006**: Choosing a track's chip MUST show that track's rack and make it the project's
-  selected track (009 FR-025), as tapping its header or its mixer strip does; choosing "Master"
-  MUST show the master's rack and leave the selected track as it is. Effects opened from the
-  navigation MUST show the master's rack if "Master" was chosen last and no track was selected
-  since, otherwise the selected track's rack, or the first track's (which becomes selected) when
-  none is selected, or the master's when the project has no tracks. Which rack is on show is
-  kept while the project is open and is not part of the project.
-- **FR-007**: The rack header MUST show the target's name (a track's number, name and instrument
-  label as its header shows them; "Master" for the master), the rack's switch (FR-013), and Undo
-  and Redo (FR-015).
+- **FR-001**: There MUST be no Effects destination: the navigation stays as feature 002 has it.
+  A track's rack lives in that track's settings (FR-002) and the master's rack on the master
+  effects screen (FR-004), the owner's decision of 2026-11-11 (Clarifications).
+- **FR-002**: The "Effects" section of the track settings MUST hold the track's rack in place of
+  feature 009's placeholder sentence (009 FR-041), after the track's own controls, in both forms
+  of the settings (009 FR-042): on the settings screen in windows narrower than 840 dp, and
+  inline beneath the track's header from 840 dp. The section MUST show its header (FR-003), the
+  rack's cards in order (FR-016) and "Add effect" (FR-011).
+- **FR-003**: The section's header MUST show the title "Effects", the rack's switch (FR-013)
+  and, on the settings screen and the master effects screen, where Timeline's toolbar is not on
+  show, Undo and Redo (FR-015).
+- **FR-004**: The master's rack MUST live on the master effects screen: a screen over Timeline
+  at every window width, titled "Master", that holds the same section (its header, the cards and
+  "Add effect") and nothing else, and is opened by the "FX" button of the mixer's master strip
+  (FR-059).
+- **FR-005**: The master effects screen MUST follow every rule the earlier features give the
+  track settings screen: Timeline's transport bar at its bottom with the same controls and
+  behaviour (009 FR-004); playback neither interrupted nor questioned between it and Timeline,
+  and questioned on leaving it for another destination (009 FR-008a); an armed track staying
+  armed with its monitoring, and a running take continuing (010 FR-001, FR-022); pending edits
+  saved on leaving (009 FR-046).
+- **FR-006**: A window resized across 840 dp while a track's settings are open MUST move the rack
+  between the two forms with them (009 FR-042) without losing an open card, a selected band or a
+  drag in progress.
+- **FR-007**: Which cards are open, the selected band of an equaliser and how far a rack is
+  scrolled MUST be kept for each rack while the project is open and MUST NOT be part of the
+  project.
 - **FR-008**: An empty rack MUST show one sentence inviting the user to add an effect, with "Add
-  effect". With no tracks in the project the selector MUST show "Master" alone.
+  effect".
 
 **Racks**
 
@@ -601,7 +644,7 @@ until the sound breaks up and read the notice; run the automated random-settings
   first card and Move down on the last. Remove MUST take effect at once, without a confirmation,
   and MUST show a short message with an Undo action.
 - **FR-013**: Every card MUST have a switch that turns its effect on and off; an effect that is
-  off passes the sound unchanged and keeps its settings. The rack's switch (FR-007) MUST turn
+  off passes the sound unchanged and keeps its settings. The rack's switch (FR-003) MUST turn
   the whole rack off and on without changing any effect's own switch: while the rack is off the
   sound passes unchanged, and switching it on restores exactly the effects that were on. A card
   whose effect does not sound (its own switch off, or the rack's) MUST be drawn dimmed, its
@@ -611,11 +654,12 @@ until the sound breaks up and read the notice; run the automated random-settings
   history (009 FR-035): adding, removing or moving an effect; an effect's or the rack's switch;
   a character, type or mode choice; a preset; a reset; and each completed gesture on a knob or a
   handle (from touch to release, or one run of key or wheel steps on one control) as one step.
-- **FR-015**: Undo and Redo MUST be available on Effects from the rack header and the platform's
-  shortcuts, acting on the project's one history, during playback as well. When Undo or Redo, on
-  any destination, changes something that is not on show there (an effect's setting undone on
-  Timeline, a clip move undone on Effects), a short message MUST name the step ("Undone: Drive,
-  Track 1").
+- **FR-015**: Undo and Redo MUST be available wherever a rack is edited: from Timeline's toolbar
+  beside the inline form, from the section's header on the settings screen and the master effects
+  screen (FR-003), and by the platform's shortcuts. They act on the project's one history, during
+  playback as well. When Undo or Redo changes something that is not on show (a clip move undone
+  on the settings screen, an effect's setting undone on Timeline while its track's settings are
+  closed), a short message MUST name the step ("Undone: Drive, Track 1").
 
 **Cards and controls**
 
@@ -628,8 +672,8 @@ until the sound breaks up and read the notice; run the automated random-settings
   glyph, the name, the caption, a small picture of the effect's current curve without handles,
   the switch and the menu). A tap on the header outside the switch and the menu MUST toggle the
   form. In a window narrower than 600 dp or shorter than 480 dp at most one card is open:
-  opening one collapses the other. In larger windows any number may be open. Which cards are
-  open is kept while the project is open and is not part of the project.
+  opening one collapses the other (confirmed in the clarification session of 2026-11-11). In
+  larger windows any number may be open. The forms are kept as FR-007 says.
 - **FR-018**: Every continuous setting MUST have a knob of the design system's knob part
   (feature 012's pan knob) with the setting's name and its value under it. A vertical drag turns
   it, the whole range in 200 dp of travel; a double tap returns it to its default; two knobs MAY
@@ -824,10 +868,11 @@ until the sound breaks up and read the notice; run the automated random-settings
   without (SC-006), and feature 010's monitoring delay holds with effects on the armed track and
   on the master.
 - **FR-053**: Pause MUST silence the output within 10 ms as feature 009 defines (FR-005 there),
-  rings and echoes included. Play from the same position MUST continue them as if there had been
-  no pause; play after the playhead was moved while paused MUST start without anything from the
-  earlier position. A jump of the playhead during playback lets rings and echoes die away over
-  the new position. Past the end of the last clip they ring out as playback continues.
+  rings and echoes included (confirmed in the clarification session of 2026-11-11). Play from
+  the same position MUST continue them as if there had been no pause; play after the playhead
+  was moved while paused MUST start without anything from the earlier position. A jump of the
+  playhead during playback lets rings and echoes die away over the new position. Past the end of
+  the last clip they ring out as playback continues.
 - **FR-054**: The monitored input of an armed track (010 FR-016) MUST pass through that track's
   rack, then its fader, pan, mute and solo, then the master's rack and volume, as its clips do,
   whether the transport is stopped, playing or recording. A take MUST hold the input alone,
@@ -840,28 +885,27 @@ until the sound breaks up and read the notice; run the automated random-settings
   than one percentage point over the same project without that rack. When the sound has broken
   up because the device could not finish it in time at least three times within ten seconds
   while any effect is on, a notice MUST say once per opened project that the device cannot keep
-  up with all the effects and that switching some off stops the crackling, with an action that
-  opens Effects when it is not in front. The app MUST NOT switch off, remove or simplify an
-  effect by itself.
+  up with all the effects and that switching some off stops the crackling. The app MUST NOT
+  switch off, remove or simplify an effect by itself.
 
-**Reaching the effects from Timeline**
+**Reaching the effects**
 
 - **FR-057**: A track's menu (009 FR-026) MUST gain "Effects" after "Track settings"; it opens
-  Effects on that track's rack. On Timeline the key "E" MUST do the same for the selected track.
-- **FR-058**: The "Effects" section of the track settings, in both of its forms (009 FR-042),
-  MUST replace its placeholder sentence by the track's effects in rack order, one chip each with
-  the effect's name, dimmed when the effect is off, and an "Open effects" action. A chip MUST
-  open Effects on that track with that effect's card open. With no effects the section MUST say
-  so and offer "Add effect", which opens Effects on that track with the list of FR-011.
-- **FR-059**: Every mixer strip and the master strip MUST carry an "FX" button in the strip's
-  full form that opens Effects on that strip's rack; it MUST show the number of effects in the
-  rack, as the selector's chip does (FR-005), and be lit when at least one of them sounds. When
-  the strip is too short it MUST be
-  dropped after the VU dial and before the pan knob (012 FR-025); the half-height form does not
-  carry it. From the mixer's own window (012 FR-021a) it MUST bring the main window to the front
-  on Effects.
-- **FR-060**: The system Back action on Effects MUST return to Timeline (002 FR-010) with its
-  scroll, zoom, open settings and open mixer as they were.
+  that track's settings in the form the window asks for (FR-002) and reads "Effects · N" when
+  the rack holds N effects. On Timeline the key "E" MUST do the same for the selected track.
+- **FR-058**: Opened through "Effects" or "E", the settings MUST show the "Effects" section's
+  header at the top of what is visible (the settings screen scrolled to it; the inline form
+  scrolled into the track list's view); opened through "Track settings" or the header's chevron
+  they open at their top as feature 009 defines. When the inline form opens while the mixer
+  sheet is open, the sheet MUST close: both use the lanes' area.
+- **FR-059**: The mixer's master strip MUST carry an "FX" button, in every form of the strip,
+  that opens the master effects screen (FR-004). It MUST show the number of effects in the
+  master's rack when the rack is not empty and be lit when at least one of them sounds. From the
+  mixer's own window (012 FR-021a) it MUST bring the main window to the front on that screen.
+  The track strips are unchanged.
+- **FR-060**: The system Back action MUST return from the master effects screen to Timeline, and
+  from the track settings screen as feature 009 defines, with Timeline's scroll, zoom and open
+  mixer as they were.
 
 **Presets**
 
@@ -870,7 +914,9 @@ until the sound breaks up and read the notice; run the automated random-settings
   Low Cut, Air. Compressor: Gentle Glue, Vocal Leveller, Punchy, Limit Peaks. Reverb: Small
   Room, Plate, Large Hall, Dreamy Space. Delay: Slapback, Quarter Echo, Dotted Eighth,
   Ping-Pong. Every preset MUST differ from Default visibly on the curve and audibly; the plan
-  records each preset's values.
+  records each preset's values. Presets are built in and fixed: the user's own presets and
+  whole-rack presets are not part of this feature (confirmed in the clarification session of
+  2026-11-11).
 - **FR-062**: Choosing a preset MUST set every setting of that effect in one undo step, keep the
   effect's switch as it is, and move the curve as FR-044 says. The card's caption MUST read the
   name of the preset whose values the effect holds, "Default" for a new or reset effect, and
@@ -878,25 +924,25 @@ until the sound breaks up and read the notice; run the automated random-settings
 
 **Layout, input and accessibility**
 
-- **FR-063**: In windows narrower than 840 dp the cards MUST stand in one column; from 840 dp in
-  two columns as the tablet design shows. An open card's plot MUST be as wide as the card and at
-  least 120 dp tall; in a window shorter than 480 dp the open card MUST place its plot beside
-  its knobs so that both fit above the transport bar. At 360 dp of width the selector, the rack
-  header, one open card of any effect and the transport bar MUST be whole. Nothing MUST overlap,
-  clip or sit under a system bar at any supported size, the largest font size included. A change
-  of window size, a fold or a rotation MUST keep the rack on show, the open cards (within
-  FR-017) and a drag in progress.
-- **FR-064**: Every knob, handle, switch, chip, menu button, selector chip and "Add effect" MUST
+- **FR-063**: In windows narrower than 840 dp (the settings screen, the master effects screen)
+  the cards MUST stand in one column; from 840 dp (the inline form, the master effects screen)
+  in two columns as the tablet design shows. An open card's plot MUST be as wide as the card and
+  at least 120 dp tall; in a window shorter than 480 dp the open card MUST place its plot beside
+  its knobs so that both fit between the screen's header and the transport bar. At 360 dp of
+  width the section's header, one open card of any effect and the transport bar MUST be whole.
+  Nothing MUST overlap, clip or sit under a system bar at any supported size, the largest font
+  size included. A change of window size, a fold or a rotation MUST keep the open cards (within
+  FR-017) and a drag in progress (FR-006).
+- **FR-064**: Every knob, handle, switch, chip, menu button and "Add effect" MUST
   measure at least 44 dp, show a hover state under a pointer and a visible focus indicator, and
   icon-only controls a tooltip. The wheel over a knob or a handle MUST change it by one step
   (011 FR-014); a secondary click on a card MUST open its menu at the pointer (011 FR-012).
-- **FR-065**: Keyboard: the platform's modifier with 1 to 6 MUST open the destination at that
-  position (amending 011 FR-017); focus MUST traverse the selector, the rack's switch, Undo,
-  Redo, then each card's switch, menu, handles, chips and knobs, then "Add effect" and the
-  transport bar; the arrow keys MUST move a focused knob by one step and a focused handle by one
-  step along each of its directions, Page Up and Page Down by one page, and Home MUST return it
-  to its default; Escape closes an open list or menu (011 FR-020). The shortcut sheet (011
-  FR-022) MUST list these under an "Effects" group, with "E" under Timeline.
+- **FR-065**: Keyboard: focus MUST traverse the settings' own fields as feature 009 defines, then
+  the rack's switch, Undo and Redo where shown, then each card's switch, menu, handles, chips
+  and knobs, then "Add effect"; the arrow keys MUST move a focused knob by one step and a
+  focused handle by one step along each of its directions, Page Up and Page Down by one page,
+  and Home MUST return it to its default; Escape closes an open list or menu (011 FR-020). The
+  shortcut sheet (011 FR-022) MUST list "E" and the knob and handle keys under Timeline.
 - **FR-066**: Every knob and handle MUST be an adjustable control for screen readers, announced
   with the track or "Master", the effect, the setting (and the band) and its value, each step
   announced; every plot MUST carry a description of the effect's settings in words; switches
@@ -905,8 +951,8 @@ until the sound breaks up and read the notice; run the automated random-settings
   identifier for tests and the journey drivers.
 - **FR-067**: All colours, type styles, spacing, radii and icons MUST come from the shared design
   system: curves and nodes in the roles `DESIGN.md` gives to control curves, reference lines and
-  plot grids in its grid tints, live numbers in tabular figures; the new glyphs (the Effects
-  item, the five effects, the card menu) MUST be added through its existing mechanism.
+  plot grids in its grid tints, live numbers in tabular figures; the new glyphs (the five
+  effects, the card menu) MUST be added through its existing mechanism.
 
 **The project document**
 
@@ -914,7 +960,7 @@ until the sound breaks up and read the notice; run the automated random-settings
   the rack: its switch, and its effects in order, each with a stable identifier, its type, its
   switch and every setting; a delay in time with the project stores its time as a note value. A
   document written before this feature MUST open with empty racks; the format's version and its
-  migration follow 009 FR-046; nothing of FR-006 and FR-017 (the rack on show, the open cards)
+  migration follow 009 FR-046; nothing of FR-007 (the open cards, the selected band, the scroll)
   is in the document. The same document MUST sound the same on both platforms.
 
 **Quality and scope**
@@ -925,55 +971,58 @@ until the sound breaks up and read the notice; run the automated random-settings
   effect's own sound rendered without a device (SC-003); the smoothing, the click-free changes,
   the timing, the pause and jump rules, the silence and the bounds of FR-050 to FR-055 on
   rendered sound, including ten thousand random setting changes; and, on screens, the cards, the
-  handles, the keyboard, the reduce-motion behaviour and the selector. The loudspeaker-and-
-  microphone measures of SC-002 and SC-006 are made on devices.
+  handles, the keyboard, the reduce-motion behaviour and the two forms of the settings. The
+  loudspeaker-and-microphone measures of SC-002 and SC-006 are made on devices.
 - **FR-070**: The feature MUST deliver screenshots, on Android and on the iOS simulator, of:
-  each of the five cards open at 360 dp; a rack with one card open and four collapsed; the list
-  of FR-011; the master's rack; a phone held sideways; a tablet's two columns; a foldable; a
-  desktop window; the track settings' effects section in both forms; a mixer strip with its "FX"
-  button; the developer gallery; and one card at the largest font size. The plan syncs the
-  designed states, the delay card among them, to the Tembra Audio Stitch project and adds the
-  effects components to `DESIGN.md`, as the earlier features did.
+  each of the five cards open on the track settings screen at 360 dp; a rack with one card open
+  and four collapsed; the list of FR-011; the master effects screen; a phone held sideways; the
+  inline form on a tablet with its two columns; a foldable; a desktop window; the mixer with the
+  master strip's "FX" button; the developer gallery; and one card at the largest font size. The
+  plan syncs the designed states, the delay card among them, to the Tembra Audio Stitch project
+  and adds the effects components to `DESIGN.md`, as the earlier features did.
 - **FR-071**: The effects' sound processing MUST be the project's own work or carry a permissive
   licence recorded in the licence inventory (constitution, Principle VI).
-- **FR-072**: This feature MUST NOT include: automation of any setting (the next feature);
-  sends, returns, groups or buses; side-chain inputs; plugins of other makers; whole-rack
-  presets, user-saved presets, A/B states, copying effects between racks, or reordering by drag;
-  further effect types (a limiter, a noise gate, chorus, flanger, pitch, amplifier models,
-  noise); a live spectrum behind the equaliser; effects on single clips; rendering effects into
-  audio files (export); effects on the Tuner, the standalone Metronome or the click; recording
-  with effects in the take; the Pads destination; any change to the mixer beyond the "FX"
-  button, or to Timeline beyond the menu entry, the key and the settings section.
+- **FR-072**: This feature MUST NOT include: an Effects destination or any change to the
+  navigation; automation of any setting (the next feature); sends, returns, groups or buses;
+  side-chain inputs; plugins of other makers; whole-rack presets, user-saved presets, A/B
+  states, copying effects between racks, or reordering by drag; further effect types (a limiter,
+  a noise gate, chorus, flanger, pitch, amplifier models, noise); a live spectrum behind the
+  equaliser; effects on single clips; rendering effects into audio files (export); effects on
+  the Tuner, the standalone Metronome or the click; recording with effects in the take; the Pads
+  destination; any change to the mixer beyond the master strip's "FX" button, to the track
+  headers, or to Timeline beyond the menu entry, the key and the settings' "Effects" section.
 
 ### Performance instrumentation declared by this feature
 
 - Journeys added: one new journey, `effects`, on both platforms: open Projects, open the demo
-  project from its card, play, choose Effects, add a Distortion, turn Drive up and back over two
-  seconds, tap Clip and Tube, add a Parametric EQ, drag its third node in a loop for two
-  seconds, add a Compressor, drag its threshold handle down and back, add a Reverb, drag the
-  ring's end out and back, add a Delay, drag its first echo across three note values, switch
-  each effect off and on, switch the rack off and on, choose Master, add a Compressor, choose
-  the first track again, undo until the project is as it was, pause and skip to the start. A
-  second phase, `effects-load`, opens the load project of SC-005 and plays it for thirty seconds
-  with Effects open while one handle is dragged. The `stress`, `timeline` and `mixer` journeys
-  are not changed, so their histories stay comparable.
-- Sections added to the catalogue: effects open (the press to the first frame with the rack
-  drawn), rack switch (a chip to the first frame of the other rack),
-  effect add (the choice to the card's first complete frame), curve drag (the per-frame cost of
-  a handle drag), knob drag (the per-frame cost of a knob drag with the curve following), curve
-  glide (the per-frame cost of a glide), card move, and, for the engine's own test target rather
-  than the device sessions, rack process (one block through a rack of the five effects) and
-  setting apply.
+  project from its card, play, choose "Effects" in the first track's menu, add a Distortion,
+  turn Drive up and back over two seconds, tap Clip and Tube, add a Parametric EQ, drag its
+  third node in a loop for two seconds, add a Compressor, drag its threshold handle down and
+  back, add a Reverb, drag the ring's end out and back, add a Delay, drag its first echo across
+  three note values, switch each effect off and on, switch the rack off and on, go back, open
+  the mixer, tap "FX" on the master strip, add a Compressor, go back, close the mixer, undo
+  until the project is as it was, pause and skip to the start. A second phase, `effects-load`,
+  opens the load project of SC-005 and plays it for thirty seconds with a rack open while one
+  handle is dragged. The `stress`, `timeline` and `mixer` journeys are not changed, so their
+  histories stay comparable.
+- Sections added to the catalogue: rack open (the menu choice to the first frame with the rack
+  drawn, on the settings screen and in the inline form), master rack open (the "FX" press to
+  the same frame), effect add (the choice to the card's first complete frame), curve drag (the
+  per-frame cost of a handle drag), knob drag (the per-frame cost of a knob drag with the curve
+  following), curve glide (the per-frame cost of a glide), card move, and, for the engine's own
+  test target rather than the device sessions, rack process (one block through a rack of the
+  five effects) and setting apply.
 - Counters added: broken output (blocks in which a value that is not a number had to be
   replaced, FR-055; expected zero) and overload notices shown, beside feature 009's underruns
   and starvation, feature 012's master clips and the peak callback load, which is read during
   both phases from the existing counters.
-- Anchors: the Effects item, every selector chip, the rack's switch, Undo and Redo, "Add effect"
-  and each entry of its list, and on every card its switch, menu and menu entries, plot, every
-  handle, every knob, every chip and every band row carry stable identifiers; the track menu's
-  "Effects", the settings' chips and the strips' "FX" buttons likewise.
-- Baseline profile: Effects is a primary destination, so the Android baseline profile MUST be
-  regenerated and committed in this feature (feature 008's rule).
+- Anchors: the track menu's "Effects", the master strip's "FX" button, the section's header, the
+  rack's switch, Undo and Redo, "Add effect" and each entry of its list, and on every card its
+  switch, menu and menu entries, plot, every handle, every knob, every chip and every band row
+  carry stable identifiers.
+- Baseline profile: Timeline is a primary destination and this feature adds main interactions to
+  it, so the Android baseline profile MUST be regenerated and committed in this feature (feature
+  008's rule).
 - After the merge the feature MUST be measured with a labelled session on every available
   device and simulator; the report is pull-request evidence. The startup family MUST NOT regress
   by more than the gate, the curve drag, knob drag and curve glide sections MUST stay within one
@@ -997,8 +1046,9 @@ until the sound breaks up and read the notice; run the automated random-settings
 - **Effect Curve**: the curve an effect type derives from its settings, with the handles that
   map back to settings; derived, never saved.
 - **Gain Reduction and Input Level**: the compressor's live readings; telemetry, never saved.
-- **Effects View State**: the rack on show, the open cards, the selected band, a drag or a glide
-  in progress; held while the project is open, never part of the project.
+- **Effects View State**: for each rack, the open cards, the selected band, how far it is
+  scrolled, a drag or a glide in progress; held while the project is open, never part of the
+  project.
 - **Track** and **Master** (features 009 and 012): each gains a rack; nothing else changes.
 - **Edit History** (feature 009): each edit of FR-014 is one snapshot.
 - **Project Document** (feature 009): carries every rack; documents without racks read as empty
@@ -1030,7 +1080,7 @@ until the sound breaks up and read the notice; run the automated random-settings
 - **SC-005**: The load project (eight tracks each playing a clip, with an equaliser, a
   compressor and one of reverb, delay or distortion on every track and an equaliser and a
   compressor on the master: 26 effects) plays for ten minutes on both reference devices with
-  Effects open, with zero underruns, zero starvation, no audible dropout and a peak callback
+  a rack open, with zero underruns, zero starvation, no audible dropout and a peak callback
   load below 70 %.
 - **SC-006**: A click on a track whose five effects are set to pass the sound unchanged arrives
   within 1 ms of the same click on a track without effects, and the delay from the input to the
@@ -1049,12 +1099,12 @@ until the sound breaks up and read the notice; run the automated random-settings
 - **SC-010**: The screenshot set of FR-070 shows no clipped text, no overlap and no control
   under a bar at 360 dp, sideways, on the tablet, the foldable and the desktop window, at the
   default and the largest font size.
-- **SC-011**: Every control of Effects is reachable and operable with the keyboard alone and
+- **SC-011**: Every control of a rack is reachable and operable with the keyboard alone and
   with a pointer alone, and every knob, handle and switch is announced with its target, effect,
   setting and value by TalkBack and VoiceOver.
-- **SC-012**: The racks, the selector's counts, the track settings' effects section and the
-  mixer's "FX" buttons never disagree in 200 randomised edits made across them (an automated
-  test).
+- **SC-012**: A rack shown on the settings screen and in the inline form, the count in its
+  track's menu entry, and for the master the "FX" button's count and light, never disagree with
+  the project in 200 randomised edits (an automated test).
 
 ## Assumptions
 
@@ -1062,9 +1112,10 @@ until the sound breaks up and read the notice; run the automated random-settings
   and its evidence are in "The owner's question" above). A shared send effect is the usual third
   place and is left to a later feature: an effect per track covers the owner's request, and
   sends bring buses and a second kind of strip into the mixer.
-- **Effects without automation.** The constitution names the step "effects and automation"; the
-  owner describes effects. Automation follows as the next feature and reuses the settings and
-  the curve toolkit of this one ("Where this feature sits in the build order").
+- **Effects without automation** (confirmed in the clarification session of 2026-11-11). The
+  constitution names the step "effects and automation"; the owner describes effects. Automation
+  follows as the next feature and reuses the settings and the curve toolkit of this one ("Where
+  this feature sits in the build order").
 - **"Etc." means the five named effects now.** The rack, the list of FR-011 and the project
   document accept further types later without change (FR-038); a master limiter is the likeliest
   next one, since the research places one after the master fader (DAW internals brief, diagram
@@ -1076,30 +1127,37 @@ until the sound breaks up and read the notice; run the automated random-settings
   it is not (an equaliser's response, an exponential ring) the toolkit's smooth curve through
   measured points draws it within the tolerances of SC-003. How each effect derives its points
   is the plan's.
-- **Effects is a destination**, as the constitution and every concept screen have it, with
-  doors from the track (FR-057 to FR-059). It sits after the Metronome so that the design's
-  order (Timeline, Tuner, Effects, …, Projects) holds with the Metronome beside the Tuner. Six
-  icon-only items fit the bottom bar at 360 dp (60 dp each).
-- **One card open at a time on phones**, and knobs on every card, depart from the phone screen,
-  which shows four open cards and three kinds of control; the reasons are in the design table.
-  The owner asked for the design as inspiration; a design iteration after the first build can
-  revisit both.
+- **Effects live with their track** (the owner's decision of 2026-11-11): in the track's
+  settings, where feature 009 left their place and where the owner's original mockup shows them,
+  and for the master on a screen opened from the mixer. There is no Effects destination and the
+  navigation is unchanged; the constitution is corrected by the amendment named in "Where this
+  feature sits in the build order". Pads is untouched.
+- **No mark for effects on the track header or the track strips.** Their layouts are full
+  (features 010 and 012); the track menu's entry shows the count (FR-057), and a design
+  iteration can add a mark later.
+- **One card open at a time on phones** departs from the phone screen, which shows four open
+  cards; the owner confirmed it on 2026-11-11 (Clarifications, FR-017).
+- **A knob for every setting** departs from the phone screen's three kinds of control; the
+  reason is in the design table. The owner asked for the design as inspiration; a design
+  iteration after the first build can revisit it.
 - **Four equaliser bands**, as the design shows, each of any type. Two equalisers may be put in
   one rack when four bands are not enough.
 - **Eight effects per rack** is a round limit above any chain a phone screen can hold in view;
   the research sets none.
-- **Recording stays on Timeline** (FR-003, FR-004): the take is drawn there. Effects keeps the
-  arm and the monitoring so that a tone can be set with the instrument in hand.
-- **Pause silences rings and echoes** with everything else (FR-053). Many desktop DAWs let them
-  ring on after stop; on a phone a pause that keeps sounding reads as a fault, and feature 009
-  already promises silence within 10 ms.
+- **Recording needs no new rule.** The track settings already keep the arm, the monitoring and a
+  running take (feature 010), so a tone can be set, and a take made, with the rack in view; the
+  master effects screen follows the same rules (FR-005).
+- **Pause silences rings and echoes** with everything else (FR-053; confirmed in the
+  clarification session of 2026-11-11). Many desktop DAWs let them ring on after stop; on a
+  phone a pause that keeps sounding reads as a fault, and feature 009 already promises silence
+  within 10 ms.
 - **The take is plain** (FR-054): effects are applied on playback, so nothing recorded is lost
   to a setting chosen in the moment.
 - **The master volume stays a percentage after the master's effects** (features 009 and 012).
 - **The demo project ships without effects**, so the journeys of earlier features keep their
   histories; the `effects` journey adds its own.
-- **Built-in presets only** (FR-061): their names are fixed here, their values by the plan with
-  the owner's ear.
+- **Built-in presets only** (FR-061; confirmed in the clarification session of 2026-11-11):
+  their names are fixed here, their values by the plan with the owner's ear.
 - **Reference devices, the performance gate, the frame and audio counters** are those of
   features 007 to 009.
 - **Dark theme only, English only, left-to-right**, as in the earlier features.
