@@ -22,12 +22,12 @@ R2, R4, R20 to R25. State and intents: [effects-session.md](effects-session.md);
 | `EffectPlot` | `(effect, callbacks, telemetry, modifier)` | the plot box: grid and labels (measured once), the curves through one reused `Path` each, bars, markers, the area under the equaliser's curve; owns one `CurveGlide`; a `LaunchedEffect(effect.settings)` glides on a jump and snaps while a control of the card is held or reduce motion is on; the handles are `CurveHandle` children laid over it; the hover readout |
 | `PlotStyle` | resolved once per theme and density (`remember`) | strokes, colours, pixel sizes; the caching idiom of `ClipStyle` and `OverviewStyle` |
 | `EffectKnobs` | `(effect, callbacks, modifier)` | a `FlowRow` of `KnobField`s in the DSP contract's order, plus the type's chips (`TembraChipRow`): the distortion's character, the selected band's type and slope, the delay's Sync and Ping-pong |
-| `KnobField` | `(name, readout, travel, onTravel, onSettled, description, home, modifier, enabled, testTag)` | a `Knob` over its name (`labelSmall`) and value (`tabularParam`); at least 64 dp wide |
+| `KnobField` | `(name, readout, travel, onTravel, onSettled, onStepped, description, home, modifier, enabled, testTag)` | a `Knob` over its name (`labelSmall`) and value (`tabularParam`); at least 64 dp wide |
 | `EqBandRows` | `(bands, selected, onSelect, onBandOn, modifier)` | one row per band: number, type, values, the band's switch; two columns from 480 dp of card width |
 | `ReductionMeter` | `(slot, telemetry, tick, modifier, testTag)` | the compressor's bar from 0 to −24 dB with six marks and the number; read in `drawBehind` on its own `graphicsLayer`; its `stateDescription` from a 10 Hz mirror |
 | `EffectLevelMirror` | class, one per open compressor card | the 10 Hz readings for semantics only (the pattern of `MixerLevelMirror`) |
 | `MasterEffectsScreen` / `MasterEffectsScreenContent` | wiring `(onBack, modifier, viewModel = metroViewModel())`; content `(state, callbacks, transportCallbacks, telemetry, effectTelemetry, onBack, modifier)` | the track settings screen's frame: a back button and the title "Master", the section in `verticalScrollWithScrollbar`, the `TransportBar`, a `SnackbarHost`; tag `screen.masterEffects` |
-| `Knob`, `KnobDefaults`, `KnobOrigin` (`ui.designsystem`) | `Knob(travel: Float, onTravel: (Float) -> Unit, onSettled: () -> Unit, description: String, readout: String, modifier, origin: KnobOrigin = Start, step: Float, page: Float, home: Float, enabled, interactionSource, testTag, section: PerfSection = TIMELINE_KNOB_DRAG)` | `PanKnob`'s drawing, gestures, wheel, keys, hover, focus ring, tooltip and semantics over a 0…1 travel, shaped like `Fader`'s signature; the lit arc from the start, or from the centre for `KnobOrigin.Centre`; a jump of the value (double tap, preset) turns the pointer through an `Animatable`, not under reduce motion; `PanKnob` becomes a caller of `Knob` and its tests stay as they are |
+| `Knob`, `KnobDefaults`, `KnobOrigin` (`ui.designsystem`) | `Knob(travel: Float, onTravel: (Float) -> Unit, onSettled: () -> Unit, description: String, readout: String, modifier, origin: KnobOrigin = Start, step: Float, page: Float, home: Float, onStepped: () -> Unit = onSettled, enabled, interactionSource, testTag, section: PerfSection = TIMELINE_KNOB_DRAG)` | `PanKnob`'s drawing, gestures, wheel, keys, hover, focus ring, tooltip and semantics over a 0…1 travel, shaped like `Fader`'s signature; a drag and a double tap end with `onSettled`, a key or wheel step with `onStepped` (by default the same, which keeps `PanKnob` settling every step; the cards pass the rack's `onStepSettled`, so a run of steps is one undo step, FR-014); a knob disposed while held calls `onSettled`; the lit arc from the start, or from the centre for `KnobOrigin.Centre`; a jump of the value (double tap, preset) turns the pointer through an `Animatable`, not under reduce motion; `PanKnob` becomes a caller of `Knob` and its tests stay as they are |
 | `FxButton` (`ui.mixer`) | `(count, lit, onClick, description, modifier, testTag)` | 36 dp like the strips' Solo and Mute, the letters "FX" and the count; takes the place of the master strip's empty spacer row, so the fader keeps its throw |
 | `CurveGallery` (`ui.devtools`) | `(modifier)` | curve contract §C |
 
@@ -50,7 +50,11 @@ The width is the section's own (the Timeline's content width for the inline row,
 `TimelineLayout` measures it). A plot is as wide as its card and at least 120 dp tall (160 dp
 where the height allows); a collapsed card is 56 dp; knobs wrap. A newly added card opens
 and is brought into view. A change of layout keeps the open cards, the latest opened one
-where only one may stay, and a drag in progress (FR-006).
+where only one may stay. A drag in progress continues while its control stays in place (the
+same form, its card still open); when the control leaves composition (the rack moves between
+the two forms, or its card collapses) the drag ends as a release: a held knob or handle calls
+`onSettled` as it is disposed, so the value reached is kept as one undo step (FR-006). No
+gesture is carried from one form to the other.
 
 ## Gestures (FR-018, FR-020, FR-027)
 
@@ -58,7 +62,8 @@ where only one may stay, and a drag in progress (FR-006).
   the slop; both consume from then on, so the screen or the track list never scrolls under
   them. A one-finger drag that starts anywhere else, the empty part of a plot included, is
   not consumed and scrolls the host.
-- Two knobs, or a knob and a handle, may be held at once.
+- Two knobs, or a knob and a handle, may be held at once; on one card what they change while
+  both are held is one undo step (the session's coalescing).
 - A two-finger pinch on the equaliser's plot sets the selected band's width; the wheel over a
   knob or a handle is one step, over an equaliser node the width.
 - A double tap on a knob or a handle returns its settings to their defaults (an equaliser
@@ -132,12 +137,14 @@ component entry and the Stitch project the states of quickstart §13.
   `ReverbPlotTest`, `DelayPlotTest`: each handle's drag changes the right settings and only
   them; a drag outside a handle changes nothing; the keys; the semantics; a pixel probe on the
   curve; with a frozen clock the glide's middle frame and its absence under reduce motion);
-  `ReductionMeterTest` with `ScriptedEffectTelemetry`; `EffectPickerTest`;
+  `ReductionMeterTest` with `ScriptedEffectTelemetry` (the picker is covered inside
+  `EffectRackSectionTest`); `EffectsLargeFontTest`, `EffectsPointerTest`, `EffectsKeyboardTest`,
+  `EffectsSemanticsTest`;
   `MasterEffectsScreenTest` (the frame, the transport bar reachable, the snackbar);
   `TrackSettingsScreenTest` and `TrackSettingsInlineRowTest` changed (the section in place of
   the sentence; brought into view when asked); `MasterStripTest` changed (the button; the
   fader's throw still at least `MinThrow`); `TrackMenu` call-site tests; `CurveGalleryTest`.
-- `commonTest`: `RackLayoutTest`, `EffectsCopyTest` (readout formats of FR-019),
+- `commonTest`: `RackLayoutTest`, `EffectSettingTest` in `:shared:core` (the readout formats of FR-019),
   `PerfAnchorsCatalogueTest` (the count), `IconAssetsTest`, `DeveloperViewRequestTest` (+).
 - Compose report (`-PcomposeReports=true`): every new composable skippable; `RackUi`,
   `EffectUi`, `RackLayout`, `RackCallbacks` stable.
