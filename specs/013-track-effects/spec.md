@@ -159,6 +159,34 @@ Earlier specifications left work to this feature and are amended by it:
   same place continues them as if there had been no pause, and play after moving the playhead
   starts clean (FR-053).
 
+### Session 2026-11-12
+
+Decisions taken with the owner after the cross-artifact analysis of the specification, the plan
+and the task list; the owner accepted each recommendation.
+
+- Q: A distortion delays its track by up to 0.25 ms while it is on, and the other tracks are not
+  delayed to match. Should the requirement that effects add no delay state that bound, or should
+  every track be delayed to match? → A: State the bound. An equaliser, a compressor, a reverb
+  and a delay add no delay; a distortion at most 0.25 ms; a track with one of each effect stays
+  within 1 ms of a track without (FR-052, SC-006). Matching delays across tracks is later work.
+- Q: When a window is resized across 840 dp while a handle is being dragged, must the drag
+  survive the move of the rack between the settings screen and the inline form? → A: No. The
+  value is never lost: a drag continues while its control stays in place, and ends as if the
+  finger had been lifted, with the value kept as one undo step, when the rack changes form or
+  its card collapses (FR-006, FR-063; User Stories 5 and 9).
+- Q: Two knobs of one card held at once: one undo step or two? → A: One step for what both
+  change while both are held (Edge Cases).
+- Q: Do the two columns of cards follow the window's width or the width of the rack's own area?
+  → A: The rack's own area, 840 dp or more: the inline form is narrower than its window by the
+  navigation (FR-063; User Story 9).
+- Q: Is the compressor's ratio handle always on the plot? → A: Only while Threshold is at most
+  −3 dB; nearer 0 dB the curve's right end does not move with the ratio and the knob is the
+  control (FR-029).
+- Corrected without a question: FR-007 now says when a kept scroll position returns, since the
+  doors of FR-058 open the settings at stated places; the performance journey lists the card
+  move that its "card move" section measures; "setting apply" is measured in the device
+  sessions, and only "rack process" belongs to the engine's own test target.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Put an effect on a track and hear it (Priority: P1)
@@ -364,7 +392,8 @@ open; choose the Tuner from the navigation while the rack is open and answer the
    playing") is asked, as it is from the track settings today.
 7. **Given** a card open and a handle being dragged, **When** the window is resized across
    840 dp (a foldable opening, a desktop window), **Then** the rack moves between the screen and
-   the inline form with the card still open and the drag still held.
+   the inline form with the card still open, and the drag ends as if the finger had been lifted,
+   the value it had reached kept as one undo step (FR-006).
 
 ---
 
@@ -478,8 +507,9 @@ VoiceOver and change one handle with each.
    text, no overlap and nothing under a bar, at the default and at the largest font size.
 2. **Given** a phone held sideways (shorter than 480 dp), **Then** the open card shows its curve
    beside its knobs and both fit above the transport bar.
-3. **Given** a window 840 dp wide or more, **Then** the cards stand in two columns, several open
-   at once, as the tablet design shows, in the inline form and on the master effects screen.
+3. **Given** a rack whose own area is 840 dp wide or more (the master effects screen in such a
+   window; the inline form where Timeline's content beside the navigation is that wide),
+   **Then** the cards stand in two columns, several open at once, as the tablet design shows.
 4. **Given** a pointer, **Then** every knob, handle, switch, chip and menu button shows a hover
    state and a tooltip, the wheel over a knob or a handle changes it by one step, a secondary
    click on a card opens its menu at the pointer, and the plot shows the values under the
@@ -492,8 +522,9 @@ VoiceOver and change one handle with each.
    ("Track 1, Parametric EQ, band 3, 3.2 kilohertz, plus 4.2 decibels"), and the reader's adjust
    gestures change it step by step.
 7. **Given** a window resized across 600 dp or 840 dp, a fold or a rotation while a card is open
-   or a handle is being dragged, **Then** the rack keeps its open card and the drag, moving
-   between the settings screen and the inline form where the width asks for it.
+   or a handle is being dragged, **Then** the rack keeps its open card, moving between the
+   settings screen and the inline form where the width asks for it, and the drag continues or
+   ends with its value kept, as FR-006 says.
 
 ---
 
@@ -572,8 +603,8 @@ until the sound breaks up and read the notice; run the automated random-settings
   with its effects (009 FR-008).
 - The window is resized so that only one card may be open while several are: the card opened
   last stays open and the others collapse.
-- Two knobs of one card are turned at once with two fingers: each follows its own finger and
-  each is its own undo step.
+- Two knobs of one card are turned at once with two fingers: each follows its own finger, and
+  what the two change while both are held is one undo step.
 - An effect's switch is tapped ten times in a second: no click, and the final state is the one
   shown.
 - Undo is pressed on Timeline and the step it undoes is a setting of an effect whose track's
@@ -613,11 +644,17 @@ until the sound breaks up and read the notice; run the automated random-settings
   armed with its monitoring, and a running take continuing (010 FR-001, FR-022); pending edits
   saved on leaving (009 FR-046).
 - **FR-006**: A window resized across 840 dp while a track's settings are open MUST move the rack
-  between the two forms with them (009 FR-042) without losing an open card, a selected band or a
-  drag in progress.
+  between the two forms with them (009 FR-042) without losing an open card or a selected band. A
+  drag in progress MUST never lose its value: where a change of size, a fold or a rotation leaves
+  the dragged control in place (the same form, its card still open) the drag continues; where
+  the control is replaced (the rack moves between the two forms, or its card collapses) the drag
+  ends as if the finger had been lifted, and the value it had reached is kept, in the sound and
+  on the card, as one undo step.
 - **FR-007**: Which cards are open, the selected band of an equaliser and how far a rack is
   scrolled MUST be kept for each rack while the project is open and MUST NOT be part of the
-  project.
+  project. A track's settings opened through one of their doors open where FR-058 says;
+  otherwise a rack is shown where it was last scrolled to (the master effects screen opened
+  again; a track's settings screen returning from the inline form).
 - **FR-008**: An empty rack MUST show one sentence inviting the user to add an effect, with "Add
   effect".
 
@@ -742,7 +779,9 @@ until the sound breaks up and read the notice; run the automated random-settings
   to 0 dB, with the diagonal dashed behind the curve: along the diagonal up to the threshold,
   flatter above it by the ratio, the corner rounded across the knee, the whole curve lifted by
   the make-up. A handle on the curve at the threshold MUST set Threshold when dragged sideways;
-  a handle at the curve's right end MUST set Ratio when dragged up and down.
+  a handle at the curve's right end MUST set Ratio when dragged up and down. The ratio handle is
+  offered while Threshold is at most −3 dB: nearer 0 dB the curve's right end no longer moves
+  with the ratio, and the Ratio knob, which always works, is the control.
 - **FR-030**: The card MUST show a gain-reduction meter: a bar from 0 to −24 dB with marks at 0,
   −3, −6, −12, −18 and −24 and the current reduction as a number, and, on the curve, a marker at
   the level of the sound coming in. Both MUST move with the sound at the display's rate and lag
@@ -864,9 +903,13 @@ until the sound breaks up and read the notice; run the automated random-settings
   character, type or mode choice, a preset and a reset MUST take effect within 50 ms, as a
   change without a click, a gap or a burst, and MUST NOT interrupt playback or a monitored
   input.
-- **FR-052**: Effects MUST NOT delay the sound: a track with effects stays in time with a track
-  without (SC-006), and feature 010's monitoring delay holds with effects on the armed track and
-  on the master.
+- **FR-052**: Effects MUST NOT delay the sound by an amount a listener can hear as lateness. An
+  equaliser, a compressor, a reverb and a delay MUST add none (a delay's echoes are its
+  purpose). A distortion that is on MAY delay its track by at most 0.25 ms, which the other
+  tracks are not delayed to match; several distortions in one rack add theirs together (at most
+  2 ms with eight). A track that carries one of each effect therefore stays within 1 ms of a
+  track without (SC-006), and feature 010's monitoring delay holds with effects on the armed
+  track and on the master.
 - **FR-053**: Pause MUST silence the output within 10 ms as feature 009 defines (FR-005 there),
   rings and echoes included (confirmed in the clarification session of 2026-11-11). Play from
   the same position MUST continue them as if there had been no pause; play after the playhead
@@ -924,15 +967,16 @@ until the sound breaks up and read the notice; run the automated random-settings
 
 **Layout, input and accessibility**
 
-- **FR-063**: In windows narrower than 840 dp (the settings screen, the master effects screen)
-  the cards MUST stand in one column; from 840 dp (the inline form, the master effects screen)
-  in two columns as the tablet design shows. An open card's plot MUST be as wide as the card and
+- **FR-063**: Where the rack's own area is narrower than 840 dp the cards MUST stand in one
+  column, and from 840 dp in two columns as the tablet design shows; the settings screen and the
+  master effects screen have the window's width, the inline form the width of Timeline's content
+  beside the navigation. An open card's plot MUST be as wide as the card and
   at least 120 dp tall; in a window shorter than 480 dp the open card MUST place its plot beside
   its knobs so that both fit between the screen's header and the transport bar. At 360 dp of
   width the section's header, one open card of any effect and the transport bar MUST be whole.
   Nothing MUST overlap, clip or sit under a system bar at any supported size, the largest font
   size included. A change of window size, a fold or a rotation MUST keep the open cards (within
-  FR-017) and a drag in progress (FR-006).
+  FR-017) and MUST treat a drag in progress as FR-006 says.
 - **FR-064**: Every knob, handle, switch, chip, menu button and "Add effect" MUST
   measure at least 44 dp, show a hover state under a pointer and a visible focus indicator, and
   icon-only controls a tooltip. The wheel over a knob or a handle MUST change it by one step
@@ -999,7 +1043,8 @@ until the sound breaks up and read the notice; run the automated random-settings
   turn Drive up and back over two seconds, tap Clip and Tube, add a Parametric EQ, drag its
   third node in a loop for two seconds, add a Compressor, drag its threshold handle down and
   back, add a Reverb, drag the ring's end out and back, add a Delay, drag its first echo across
-  three note values, switch each effect off and on, switch the rack off and on, go back, open
+  three note values, move the Delay up and down again, switch each effect off and on, switch the
+  rack off and on, go back, open
   the mixer, tap "FX" on the master strip, add a Compressor, go back, close the mixer, undo
   until the project is as it was, pause and skip to the start. A second phase, `effects-load`,
   opens the load project of SC-005 and plays it for thirty seconds with a rack open while one
@@ -1009,9 +1054,10 @@ until the sound breaks up and read the notice; run the automated random-settings
   drawn, on the settings screen and in the inline form), master rack open (the "FX" press to
   the same frame), effect add (the choice to the card's first complete frame), curve drag (the
   per-frame cost of a handle drag), knob drag (the per-frame cost of a knob drag with the curve
-  following), curve glide (the per-frame cost of a glide), card move, and, for the engine's own
-  test target rather than the device sessions, rack process (one block through a rack of the
-  five effects) and setting apply.
+  following), curve glide (the per-frame cost of a glide), card move, setting apply (the cost of
+  handing one changed setting to the sound, measured in the device sessions on the side that
+  asks for it), and, for the engine's own test target rather than the device sessions, rack
+  process (one block through a rack of the five effects).
 - Counters added: broken output (blocks in which a value that is not a number had to be
   replaced, FR-055; expected zero) and overload notices shown, beside feature 009's underruns
   and starvation, feature 012's master clips and the peak callback load, which is read during
@@ -1082,8 +1128,9 @@ until the sound breaks up and read the notice; run the automated random-settings
   compressor on the master: 26 effects) plays for ten minutes on both reference devices with
   a rack open, with zero underruns, zero starvation, no audible dropout and a peak callback
   load below 70 %.
-- **SC-006**: A click on a track whose five effects are set to pass the sound unchanged arrives
-  within 1 ms of the same click on a track without effects, and the delay from the input to the
+- **SC-006**: A click on a track that carries one of each of the five effects, set to pass the
+  sound unchanged, arrives within 1 ms of the same click on a track without effects (FR-052
+  bounds a rack of several distortions), and the delay from the input to the
   headphones with effects on the armed track and on the master stays below 30 ms on the
   reference devices.
 - **SC-007**: Every rack edit survives undo, redo, save and reopen: a project with effects,

@@ -111,8 +111,10 @@ With one of each effect in a rack and the project playing:
    feature 009.
 5. On the desktop emulator: open the mixer in its own window, click the master's "FX": the
    main window comes to the front on the master's screen.
-6. Resize a desktop window across 840 dp with a card open and a handle held: the rack moves
-   between the screen and the inline form, the card stays open.
+6. Resize a desktop window across 840 dp with a card open: the rack moves between the screen
+   and the inline form, the card stays open. A handle held through such a change is the
+   automated case of `TrackSettingsInlineRowTest`: it ends as a release with its value kept
+   (FR-006).
 
 ## 8. US6 — playing through the effects (P2; headphones)
 

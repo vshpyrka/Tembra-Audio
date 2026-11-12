@@ -5,7 +5,8 @@
 **Input**: Feature specification from `/specs/013-track-effects/spec.md` (clarified
 2026-11-11: effects without automation; no Effects destination, a track's rack inside its
 settings and the master's on a screen opened from the mixer's master strip; one card open at
-a time on phones; built-in presets per effect; pause silences rings and echoes). The
+a time on phones; built-in presets per effect; pause silences rings and echoes; amended
+2026-11-12 after the analysis, see the post-design re-check below). The
 constitution is v1.3.6 (effects 013, automation 014; Effects is not a destination).
 
 ## Summary
@@ -128,14 +129,26 @@ names; the amended specs, contract and briefs; the Stitch upload of about ten st
 
 **Post-design re-check (after Phase 1)**: unchanged; five choices a reviewer could read as
 deviations are in Complexity Tracking. No spec change was made during planning. Four points
-are flagged for `/speckit-analyze` rather than changed here: (1) a distortion delays its
-track by at most 0.25 ms while it is on, uncompensated: SC-006's rack of five is within its
-1 ms, a rack of five distortions is not (R10); (2) the monitored input now follows the armed
-track's pan as well as its effects, which FR-054 states ("as its clips do") and feature 010
-did not do (R6); (3) the compressor's ratio handle is offered only while the threshold is at
-most −3 dB, since at 0 dB the curve's right end does not move with the ratio (FR-029; the
-knob always works); (4) the `effects` journey moves one card up and down, a step the spec's
-list lacks, so that the "card move" section it declares is measured.
+were flagged for `/speckit-analyze` rather than changed here, and the analysis of 2026-11-12
+settled them with the owner (spec, Clarifications, session 2026-11-12): (1) a distortion
+delays its track by at most 0.25 ms while it is on, uncompensated (R10): FR-052 now states
+that bound and SC-006 names a rack of one of each effect; (2) the monitored input follows
+the armed track's pan as well as its effects, which FR-054 states ("as its clips do") and
+feature 010 did not do (R6): confirmed, and 010's FR-016 is amended with the documents that
+follow; (3) the compressor's ratio handle is offered only while the threshold is at most
+−3 dB, since at 0 dB the curve's right end does not move with the ratio: FR-029 now says so
+(the knob always works); (4) the `effects` journey moves one card up and down so that the
+"card move" section is measured: the spec's journey now lists the step.
+
+The same analysis changed four things in the design documents. FR-006 is narrowed: a drag in
+progress continues while its control stays in place and otherwise ends as a release with its
+value kept (a held control calls `onSettled` as it is disposed); no gesture is carried
+between the two forms. The two columns follow the rack's own width (FR-063), as `RackLayout`
+already did. Two controls of one effect held together are one undo step, which is the
+coalescing of contracts/effects-session.md as it stands. `Knob` and `CurveHandle` gain a
+second callback, `onStepped`, for key and wheel steps, so that a run of steps closes after
+500 ms (FR-014) while `PanKnob` keeps settling every step; their keys are listed for the
+shortcut sheet in a scope `Effects` (FR-065), each control being its own target.
 
 ## Project Structure
 
@@ -156,7 +169,7 @@ specs/013-track-effects/
 │   ├── perf-instrumentation.md  # catalogue, anchors, the effects journey and its load phase, engine timing, profile, sessions
 │   └── skills-and-audit.md      # skill contracts per package, the per-phase review, the thread audit
 ├── checklists/requirements.md
-├── evidence/            # created during implementation: listening.md, latency.md, main-thread-audit.md, skill-review.md, profile.md, perf-session.md, compose-report/
+├── evidence/            # created during implementation: listening.md, latency.md, motion.md, load.md, engine-timing.md, trial-round.md, main-thread-audit.md, skill-review.md, profile.md, perf-session.md, compose-report/
 ├── screenshots/         # created during implementation (quickstart §12) with NOTES.md
 └── tasks.md             # Phase 2 output (/speckit-tasks)
 ```
@@ -193,7 +206,7 @@ app/
 │   ├── effects/plot/ PlotFrame.kt, PlotHandle.kt, PlotAxis.kt, Biquad.kt, Saturator.kt, CompressorCurve.kt, DistortionPlot.kt, EqPlot.kt, CompressorPlot.kt, ReverbPlot.kt, DelayPlot.kt
 │   ├── project/ AddEffect.kt, RemoveEffect.kt, MoveEffect.kt, SetEffectOn.kt, SetRackOn.kt, SetEffectSettings.kt, AdjustEffect.kt, ProjectChange.kt;
 │   │            Track.kt (+ effects), Project.kt (+ masterEffects), ProjectEditor.kt, ProjectValidator.kt, ValidationFailure.kt, EditRejection.kt, ProjectDerived.kt, IdGenerator.kt
-│   └── commonTest/… curve/* (11), effects/* incl. EffectFixtures.kt (generated), effects/plot/*, project/ProjectEditorEffectsTest, ProjectChangeTest, ProjectValidatorTest (+)
+│   └── commonTest/… curve/* (10; the JVM-only CurveAllocationTest is in :shared:ui's androidHostTest, since :shared:core has no JVM-only test set), effects/* incl. EffectFixtures.kt (generated), effects/plot/*, project/ProjectEditorEffectsTest, ProjectChangeTest, ProjectValidatorTest (+)
 ├── shared/engine/
 │   ├── perf-catalogue.txt                           + 9 sections, 2 counters
 │   ├── src/commonMain/kotlin/audio/tembra/engine/   EffectsAudio.kt, EffectLevels.kt, AudioEngine.kt (+ EffectsAudio), perf/AudioHealth.kt (+1), PerfSection.kt (+9), PerfCounter.kt (+2), AudioHealthPublisher.kt (+2), FakeAudioEngine.kt (+ effects)
@@ -216,7 +229,8 @@ app/
 │   │   ├── timeline/components/ TrackMenu.kt (+ Effects), TrackHeader.kt, TrackHeaderCompact.kt
 │   │   ├── mixer/ FxButton.kt; MasterStrip.kt (+ button), MasterUi.kt, StripUi.kt, MixerStrip.kt (menu call site), MixerWindow.kt (+ the bridge)
 │   │   ├── navigation/ ShellUiState.kt (nested), ShellViewModel.kt, TembraNavDisplay.kt (+ entry), NavigationShell.kt, NavigationShellContent.kt, DestinationContent.kt, Destination.kt (comment)
-│   │   ├── shortcuts/ ShortcutAction.kt, ShortcutCatalogue.kt, ShortcutCopy.kt, TimelineShortcuts.kt, ShortcutDispatcher.kt, NestedTimelineShortcuts.kt
+│   │   ├── shortcuts/ ShortcutAction.kt, ShortcutCatalogue.kt, ShortcutCopy.kt, TimelineShortcuts.kt, ShortcutDispatcher.kt, NestedTimelineShortcuts.kt,
+│   │   │              ShortcutScope.kt (+ Effects), ShortcutTargets.kt (+ effects), EffectShortcuts.kt (the knob and handle keys' target)
 │   │   ├── projects/ EffectsLoadProjectRequest.kt, EffectsLoadProjectSeeder.kt
 │   │   ├── devtools/ DeveloperView.kt (+ CurveGallery), DeveloperViewScreen.kt, CurveGallery.kt
 │   │   ├── platform/ WindowCapabilities.kt (+ openMasterEffects)
@@ -224,9 +238,11 @@ app/
 │   │   └── perf/ PerfAnchors.kt (+23), EngineHealthJson.kt (+2), AudioHealthTicker.kt (+2)
 │   ├── src/iosMain/… platform/IosWindowCapabilities.kt (+)
 │   ├── src/commonTest/… effects/*, session/EffectsEngineSyncTest, ProjectSessionTest (+), tracksettings/TrackSettingsViewModelTest (+), timeline/TimelineViewModelTest (+),
-│   │                   navigation/ShellViewModelTest (+), shortcuts/ShortcutCatalogueTest (+), perf/PerfAnchorsCatalogueTest (90), IconAssetsTest (+)
+│   │                   navigation/ShellViewModelTest (+), shortcuts/{ShortcutCatalogueTest (+), NestedTimelineShortcutsTest}, effects/RackAgreementTest (SC-012),
+│   │                   projects/{EffectsLoadProjectRequestTest, EffectsLoadProjectSeederTest}, perf/PerfAnchorsCatalogueTest (90)
+│   ├── src/androidHostTest/… curve/CurveAllocationTest, theme/IconAssetsTest (+)
 │   └── src/uiTest/… designsystem/KnobTest, curve/{CurvePathTest,CurveGlideTest,CurveHandleTest}, effects/{EffectCardTest,EffectRackSectionTest,DistortionPlotTest,EqPlotTest,CompressorPlotTest,
-│                     ReverbPlotTest,DelayPlotTest,ReductionMeterTest,EffectPickerTest,MasterEffectsScreenTest,ScriptedEffectTelemetry}, devtools/CurveGalleryTest,
+│                     ReverbPlotTest,DelayPlotTest,ReductionMeterTest,MasterEffectsScreenTest,EffectsLargeFontTest,EffectsPointerTest,EffectsKeyboardTest,EffectsSemanticsTest,ScriptedEffectTelemetry}, devtools/CurveGalleryTest,
 │                     tracksettings/{TrackSettingsScreenTest,TrackSettingsInlineRowTest}+, mixer/MasterStripTest+, navigation/TestViewModelFactory (+)
 ├── androidApp/
 │   ├── src/main/kotlin/audio/tembra/android/ MainActivity.kt (+ the load argument, the window bridge), AndroidWindowCapabilities.kt (+)
@@ -235,7 +251,7 @@ app/
 ├── iosApp/ iosApp/ContentView.swift (+ the load argument); TembraPerfTests/ Anchors.swift (+23), Metrics.swift (+ effects), Journeys/EffectsJourney.swift, EffectsPerfTests.swift, ScreenshotMatrix.swift (+13 states), iosApp.xcodeproj
 ├── perf-benchmarks/src/main/kotlin/audio/tembra/perf/ journeys/Anchors.kt (+23), journeys/EffectsJourney.kt, EffectsJourneyBenchmark.kt, PerfMetrics.kt (+ effects), BaselineProfileGenerator.kt (+), ProfileComparisonBenchmark.kt (+ effects)
 ├── perf/tracepulse/ config.py, catalogue.py (+ journey, +2 audio rows), orchestrate_android.py, orchestrate_ios.py, collect_android.py, collect_ios.py, traces_android.py, report.py, schema/*.json; tests/*; README.md
-└── (repository root) CLAUDE.md, design/stitch/{DESIGN.md, README.md, screens.json, screens/track-effects/*}, docs/research/kmp-code-architecture.md,
+└── (repository root) .github/workflows/ci.yml (+ the tools' unittest step), CLAUDE.md, design/stitch/{DESIGN.md, README.md, screens.json, screens/track-effects/*}, docs/research/kmp-code-architecture.md,
     specs/{002,009,010,012}/spec.md, specs/009-timeline-arranger/contracts/project-document.md, specs/009-timeline-arranger/fixtures/demo-project.json
 ```
 

@@ -144,5 +144,9 @@ revision 8; a clip's reverb rings past the clip's end and then stops being proce
 panned mono track with an equaliser at 0 dB equals the same track without it; the monitored
 input passes the armed track's rack and the take does not; the master's rack is before the
 master gain and the click is after everything; pause freezes, play continues, a seek while
-stopped resets; the guard replaces a broken block. `audio_health_test`, `engine_info_test`
+stopped resets; the guard replaces a broken block; a click through a rack of one of each
+effect set to pass arrives `L` frames (at most 12) after the same click on a plain track
+(SC-006); a track's and the master's meters read the level after their racks (FR-010); racks
+driven hard never pass full scale at the output (SC-008); a reference chain's steady level is
+the constant the device and simulator tests compare with (SC-007). `audio_health_test`, `engine_info_test`
 (9, `0.8.0`), `trace_shim_test` (63 names) and `trace_poison` extended.

@@ -63,7 +63,8 @@ Research R2, R15 to R18, R21, R22. Types and fields: [data-model.md](../data-mod
 1. **Coalescing.** `coalesces` gains: `AdjustEffect` coalesces with a preceding `AdjustEffect`
    of the same target and effect; the six other edits never coalesce. `closeEditGroup()` ends
    a run, called on every gesture's release and, for key and wheel steps, 500 ms after the
-   last step (FR-014). The three exhaustive `when`s (`ProjectEditor.apply`, `applyToEngine`,
+   last step (FR-014); two controls of one effect held together share one step until the
+   first is released. The three exhaustive `when`s (`ProjectEditor.apply`, `applyToEngine`,
    `coalesces`) gain the seven branches; none gets an `else`.
 2. **The engine in step.** `EffectsEngineSync` (a plain class owned by the session, no
    coroutine of its own) holds `handles: Map<EffectId, Int>` for the open transport:
@@ -79,12 +80,15 @@ Research R2, R15 to R18, R21, R22. Types and fields: [data-model.md](../data-mod
    | an edit that moves track indices (add, delete, move, import as tracks) | after `pushArrangement`: `setRack` for every target whose index or chain changed |
    | undo and redo (`restore`) | the difference of the two documents: create, destroy, racks, switches, values |
    | `SetTimeSignature` | the beats of every delay in time with the project, when the beat unit changed |
+   | an effect of an unknown type | never created and left out of every `setRack`: it has no handle and the sound passes it (FR-038) |
 
    Every call is synchronous and bounded (ABI contract): a setting is an atomic store; a
    create is under a millisecond and never waits behind `commands_`. Only the bind runs many
    creates and is therefore off the main thread.
 3. **Delay in time.** `NoteValue.beatsOf(signature)` gives the beats sent as setting 2; the
-   engine follows the tempo itself, so `SetTempo` sends nothing for effects.
+   engine follows the tempo itself, so `SetTempo` sends nothing for effects. Switching Sync is
+   `DelaySettings.withSync(on, tempo, signature)`: on takes `NoteValue.nearest` of the current
+   time, off keeps the note's time at the project's tempo, at most 2 000 ms (FR-034).
 4. **Readings.** `EffectTelemetry` (`fun interface`, `read(frameNanos, into: EffectLevels)`)
    reads the engine at most once per frame time, the pattern of `MixTelemetry`.
    `watchEffect(id): Int` returns a slot (0…7) and counts holders; `unwatchEffect(slot)`
@@ -112,7 +116,12 @@ Research R2, R15 to R18, R21, R22. Types and fields: [data-model.md](../data-mod
 | `ShellViewModel` / `ShellUiState` (extended) | `nested: NavKey?` replaces `trackSettings` and holds `TrackSettingsKey(trackId, section)` or `MasterEffectsKey`; `openMasterEffects()`, `closeNested()`; `back()` pops it first | only while Timeline is selected, as today |
 
 **Keys.** `ShortcutAction.TrackEffects` (`e`, Timeline scope) joins the catalogue, the copy,
-`TimelineShortcuts`, the dispatcher and the test targets (FR-057). The two nested screens
+`TimelineShortcuts`, the dispatcher and the test targets (FR-057). The keys of a focused knob
+or handle are listed for the shortcut sheet in a scope `Effects` after `Mixer` (seven actions:
+a step in each of the four directions, a page up and down, home) and routed by the dispatcher
+to an `effects` target (`EffectShortcuts`: `step(dx, dy)`, `page(direction)`, `home()`); a
+focused control resolves its own keys through the catalogue and is that target itself, so the
+sheet lists exactly the keys the controls answer (FR-065). The two nested screens
 handle the catalogue's undo, redo, play and skip-to-start chords through a
 `NestedTimelineShortcuts` target that declines every other action, since the Timeline's own
 registration is out of composition while a nested screen is on top (FR-015).
@@ -139,10 +148,11 @@ Android binding brings the main window to the front with a request the shell tur
   after three under-runs in ten seconds and not before), `RackControllerTest`,
   `RackViewStoreTest`, `TrackSettingsViewModelTest` (+), `MasterEffectsViewModelTest`,
   `TimelineViewModelTest` (+ `openTrackEffects` in both layouts, the mixer closing, counts),
-  `ShellViewModelTest` (+ the nested key), `ShortcutCatalogueTest` (+ `e`), and the
-  randomised agreement test of SC-012.
+  `ShellViewModelTest` (+ the nested key), `ShortcutCatalogueTest` (+ `e`, the `Effects`
+  scope), and the randomised agreement test of SC-012 (`RackAgreementTest`).
 - Device and simulator: `NativeAudioEngineEffectsTest` (create, rack, a tone through a
-  compressor read back through `readEffects`), `NativeAudioEngineEffectsCostTest` (1 000
+  compressor read back through `readEffects`; the reference chain's steady level within
+  0.1 dB of the host's constant on both platforms, SC-007), `NativeAudioEngineEffectsCostTest` (1 000
   `setEffectParam` on the main thread: median under 50 µs; ten `createEffect` of a delay:
   median under 1 ms, none over 8 ms), `NativeAudioEngineBlockingDispatchTest` (+ none of the
   effect calls dispatches).

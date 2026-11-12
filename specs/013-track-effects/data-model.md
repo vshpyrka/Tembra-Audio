@@ -23,7 +23,7 @@ Research references: [research.md](research.md); ranges, defaults and formulas:
 | `EqSlope` (enum) | `Db12`, `Db24` | |
 | `CompressorSettings` | `thresholdDb = -18f`, `ratio = 4f`, `attackMs = 10f`, `releaseMs = 150f`, `kneeDb = 6f`, `makeupDb = 0f` | |
 | `ReverbSettings` | `decaySeconds = 1.8f`, `preDelayMs = 20f`, `damping = 0.4f`, `mix = 0.25f` | |
-| `DelaySettings` | `sync: Boolean = true`, `note: NoteValue = Quarter`, `timeMs: Float = 350f`, `feedback = 0.35f`, `damping = 0.3f`, `pingPong = false`, `mix = 0.3f` | both times are kept, so switching Sync loses neither |
+| `DelaySettings` | `sync: Boolean = true`, `note: NoteValue = Quarter`, `timeMs: Float = 350f`, `feedback = 0.35f`, `damping = 0.3f`, `pingPong = false`, `mix = 0.3f` | both fields are stored; `withSync(on, tempo, signature)` switches as FR-034 says: on takes `NoteValue.nearest` of the current time, off keeps the note's time at the project's tempo, at most 2 000 ms |
 | `NoteValue` (enum) | the ten of FR-034; `quarterNotes: Double`; `label: String`; `beatsOf(signature): Double`; `nearest(ms, tempo, signature)` | twice the beats where the signature counts eighths, as `GridSize.beatsOf` |
 | `UnknownEffectSettings` | `wireType: String`, `raw: JsonObject` | kept and rewritten unchanged; no values for the engine (the sound passes) |
 | `EffectSetting` | `id` (the wire key), `name`, `range`, `default`, `law: SettingLaw`, `unit: SettingUnit`; `travelOf(value)`, `valueOf(travel)`, `step`, `page`, `format(value)` | one list per type (`EffectSettings.settingsOf(type)`) drives every knob, key step and readout (FR-019) |
