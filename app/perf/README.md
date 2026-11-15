@@ -83,6 +83,7 @@ uv run tracepulse publish [--device <id>]              # push records a failed p
 uv run tracepulse sync                                 # pull perf-history, rebuild data/tracepulse.db
 uv run tracepulse analyze                              # detections (ratchet) + gate decisions over the rebuilt history
 uv run tracepulse report [--open] [--out <file>]       # reports/report.html, self-contained
+uv run tracepulse report --public --out <file>      # the page published on GitHub Pages: no host names, no home paths
 uv run tracepulse status [--series [--label <label>] [--last N]]  # cache, unpublished records, branch state (+ CoV per series: one label, last N rounds)
 uv run tracepulse inject R1 | revert R1 | revert --all  # the regression-injection self-test
 uv run tracepulse profile generate --device pixel6      # baseline + startup profile from the journeys into androidApp/src/main/generated/baselineProfiles/
@@ -102,6 +103,23 @@ compiles the instrumentation out (`PerfBuild.PERF_ENABLED` false, no `TEMBRA_TRA
 Gradle phase passes no `tembra.perf`), and the stress journey skips the absent "write engine health"
 control.
 
+Records carry no host name and no home path, because `perf-history` is public. Before a record is stored or
+published, every string in it is scrubbed (`tracepulse/scrub.py`): a path under the repository becomes
+repository-relative (`app/perf/data/rounds/…`), any other `/Users/<name>/…` or `/home/<name>/…` becomes `~/…`, and
+the host name, with and without `.local`, becomes the machine id. `machine.hostname` holds that id too:
+`machine-` and eight hex digits of a hash of the Mac's hardware UUID (`/etc/machine-id` on Linux), the same on every
+round from one machine, or `machine-unknown` when neither can be read. Records written before 2026-11-14 named the
+Mac; that day the branch was rewritten once with the same scrub.
+
+`report --public` drops each round's `machine` (the machine id) and the `artifacts` list (local paths of
+traces). In every other string of the embedded data it replaces each machine's host name, with and without `.local`
+(case-insensitive), by "build machine", and shortens `/Users/<name>/…` and `/home/<name>/…` to `~/…` (a bare
+`/Users/<name>` becomes `~`). Other absolute paths, such as `/Volumes/…`, are left as they are. The public build
+refuses to write the file (exit status 2, `refused: …`, naming what it found, not the text around it) when the
+rendered page still contains `/Users/`, `/home/`, a machine value or its first host-name label. A local `report`
+without the flag keeps everything. The published page is always built with `--public`; tests render the fixture
+history with it and fail if the page contains `/Users/`, `/home/` or a round's `machine` value.
+
 ### Exit statuses
 
 | Code | Meaning |
@@ -116,12 +134,13 @@ control.
 
 | What | Where | In git? |
 |---|---|---|
-| Round records (source of truth) | branch `perf-history`, `records/<device_id>/<round_id>.json` | yes, append-only; never rebase or rewrite it |
+| Round records (source of truth) | branch `perf-history`, `records/<device_id>/<round_id>.json` | yes, append-only; never rebase or rewrite it (rewritten once, on 2026-11-14, to remove host names and home paths) |
 | Worktree of that branch | `app/perf/.history/` | no |
 | Derived cache | `app/perf/data/tracepulse.db` (rebuilt by `sync`) | no |
 | Raw artifacts (traces, result bundles, logs) | `app/perf/data/rounds/<round_id>/` (~110 MB per Android round) | no — they stay on the producing machine |
 | Session builds | `app/perf/data/sessions/<id>/` | no |
 | Rendered report | `app/perf/reports/report.html` | no |
+| Public report | `https://vshpyrka.github.io/Tembra-Audio/` (`index.html`, built with `report --public`) and `history-commit.txt`, the `perf-history` commit the page was built from | no — deployed by `.github/workflows/perf-report.yml` |
 | Per-device lock | `app/perf/data/locks/<device_id>` | no |
 
 The heavy folders under `app/perf/data/` (`rounds/`, `sessions/`, `comparisons/`, `profile-generate/`) may live
@@ -249,6 +268,28 @@ experiment on 2026-10-11 (`gate.limits_pct` journey.duration_ms and memory.peak_
 `20261011T201444Z`) exited 0, printed `gate: 3 above limit — …` and put the three flags at the top of
 the grid; the limits went back to the catalogue defaults afterwards.
 
+The front page opens with "Since the last feature" (2026-11-13), above the device grid. For each reference
+device (simulators are left out: their numbers are not a performance reference) it compares the device's newest
+feature with the one before it, over succeeded rounds only. A grid has one row per device and one column per
+journey; a cell says how many series got worse and by how much at most (`▲ 3 worse, up to +12 %`), how many got
+better, "same", "test changed" (the journey's sections differ between the two features) or "no rounds to compare".
+Below it, "What got worse" lists each worse series, largest change first, with the plain title, before and after
+in readable units, a sparkline of the round medians and, opened, a chart of every iteration; "What got better" is
+the same list, collapsed. Since 2026-10-17 (commit `30c1fb25`) the startup journey measures Timeline, the start
+destination, where it measured Home before, so a startup "worse" against features measured before that date is
+mostly a different screen: on 2026-11-14 that is the Pixel 7 Pro's startup cell (`010-recording` against
+`baseline-profiles`), and "Startup from Home to Timeline" at the end of this file splits the rise by phase. The
+overview cannot mark startup "test changed", because startup has no sections.
+Injected (self-test) rounds and the experiment labels (`report.experiment_labels` in `app/tracepulse.yml`) are
+left out of the overview.
+
+The same page is published at https://vshpyrka.github.io/Tembra-Audio/ (built with `report --public`) by
+`.github/workflows/perf-report.yml`: on a manual run, on a push to `main` that touches `app/perf/`,
+`app/tracepulse.yml` or the workflow, and every hour at minute 17. A push to `perf-history` cannot start it (GitHub
+reads workflows from the pushed branch, and that branch holds records only), so the hourly run picks up new rounds:
+it compares the head of `perf-history` with `history-commit.txt` on the deployed site and stops when they match.
+Manual and push runs always build.
+
 The gate (`gate.py`): per metric, the change of the round's median against the median of the last N
 clean rounds (N = `gate.clean_rounds`, 5) in the worse direction, against the catalogue limit
 (overridable in `tracepulse.yml`). `above_limit` is a notice in the output and the report, never a
@@ -285,8 +326,8 @@ got 50 % slower (first hint)" for a 2 → 3 µs step.
 2. **Anchor**: a `testTag` on the control, named in `PerfAnchors` (`:shared:ui`), mirrored in
    `perf-benchmarks/.../journeys/Anchors.kt` and `TembraPerfTests/Anchors.swift`.
 3. **Journey**: a class in `perf-benchmarks/.../journeys/` + a benchmark class, a struct in
-   `TembraPerfTests/Journeys/` + a test case, the name in `tracepulse.yml` `journeys:`,
-   `config.DEFAULT_JOURNEYS`, `catalogue.JOURNEYS_MEASURED`, `orchestrate_android.BENCHMARK_CLASS_OF`,
+   `TembraPerfTests/Journeys/` + a test case, the name in `tracepulse.yml` `journeys:` and
+   `config.DEFAULT_JOURNEYS` (before `stress`, which runs last: its project then sorts first in Projects), `catalogue.JOURNEYS_MEASURED`, `orchestrate_android.BENCHMARK_CLASS_OF`,
    `collect_android._JOURNEY_OF_CLASS` / `_REQUIRED`, `collect_ios._TEST_JOURNEYS` and its `order`,
    `report._JOURNEY_ORDER`, the two JSON schemas' journey enums, `PerfMetrics.sectionsOf` and
    `Metrics.sections(of:)`, and the pytest fixtures that enumerate journeys (feature 009 did this for
@@ -579,3 +620,61 @@ the lock screen until the user swiped; then round `20261012T083611Z` (unpublishe
 Release round were refused `runner_trusted` by a phone that *had* trusted the developer — the denial is
 transient, which is why a round now retries it twice two minutes apart; the audio-trace pass of the
 first four rounds found no process to attach to, which is why it records system-wide (above).
+
+## Startup from Home to Timeline (Pixel 6 Pro traces, 2026-11-14)
+
+The Pixel 6 Pro's cold start took 177 ms to both first and full display in `baseline-profiles` (2026-10-13),
+249 / 349 ms in `010-closeout` (2026-11-05) and 239 / 332 ms in `012-mixer` (2026-11-13): the middle round
+median of `startup.ttid_ms` / `startup.ttfd_ms` in each five-round session. There are no Pixel 6 Pro rounds
+between the first two. The Pixel 7 Pro moved the same way (about 194 ms, then 257 / 353 ms in `010-recording`).
+The startup traces of the three sessions (`StartupBenchmark/*.perfetto-trace`, 295 of the 300 cold launches;
+five gave no breakdown) split it by phase. Medians in ms over every traced launch, so they differ from the round
+medians by a few ms:
+
+| Phase | `baseline-profiles` (Home) | `010-closeout` | `012-mixer` |
+|---|---|---|---|
+| Process start, `bindApplication`, activity create and resume, until the first frame begins | 102 | 113 | 111 |
+| First frame, main thread: Compose builds, measures and draws the screen | 58 | 91 | 83 |
+| First frame, RenderThread: the GPU flush, with Skia compiling its Vulkan pipelines | 18.5 (3 pipelines, 9 ms) | 47 (8, 34 ms) | 45 (8, 32 ms) |
+| Time to initial display | 178 | 249 | 238 |
+| `timeline.projectOpen`, after the first frame | none | 59 | 56 |
+| Time to full display | 178 | 351 | 333 |
+
+Most of the rise is the start screen. Since `30c1fb25` (2026-10-17) the journey waits for Timeline, and
+feature 009 made Timeline open the last project at launch and report full display only once that project and
+its waveform overviews are read (`ReportFirstContentDrawn`). Home drew in one frame and reported both at once.
+
+- Of the 60 ms added before the first frame is shown, 25 ms is Timeline's larger first composition and measure
+  on the main thread (`Compose:recompose` 23 → 32 ms, `measure` 8 → 21 ms) and 26 ms is the RenderThread's
+  flush, 23 ms of it pipeline compilation: Timeline's first frame needs eight pipelines where Home needed three,
+  and the one for filled rounded rectangles alone takes about 11 ms (circles about 6 ms). The other 9 ms come
+  before the first frame: `bindApplication` +6 ms, 4.5 ms of it opening the dex files, and the activity start
+  +3 ms. The phone's OS build also changed between the first two sessions (`CP3A.260905.009` →
+  `CP3A.261005.002.A1`).
+- The pipelines are compiled in every iteration because Macrobenchmark drops the app's shader cache before each
+  cold launch (since benchmark 1.2.0-alpha07; `androidx.benchmark.dropShaders.enable=false` turns it off). The
+  numbers are a cold start with an empty shader cache, every time. A user's later launches can reuse compiled
+  shaders; how much that saves on this phone was not measured.
+- Between the first frame and full display (about 95 ms in `012-mixer`) the project open starts 6–17 ms after
+  the first frame in every iteration and takes 56 ms. About 29 ms of that is starting the audio output: AAudio's
+  `openStream` (8.5 ms) and `startStream` (20 ms), binder calls to `audioserver` from a background thread. Full
+  display follows about 27 ms after the open ends, once the waveform overviews are read and drawn.
+
+What the traces rule out:
+
+- Nothing the app does itself holds the main thread before the first frame. The project, the preferences and
+  the audio engine are opened after it (`AppStartup` runs from a `LaunchedEffect`, the screens' dependencies are
+  built after the first `withFrameNanos`). The main thread's I/O waits before the first frame are 14 ms in
+  `baseline-profiles` and 17 ms in `012-mixer`, spread over about 80 short waits.
+- `012-mixer` against `010-closeout`: initial display −11 ms, full display −19 ms, every phase flat or faster.
+- The startup benchmark compiles the whole app ahead of time (`CompilationMode.Full()`), so the baseline profile
+  plays no part in these numbers; `profile compare` measures what it gains.
+- iOS is not comparable here. Its startup tests stop at the first frame (`XCTApplicationLaunchMetric(waitUntilResponsive:
+  false)`) or at the responsive point, and `ReportFirstContentDrawn` does nothing on iOS, so the iPhone's startup
+  never waited for a project. Its 514 → 534 ms (first frame) and 519 → 566 ms (responsive) between
+  `baseline-profiles` (one round) and `012-mixer` span an iOS update and were not traced.
+
+Two changes could shorten the Android numbers, and both change behaviour, so neither was made. Full display
+could come up to about 30 ms sooner if the session showed the opened project before the audio output starts, or
+started the output on the first play, which would move that cost to the first play. The first frame's pipeline
+cost only falls with fewer kinds of shapes on Timeline's first frame, which changes how it looks.

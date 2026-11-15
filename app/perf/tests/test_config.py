@@ -47,7 +47,7 @@ def test_shipped_yml_history_gate_and_platforms():
     assert cfg.ios.project == "iosApp/iosApp.xcodeproj" and cfg.ios.scheme == "TembraPerf"
     assert cfg.ios.configuration == "Perf" and cfg.ios.bundle_id == "com.tembraaudio"
     assert cfg.ios.test_target == "TembraPerfTests" and cfg.ios.size_variant == "iPhone14,7"
-    assert cfg.journeys == ["startup", "tuner", "metronome", "timeline", "recording", "mixer", "stress", "windowing"]
+    assert cfg.journeys == ["startup", "tuner", "metronome", "timeline", "recording", "mixer", "windowing", "stress"]
 
 
 def test_shipped_yml_device_registry():
@@ -106,7 +106,7 @@ def test_missing_sections_fall_back_to_defaults(tmp_path):
     minimal = {"android": {"package": "a.b", "activity": "a.b.Main"}}
     cfg = load_config(_write(tmp_path, minimal))
     assert cfg.detection.width == 5 and cfg.gate.clean_rounds == 5
-    assert cfg.devices == {} and cfg.journeys == ["startup", "tuner", "metronome", "timeline", "recording", "mixer", "stress", "windowing"]
+    assert cfg.devices == {} and cfg.journeys == ["startup", "tuner", "metronome", "timeline", "recording", "mixer", "windowing", "stress"]
 
 
 def test_catalogue_table_reflects_gate_overrides_and_disabled(tmp_path):
@@ -124,3 +124,15 @@ def test_screening_gate_override_lands_in_catalogue(tmp_path):
     cfg = load_config(_write(tmp_path, raw))
     assert cfg.catalogue[("android", "startup.ttid_ms")].screening_pct == 7
     assert cfg.catalogue[("android", "startup.ttfd_ms")].screening_pct == 3
+
+
+def test_report_section_defaults_load_from_the_shipped_yml():
+    cfg = load_config(DEFAULT_CONFIG_PATH)
+    assert cfg.report.experiment_labels == ["noise-baseline", "release-baseline"]
+
+
+def test_unknown_report_key_is_a_config_error(tmp_path):
+    raw = _raw()
+    raw["report"] = {"experiment_label": ["x"]}
+    with pytest.raises(ConfigError, match="report.experiment_label"):
+        load_config(_write(tmp_path, raw))
