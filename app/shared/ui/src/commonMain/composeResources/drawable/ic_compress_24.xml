@@ -1,0 +1,10 @@
+<!-- Material Symbols Outlined "compress" from google/material-design-icons@27e9ef1dbeedc13d682fece4a58e1eda4cb0961a (Apache-2.0); fetched by tools/fetch-material-symbols.sh, do not edit -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="960"
+    android:viewportHeight="960">
+  <path
+      android:fillColor="#FFFFFFFF"
+      android:pathData="M160,560L160,480L800,480L800,560L160,560ZM160,440L160,360L800,360L800,440L160,440ZM440,880L440,752L376,816L320,760L480,600L640,760L584,816L520,754L520,880L440,880ZM480,320L320,160L376,104L440,168L440,40L520,40L520,168L584,104L640,160L480,320Z"/>
+</vector>

@@ -35,6 +35,11 @@ class IconAssetsTest {
     private val desktopGlyphs = listOf("ic_fullscreen_24.xml", "ic_fullscreen_exit_24.xml", "ic_close_24.xml")
     /** Feature 012 (the mixer): the toolbar's Mixer button, the design's sliders glyph. */
     private val mixerGlyphs = listOf("ic_instant_mix_24.xml")
+    /** Feature 013 (track and master effects): the effect cards' and the picker's glyphs and the power glyph. */
+    private val effectsGlyphs = listOf(
+        "ic_bolt_24.xml", "ic_equalizer_24.xml", "ic_compress_24.xml", "ic_waves_24.xml", "ic_repeat_24.xml",
+        "ic_power_settings_new_24.xml",
+    )
 
     /** The filled variants (FILL 1) the play button uses, fetched with `--fill`. */
     private val filledGlyphs = listOf("ic_play_arrow_fill_24.xml", "ic_pause_fill_24.xml")
@@ -44,7 +49,7 @@ class IconAssetsTest {
             "ic_folder_24.xml", "ic_person_24.xml",
             "ic_mic_24.xml", "ic_mic_off_24.xml", "ic_hearing_24.xml", "ic_play_arrow_24.xml", "ic_pause_24.xml",
             "ic_volume_up_24.xml", "ic_expand_more_24.xml", "ic_arrow_left_24.xml", "ic_arrow_right_24.xml", "ic_settings_24.xml",
-        ) + metronomeGlyphs + timelineGlyphs + recordingGlyphs + desktopGlyphs + mixerGlyphs
+        ) + metronomeGlyphs + timelineGlyphs + recordingGlyphs + desktopGlyphs + mixerGlyphs + effectsGlyphs
         ).distinct()
 
     /** Feature 004 D1: the subdivision note figures, hand-authored by `tools/make-note-glyphs.py`. */
