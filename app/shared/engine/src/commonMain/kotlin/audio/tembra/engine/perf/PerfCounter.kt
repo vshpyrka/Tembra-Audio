@@ -20,4 +20,8 @@ enum class PerfCounter {
     // Feature 012: the master clamp (ABI revision 8's health field) and the meter frames the sheet's frame loop missed.
     AUDIO_MASTER_CLIPS,
     AUDIO_METER_FRAMES_DROPPED,
+    // Feature 013: the blocks the renderer's finite guard replaced by silence (ABI revision 9's health field) and the
+    // overload notices a screen showed (the session's count, spec FR-056).
+    AUDIO_BROKEN_OUTPUT,
+    AUDIO_OVERLOAD_NOTICES,
 }
