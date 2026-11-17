@@ -54,6 +54,7 @@ class CurveBoundsTest {
             val rounding = 1e-6f * size
             curve.bounds(bounds)
 
+            // How near the curve's points come to each side, from inside: negative for a point outside the box.
             var nearestLeft = Float.POSITIVE_INFINITY
             var nearestTop = Float.POSITIVE_INFINITY
             var nearestRight = Float.POSITIVE_INFINITY
@@ -61,10 +62,6 @@ class CurveBoundsTest {
             for (segment in 0 until curve.segmentCount) {
                 for (step in 0..1000) {
                     curve.pointAt(segment, step / 1000f, point)
-                    assertTrue(point[0] >= bounds.left - rounding, "left of the box: $curve")
-                    assertTrue(point[0] <= bounds.right + rounding, "right of the box: $curve")
-                    assertTrue(point[1] >= bounds.top - rounding, "above the box: $curve")
-                    assertTrue(point[1] <= bounds.bottom + rounding, "below the box: $curve")
                     nearestLeft = minOf(nearestLeft, point[0] - bounds.left)
                     nearestTop = minOf(nearestTop, point[1] - bounds.top)
                     nearestRight = minOf(nearestRight, bounds.right - point[0])
@@ -72,10 +69,10 @@ class CurveBoundsTest {
                 }
             }
             val touch = 1e-4f * size
-            assertTrue(nearestLeft <= touch, "the left side is $nearestLeft away from $curve")
-            assertTrue(nearestTop <= touch, "the top side is $nearestTop away from $curve")
-            assertTrue(nearestRight <= touch, "the right side is $nearestRight away from $curve")
-            assertTrue(nearestBottom <= touch, "the bottom side is $nearestBottom away from $curve")
+            assertTrue(nearestLeft in -rounding..touch, "the left side is $nearestLeft from the nearest point of $curve")
+            assertTrue(nearestTop in -rounding..touch, "the top side is $nearestTop from the nearest point of $curve")
+            assertTrue(nearestRight in -rounding..touch, "the right side is $nearestRight from the nearest point of $curve")
+            assertTrue(nearestBottom in -rounding..touch, "the bottom side is $nearestBottom from the nearest point of $curve")
         }
     }
 

@@ -37,26 +37,31 @@ class CurveFlattenTest {
                 assertEquals(curve.y(curve.pointCount - 1), row[row.size - 1])
 
                 // The curve never leaves the pieces.
+                var curveAway = 0f
                 var index = 0
                 while (index < dense.size) {
-                    val away = CurveFixtures.distanceToPieces(dense[index], dense[index + 1], row)
-                    assertTrue(away <= allowed, "the curve is $away from its pieces at tolerance $tolerance: $curve")
+                    curveAway = maxOf(curveAway, CurveFixtures.distanceToPieces(dense[index], dense[index + 1], row))
                     index += 2
                 }
+                assertTrue(curveAway <= allowed, "the curve is $curveAway from its pieces at tolerance $tolerance: $curve")
+
                 // The pieces never leave the curve: their ends lie on it and the points along them stay near it.
+                var endsAway = 0f
+                var piecesAway = 0f
                 for (piece in 0 until pieces.segmentCount) {
                     val ax = row[piece * 2]
                     val ay = row[piece * 2 + 1]
                     val bx = row[piece * 2 + 2]
                     val by = row[piece * 2 + 3]
-                    assertTrue(CurveFixtures.distanceToPieces(ax, ay, dense) <= SAMPLING, "a piece starts off $curve")
+                    endsAway = maxOf(endsAway, CurveFixtures.distanceToPieces(ax, ay, dense))
                     for (quarter in 1..3) {
                         val x = ax + (bx - ax) * quarter / 4f
                         val y = ay + (by - ay) * quarter / 4f
-                        val away = CurveFixtures.distanceToPieces(x, y, dense)
-                        assertTrue(away <= allowed, "a piece is $away from the curve at tolerance $tolerance: $curve")
+                        piecesAway = maxOf(piecesAway, CurveFixtures.distanceToPieces(x, y, dense))
                     }
                 }
+                assertTrue(endsAway <= SAMPLING, "a piece starts $endsAway off $curve")
+                assertTrue(piecesAway <= allowed, "a piece is $piecesAway from the curve at tolerance $tolerance: $curve")
             }
         }
     }

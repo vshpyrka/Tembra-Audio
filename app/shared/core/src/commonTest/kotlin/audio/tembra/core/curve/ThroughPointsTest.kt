@@ -5,6 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import kotlin.test.fail
 
 /**
  * A smooth curve exactly through a row of points, and the form that never bulges past them
@@ -113,8 +114,9 @@ class ThroughPointsTest {
                 val sideways = ROUNDING * (1f + xs[segment + 1])
                 for (step in 0..50) {
                     through.pointAt(segment, step / 50f, point)
-                    assertTrue(point[1] in low..high, "${point[1]} leaves $low..$high between points $segment and ${segment + 1} of $count")
-                    assertTrue(point[0] in xs[segment] - sideways..xs[segment + 1] + sideways)
+                    if (point[1] !in low..high || point[0] !in xs[segment] - sideways..xs[segment + 1] + sideways) {
+                        fail("(${point[0]}, ${point[1]}) leaves the range of points $segment and ${segment + 1} of $count: $low..$high")
+                    }
                 }
             }
         }
@@ -138,7 +140,7 @@ class ThroughPointsTest {
             for (segment in 0 until count - 1) {
                 for (step in 0..50) {
                     through.pointAt(segment, step / 50f, point)
-                    assertTrue(point[1] <= before + 100f * ROUNDING, "the curve rises to ${point[1]} after $before in a row of $count")
+                    if (point[1] > before + 100f * ROUNDING) fail("the curve rises to ${point[1]} after $before in a row of $count")
                     before = point[1]
                 }
             }

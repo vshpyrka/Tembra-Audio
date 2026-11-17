@@ -1,10 +1,12 @@
 package audio.tembra.core.curve
 
+import kotlin.math.abs
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import kotlin.test.fail
 
 /**
  * Splitting a curve into two parts that together are the same shape, and the part between two positions
@@ -39,8 +41,12 @@ class CurveSplitTest {
                     fraction <= t -> first.pointAt(segment, if (t > 0f) fraction / t else 0f, actual)
                     else -> second.pointAt(0, (fraction - t) / (1f - t), actual)
                 }
-                assertEquals(expected[0], actual[0], tolerance, "x at $fraction of segment $index, cut at $t of $segment: $curve")
-                assertEquals(expected[1], actual[1], tolerance, "y at $fraction of segment $index, cut at $t of $segment: $curve")
+                if (abs(expected[0] - actual[0]) > tolerance || abs(expected[1] - actual[1]) > tolerance) {
+                    fail(
+                        "(${actual[0]}, ${actual[1]}) for (${expected[0]}, ${expected[1]}) at $fraction of segment $index, " +
+                            "cut at $t of $segment: $curve",
+                    )
+                }
             }
         }
     }

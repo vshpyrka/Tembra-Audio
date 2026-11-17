@@ -61,18 +61,20 @@ class CurveMorphTest {
         val actualPieces = CurveFixtures.sampled(actual, perSegment = 400)
         val expectedPoints = CurveFixtures.sampled(expected, perSegment = 40)
         val actualPoints = CurveFixtures.sampled(actual, perSegment = 40)
+        var leaves = 0f
         var index = 0
         while (index < actualPoints.size) {
-            val away = CurveFixtures.distanceToPieces(actualPoints[index], actualPoints[index + 1], expectedPieces)
-            assertTrue(away <= tolerance, "$about leaves the shape it was given by $away")
+            leaves = maxOf(leaves, CurveFixtures.distanceToPieces(actualPoints[index], actualPoints[index + 1], expectedPieces))
             index += 2
         }
+        var misses = 0f
         index = 0
         while (index < expectedPoints.size) {
-            val away = CurveFixtures.distanceToPieces(expectedPoints[index], expectedPoints[index + 1], actualPieces)
-            assertTrue(away <= tolerance, "$about misses the shape it was given by $away")
+            misses = maxOf(misses, CurveFixtures.distanceToPieces(expectedPoints[index], expectedPoints[index + 1], actualPieces))
             index += 2
         }
+        assertTrue(leaves <= tolerance, "$about leaves the shape it was given by $leaves")
+        assertTrue(misses <= tolerance, "$about misses the shape it was given by $misses")
     }
 
     @Test
