@@ -26,9 +26,9 @@ TEST_CASE("the health struct has the documented layout", "[health][abi]") {
     // uint64 + 4 x uint32 + uint8 + 3 reserved = 28 bytes of revision-5 fields, then the three revision-6 uint32
     // (feature 009: avg_us, starvation, clips_active) = 40 bytes, then the three revision-7 uint32 (feature 010:
     // input_overruns, record_backlog, input_xruns) = 52 bytes, then revision 8's master_clips (feature 012) fills the
-    // four bytes revision 7 left as padding: the struct stays 56 bytes (the contract's "60 / 56" miscounted; the readers
-    // go through JNI arrays and cinterop fields, never through the raw layout).
-    static_assert(sizeof(tembra_audio_health) == 56, "revision 7's 52 bytes of fields + master_clips, 8-byte aligned");
+    // four bytes revision 7 left as padding (56 bytes), then revision 9's broken_output and a reserved word (feature
+    // 013): 64 bytes. The readers go through JNI arrays and cinterop fields, never through the raw layout.
+    static_assert(sizeof(tembra_audio_health) == 64, "revision 8's 56 bytes + broken_output + _reserved2");
     static_assert(offsetof(tembra_audio_health, callbacks) == 0, "callbacks first");
     static_assert(offsetof(tembra_audio_health, last_us) == 8, "last_us after callbacks");
     static_assert(offsetof(tembra_audio_health, xruns) == 20, "xruns is the fourth uint32");
@@ -41,8 +41,10 @@ TEST_CASE("the health struct has the documented layout", "[health][abi]") {
     static_assert(offsetof(tembra_audio_health, record_backlog) == 44, "record_backlog follows input_overruns");
     static_assert(offsetof(tembra_audio_health, input_xruns) == 48, "input_xruns is the last revision-7 field");
     static_assert(offsetof(tembra_audio_health, master_clips) == 52, "master_clips is revision 8's field, in revision 7's padding");
-    REQUIRE(TEMBRA_ENGINE_ABI_VERSION == 8u);
-    REQUIRE(tembra_engine_abi_version() == 8u);
+    static_assert(offsetof(tembra_audio_health, broken_output) == 56, "broken_output is revision 9's field");
+    static_assert(offsetof(tembra_audio_health, _reserved2) == 60, "a reserved word closes the struct");
+    REQUIRE(TEMBRA_ENGINE_ABI_VERSION == 9u);
+    REQUIRE(tembra_engine_abi_version() == 9u);
 }
 
 TEST_CASE("the revision-8 field carries the master clamp count and starts at zero with every stream", "[health]") {
@@ -57,6 +59,24 @@ TEST_CASE("the revision-8 field carries the master clamp count and starts at zer
     health.streamOpened(true);
     REQUIRE(health.read(out));
     CHECK(out.master_clips == 0);
+}
+
+TEST_CASE("the revision-9 field carries the broken-output count and starts at zero with every stream", "[health][effects]") {
+    tembra::AudioHealth health;
+    health.streamOpened(true);
+    tembra_audio_health out{};
+    out.broken_output = 99;
+    out._reserved2 = 99;
+    REQUIRE(health.read(out));
+    CHECK(out.broken_output == 0);
+    CHECK(out._reserved2 == 0);
+    health.setMixCounters(7, 3);
+    REQUIRE(health.read(out));
+    CHECK(out.master_clips == 7);
+    CHECK(out.broken_output == 3);
+    health.streamOpened(true);
+    REQUIRE(health.read(out));
+    CHECK(out.broken_output == 0);
 }
 
 TEST_CASE("a scripted callback within its period updates the counters without an over-budget mark", "[health]") {

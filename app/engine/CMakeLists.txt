@@ -41,10 +41,17 @@ file(GLOB TEMBRA_TIMELINE_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/
 file(GLOB TEMBRA_MIXER_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/mixer/*.cpp)
 # Feature 010: the capture path (the input source, the take recorder, the WAV writer, the capture ABI).
 file(GLOB TEMBRA_CAPTURE_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/capture/*.cpp)
+# Feature 013: the effects, their racks and pool and the revision-9 ABI (contracts/engine-c-abi-v9.md "Build").
+file(GLOB TEMBRA_EFFECTS_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/effects/*.cpp)
 target_sources(tembra_engine_core PRIVATE
     ${TEMBRA_CORE_SOURCES} ${TEMBRA_METRONOME_SOURCES}
     ${TEMBRA_TRANSPORT_SOURCES} ${TEMBRA_TIMELINE_SOURCES} ${TEMBRA_MIXER_SOURCES} ${TEMBRA_CAPTURE_SOURCES}
+    ${TEMBRA_EFFECTS_SOURCES}
 )
+# The effects are per-sample DSP: debug apps and the host test build pass no optimisation flag, and unoptimised they
+# would make the device lanes crackle and the timing test meaningless, so these sources are built at -O2 in every
+# configuration (research R19; plan, Complexity #3). A later -O flag of a release configuration still wins.
+set_source_files_properties(${TEMBRA_EFFECTS_SOURCES} PROPERTIES COMPILE_OPTIONS "-O2")
 set_target_properties(tembra_engine_core PROPERTIES OUTPUT_NAME tembra_engine)
 target_include_directories(tembra_engine_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_include_directories(tembra_engine_core PRIVATE
