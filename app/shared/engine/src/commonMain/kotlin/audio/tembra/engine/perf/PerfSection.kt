@@ -50,4 +50,7 @@ enum class PerfSection(val family: PerfFamily) {
     TIMELINE_PAN_TURN(PerfFamily.TIMELINE),
     TRANSPORT_MASTER_DRAG(PerfFamily.TRANSPORT),
     ENGINE_PAN_APPLY(PerfFamily.ENGINE),
+    // Feature 013 (effects, contracts/perf-instrumentation.md): the engine's setting apply (the lock-free setters of
+    // effects_abi.cpp); the feature's other sections arrive with tasks.md T002.
+    ENGINE_SETTING_APPLY(PerfFamily.ENGINE),
 }

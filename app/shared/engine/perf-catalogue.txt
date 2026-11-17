@@ -59,6 +59,9 @@ TIMELINE_FADER_DRAG timeline timeline.faderDrag
 TIMELINE_PAN_TURN timeline timeline.panTurn
 TRANSPORT_MASTER_DRAG transport transport.masterDrag
 ENGINE_PAN_APPLY engine engine.panApply
+# Feature 013 (effects, contracts/perf-instrumentation.md): the engine's setting apply (the one name the engine's own
+# sources need; the other sections and counters of the feature arrive with tasks.md T002).
+ENGINE_SETTING_APPLY engine engine.settingApply
 # Feature 012: the master clamp and the meter frames the UI missed (ABI revision 8).
 AUDIO_MASTER_CLIPS counter audio.masterClips
 AUDIO_METER_FRAMES_DROPPED counter audio.meterFramesDropped
