@@ -126,6 +126,40 @@ enum class SegmentKind(val pointCount: Int) {
         }
     }
 
+    /**
+     * Writes the cubic segment that is exactly this segment: four values at `out[outAt]`, `out[outAt + 2]`, …. A
+     * straight segment's handles lie a third of the way from each end, a quadratic one's two thirds of the way from
+     * each end to its handle (order elevation). Every value is read before the first is written.
+     */
+    internal fun raise(coords: FloatArray, at: Int, out: FloatArray, outAt: Int) {
+        val p0 = coords[at]
+        when (this) {
+            Line -> {
+                val p1 = coords[at + 2]
+                val third = (p1 - p0) / 3f
+                out[outAt + 2] = p0 + third
+                out[outAt + 4] = p1 - third
+                out[outAt + 6] = p1
+            }
+            Quad -> {
+                val handle = coords[at + 2]
+                val p2 = coords[at + 4]
+                out[outAt + 2] = p0 + (handle - p0) * 2f / 3f
+                out[outAt + 4] = p2 + (handle - p2) * 2f / 3f
+                out[outAt + 6] = p2
+            }
+            Cubic -> {
+                val p1 = coords[at + 2]
+                val p2 = coords[at + 4]
+                val p3 = coords[at + 6]
+                out[outAt + 2] = p1
+                out[outAt + 4] = p2
+                out[outAt + 6] = p3
+            }
+        }
+        out[outAt] = p0
+    }
+
     internal companion object {
         /** The kind a curve's byte stands for. */
         fun of(code: Byte): SegmentKind = entries[code.toInt()]

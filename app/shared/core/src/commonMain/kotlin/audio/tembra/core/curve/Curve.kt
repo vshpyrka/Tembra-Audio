@@ -249,22 +249,12 @@ class Curve internal constructor(private val kinds: ByteArray, private val coord
         val pending = into.work((MAX_HALVINGS + 1) * PENDING_PART)
         for (segment in kinds.indices) {
             val at = starts[segment] * 2
-            when (SegmentKind.of(kinds[segment])) {
-                SegmentKind.Line -> into.lineTo(coords[at + 2], coords[at + 3])
-                SegmentKind.Quad -> {
-                    // A quadratic segment is exactly the cubic whose handles lie two thirds of the way to its handle.
-                    pending[0] = coords[at]
-                    pending[1] = coords[at + 1]
-                    pending[2] = coords[at] + (coords[at + 2] - coords[at]) * 2f / 3f
-                    pending[3] = coords[at + 1] + (coords[at + 3] - coords[at + 1]) * 2f / 3f
-                    pending[4] = coords[at + 4] + (coords[at + 2] - coords[at + 4]) * 2f / 3f
-                    pending[5] = coords[at + 5] + (coords[at + 3] - coords[at + 5]) * 2f / 3f
-                    pending[6] = coords[at + 4]
-                    pending[7] = coords[at + 5]
-                    flattenPending(pending, tolerance * tolerance, into)
-                }
-                SegmentKind.Cubic -> {
-                    coords.copyInto(pending, 0, at, at + 8)
+            when (val kind = SegmentKind.of(kinds[segment])) {
+                SegmentKind.Line -> into.lineTo(coords[at + 2 + X], coords[at + 2 + Y])
+                SegmentKind.Quad, SegmentKind.Cubic -> {
+                    // Halving works on cubic parts; a quadratic segment is exactly a cubic one.
+                    kind.raise(coords, at + X, pending, X)
+                    kind.raise(coords, at + Y, pending, Y)
                     flattenPending(pending, tolerance * tolerance, into)
                 }
             }
@@ -299,6 +289,26 @@ class Curve internal constructor(private val kinds: ByteArray, private val coord
         target.assign(kinds, coords, kinds.size, coords.size / 2)
     }
 
+    /**
+     * Writes this curve as cubic segments to [into], replacing what it held: the same shape, since a straight and a
+     * quadratic segment are each exactly a cubic one.
+     */
+    internal fun raiseTo(into: MutableCurve) {
+        into.reset()
+        if (coords.isEmpty()) return
+        into.moveTo(coords[X], coords[Y])
+        for (segment in kinds.indices) into.appendRaised(SegmentKind.of(kinds[segment]), coords, starts[segment] * 2)
+    }
+
+    /**
+     * Writes the curve the fraction [progress] of the way from this curve to [to] to [into]: every point moves along
+     * the straight line to its counterpart. The two must have the same segments, kind for kind.
+     */
+    internal fun blend(to: Curve, progress: Float, into: MutableCurve) {
+        check(coords.size == to.coords.size && kinds.size == to.kinds.size) { "The two curves differ in their segments" }
+        into.assignBlend(kinds, coords, to.coords, progress)
+    }
+
     /** One axis of the point at the fraction [t] of [segment], exact at both ends. */
     private fun valueAt(segment: Int, t: Float, axis: Int): Float = when {
         t <= 0f -> coords[starts[segment] * 2 + axis]
@@ -307,7 +317,7 @@ class Curve internal constructor(private val kinds: ByteArray, private val coord
     }
 
     /** The first segment whose end lies at or to the right of [x], the last one when none does: a binary search. */
-    private fun segmentAt(x: Float): Int {
+    internal fun segmentAt(x: Float): Int {
         var low = 0
         var high = kinds.size - 1
         while (low < high) {
@@ -318,7 +328,7 @@ class Curve internal constructor(private val kinds: ByteArray, private val coord
     }
 
     /** The fraction of [segment] at which its horizontal position is [x], by bisection; `0` or `1` outside it. */
-    private fun fractionAt(segment: Int, x: Float): Float {
+    internal fun fractionAt(segment: Int, x: Float): Float {
         val at = starts[segment] * 2
         val startX = coords[at]
         val endX = coords[starts[segment + 1] * 2]
