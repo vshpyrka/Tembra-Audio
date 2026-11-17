@@ -232,6 +232,60 @@ class MutableCurve(capacity: Int = DEFAULT_CAPACITY) {
         pointCount += kind.pointCount
     }
 
+    /**
+     * Appends, as a cubic segment, the segment of [kind] whose points begin at `coords[at]`; it must start where this
+     * curve ends.
+     */
+    internal fun appendRaised(kind: SegmentKind, coords: FloatArray, at: Int) {
+        check(pointCount > 0) { "A curve starts with moveTo" }
+        ensureSegments(segmentCount + 1)
+        ensurePoints(pointCount + SegmentKind.Cubic.pointCount)
+        val out = (pointCount - 1) * 2
+        kind.raise(coords, at, this.coords, out)
+        kind.raise(coords, at + 1, this.coords, out + 1)
+        this.kinds[segmentCount] = SegmentKind.Cubic.code
+        segmentCount += 1
+        pointCount += SegmentKind.Cubic.pointCount
+    }
+
+    /**
+     * Cuts [segment] in two at the fraction [t], in place: the curve keeps its shape and has one segment more, of the
+     * cut segment's kind. Uses the scratch numbers of [work].
+     */
+    internal fun splitSegment(segment: Int, t: Float) {
+        checkSegment(segment)
+        val kind = SegmentKind.of(kinds[segment])
+        val added = kind.pointCount
+        val at = startPoint(segment) * 2
+        val after = at + (added + 1) * 2
+        ensureSegments(segmentCount + 1)
+        ensurePoints(pointCount + added)
+        val whole = work(after - at)
+        coords.copyInto(whole, 0, at, after)
+        coords.copyInto(coords, after + added * 2, after, pointCount * 2)
+        kinds.copyInto(kinds, segment + 2, segment + 1, segmentCount)
+        kinds[segment + 1] = kind.code
+        for (axis in 0..1) {
+            kind.part(whole, axis, 0f, t, coords, at + axis)
+            kind.part(whole, axis, t, 1f, coords, at + added * 2 + axis)
+        }
+        segmentCount += 1
+        pointCount += added
+    }
+
+    /**
+     * Takes as this curve's content the segments of [kinds] with every coordinate the fraction [progress] of the way
+     * from its value in [from] to its value in [to].
+     */
+    internal fun assignBlend(kinds: ByteArray, from: FloatArray, to: FloatArray, progress: Float) {
+        ensureSegments(kinds.size)
+        ensurePoints(from.size / 2)
+        kinds.copyInto(this.kinds, 0, 0, kinds.size)
+        for (index in from.indices) coords[index] = lerp(from[index], to[index], progress)
+        segmentCount = kinds.size
+        pointCount = from.size / 2
+    }
+
     /** Makes room for a segment of [kind] and returns the index in [coords] of the first of its own points. */
     private fun add(kind: SegmentKind): Int {
         check(pointCount > 0) { "A curve starts with moveTo" }
