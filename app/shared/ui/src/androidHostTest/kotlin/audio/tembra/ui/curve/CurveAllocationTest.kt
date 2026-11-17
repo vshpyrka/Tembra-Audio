@@ -24,7 +24,9 @@ import kotlin.test.assertTrue
  */
 class CurveAllocationTest {
 
-    private val threads: Any = Class.forName("java.lang.management.ManagementFactory").getMethod("getThreadMXBean").invoke(null)
+    private val threads: Any = checkNotNull(
+        Class.forName("java.lang.management.ManagementFactory").getMethod("getThreadMXBean").invoke(null),
+    ) { "This JVM has no thread management bean" }
     private val allocatedBytesOfThisThread: Method =
         Class.forName("com.sun.management.ThreadMXBean").getMethod("getCurrentThreadAllocatedBytes")
 
