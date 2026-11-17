@@ -158,6 +158,40 @@ class MutableCurve(capacity: Int = DEFAULT_CAPACITY) {
         pointCount = points
     }
 
+    /**
+     * Appends whole segments of another curve's arrays: the segments [fromSegment] until [untilSegment], whose points
+     * are those after [fromPoint] up to and including [untilPoint]. They must start where this curve ends.
+     */
+    internal fun append(kinds: ByteArray, coords: FloatArray, fromSegment: Int, untilSegment: Int, fromPoint: Int, untilPoint: Int) {
+        val segments = untilSegment - fromSegment
+        val points = untilPoint - fromPoint
+        if (segments <= 0) return
+        check(pointCount > 0) { "A curve starts with moveTo" }
+        ensureSegments(segmentCount + segments)
+        ensurePoints(pointCount + points)
+        kinds.copyInto(this.kinds, segmentCount, fromSegment, untilSegment)
+        coords.copyInto(this.coords, pointCount * 2, (fromPoint + 1) * 2, (untilPoint + 1) * 2)
+        segmentCount += segments
+        pointCount += points
+    }
+
+    /**
+     * Appends the part between the fractions [from] and [to] of one segment of [kind] whose points begin at
+     * `coords[at]`. The part's own start point takes the place of this curve's end point, which a caller that keeps
+     * the curve in one piece has put at the same position.
+     */
+    internal fun appendPart(kind: SegmentKind, coords: FloatArray, at: Int, from: Float, to: Float) {
+        check(pointCount > 0) { "A curve starts with moveTo" }
+        ensureSegments(segmentCount + 1)
+        ensurePoints(pointCount + kind.pointCount)
+        val out = (pointCount - 1) * 2
+        kind.part(coords, at, from, to, this.coords, out)
+        kind.part(coords, at + 1, from, to, this.coords, out + 1)
+        this.kinds[segmentCount] = kind.code
+        segmentCount += 1
+        pointCount += kind.pointCount
+    }
+
     /** Makes room for a segment of [kind] and returns the index in [coords] of the first of its own points. */
     private fun add(kind: SegmentKind): Int {
         check(pointCount > 0) { "A curve starts with moveTo" }
