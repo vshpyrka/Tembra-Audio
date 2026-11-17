@@ -1,7 +1,9 @@
 package audio.tembra.ui.session
 
 import audio.tembra.core.metronome.MetronomeSettings
+import audio.tembra.core.project.AddEffect
 import audio.tembra.core.project.AddTrack
+import audio.tembra.core.project.AdjustEffect
 import audio.tembra.core.project.AudioAssetId
 import audio.tembra.core.project.Beats
 import audio.tembra.core.project.ClipTemplate
@@ -16,6 +18,7 @@ import audio.tembra.core.project.ImportAsNewTracks
 import audio.tembra.core.project.ImportClips
 import audio.tembra.core.project.ImportToTrack
 import audio.tembra.core.project.MoveClip
+import audio.tembra.core.project.MoveEffect
 import audio.tembra.core.project.MoveTrack
 import audio.tembra.core.project.NewTrackWithClip
 import audio.tembra.core.project.Pan
@@ -28,16 +31,20 @@ import audio.tembra.core.project.ProjectEdit
 import audio.tembra.core.project.ProjectEditor
 import audio.tembra.core.project.ProjectId
 import audio.tembra.core.project.RecordTake
+import audio.tembra.core.project.RemoveEffect
 import audio.tembra.core.project.RenameProject
 import audio.tembra.core.project.RenameTrack
 import audio.tembra.core.project.SetCountIn
 import audio.tembra.core.project.SetDescription
+import audio.tembra.core.project.SetEffectOn
+import audio.tembra.core.project.SetEffectSettings
 import audio.tembra.core.project.SetGain
 import audio.tembra.core.project.SetKey
 import audio.tembra.core.project.SetLabel
 import audio.tembra.core.project.SetMasterVolume
 import audio.tembra.core.project.SetMuted
 import audio.tembra.core.project.SetPan
+import audio.tembra.core.project.SetRackOn
 import audio.tembra.core.project.SetSoloed
 import audio.tembra.core.project.SetTempo
 import audio.tembra.core.project.SetTimeSignature
@@ -712,6 +719,14 @@ class ProjectSession(
             is SetMasterVolume -> audio.setMaster(project.masterVolume.toLinear())
             is RenameProject, is SetDescription, is SetKey, is RenameTrack, is SetLabel, is SetCountIn -> Unit
             is AddTrack, is MoveTrack, is DeleteTrack, is ImportClips, is SplitClip, is MoveClip, is DeleteClip, is RecordTake -> pushArrangement(project)
+            // Feature 013: nothing reaches the engine yet; the effects' engine sync of T069/T070 fills these seven branches.
+            is AddEffect -> Unit
+            is RemoveEffect -> Unit
+            is MoveEffect -> Unit
+            is SetEffectOn -> Unit
+            is SetRackOn -> Unit
+            is SetEffectSettings -> Unit
+            is AdjustEffect -> Unit
         }
     }
 
@@ -810,14 +825,20 @@ class ProjectSession(
         _state.update { it.copy(assetsReady = it.assetsReady.removing(assetId), overviews = it.overviews.removing(assetId), missingAssets = it.missingAssets.removing(assetId)) }
     }
 
-    /** A run of one control's steps is one undo step: a gain or pan drag on one track, a master drag, a tempo scrub (spec FR-035; feature 012 FR-005). */
+    /**
+     * A run of one control's steps is one undo step: a gain or pan drag on one track, a master drag, a tempo scrub (spec
+     * FR-035; feature 012 FR-005), and a run of adjustments of one effect, whichever of its knobs or handles made them
+     * (feature 013, spec FR-014). The six other rack edits are each a step of their own.
+     */
     private fun coalesces(edit: ProjectEdit, last: ProjectEdit?): Boolean = when (edit) {
         is SetGain -> last is SetGain && last.id == edit.id
         is SetPan -> last is SetPan && last.id == edit.id
         is SetMasterVolume -> last is SetMasterVolume
         is SetTempo -> last is SetTempo
+        is AdjustEffect -> last is AdjustEffect && last.target == edit.target && last.id == edit.id
         is AddTrack, is RenameTrack, is SetLabel, is SetMuted, is SetSoloed, is MoveTrack, is DeleteTrack, is ImportClips, is SplitClip,
         is MoveClip, is DeleteClip, is SetTimeSignature, is RenameProject, is SetDescription, is SetKey, is RecordTake, is SetCountIn -> false
+        is AddEffect, is RemoveEffect, is MoveEffect, is SetEffectOn, is SetRackOn, is SetEffectSettings -> false
     }
 
     // --- Playback policy ---------------------------------------------------------------------------------------------

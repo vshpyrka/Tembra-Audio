@@ -1,5 +1,7 @@
 package audio.tembra.core.project
 
+import audio.tembra.core.effects.EffectId
+
 /** Every reason [ProjectEditor] refuses an edit, each a small data holder the UI can name in a message. */
 sealed interface EditRejection {
     data class UnknownTrack(val id: TrackId) : EditRejection
@@ -40,4 +42,25 @@ sealed interface EditRejection {
 
     /** A pan outside −100..100 (feature 012, spec FR-006); the controls clamp before they edit, so only a bad caller sees it. */
     data object PanOutOfRange : EditRejection
+
+    /** The rack of the edit's target holds no effect with this id (feature 013). */
+    data class UnknownEffect(val id: EffectId) : EditRejection
+
+    /** The rack already holds its eight effects (feature 013, spec FR-009, FR-011). */
+    data object RackFull : EditRejection
+
+    /** Move up on a rack's first effect or move down on its last (feature 013, spec FR-012). */
+    data object EffectAtEnd : EditRejection
+
+    /**
+     * The settings are another effect type's than the effect's, or the effect is of a type this version does not know,
+     * which may only be moved and removed (feature 013, spec FR-038).
+     */
+    data object EffectTypeMismatch : EditRejection
+
+    /**
+     * A setting outside its range, or an equaliser without its four bands (feature 013); the controls clamp before
+     * they edit, so only a bad caller sees it.
+     */
+    data object EffectSettingOutOfRange : EditRejection
 }
