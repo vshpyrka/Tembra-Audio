@@ -104,10 +104,12 @@ means the toolkit's through-points builder (curve contract).
   | Tape | 1 | 1 | `s` | `s` |
   | Clip | 1 | 1 | 0 | 0 |
 
-- **Level.** `k = 0.25·(1 − 0.06·s) / max(S(0.25·g), −S(−0.25·g))`; the shaped sample is
-  `k·S(g·x)`. A −12 dB tone keeps its peak, so its level moves by −0.5 to +2.5 dB over the
-  whole Drive range (FR-023). At `drive = 0` the shaper is skipped (the sound is the input,
-  delayed by `L`).
+- **Level.** `k = 0.25·(1 − 0.05·s) / ((S(0.25·g) − S(−0.25·g)) / 2)`; the shaped sample is
+  `k·S(g·x)`. A −12 dB tone keeps its peak-to-peak, so its level moves by −0.45 to +2.3 dB
+  over the whole Drive range for every character (FR-023). At `drive = 0` the shaper is
+  skipped (the sound is the input, delayed by `L`). *(Amended 2026-11-15 during
+  implementation: the earlier `max` of the two sides and factor 0.06 dropped a lopsided Tube
+  tone by 1.3 dB, outside FR-023's test bound; the oracle found it.)*
 - **Path.** in → 4× up (two half-band linear-phase stages) → shaper → down → DC blocker
   (20 Hz, Tube only) → Tone (second-order Butterworth low-pass; identity at 20 kHz) → mix
   with the dry input delayed by `L` → Output gain.
