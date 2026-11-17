@@ -54,6 +54,7 @@
 #define TEMBRA_TRACE_TIMELINE_PAN_TURN "timeline.panTurn"
 #define TEMBRA_TRACE_TRANSPORT_MASTER_DRAG "transport.masterDrag"
 #define TEMBRA_TRACE_ENGINE_PAN_APPLY "engine.panApply"
+#define TEMBRA_TRACE_ENGINE_SETTING_APPLY "engine.settingApply"
 #define TEMBRA_TRACE_AUDIO_MASTER_CLIPS "audio.masterClips"
 #define TEMBRA_TRACE_AUDIO_METER_FRAMES_DROPPED "audio.meterFramesDropped"
 
@@ -109,9 +110,10 @@
     X(TIMELINE_PAN_TURN, "timeline.panTurn") \
     X(TRANSPORT_MASTER_DRAG, "transport.masterDrag") \
     X(ENGINE_PAN_APPLY, "engine.panApply") \
+    X(ENGINE_SETTING_APPLY, "engine.settingApply") \
     X(AUDIO_MASTER_CLIPS, "audio.masterClips") \
     X(AUDIO_METER_FRAMES_DROPPED, "audio.meterFramesDropped")
 
-#define TEMBRA_TRACE_NAME_COUNT 52
+#define TEMBRA_TRACE_NAME_COUNT 53
 
 #endif /* TEMBRA_TRACE_NAMES_H */
