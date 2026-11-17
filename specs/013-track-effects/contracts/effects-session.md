@@ -71,7 +71,7 @@ Research R2, R15 to R18, R21, R22. Types and fields: [data-model.md](../data-mod
 
    | When | Calls |
    |---|---|
-   | a transport is bound (`pushEngine`) | on `EngineDispatchers.blocking`, inside the existing bind: `createEffect` for every effect, `setRack` and `setRackOn` for every target with effects, `setEffectOn` where off; the map is cleared first because a new transport has none |
+   | a transport is bound (`pushEngine`) | on `EngineDispatchers.blocking`, inside the existing bind: `createEffect` for every effect, each followed by `setEffectOn(false)` where it is off (before any rack names it: the final review of 2026-11-16), `setRack` and `setRackOn` for every target with effects; the map is cleared first because a new transport has none |
    | `AddEffect` | `createEffect(kind, values)`, `setRack(target, handles)` |
    | `RemoveEffect` | `setRack` without it, `destroyEffect` |
    | `MoveEffect` | `setRack` in the new order |

@@ -83,7 +83,11 @@ in which the output held a value that was not a number and was replaced by silen
 3. **The monitored input** joins the armed track before its rack (rule 1) instead of going
    to the bus through `MonitorStrip`; the 5 ms monitor fade stays, applied to the input. The
    input therefore follows the track's effects, fader, pan, mute and solo (FR-054). The take
-   is captured from the device's input as before and holds no effect.
+   is captured from the device's input as before and holds no effect. The input takes the
+   pan law of what the track plays (rule 1): its clip's while a clip plays, its own (mono or
+   stereo) otherwise; off-centre, a mono input on a track whose stereo clip starts or ends
+   changes level by at most 3 dB over the strip's 10 ms ramp, and never during a take (the
+   armed track's clips are silent under it).
 4. **The master's rack.** `MasterBus::finish` is split: after the tracks are summed the
    master's rack processes the bus buffer in place, then the master ramp and the clamp run
    as before. The click is still added after the clamp and passes no effect (FR-010).
@@ -97,8 +101,17 @@ in which the output held a value that was not a number and was replaced by silen
    most 20 ms (FR-051).
 7. **Pause and seek.** While the transport is stopped the racks are not processed (their
    state stands still), except the armed track's and the master's while the input is
-   monitored. A seek that arrives while stopped resets every rack before the next block; a
-   seek during playback resets nothing (FR-053). `silence()` resets every rack.
+   monitored (the device's input present in the block). A rack that starts working while
+   stopped is reset first, so a pause silences its clips' rings and echoes (FR-053) and the
+   input never meets an old ring; when monitoring stops it rings out on silence (no cut) and
+   then stands still, the master's working as long as any of them does. A seek that arrives
+   while stopped resets every rack at the next play except those working on the input (they
+   hold nothing from before the jump); a seek during playback resets nothing (FR-053).
+   `silence()` resets every rack. (Amended 2026-11-16 after the Phase 8 review: the clips'
+   echoes came back after a pause while monitoring, a reverb was cut when monitoring stopped,
+   and the input's ring was cleared at play. A rack that worked on the input during a pause
+   cannot also continue its clips' rings at play: FR-053's "continue them" holds for the
+   others.)
 8. **Guard.** After the master's rack, if any sample of the block is not a number the block
    is replaced by zeros, every rack is reset and `broken_output` is counted; the revision-8
    clamp bounds the output as before (FR-055).
