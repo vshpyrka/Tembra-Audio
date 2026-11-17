@@ -14,9 +14,16 @@
 #include <thread>
 #include <vector>
 
+#include <functional>
+#include <initializer_list>
+
 #include "effects/effect.h"
 #include "effects/effect_kinds.h"
+#include "effects/effect_pool.h"
+#include "effects/effect_rack.h"
 #include "effects/flush_denormals.h"
+#include "effects/rack_table.h"
+#include "tembra_engine.h"
 
 namespace tembra::testfx {
 
@@ -32,6 +39,7 @@ struct Probe {
     float values[tembra::fx::kMaxParams] = {};
     int tempoCalls = 0;
     double framesPerBeat = 0.0;
+    int tempoCallsAtFirstApply = -1;  // how many times the tempo had been given when the first settings arrived
     int processCalls = 0;
     uint64_t frames = 0;
     uint32_t largestCall = 0;
@@ -44,12 +52,13 @@ struct Probe {
 /** Passes the sound unchanged and reports every call. The base of the others. */
 class ProbedEffect : public tembra::fx::Effect {
 public:
-    explicit ProbedEffect(Probe* probe = nullptr, double ringSeconds = 0.0) : probe_(probe), ringSeconds_(ringSeconds) {}
+    explicit ProbedEffect(Probe* probe = nullptr, double ringSeconds = 0.0, uint32_t kind = kTestKind) : probe_(probe), ringSeconds_(ringSeconds), kind_(kind) {}
     ~ProbedEffect() override {
         if (probe_ != nullptr) probe_->destroyed = true;
     }
 
-    uint32_t kind() const override { return kTestKind; }
+    /** kTestKind unless the test asked for one of the five, whose ranges then apply to its settings. */
+    uint32_t kind() const override { return kind_; }
 
     void prepare(double rate) override {
         rate_ = rate;
@@ -68,6 +77,7 @@ public:
 
     void apply(const float* values) override {
         if (probe_ != nullptr) {
+            if (probe_->applies == 0) probe_->tempoCallsAtFirstApply = probe_->tempoCalls;
             ++probe_->applies;
             for (uint32_t i = 0; i < tembra::fx::kMaxParams; ++i) probe_->values[i] = values[i];
             probe_->flushInApply = tembra::fx::FlushDenormals::active();
@@ -102,6 +112,7 @@ protected:
 
     Probe* probe_;
     double ringSeconds_;
+    uint32_t kind_;
     double rate_ = 48000.0;
 };
 
@@ -233,6 +244,111 @@ private:
     float reduction_ = 0.0f;
     float peak_ = 0.0f;
 };
+
+/**
+ * One rack over a pool of its own, driven block by block as TransportRenderer drives its racks: the newest table once
+ * per block, prepare(), then process() while the rack is in the sound and advance() while it is not.
+ */
+class RackBench {
+public:
+    explicit RackBench(uint32_t rate = 48000, uint32_t target = 0) : pool(std::make_unique<tembra::fx::EffectPool>()), rate_(rate), target_(target) {
+        pool->open(rate);
+        rack.bind(pool.get(), target, rate);
+    }
+    ~RackBench() {
+        rack.clear();
+        pool->close();
+    }
+
+    /** Puts [effect] into the pool with [params]; the handle. */
+    uint32_t add(std::unique_ptr<tembra::fx::Effect> effect, std::initializer_list<float> params = {}) {
+        uint32_t handle = 0;
+        const int32_t result = pool->adoptForTest(std::move(effect), params.size() > 0 ? params.begin() : nullptr, static_cast<uint32_t>(params.size()), handle);
+        if (result != TEMBRA_OK) return 0;
+        return handle;
+    }
+
+    /** Publishes the rack's chain; the result of EffectPool::setRack. */
+    int32_t chain(std::initializer_list<uint32_t> handles) {
+        return pool->setRack(target_, handles.size() > 0 ? handles.begin() : nullptr, static_cast<uint32_t>(handles.size()));
+    }
+
+    tembra::fx::EffectSlot& slot(uint32_t handle) { return pool->slot(tembra::fx::EffectPool::slotOf(handle)); }
+
+    /** One render block over [frames] interleaved stereo frames, in place. */
+    void block(float* stereo, uint32_t frames) {
+        const tembra::fx::RackTable& table = pool->beginBlock();
+        if (table.version != applied_) {
+            rack.setOrder(table.racks[target_]);
+            applied_ = table.version;
+        }
+        rack.prepare(framesPerBeat);
+        if (rack.sounds() || alwaysProcess) {
+            rack.process(stereo, frames);
+        } else {
+            rack.advance(frames);
+        }
+        pool->endBlock(++blocks);
+    }
+
+    /**
+     * [frames] of [signal] (a mono source duplicated; its argument is the frame's index since the bench was made)
+     * through the rack in blocks of [blockFrames]; the left side. The right side of the same run is in [right].
+     */
+    std::vector<float> run(uint32_t frames, uint32_t blockFrames, const std::function<float(uint64_t)>& signal) {
+        std::vector<float> left;
+        left.reserve(frames);
+        right.clear();
+        std::vector<float> stereo(static_cast<size_t>(blockFrames) * 2);
+        for (uint32_t done = 0; done < frames;) {
+            const uint32_t n = std::min(blockFrames, frames - done);
+            for (uint32_t i = 0; i < n; ++i) stereo[2 * i] = stereo[2 * i + 1] = signal(position + i);
+            block(stereo.data(), n);
+            for (uint32_t i = 0; i < n; ++i) {
+                left.push_back(stereo[2 * i]);
+                right.push_back(stereo[2 * i + 1]);
+            }
+            position += n;
+            done += n;
+        }
+        return left;
+    }
+
+    std::unique_ptr<tembra::fx::EffectPool> pool;
+    tembra::fx::EffectRack rack;
+    double framesPerBeat = 24000.0;
+    bool alwaysProcess = false;  // call process() even when the rack says it is not in the sound
+    uint64_t blocks = 0;
+    uint64_t position = 0;
+    std::vector<float> right;
+
+    /** What TransportRenderer::silence does: the rack holds nothing and takes the published table again at the next block. */
+    void silenceRack() {
+        rack.clear();
+        applied_ = UINT64_MAX;
+    }
+
+private:
+    uint32_t rate_;
+    uint32_t target_;
+    uint64_t applied_ = UINT64_MAX;
+};
+
+/** The largest difference between two consecutive samples. */
+inline float largestStep(const std::vector<float>& samples) {
+    float step = 0.0f;
+    for (size_t i = 1; i < samples.size(); ++i) step = std::max(step, std::fabs(samples[i] - samples[i - 1]));
+    return step;
+}
+
+/** A sine of [hz] at [amplitude] as a RackBench signal (48 kHz). */
+inline std::function<float(uint64_t)> sine(double hz, float amplitude = 1.0f, double rate = 48000.0) {
+    return [hz, amplitude, rate](uint64_t frame) {
+        return amplitude * static_cast<float>(std::sin(2.0 * 3.14159265358979323846 * hz * static_cast<double>(frame) / rate));
+    };
+}
+
+inline float silence(uint64_t) { return 0.0f; }
 
 }  // namespace tembra::testfx
 

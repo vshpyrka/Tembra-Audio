@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 
 namespace tembra::fx {
 
@@ -16,61 +17,72 @@ class Presence {
 public:
     static constexpr double kRampSeconds = 0.010;
 
-    explicit Presence(double rate = 48000.0, float initial = 0.0f) : value_(initial), target_(initial) { prepare(rate); }
+    explicit Presence(double rate = 48000.0, float initial = 0.0f) {
+        prepare(rate);
+        snap(initial);
+    }
 
-    /** Host, before the callback uses the ramp. */
+    /** Host, before the callback uses the ramp. The value it holds stays. */
     void prepare(double rate) {
-        const double frames = std::max(1.0, std::round(kRampSeconds * rate));
-        step_ = static_cast<float>(1.0 / frames);
+        frames_ = static_cast<int32_t>(std::max(1.0, std::round(kRampSeconds * rate)));
+        position_ = positionOf(value_);
+        targetPosition_ = positionOf(target_);
     }
 
     /** Where the next frames ramp to: 0 (out of the sound) or 1 (in it). */
-    void setTarget(float target) { target_ = target; }
+    void setTarget(float target) {
+        target_ = target;
+        targetPosition_ = positionOf(target);
+        if (position_ == targetPosition_) value_ = target_;
+    }
 
     /** Takes [value] at once (an effect that has not sounded yet, a reset). */
     void snap(float value) {
         value_ = value;
         target_ = value;
+        position_ = positionOf(value);
+        targetPosition_ = position_;
     }
 
     /** The presence of the next frame. */
     float next() {
-        if (value_ < target_) {
-            value_ = std::min(target_, value_ + step_);
-        } else if (value_ > target_) {
-            value_ = std::max(target_, value_ - step_);
-        }
+        if (position_ == targetPosition_) return value_;
+        position_ += position_ < targetPosition_ ? 1 : -1;
+        place();
         return value_;
     }
 
     /** Moves the ramp by [frames] without producing them. */
     void advance(uint32_t frames) {
-        const float travel = step_ * static_cast<float>(frames);
-        if (value_ < target_) {
-            value_ = std::min(target_, value_ + travel);
-        } else if (value_ > target_) {
-            value_ = std::max(target_, value_ - travel);
-        }
+        if (position_ == targetPosition_) return;
+        const int32_t distance = targetPosition_ - position_;
+        const int32_t reach = static_cast<int32_t>(std::min<uint32_t>(frames, static_cast<uint32_t>(std::abs(distance))));
+        position_ += distance > 0 ? reach : -reach;
+        place();
     }
 
     float value() const { return value_; }
     float target() const { return target_; }
-    bool settled() const { return value_ == target_; }
-    /** The frames next() still needs to land on the target (0 when settled), within one of the true count. */
-    uint32_t framesToTarget() const {
-        const float distance = std::fabs(target_ - value_);
-        if (distance == 0.0f) return 0;
-        return static_cast<uint32_t>(std::ceil(distance / step_));
-    }
+    bool settled() const { return position_ == targetPosition_; }
+    /** How many calls of next() land on the target: 0 when settled, the whole ramp (480 at 48 kHz) from the other end. */
+    uint32_t framesToTarget() const { return static_cast<uint32_t>(std::abs(targetPosition_ - position_)); }
     /** Out of the sound and staying out: the effect may be skipped. */
     bool atZero() const { return value_ == 0.0f && target_ == 0.0f; }
     /** Wholly in the sound and staying in: the blend is the effect's output alone. */
     bool atOne() const { return value_ == 1.0f && target_ == 1.0f; }
 
 private:
-    float value_;
-    float target_;
-    float step_ = 1.0f / 480.0f;
+    // The ramp is counted in whole frames, so it takes exactly its length whatever the rounding of a float step would
+    // do, lands exactly on its target, and a rack can cut a block on the frame a fade ends.
+    int32_t positionOf(float value) const { return static_cast<int32_t>(std::lround(static_cast<double>(value) * frames_)); }
+
+    void place() { value_ = position_ == targetPosition_ ? target_ : static_cast<float>(position_) / static_cast<float>(frames_); }
+
+    float value_ = 0.0f;
+    float target_ = 0.0f;
+    int32_t frames_ = 480;
+    int32_t position_ = 0;
+    int32_t targetPosition_ = 0;
 };
 
 }  // namespace tembra::fx
