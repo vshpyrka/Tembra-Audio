@@ -186,6 +186,26 @@ class CurveMorphTest {
     }
 
     @Test
+    fun aSegmentCutMoreThanOnceHasEveryJoinInItsPlace() {
+        // One cubic segment across the width against four straight ones: it is cut at each of their three joins.
+        val zigzag = CurveFixtures.build {
+            moveTo(0f, 0f)
+            lineTo(0.25f, 1f)
+            lineTo(0.5f, 0f)
+            lineTo(0.75f, 1f)
+            lineTo(1f, 0f)
+        }
+        val morph = CurveMorph.prepare(CurveFixtures.cubic(), zigzag)
+
+        assertEquals(4, morph.from.segmentCount)
+        assertEquals(4, morph.to.segmentCount)
+        for ((segment, join) in listOf(0.25f, 0.5f, 0.75f, 1f).withIndex()) {
+            assertEquals(join, morph.from.x(morph.from.endPoint(segment)), 1e-5f, "the cubic's join $segment")
+            assertEquals(join, morph.to.x(morph.to.endPoint(segment)), 1e-5f, "the zigzag's join $segment")
+        }
+    }
+
+    @Test
     fun curvesOfDifferentWidthsAreMatchedAlongTheirOwnWidths() {
         // The narrow curve joins halfway along its width, the wide one a quarter along its own.
         val morph = CurveMorph.prepare(narrow(), wide())
