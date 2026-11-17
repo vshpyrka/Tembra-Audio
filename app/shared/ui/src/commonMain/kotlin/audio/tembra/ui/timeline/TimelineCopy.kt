@@ -2,6 +2,7 @@ package audio.tembra.ui.timeline
 
 import audio.tembra.core.project.EditRejection
 import audio.tembra.core.recording.TakeStopReason
+import audio.tembra.ui.effects.EffectsCopy
 
 /** The timeline's user-facing strings (contracts/timeline-screen.md "Copy"), kept as data so tests assert the exact text. */
 object TimelineCopy {
@@ -119,6 +120,12 @@ object TimelineCopy {
         // Feature 012: the controls clamp a pan before they edit, so the refusal never reaches a user.
         EditRejection.PanOutOfRange -> ""
         is EditRejection.UnknownTrack, is EditRejection.UnknownClip, is EditRejection.UnknownAsset -> ""
+        // Feature 013: a full rack says why (spec FR-011); the other refusals never reach a user, because "Add effect",
+        // the two moves and an unavailable effect's controls are unavailable first and the knobs clamp before they edit.
+        EditRejection.RackFull -> EffectsCopy.rackFull
+        EditRejection.EffectAtEnd -> ""
+        EditRejection.EffectTypeMismatch, EditRejection.EffectSettingOutOfRange -> ""
+        is EditRejection.UnknownEffect -> ""
     }
 
     /** "<n> file(s) could not be added: <name> (<reason>), …" */

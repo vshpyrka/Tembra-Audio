@@ -1,5 +1,9 @@
 package audio.tembra.data.projects
 
+import audio.tembra.core.effects.EffectId
+import audio.tembra.core.effects.EffectRack
+import audio.tembra.core.effects.EqSettings
+import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.project.AudioAssetId
 import audio.tembra.core.project.ClipId
@@ -59,5 +63,24 @@ sealed interface ValidationFailure {
     /** Feature 012 (spec FR-006): a track's pan must lie within −100..100 percent. */
     data class PanOutOfRange(val trackId: TrackId, val percent: Int) : ValidationFailure {
         override val message: String get() = "Track ${trackId.value} has a pan of $percent, outside −${Pan.MAX}..${Pan.MAX}"
+    }
+
+    /** Feature 013 (spec FR-009): a rack holds at most eight effects. */
+    data class RackTooLong(val target: RackTarget, val count: Int) : ValidationFailure {
+        override val message: String
+            get() = when (target) {
+                is RackTarget.Track -> "The rack of track ${target.id.value} holds $count effects, more than ${EffectRack.MAX}"
+                RackTarget.Master -> "The master's rack holds $count effects, more than ${EffectRack.MAX}"
+            }
+    }
+
+    /** Feature 013: a setting of an effect outside its range (contracts/effect-dsp.md "Settings"); [setting] is its key in the document. */
+    data class EffectSettingOutOfRange(val effectId: EffectId, val setting: String, val value: Float) : ValidationFailure {
+        override val message: String get() = "Effect ${effectId.value} has a $setting of $value, outside its range"
+    }
+
+    /** Feature 013 (spec FR-024): an equaliser has exactly four bands. */
+    data class EqBandCount(val effectId: EffectId, val count: Int) : ValidationFailure {
+        override val message: String get() = "Equaliser ${effectId.value} has $count bands, not ${EqSettings.BANDS}"
     }
 }
