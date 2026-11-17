@@ -1,5 +1,20 @@
 package audio.tembra.data.projects
 
+import audio.tembra.core.effects.CompressorSettings
+import audio.tembra.core.effects.DelaySettings
+import audio.tembra.core.effects.DistortionCharacter
+import audio.tembra.core.effects.DistortionSettings
+import audio.tembra.core.effects.Effect
+import audio.tembra.core.effects.EffectId
+import audio.tembra.core.effects.EffectRack
+import audio.tembra.core.effects.EffectSettings
+import audio.tembra.core.effects.EffectType
+import audio.tembra.core.effects.EqBand
+import audio.tembra.core.effects.EqBandType
+import audio.tembra.core.effects.EqSettings
+import audio.tembra.core.effects.EqSlope
+import audio.tembra.core.effects.NoteValue
+import audio.tembra.core.effects.ReverbSettings
 import audio.tembra.core.project.AudioAsset
 import audio.tembra.core.project.AudioAssetId
 import audio.tembra.core.project.AudioFormat
@@ -18,6 +33,7 @@ import audio.tembra.core.project.ProjectEditor
 import audio.tembra.core.project.RecordTake
 import audio.tembra.core.project.Track
 import audio.tembra.core.project.TrackId
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlin.test.Test
@@ -93,10 +109,19 @@ class ProjectDocumentCodecTest {
     fun fieldOrderIsTheContractsWireOrder() {
         assertEquals(listOf("formatVersion", "project"), ProjectDocument.serializer().descriptor.names())
         assertEquals(
-            listOf("id", "name", "description", "key", "tempo", "timeSignature", "masterVolume", "metronomeOn", "assets", "tracks", "countIn"),
+            listOf("id", "name", "description", "key", "tempo", "timeSignature", "masterVolume", "metronomeOn", "assets", "tracks", "countIn", "masterEffects"),
             Project.serializer().descriptor.names(),
         )
-        assertEquals(listOf("id", "name", "label", "colorIndex", "gainDb", "muted", "soloed", "clips", "pan"), Track.serializer().descriptor.names())
+        assertEquals(listOf("id", "name", "label", "colorIndex", "gainDb", "muted", "soloed", "clips", "pan", "effects"), Track.serializer().descriptor.names())
+        // Feature 013: the rack, an effect and each type's settings, in the wire order of contracts/effects-session.md.
+        assertEquals(listOf("on", "chain"), EffectRack.serializer().descriptor.names())
+        assertEquals(listOf("id", "type", "on", "settings"), Effect.serializer().descriptor.names())
+        assertEquals(listOf("character", "drive", "tone", "mix", "output"), DistortionSettings.serializer().descriptor.names())
+        assertEquals(listOf("bands"), EqSettings.serializer().descriptor.names())
+        assertEquals(listOf("on", "type", "frequency", "gain", "width", "slope"), EqBand.serializer().descriptor.names())
+        assertEquals(listOf("threshold", "ratio", "attack", "release", "knee", "makeup"), CompressorSettings.serializer().descriptor.names())
+        assertEquals(listOf("decay", "preDelay", "damping", "mix"), ReverbSettings.serializer().descriptor.names())
+        assertEquals(listOf("sync", "note", "timeMs", "feedback", "damping", "pingPong", "mix"), DelaySettings.serializer().descriptor.names())
         assertEquals(listOf("id", "assetId", "startBeats", "offsetFrames", "lengthFrames", "name"), Clip.serializer().descriptor.names())
         assertEquals(listOf("fileName", "format", "channels", "sampleRate", "frames", "byteSize"), AudioAsset.serializer().descriptor.names())
     }
@@ -203,6 +228,73 @@ class ProjectDocumentCodecTest {
         val result = codec.decode(base.replace("\"lengthFrames\": 743226,\n            \"name\": \"pad\"", "\"lengthFrames\": 743227,\n            \"name\": \"pad\""))
         val invalid = assertIs<DecodeResult.Invalid>(result)
         assertEquals(listOf(ValidationFailure.ClipOutsideAsset(DemoProjectIds.fixed().clipIds[4])), invalid.failures)
+    }
+
+    // --- Racks (feature 013, spec FR-068; contracts/effects-session.md "Document and core") ---------------------------
+
+    /** One effect of each type away from its defaults, the delay off, behind a rack that is off. */
+    private val oneOfEach = EffectRack(
+        on = false,
+        chain = persistentListOf(
+            Effect(EffectId("fx-1"), settings = DistortionSettings(character = DistortionCharacter.Tape, drive = 0.2f, toneHz = 12_000f, mix = 0.8f, outputDb = -2f)),
+            Effect(
+                EffectId("fx-2"),
+                settings = EqSettings(
+                    persistentListOf(
+                        EqBand(type = EqBandType.LowCut, frequencyHz = 80f, slope = EqSlope.Db24),
+                        EqBand(on = false, type = EqBandType.Bell, frequencyHz = 450f, gainDb = -3f, width = 1.4f),
+                        EqBand(type = EqBandType.Notch, frequencyHz = 3200f, width = 6f),
+                        EqBand(type = EqBandType.HighShelf, frequencyHz = 10_000f, gainDb = 1.5f),
+                    ),
+                ),
+            ),
+            Effect(EffectId("fx-3"), settings = CompressorSettings(thresholdDb = -24f, ratio = 3f, attackMs = 0.5f, releaseMs = 120f, kneeDb = 8f, makeupDb = 5f)),
+            Effect(EffectId("fx-4"), settings = ReverbSettings(decaySeconds = 2.4f, preDelayMs = 35f, damping = 0.45f, mix = 0.38f)),
+            Effect(EffectId("fx-5"), on = false, settings = DelaySettings(sync = false, note = NoteValue.TripletEighth, timeMs = 110f, feedback = 0f, damping = 0.2f, pingPong = true, mix = 0.35f)),
+        ),
+    )
+
+    @Test
+    fun aDocumentWithoutTheRackKeysReadsEmptyRacks() {
+        val full = codec.encode(ProjectDocument(project = demo))
+        val text = full.replace(",\n        \"effects\": {\n          \"on\": true,\n          \"chain\": []\n        }", "")
+            .replace(",\n    \"masterEffects\": {\n      \"on\": true,\n      \"chain\": []\n    }", "")
+        assertFalse("effects" in text.lowercase(), text)
+        val project = decoded(text).project
+        assertEquals(demo, project)
+        assertEquals(EffectRack.Empty, project.masterEffects)
+        assertTrue(project.tracks.all { it.effects == EffectRack.Empty })
+        // The format's version did not move: the fields have defaults, as `pan` and `countIn` had.
+        assertEquals(1, ProjectDocument.CURRENT_VERSION)
+        assertEquals(full, codec.encode(decoded(text)))
+    }
+
+    @Test
+    fun aRackHoldingOneOfEachTypeRoundTrips() {
+        val onTrack = demo.copy(tracks = demo.tracks.replacingAt(1, demo.tracks[1].copy(effects = oneOfEach)))
+        assertEquals(ProjectDocument(project = onTrack), decoded(codec.encode(ProjectDocument(project = onTrack))))
+        val onMaster = demo.copy(masterEffects = oneOfEach.copy(on = true))
+        assertEquals(ProjectDocument(project = onMaster), decoded(codec.encode(ProjectDocument(project = onMaster))))
+        val text = codec.encode(ProjectDocument(project = onTrack))
+        assertEquals(text, codec.encode(decoded(text)))
+        assertEquals(EffectType.entries.toList(), decoded(text).project.tracks[1].effects.chain.map { it.type })
+        assertNull(pathLike.find(text), "a path-like token appeared in the document")
+    }
+
+    @Test
+    fun theDefaultsOfEveryTypeRoundTrip() {
+        val defaults = EffectRack(chain = EffectType.entries.mapIndexed { n, type -> Effect(EffectId("fx-$n"), settings = EffectSettings.defaultOf(type)) }.toPersistentList())
+        val project = demo.copy(masterEffects = defaults)
+        assertEquals(project, decoded(codec.encode(ProjectDocument(project = project))).project)
+    }
+
+    @Test
+    fun aDelayInTimeIsStoredAsItsNoteValueNotATime() {
+        val synced = demo.copy(masterEffects = EffectRack(chain = persistentListOf(Effect(EffectId("fx-1"), settings = DelaySettings(note = NoteValue.DottedEighth)))))
+        val text = codec.encode(ProjectDocument(project = synced))
+        assertTrue("\"note\": \"1/8.\"" in text, text)
+        assertTrue("\"sync\": true" in text, text)
+        assertEquals(DelaySettings(note = NoteValue.DottedEighth), decoded(text).project.masterEffects.chain[0].settings)
     }
 
     private fun SerialDescriptor.names(): List<String> = (0 until elementsCount).map { getElementName(it) }

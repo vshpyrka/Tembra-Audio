@@ -34,9 +34,10 @@ class CountInSerializerTest {
     }
 
     @Test
-    fun aProjectWritesCountInLastAfterTracks() {
+    fun aProjectWritesCountInAfterTracksAndTheMastersRackAfterIt() {
+        // `countIn` was the last field until feature 013 appended `masterEffects` (contracts/effects-session.md).
         val text = json.encodeToString(Project.serializer(), ProjectFixtures.empty.copy(countIn = CountIn.TWO_BARS))
-        assertTrue(text.endsWith("\"tracks\":[],\"countIn\":\"TWO_BARS\"}"), text)
+        assertTrue(text.endsWith("\"tracks\":[],\"countIn\":\"TWO_BARS\",\"masterEffects\":{\"on\":true,\"chain\":[]}}"), text)
     }
 
     @Test
