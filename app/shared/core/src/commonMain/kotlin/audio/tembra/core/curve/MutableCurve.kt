@@ -1,5 +1,6 @@
 package audio.tembra.core.curve
 
+import kotlin.math.abs
 import kotlin.math.max
 
 /**
@@ -17,6 +18,7 @@ class MutableCurve(capacity: Int = DEFAULT_CAPACITY) {
 
     private var kinds: ByteArray
     private var coords: FloatArray
+    private var work = FloatArray(0)
 
     /** The number of segments. */
     var segmentCount: Int = 0
@@ -146,7 +148,45 @@ class MutableCurve(capacity: Int = DEFAULT_CAPACITY) {
         coords[join + 3] = 2f * coords[join + 1] - coords[join - 1]
     }
 
+    /**
+     * Moves [point], an end point or a handle, to ([x], [y]) as far as [limit] allows: the position is passed through
+     * the limit first. Only that point moves; the handles beside an end point stay where they are.
+     */
+    fun movePoint(point: Int, x: Float, y: Float, limit: HandleLimit = HandleLimit.None) {
+        checkPoint(point)
+        limit.apply(x, y, coords, point * 2)
+    }
+
+    /**
+     * Moves the point that lies at the fraction [t] of [segment] to ([x], [y]) by moving the segment's handles, so
+     * that the curve passes under a finger that took hold of it there; the segment's ends stay. A quadratic segment
+     * gets the one handle that puts it through the target (the primer's projection identity); a cubic one has both
+     * handles shifted by the same amount, the target's move divided by the weight the handles have at [t].
+     *
+     * Returns `false`, and changes nothing, where there is no handle to move the point with: on a straight segment
+     * and at a segment's ends (`t ≤ 0` or `t ≥ 1`), which are points and move with [movePoint]. Close to an end the
+     * handles have little weight and travel far.
+     */
+    fun mould(segment: Int, t: Float, x: Float, y: Float): Boolean {
+        checkSegment(segment)
+        val kind = SegmentKind.of(kinds[segment])
+        if (kind == SegmentKind.Line || !(t > 0f && t < 1f)) return false
+        val at = startPoint(segment) * 2
+        mouldAxis(kind, at, t, x)
+        mouldAxis(kind, at + 1, t, y)
+        return true
+    }
+
     override fun toString(): String = "Mutable${toCurve()}"
+
+    /**
+     * Scratch numbers that live with this curve, at least [size] of them: the pending parts of [Curve.flatten] and
+     * the tangents of [ThroughPoints.monotone]. They are allocated when first asked for and when more are needed.
+     */
+    internal fun work(size: Int): FloatArray {
+        if (work.size < size) work = FloatArray(size)
+        return work
+    }
 
     /** Takes the first [segments] kinds and [points] points of the given arrays as this curve's content. */
     internal fun assign(kinds: ByteArray, coords: FloatArray, segments: Int, points: Int) {
@@ -202,6 +242,43 @@ class MutableCurve(capacity: Int = DEFAULT_CAPACITY) {
         val at = pointCount * 2
         pointCount += kind.pointCount
         return at
+    }
+
+    /**
+     * One axis of [mould]. With `C` the point of the chord the fraction projects to and `A` the point of the hull
+     * above it, the point `B` of the curve divides `A`–`C` in a ratio that depends on the fraction alone (the primer's
+     * projection identity), so the target gives the `A` the curve needs: for a quadratic segment `A` is the handle
+     * itself, for a cubic one it lies between the two handles and both are shifted by what `A` has to move.
+     */
+    private fun mouldAxis(kind: SegmentKind, at: Int, t: Float, target: Float) {
+        val rest = 1f - t
+        val startWeight: Float
+        val endWeight: Float
+        when (kind) {
+            SegmentKind.Line -> return
+            SegmentKind.Quad -> {
+                startWeight = rest * rest
+                endWeight = t * t
+            }
+            SegmentKind.Cubic -> {
+                startWeight = rest * rest * rest
+                endWeight = t * t * t
+            }
+        }
+        val ends = startWeight + endWeight
+        val ratio = abs((ends - 1f) / ends)
+        val end = at + kind.pointCount * 2
+        val onChord = (startWeight * coords[at] + endWeight * coords[end]) / ends
+        val onHull = target + (target - onChord) / ratio
+        when (kind) {
+            SegmentKind.Line -> Unit
+            SegmentKind.Quad -> coords[at + 2] = onHull
+            SegmentKind.Cubic -> {
+                val shift = onHull - lerp(coords[at + 2], coords[at + 4], t)
+                coords[at + 2] += shift
+                coords[at + 4] += shift
+            }
+        }
     }
 
     private fun ensureSegments(count: Int) {
