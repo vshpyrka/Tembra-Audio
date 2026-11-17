@@ -171,6 +171,24 @@ class CurveBuildTest {
 
         assertEquals("Curve(M 0.0,0.0 L 1.0,0.5 Q 2.0,2.0 3.0,1.0)", text)
         assertEquals("Curve()", MutableCurve().toCurve().toString())
+
+        val builder = MutableCurve().apply {
+            moveTo(0f, 0f)
+            cubicTo(1f, 2f, 3f, 4f, 5f, 6f)
+        }
+        assertEquals("MutableCurve(M 0.0,0.0 C 1.0,2.0 3.0,4.0 5.0,6.0)", builder.toString())
+    }
+
+    @Test
+    fun aBuilderMayStartWithoutRoomButNotWithLessThanNone() {
+        val builder = MutableCurve(capacity = 0).apply {
+            moveTo(1f, 2f)
+            lineTo(3f, 4f)
+        }
+
+        assertEquals(1, builder.segmentCount)
+        assertEquals(3f, builder.x(1))
+        assertFailsWith<IllegalArgumentException> { MutableCurve(capacity = -1) }
     }
 
     @Test
