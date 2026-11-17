@@ -39,6 +39,11 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Tools' tests and the effect fixtures
+        # The Python tools' own tests (standard library only, a few seconds), first because they need nothing set up.
+        # They hold tools/effects_oracle.py to the effects' DSP contract and fail when either generated fixture file
+        # is stale (tools/make-effect-fixtures.py --check): the engine's and the plots' tests read those files.
+        run: python3 -m unittest discover -s tools/tests
       - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
           distribution: temurin
