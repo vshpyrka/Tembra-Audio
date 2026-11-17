@@ -734,6 +734,16 @@ class FakeAudioEngineTest {
     }
 
     @Test
+    fun noMoreEffectsLiveThanTheEngineHasHandles() {
+        val engine = FakeAudioEngine()
+        repeat(EffectsAudio.MAX_HANDLES) { assertEquals(it + 1, engine.createEffect(4, reverb, reverb.size)) }
+        assertEquals(0, engine.createEffect(4, reverb, reverb.size))
+        engine.destroyEffect(1)
+        assertEquals(EffectsAudio.MAX_HANDLES + 1, engine.createEffect(4, reverb, reverb.size))  // room again, and a new handle
+        assertEquals(listOf("createEffect(4)=0"), engine.refusedEffectCalls)
+    }
+
+    @Test
     fun destroyIsRefusedWhileARackNamesTheHandle() {
         val engine = FakeAudioEngine()
         val handle = engine.createEffect(3, compressor, compressor.size)
