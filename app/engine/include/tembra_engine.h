@@ -1,5 +1,5 @@
 /*
- * Tembra Audio engine C ABI, revision 8.
+ * Tembra Audio engine C ABI, revision 9.
  *
  * This header is the only interface the Kotlin side ever sees (JNI shim on Android, cinterop on
  * iOS). Rules: plain C, no C++ types, no callbacks into the host, every returned pointer has static
@@ -23,7 +23,11 @@
  * specs/010-timeline-recording/contracts/engine-c-abi-v7.md; revision 8 (the mixer: the lock-free tembra_mixer_set_track /
  * set_pan / set_master / set_metering, the tembra_mixer_read telemetry and tembra_mixer_reset_clip, TEMBRA_MIXER_MASTER_INDEX,
  * the master_clips field of tembra_audio_health; tembra_transport_set_track and set_master keep their signatures and
- * forward to the lock-free path; every revision 7 function unchanged) is specs/012-mixer/contracts/engine-c-abi-v8.md.
+ * forward to the lock-free path; every revision 7 function unchanged) is specs/012-mixer/contracts/engine-c-abi-v8.md;
+ * revision 9 (effects: the pooled tembra_effect_* objects, the racks of the tracks and of the master with tembra_rack_set /
+ * set_enabled, the lock-free settings, the tembra_effects_watch / read telemetry and the broken_output field of
+ * tembra_audio_health; every revision 8 function unchanged, and a project without effects renders bit for bit as it did)
+ * is specs/013-track-effects/contracts/engine-c-abi-v9.md.
  */
 #ifndef TEMBRA_ENGINE_H
 #define TEMBRA_ENGINE_H
@@ -35,7 +39,7 @@ extern "C" {
 #endif
 
 /* ABI revision of this header. Incremented whenever a function is added, removed or changed. */
-#define TEMBRA_ENGINE_ABI_VERSION 8u
+#define TEMBRA_ENGINE_ABI_VERSION 9u
 uint32_t tembra_engine_abi_version(void);
 
 /* Human-readable engine name, e.g. "Tembra Engine". Static storage. */
@@ -198,7 +202,9 @@ typedef struct tembra_audio_health {
     uint32_t input_overruns; /* revision 7: captured frames lost (a full fifo, a short read after warm-up) since the arm */
     uint32_t record_backlog; /* revision 7: the largest count of captured frames waiting in the fifo since the take began */
     uint32_t input_xruns;    /* revision 7: the input stream's own xrun count on Android; 0 on iOS */
-    uint32_t master_clips;   /* revision 8: blocks in which the master clamp engaged since the transport opened (fills revision 7's padding: sizeof stays 56) */
+    uint32_t master_clips;   /* revision 8: blocks in which the master clamp engaged since the transport opened (fills revision 7's padding) */
+    uint32_t broken_output;  /* revision 9: blocks whose output held a value that was not a number and was replaced by silence (expected 0) */
+    uint32_t _reserved2;     /* revision 9: 0; sizeof == 64 */
 } tembra_audio_health;
 /* Non-real-time. Copies the counters into *out (the callback writes them with atomic stores; the xrun count is
    sampled from the platform stream on the calling thread). Returns 0, -1 when no stream is open, or
@@ -389,6 +395,63 @@ typedef struct tembra_mix_snapshot {
 
 void    tembra_mixer_read(tembra_mix_snapshot* out);  /* lock-free seqlock read, safe every frame; zeros when metering is off or the transport is closed */
 int32_t tembra_mixer_reset_clip(uint32_t index);      /* 0..63 a strip, TEMBRA_MIXER_MASTER_INDEX the master; applied at the next block; ERR_STATE unless TRANSPORT */
+
+/* --- Effects (revision 9, specs/013-track-effects/contracts/engine-c-abi-v9.md; research R5-R7, R13-R15) --- */
+
+/* Every track (targets 0..63) and the master (TEMBRA_RACK_MASTER_INDEX) has a rack: an ordered chain of at most eight
+   effects, processed before the track's strip (fader, pan, audibility) and, for the master, between the sum of the
+   tracks and the master gain. The click passes no effect. Effects are objects of the open transport: closing it
+   destroys every effect and clears every rack and watch slot. The settings of each kind, their order, ranges and
+   defaults are specs/013-track-effects/contracts/effect-dsp.md. */
+#define TEMBRA_RACK_MASTER_INDEX   64u   /* = TEMBRA_MIXER_MASTER_INDEX; tracks are 0..63 */
+#define TEMBRA_RACK_MAX_EFFECTS     8u
+#define TEMBRA_EFFECT_MAX_PARAMS   24u
+#define TEMBRA_EFFECT_MAX_HANDLES 520u   /* 65 racks x 8 */
+#define TEMBRA_EFFECT_WATCH_SLOTS   8u
+
+#define TEMBRA_EFFECT_DISTORTION 1u      /* 5 settings: character, drive, tone, mix, output */
+#define TEMBRA_EFFECT_EQ         2u      /* 24: per band b = 0..3 at 6*b + n: on, type, frequency, gain, width, slope */
+#define TEMBRA_EFFECT_COMPRESSOR 3u      /* 6: threshold, ratio, attack, release, knee, make-up */
+#define TEMBRA_EFFECT_REVERB     4u      /* 4: decay, pre-delay, damping, mix */
+#define TEMBRA_EFFECT_DELAY      5u      /* 7: sync, time (ms), time (beats), feedback, damping, ping-pong, mix */
+
+/* Create, destroy and rack: any host thread; they take the engine's effects mutex, never the command mutex, so a rack
+   edit cannot wait behind play or record-stop. TEMBRA_ERR_STATE without an open transport. */
+int32_t tembra_effect_create(uint32_t kind, const float* params, uint32_t count, uint32_t* out_handle);
+        /* allocates, prepares at the transport's rate and touches every page of the effect's memory on the calling
+           thread; the effect starts on, in no rack, at `params` (clamped; settings past `count` take their defaults);
+           TEMBRA_ERR_ARGUMENT for an unknown kind, a count above the kind's settings, a value that is not a number, a
+           null out_handle, or when TEMBRA_EFFECT_MAX_HANDLES effects exist; handles are never 0 */
+int32_t tembra_effect_destroy(uint32_t handle);
+        /* TEMBRA_ERR_STATE while a published rack names the handle; TEMBRA_ERR_ARGUMENT for a stale or unknown handle;
+           the memory is freed by a later host call, two rendered blocks after the callback last saw it */
+int32_t tembra_rack_set(uint32_t target, const uint32_t* handles, uint32_t count);
+        /* the rack's order, first to last; count <= TEMBRA_RACK_MAX_EFFECTS (0 empties it); TEMBRA_ERR_ARGUMENT for a
+           target above TEMBRA_RACK_MASTER_INDEX, a stale or unknown handle, a handle twice, or one another rack holds;
+           the callback applies it at its next block: leaving and moved effects fade out, entering and moved ones fade
+           in, at most 20 ms in all, without a click */
+
+/* Switches and settings: any thread, lock-free (atomic stores into the handle's block of settings), under a
+   microsecond. TEMBRA_ERR_ARGUMENT for a stale or unknown handle, an index beyond the kind's settings or a value that
+   is not a number (nothing is stored); values are clamped to their ranges. The callback applies a change at its next
+   block and smooths it. */
+int32_t tembra_rack_set_enabled(uint32_t target, uint32_t enabled);   /* the rack's switch: a 10 ms fade of the whole rack */
+int32_t tembra_effect_set_enabled(uint32_t handle, uint32_t enabled); /* the effect's switch: a 10 ms fade; it restarts clean */
+int32_t tembra_effect_set_param(uint32_t handle, uint32_t index, float value);
+int32_t tembra_effect_set_params(uint32_t handle, const float* values, uint32_t count); /* the first `count` settings as one set */
+
+/* Readings: the callback writes, once per block, the readings of the effect watched in slot n into entry n. Only a
+   compressor has readings; any other kind reads 0 and -120. */
+typedef struct tembra_effect_levels {
+    uint64_t block;                                   /* the render block that wrote it */
+    float    reduction_db[TEMBRA_EFFECT_WATCH_SLOTS]; /* <= 0: the block's deepest gain reduction */
+    float    input_db[TEMBRA_EFFECT_WATCH_SLOTS];     /* the block's input peak, -120 at silence */
+    uint32_t active_mask;                             /* bit n: slot n's effect sounded this block */
+    uint32_t _reserved;
+} tembra_effect_levels;                               /* sizeof == 80 */
+
+int32_t tembra_effects_watch(uint32_t slot, uint32_t handle);  /* slot 0..7; handle 0 clears the slot; any thread, lock-free */
+void    tembra_effects_read(tembra_effect_levels* out);        /* lock-free seqlock read, safe every frame; zeros for an empty slot and while the transport is closed */
 
 #ifdef __cplusplus
 }

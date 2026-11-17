@@ -1,4 +1,4 @@
-// Descriptor functions of the Tembra engine C ABI (contracts/engine-c-abi.md; version 0.7.0 = ABI revision 8, feature 012).
+// Descriptor functions of the Tembra engine C ABI (contracts/engine-c-abi.md; version 0.8.0 = ABI revision 9, feature 013).
 #include "tembra_engine.h"
 
 #include <string>
@@ -10,7 +10,7 @@
 #endif
 
 #define TEMBRA_ENGINE_NAME "Tembra Engine"
-#define TEMBRA_ENGINE_VERSION "0.7.0"
+#define TEMBRA_ENGINE_VERSION "0.8.0"
 
 namespace {
 

@@ -89,6 +89,7 @@ tasks.register<Exec>("engineHostTest") {
     inputs.dir("$source/src/timeline")
     inputs.dir("$source/src/mixer")
     inputs.dir("$source/src/capture")
+    inputs.dir("$source/src/effects")
     inputs.dir("$source/src/tuner")
     inputs.dir("$source/src/platform")
     inputs.dir("$source/tests")
