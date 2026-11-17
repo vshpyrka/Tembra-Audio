@@ -64,8 +64,14 @@ enum class SegmentKind(val pointCount: Int) {
      * from that fraction starts with.
      */
     internal fun part(coords: FloatArray, at: Int, from: Float, to: Float, out: FloatArray, outAt: Int) {
+        if (to <= 0f || from >= 1f) {
+            // Nothing of the segment is left: a part of no length at the end it was cut down to.
+            val end = if (to <= 0f) coords[at] else coords[at + pointCount * 2]
+            for (index in 0..pointCount) out[outAt + index * 2] = end
+            return
+        }
         // Cut at `to` and keep the left part, then cut what is left at `from` and keep the right part.
-        val second = if (to < 1f && to > 0f) minOf(from / to, 1f) else from
+        val second = if (to < 1f) minOf(from / to, 1f) else from
         when (this) {
             Line -> {
                 val p0 = coords[at]
