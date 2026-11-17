@@ -101,7 +101,56 @@ object PerfAnchors {
     const val MIXER_WINDOW_OPEN = "mixer.window.open"
     const val TRACK_SETTINGS_PAN = "trackSettings.pan"
 
-    /** Every anchor, for the parity test and the journey drivers' documentation. */
+    // Feature 013 (track and master effects, contracts/perf-instrumentation.md "Anchors", journeys `effects` and
+    // `effects-load`): the track menu's "Effects" entry, the master strip's "FX" button, a rack's section with its
+    // switch, Undo, Redo and "Add effect", the master's screen and its back button, and the load project's card.
+    const val TIMELINE_TRACK_EFFECTS = "timeline.track.menu.effects"
+    const val MIXER_MASTER_FX = "mixer.master.fx"
+    const val EFFECTS_SECTION = "effects.section"
+    const val EFFECTS_RACK_ON = "effects.rack.on"
+    const val EFFECTS_UNDO = "effects.undo"
+    const val EFFECTS_REDO = "effects.redo"
+    const val EFFECTS_ADD = "effects.add"
+    const val MASTER_EFFECTS_ROOT = "screen.masterEffects"
+    const val MASTER_EFFECTS_CLOSE = "masterEffects.close"
+
+    /** The effects journey's load project (SC-005): `projects.card.<id>` of the project a debug or measurement build seeds on request. */
+    const val PROJECTS_CARD_EFFECTS_LOAD = "projects.card.effectsLoad"
+
+    // Feature 013: a rack's cards and their controls are addressed by place, so these anchors are functions. `index` is
+    // the card's place in its rack from 0, `band` an equaliser's band from 0; `type` is the effect type's wire name
+    // (`distortion`, `eq`, `compressor`, `reverb`, `delay`), `entry` a card menu row's id, and `handle`, `setting` and
+    // `choice` the DSP contract's names in lower camel case (contracts/effect-dsp.md).
+
+    /** The picker's row of one effect type. */
+    fun effectsPicker(type: String): String = "effects.picker.$type"
+
+    fun effectsCard(index: Int): String = "effects.card.$index"
+
+    /** The card's header row, which opens and collapses it. */
+    fun effectsCardHeader(index: Int): String = "effects.card.header.$index"
+
+    /** The effect's own switch. */
+    fun effectsCardOn(index: Int): String = "effects.card.on.$index"
+
+    /** The button that opens the card's menu; a row of the open menu is [effectsCardMenuEntry]. */
+    fun effectsCardMenu(index: Int): String = "effects.card.menu.$index"
+    fun effectsCardMenuEntry(index: Int, entry: String): String = "effects.card.menu.$index.$entry"
+
+    /** The card's plot: the journeys wait for it before they touch the card. */
+    fun effectsPlot(index: Int): String = "effects.plot.$index"
+    fun effectsHandle(index: Int, handle: String): String = "effects.handle.$index.$handle"
+    fun effectsKnob(index: Int, setting: String): String = "effects.knob.$index.$setting"
+    fun effectsChip(index: Int, choice: String): String = "effects.chip.$index.$choice"
+
+    /** An equaliser band's row under the plot, and that band's switch. */
+    fun effectsBand(index: Int, band: Int): String = "effects.band.$index.$band"
+    fun effectsBandOn(index: Int, band: Int): String = "effects.band.on.$index.$band"
+
+    /** A compressor's gain-reduction meter. */
+    fun effectsReduction(index: Int): String = "effects.reduction.$index"
+
+    /** Every anchor, for the parity test and the journey drivers' documentation; an indexed family by its first instance. */
     val all: List<String> = listOf(
         NAV_TUNER, NAV_METRONOME,
         TUNER_ROOT, TUNER_MODE_AUTO_LISTEN, TUNER_MODE_BY_EAR, TUNER_NOTE_READOUT,
@@ -121,5 +170,11 @@ object PerfAnchors {
         MIXER_STRIP_FADER_FIRST, MIXER_STRIP_PAN_FIRST, MIXER_STRIP_SOLO_FIRST, MIXER_STRIP_MUTE_FIRST,
         MIXER_STRIP_METER_FIRST, MIXER_STRIP_CLIP_FIRST, MIXER_STRIP_NAME_FIRST,
         MIXER_MASTER_FADER, MIXER_MASTER_METER, MIXER_MASTER_CLIP, MIXER_WINDOW_OPEN, TRACK_SETTINGS_PAN,
+        TIMELINE_TRACK_EFFECTS, MIXER_MASTER_FX, EFFECTS_SECTION, EFFECTS_RACK_ON, EFFECTS_UNDO, EFFECTS_REDO, EFFECTS_ADD,
+        effectsPicker("distortion"), effectsCard(0), effectsCardHeader(0), effectsCardOn(0),
+        effectsCardMenu(0), effectsCardMenuEntry(0, "remove"), effectsPlot(0),
+        effectsHandle(0, "drive"), effectsKnob(0, "drive"), effectsChip(0, "clip"),
+        effectsBand(0, 0), effectsBandOn(0, 0), effectsReduction(0),
+        MASTER_EFFECTS_ROOT, MASTER_EFFECTS_CLOSE, PROJECTS_CARD_EFFECTS_LOAD,
     )
 }
