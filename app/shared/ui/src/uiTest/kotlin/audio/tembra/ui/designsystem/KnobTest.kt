@@ -58,7 +58,6 @@ import androidx.compose.ui.unit.dp
 import audio.tembra.ui.theme.LocalTembraMotion
 import audio.tembra.ui.theme.TembraMotion
 import audio.tembra.ui.theme.TembraTheme
-import kotlinx.coroutines.runBlocking
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -517,6 +516,7 @@ class KnobTest {
                 }
             }
         }
+        mainClock.autoAdvance = false
         assertTrue(isLitAt(0.125f, TAG), "a start knob is not lit from its start to the pointer")
         assertFalse(isLitAt(0.375f, TAG), "a start knob is lit past the pointer")
         assertFalse(isLitAt(0.125f, CENTRED), "a centre knob is lit from its start")
@@ -532,13 +532,14 @@ class KnobTest {
         val source = MutableInteractionSource()
         setKnob(0.5f, source = source)
         onNodeWithText(DESCRIPTION).assertDoesNotExist()
+        mainClock.autoAdvance = false
         // A point on the dial's face, inside the arc and clear of the pointer at the top; and the bottom edge's middle,
         // which the arc leaves open: nothing of the knob is drawn there at rest.
         val half = KnobDefaults.Size / 2
         val plainFace = colorAt(half - 6.dp, half + 4.dp)
         val plainGap = colorAt(half, KnobDefaults.Size - 1.dp)
-        runBlocking { source.emit(HoverInteraction.Enter()) }
-        waitForIdle()
+        assertTrue(source.tryEmit(HoverInteraction.Enter()))
+        repeat(SETTLE_FRAMES) { mainClock.advanceTimeByFrame() }
         onNodeWithText(DESCRIPTION).assertExists()
         assertNotEquals(plainFace, colorAt(half - 6.dp, half + 4.dp), "the hover tint did not change the dial")
         assertNotEquals(plainGap, colorAt(half, KnobDefaults.Size - 1.dp), "the hover layer left the dial's gap unchanged")
@@ -548,14 +549,16 @@ class KnobTest {
     fun keyboardFocusDrawsTheRingThroughTheGivenSource() = runComposeUiTest {
         val source = MutableInteractionSource()
         setKnob(0.5f, source = source)
+        mainClock.autoAdvance = false
         val plain = colorAt(1.dp, KnobDefaults.Size / 2)
         onNodeWithTag(TAG).requestFocus()
+        repeat(SETTLE_FRAMES) { mainClock.advanceTimeByFrame() }
         onNodeWithTag(TAG).assertIsFocused()
+        // Focus names the knob as hover does: the tooltip follows the same source.
+        onNodeWithText(DESCRIPTION).assertExists()
         val ring = colorAt(1.dp, KnobDefaults.Size / 2)
         assertTrue(ring.approximately(primary, tolerance = 0.12f), "the focus ring reads $ring, not the primary $primary")
         assertFalse(plain.approximately(primary, tolerance = 0.12f), "the ring's place reads the primary without focus")
-        // Focus names the knob as hover does: the tooltip follows the same source.
-        onNodeWithText(DESCRIPTION).assertExists()
     }
 
     @Test
@@ -581,7 +584,7 @@ class KnobTest {
         assertEquals(emptyList(), changes)
         assertEquals(0, settled)
         assertEquals(0, stepped)
-        runBlocking { source.emit(HoverInteraction.Enter()) }
+        assertTrue(source.tryEmit(HoverInteraction.Enter()))
         waitForIdle()
         onNodeWithText(DESCRIPTION).assertExists()
     }
@@ -628,6 +631,9 @@ class KnobTest {
         /** The arc as `PanKnob` draws it: from the lower left over the top to the lower right, in Compose's degrees. */
         const val ARC_START = 135f
         const val ARC_SWEEP = 270f
+
+        /** Frames for an interaction to reach the composition and the tooltip to be placed, the clock frozen. */
+        const val SETTLE_FRAMES = 5
 
         /** The motion token's standard time. */
         val DURATION_MILLIS = TembraMotion().standardDuration.toLong()
