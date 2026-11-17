@@ -56,6 +56,12 @@ public:
     float value() const { return value_; }
     float target() const { return target_; }
     bool settled() const { return value_ == target_; }
+    /** The frames next() still needs to land on the target (0 when settled), within one of the true count. */
+    uint32_t framesToTarget() const {
+        const float distance = std::fabs(target_ - value_);
+        if (distance == 0.0f) return 0;
+        return static_cast<uint32_t>(std::ceil(distance / step_));
+    }
     /** Out of the sound and staying out: the effect may be skipped. */
     bool atZero() const { return value_ == 0.0f && target_ == 0.0f; }
     /** Wholly in the sound and staying in: the blend is the effect's output alone. */
