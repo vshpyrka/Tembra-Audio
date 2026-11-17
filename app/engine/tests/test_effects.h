@@ -221,6 +221,32 @@ private:
     size_t at_ = 0;
 };
 
+/** One echo: the sound plus the sound of [delay] frames ago at [level]. Its ring is the delay. */
+class EchoEffect final : public ProbedEffect {
+public:
+    EchoEffect(uint32_t delay, float level, Probe* probe = nullptr)
+        : ProbedEffect(probe, static_cast<double>(delay) / 48000.0), level_(level), line_(static_cast<size_t>(delay) * 2, 0.0f) {}
+
+protected:
+    void onReset() override {
+        for (float& sample : line_) sample = 0.0f;
+        at_ = 0;
+    }
+    void render(float* stereo, uint32_t frames) override {
+        for (uint32_t i = 0; i < frames * 2; ++i) {
+            const float delayed = line_[at_];
+            line_[at_] = stereo[i];
+            stereo[i] += level_ * delayed;
+            at_ = (at_ + 1) % line_.size();
+        }
+    }
+
+private:
+    float level_;
+    std::vector<float> line_;
+    size_t at_ = 0;
+};
+
 /** An effect with readings: each call answers the peak of what it processed since the last one and a reduction of setting 0. */
 class MeteredEffect final : public ProbedEffect {
 public:

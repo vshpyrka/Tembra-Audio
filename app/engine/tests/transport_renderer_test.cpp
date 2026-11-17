@@ -499,7 +499,9 @@ TEST_CASE("Record while playing begins at the next block and the armed track's c
     REQUIRE(std::abs(afterStop.back() - 0.75f) < 1e-5f);  // the clip under the take plays again once the take ended
 }
 
-TEST_CASE("the monitor mix follows the armed track's gain, audibility and the master, and fades out in 5 ms", "[transport][renderer][capture]") {
+TEST_CASE("the monitor mix follows the armed track's gain, audibility, pan and the master, and fades out in 5 ms", "[transport][renderer][capture]") {
+    // Since feature 013 (contracts/engine-c-abi-v9.md, renderer rule 3) the input joins the armed track and passes that
+    // track's own strip: it follows the track's pan too, which it did not in feature 010.
     Harness h;
     tembra::ClipSource* source = h.addSource(kLongSource, constant(0.0f));
     h.arrange({{1, source, 0.0, 0, kLongSource}});
@@ -517,6 +519,15 @@ TEST_CASE("the monitor mix follows the armed track's gain, audibility and the ma
     h.setTrack(1, 0.5f, false);
     left = h.renderDuplex(2048, 256, 1, 0.8f);
     REQUIRE(left.back() == 0.0f);
+    // The pan: hard right silences the left side; hard left gives a mono input the constant-power law's root of two.
+    h.setTrack(1, 0.5f, true);
+    REQUIRE(h.renderer().mixParams().setPan(1, 1.0f));
+    left = h.renderDuplex(2048, 256, 1, 0.8f);
+    REQUIRE(left.back() == 0.0f);
+    REQUIRE(h.renderer().mixParams().setPan(1, -1.0f));
+    left = h.renderDuplex(2048, 256, 1, 0.8f);
+    REQUIRE(std::abs(left.back() - lastInput() * 0.5f * 1.41421356f) < 1e-4f);
+    REQUIRE(h.renderer().mixParams().setPan(1, 0.0f));
     h.setTrack(1, 1.0f, true);
     h.renderer().setMaster(0.5f);
     left = h.renderDuplex(2048, 256, 1, 0.8f);
