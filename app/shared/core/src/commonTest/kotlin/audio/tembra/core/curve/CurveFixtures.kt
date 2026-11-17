@@ -1,6 +1,7 @@
 package audio.tembra.core.curve
 
 import kotlin.math.PI
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.tan
 import kotlin.random.Random
@@ -83,6 +84,55 @@ internal object CurveFixtures {
                     cubicTo(nextX(), random.nextFloat(), nextX(), random.nextFloat(), nextX(), random.nextFloat())
             }
         }
+    }
+
+    /** [curve] with every coordinate multiplied by [factor]: the unit fixtures at the size of a plot in pixels. */
+    fun scaled(curve: Curve, factor: Float): Curve = build {
+        moveTo(curve.x(0) * factor, curve.y(0) * factor)
+        for (segment in 0 until curve.segmentCount) {
+            val first = curve.startPoint(segment) + 1
+            fun x(index: Int) = curve.x(first + index) * factor
+            fun y(index: Int) = curve.y(first + index) * factor
+            when (curve.kind(segment)) {
+                SegmentKind.Line -> lineTo(x(0), y(0))
+                SegmentKind.Quad -> quadTo(x(0), y(0), x(1), y(1))
+                SegmentKind.Cubic -> cubicTo(x(0), y(0), x(1), y(1), x(2), y(2))
+            }
+        }
+    }
+
+    /**
+     * The points of [curve] at [perSegment] + 1 evenly spaced fractions of every segment, as `x`, `y` pairs: the
+     * curve itself as far as a test that measures distances to it is concerned.
+     */
+    fun sampled(curve: Curve, perSegment: Int): FloatArray {
+        val points = FloatArray(curve.segmentCount * (perSegment + 1) * 2)
+        for (segment in 0 until curve.segmentCount) {
+            for (step in 0..perSegment) {
+                curve.pointAt(segment, step.toFloat() / perSegment, points, (segment * (perSegment + 1) + step) * 2)
+            }
+        }
+        return points
+    }
+
+    /** The distance from ([x], [y]) to the straight piece from ([ax], [ay]) to ([bx], [by]). */
+    fun distanceToPiece(x: Float, y: Float, ax: Float, ay: Float, bx: Float, by: Float): Float {
+        val vx = bx - ax
+        val vy = by - ay
+        val lengthSquared = vx * vx + vy * vy
+        val along = if (lengthSquared > 0f) (((x - ax) * vx + (y - ay) * vy) / lengthSquared).coerceIn(0f, 1f) else 0f
+        return hypot(x - (ax + vx * along), y - (ay + vy * along))
+    }
+
+    /** The distance from ([x], [y]) to the row of straight pieces through [points] (`x`, `y` pairs). */
+    fun distanceToPieces(x: Float, y: Float, points: FloatArray): Float {
+        var nearest = Float.POSITIVE_INFINITY
+        var index = 0
+        while (index + 3 < points.size) {
+            nearest = minOf(nearest, distanceToPiece(x, y, points[index], points[index + 1], points[index + 2], points[index + 3]))
+            index += 2
+        }
+        return nearest
     }
 
     /** The larger side of the box around the curve's points: the "size" the figures' tolerances are fractions of. */
