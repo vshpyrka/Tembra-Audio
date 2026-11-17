@@ -17,7 +17,10 @@ using EffectLevelsRecord = tembra_effect_levels;
 static_assert(sizeof(EffectLevelsRecord) == 80, "tembra_effect_levels is 80 bytes");
 static_assert(std::is_trivially_copyable_v<EffectLevelsRecord>, "the seqlock copies it byte for byte");
 
-/** What an empty slot, and a slot whose effect has no readings, reads. */
+/**
+ * What a watched effect reads in a block it did not sound in, and what an effect without readings always reads. An
+ * empty slot reads zeros in both fields (the ABI's "zeros for an empty slot").
+ */
 constexpr float kNoReductionDb = 0.0f;
 constexpr float kSilentInputDb = -120.0f;
 
