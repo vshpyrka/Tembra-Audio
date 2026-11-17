@@ -18,6 +18,7 @@ import audio.tembra.data.tuner.DataStoreTunerPreferences
 import audio.tembra.data.tuner.TembraDataStore
 import audio.tembra.data.tuner.TunerPreferences
 import audio.tembra.engine.AudioEngine
+import audio.tembra.engine.EffectsAudio
 import audio.tembra.engine.MetronomeAudio
 import audio.tembra.engine.TimelineAudio
 import audio.tembra.engine.TunerAudio
@@ -98,6 +99,10 @@ object AppBindings {
     /** The timeline programs against the [TimelineAudio] seam (contracts/timeline-audio-kotlin.md); the engine is that seam. */
     @Provides
     fun provideTimelineAudio(engine: AudioEngine): TimelineAudio = engine
+
+    /** The racks are kept in step through the [EffectsAudio] seam (feature 013, contracts/engine-c-abi-v9.md "Kotlin seam"); the engine is that seam. */
+    @Provides
+    fun provideEffectsAudio(engine: AudioEngine): EffectsAudio = engine
 
     /**
      * The project session's scope (contracts/project-session.md): main-immediate so engine commands follow UI intents
