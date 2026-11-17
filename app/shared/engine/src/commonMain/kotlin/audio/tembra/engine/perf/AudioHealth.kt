@@ -29,4 +29,7 @@ data class AudioHealth(
     // ABI revision 8 (feature 012): the mixer's counter; zero from a revision-7 reader.
     /** Blocks in which the master clamp engaged since the transport opened. */
     val masterClips: Int = 0,
+    // ABI revision 9 (feature 013): the output guard's counter; zero from a revision-8 reader.
+    /** Blocks whose output held a value that was not a number and was replaced by silence; 0 is the only healthy value. */
+    val brokenOutput: Long = 0L,
 )
