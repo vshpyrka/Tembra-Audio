@@ -1,5 +1,12 @@
 package audio.tembra.data.projects
 
+import audio.tembra.core.effects.CompressorSettings
+import audio.tembra.core.effects.DelaySettings
+import audio.tembra.core.effects.Effect
+import audio.tembra.core.effects.EffectId
+import audio.tembra.core.effects.EffectRack
+import audio.tembra.core.effects.NoteValue
+import audio.tembra.core.effects.UnknownEffectSettings
 import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.project.AudioAssetId
 import audio.tembra.core.project.AudioFormat
@@ -25,6 +32,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import okio.Buffer
 import okio.Path
 import okio.Path.Companion.toPath
@@ -224,6 +233,36 @@ class OkioProjectRepositoryTest {
         val index = repository.library().first()
         assertEquals(listOf("Edited elsewhere"), index.entries.map { it.name })
         assertEquals(clock.nowMs, index.entries.single().lastEdited)
+    }
+
+    /**
+     * Feature 013 (spec FR-038, FR-068): the racks are saved with the document, an effect of an unknown type included,
+     * and a duplicate carries them with the effects' ids as they were (contracts/project-document.md rule 4).
+     */
+    @Test
+    fun racksAreSavedWithTheDocumentAndCarriedByADuplicate() = runTest {
+        val repository = repository()
+        val created = repository.create("Song")
+        val limiter = buildJsonObject {
+            put("id", "fx-9")
+            put("type", "limiter")
+            put("on", true)
+            put("ceiling", -0.3)
+        }
+        val trackRack = EffectRack(
+            on = false,
+            chain = persistentListOf(Effect(EffectId("fx-1"), settings = CompressorSettings(ratio = 8f)), Effect(EffectId("fx-9"), settings = UnknownEffectSettings("limiter", limiter))),
+        )
+        val masterRack = EffectRack(chain = persistentListOf(Effect(EffectId("fx-2"), on = false, settings = DelaySettings(note = NoteValue.DottedEighth))))
+        val base = withLoop(created)
+        val project = base.copy(tracks = base.tracks.replacingAt(0, base.tracks[0].copy(effects = trackRack)), masterEffects = masterRack)
+        repository.save(project)
+        assertEquals(project, readDocument(folders.folder(created.id).document))
+        val copy = assertIs<Project>(repository.duplicate(created.id))
+        assertNotEquals(project.tracks[0].id, copy.tracks[0].id)
+        assertEquals(trackRack, copy.tracks[0].effects)
+        assertEquals(masterRack, copy.masterEffects)
+        assertEquals(copy, readDocument(folders.folder(copy.id).document))
     }
 
     @Test
