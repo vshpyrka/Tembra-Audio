@@ -27,3 +27,23 @@ compare with the first implementation on `013-track-effects`. Nothing of that im
 
 The Android device lane of this run uses an emulator or a tunnelled phone instead of the Pixel 6 Pro, for the reason
 in the table.
+
+## Findings for the owner (where the specification and the build disagree, or a choice was made)
+
+Collected from the work packages as they were merged; each is a spec-level point, not a defect hidden in the code.
+
+| Area | Finding | What the build does |
+|---|---|---|
+| Anchors | The base already held 68 anchors, not 67 | `PerfAnchorsCatalogueTest` expects 91 (68 + 23), not 90 |
+| Oracle | The contract's closed-form `\|H\|²` loses up to 0.14 dB to cancellation in double precision (a Bell at Q 12 near 20 Hz) | the oracle, the engine's tests and the plot evaluate the response in a numerically robust form |
+| Distortion | T017's "positive peak within 0.5 dB" cannot hold for Tube, whose curve is lopsided (−2.1 dB at the shaper) | the test asserts the peak-to-peak, as the amended contract words it |
+| Reverb | The contract's one-pole absorption cannot keep the 1 kHz decay within 15 % of Decay under high Damping: −28 % at Damping 100 %, −6.8 % for Small Room (SC-003 holds at the default Damping: −2.0 % worst) | built as the contract says; a shelving absorption filter would fix it and is a contract change |
+| Reverb | One diffuser chain gave a left/right correlation of 0.95 at Decay 0.2 s | the fourth diffuser exists once per side with a mirrored coefficient (correlation at most 0.20) |
+| Reverb | Pre-delay and Decay smoothed at 5 ms chirped or ticked | both glide over 60 ms |
+| Reverb, delay | The wet level of the reverb and the delay's Damping law are not in the contract | reverb: noise at unity at Decay 3 s; delay: 12 dB lost at 6 kHz per echo at Damping 100 % |
+| Delay | A shrinking time or a faster tempo raises the pitch of sounding echoes, so their sample steps grow | T019's bound for those cases is the signal's step times (1 + change / 60 ms) |
+| Delay | `DelayLine` rounds its capacity to a power of two | a delay holds 4.19 MB, not the 2.4 MB the research names |
+| Knob | `PanKnob` is now a caller of `Knob` | its pointer glides on a jump (double tap, Home, undo) instead of leaping, and follows the finger continuously; `PanKnobTest` is unchanged and green |
+| Knob | "The whole travel in 200 dp" against the pan knob's 2 dp per percent | 200 dp is the distance from the origin to the far end: the whole travel from `Start`, each half from `Centre` |
+| Seam | T036 asks for a maximum under 1 ms for 1 000 calls | the cost tests reuse the mixer's handling (one re-measure, p99 under 1 ms, maximum under 10 ms) |
+| Model | A known effect type holding an unknown choice or an unreadable value | it is kept as an unknown effect, whole, rather than making the project unreadable |
