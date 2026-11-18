@@ -2,9 +2,10 @@
 // series, each one or two cookbook biquads (biquad.h) on both sides alike. No latency, no readings.
 //
 // What moves and how:
-//  - Frequency, gain and width are smoothed (SettingSmoother, 5 ms, one step per control period of 32 frames). After
-//    each step the band's coefficients are computed for the smoothed values and its sections walk to them in a
-//    straight line over the 32 frames that follow, so the filter never jumps and stays stable on the way.
+//  - Frequency, gain and width are smoothed (5 ms, one step per control period of 32 frames; frequency and width
+//    along their logarithm, LogSmoother, so that a band moves by equal intervals in equal times). After each step the
+//    band's coefficients are computed for the smoothed values and its sections walk to them in a straight line over
+//    the 32 frames that follow, so the filter never jumps and stays stable on the way.
 //  - A band's switch, type and slope are choices. A band has two voices: the one in the sound and, during a change,
 //    the one coming in, which starts silent with the new choice at the settings' targets while the output cross-fades
 //    from the old to the new over 10 ms. A change that arrives during a cross-fade waits for its end (20 ms at most).
@@ -22,6 +23,7 @@
 #include "effects/control_clock.h"
 #include "effects/effect.h"
 #include "effects/effect_kinds.h"
+#include "effects/log_smoother.h"
 #include "effects/setting_smoother.h"
 
 namespace tembra::fx {
@@ -61,9 +63,9 @@ private:
     };
 
     struct Band {
-        SettingSmoother hz;
+        LogSmoother hz;
         SettingSmoother gainDb;
-        SettingSmoother width;
+        LogSmoother width;
         Shape wanted;       // what the latest settings ask for
         Shape shape;        // what the live voice is
         Voice voice[2];

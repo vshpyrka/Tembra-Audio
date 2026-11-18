@@ -489,6 +489,36 @@ TEST_CASE("a change of a band's gain, frequency or width is smoothed and heard w
         for (size_t from = 0; from + 96 < frames; from += 96) quietest = std::min(quietest, amplitude(output, from));
         REQUIRE(quietest < 0.5 * std::pow(10.0, -12.0 / 20.0));
     }
+    SECTION("frequency: a Low cut thrown across the sound does not snap") {
+        // A 100 Hz wave under a Low cut that jumps between 20 Hz and 2 kHz. The corner moves along its logarithm, an
+        // equal interval in equal time, so the wave is taken away and given back over milliseconds. Moved in hertz
+        // the corner would cross nearly four of its six and a half octaves in the first control period and the wave
+        // would be gone within a millisecond: measured 2.4 times the input's own steepest step, against 1.13 here.
+        // A moving filter turns the phase as well as the level, so the bound is one and a half times the input's own.
+        const std::vector<float> low = stereoSine(frames, 100.0, 0.5);
+        const double lowStep = largestStep(low, 0, frames);
+        const Settings open = withBand(defaults(), 0, true, eq::kLowCut, 20.0f);
+        const Settings closed = withBand(defaults(), 0, true, eq::kLowCut, 2000.0f);
+        EqEffect effect;
+        effect.prepare(kRate);
+        effect.apply(open.data());
+        std::vector<float> output = low;
+        bool isClosed = false;
+        size_t nextChange = 2400;
+        for (size_t at = 0; at < frames;) {
+            if (at >= nextChange) {
+                isClosed = !isClosed;
+                effect.apply((isClosed ? closed : open).data());
+                nextChange += 2417;  // 50 ms: each move has ended; the changes scan the wave's phases
+            }
+            const uint32_t n = static_cast<uint32_t>(std::min<size_t>(61, frames - at));
+            effect.process(output.data() + 2 * at, n);
+            at += n;
+        }
+        const double step = largestStep(output, 0, frames);
+        WARN("equaliser, a Low cut thrown across a 100 Hz wave: the largest step is " << step / lowStep << " times the input's own");
+        REQUIRE(step <= 1.5 * lowStep);
+    }
 }
 
 TEST_CASE("a 24 dB/oct cut runs two sections, Q 0.5412 and 1.3066", "[effects][eq]") {
