@@ -43,6 +43,10 @@ Collected from the work packages as they were merged; each is a spec-level point
 | Reverb, delay | The wet level of the reverb and the delay's Damping law are not in the contract | reverb: noise at unity at Decay 3 s; delay: 12 dB lost at 6 kHz per echo at Damping 100 % |
 | Delay | A shrinking time or a faster tempo raises the pitch of sounding echoes, so their sample steps grow | T019's bound for those cases is the signal's step times (1 + change / 60 ms) |
 | Delay | `DelayLine` rounds its capacity to a power of two | a delay holds 4.19 MB, not the 2.4 MB the research names |
+| Compressor | With the contract's per-frame peak detector a steady SINE rests 0.1 to 2.7 dB shallower than the drawn curve (1.0 dB at the defaults), so SC-003's 0.5 dB cannot hold for a sine | the "steady tone" of T016 is a square wave, for which the curve is exact (0.0006 dB worst); the curve is true for a steady level, not for a sine's average |
+| Distortion | Tube's 20 Hz DC blocker as a high-pass of the whole wet path moves a 110 Hz tone's peak-to-peak by +1.4 dB | the blocker subtracts the 20 Hz low-pass of (shaped − delayed input); the ramp test undoes it, since no slow ramp survives a blocker |
+| Distortion | `L` is 11 frames at 48 kHz (0.23 ms) | drive 0 or mix 0 is the input delayed by `L`, bit-exact at Output 0 dB |
+| Equaliser, distortion | Frequencies and widths smoothed linearly sweep unevenly | `log_smoother.h` smooths frequency, width and Tone along their logarithm; attack and release are not smoothed |
 | Knob | `PanKnob` is now a caller of `Knob` | its pointer glides on a jump (double tap, Home, undo) instead of leaping, and follows the finger continuously; `PanKnobTest` is unchanged and green |
 | Knob | "The whole travel in 200 dp" against the pan knob's 2 dp per percent | 200 dp is the distance from the origin to the far end: the whole travel from `Start`, each half from `Centre` |
 | Seam | T036 asks for a maximum under 1 ms for 1 000 calls | the cost tests reuse the mixer's handling (one re-measure, p99 under 1 ms, maximum under 10 ms) |
