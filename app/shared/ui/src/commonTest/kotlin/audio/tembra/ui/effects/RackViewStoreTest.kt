@@ -65,6 +65,20 @@ class RackViewStoreTest {
     }
 
     @Test
+    fun anUpdateThatChangesNothingAddsNoEntry() {
+        store.state(project, guitar)
+        store.update(guitar) { it.copy(scroll = 12) }
+        val before = store.states.value
+
+        store.update(vocals) { it }
+        store.update(vocals) { it.forgetting(distortion).keepingLatest() }
+        store.update(guitar) { it.copy(scroll = 12) }
+
+        assertEquals(setOf<RackTarget>(guitar), store.states.value.keys)
+        assertEquals(before, store.states.value)
+    }
+
+    @Test
     fun askingAgainForTheOpenProjectKeepsItsStates() {
         store.state(project, guitar)
         store.update(guitar) { it.opened(distortion, singleOpen = false) }
@@ -144,6 +158,18 @@ class RackViewStoreTest {
 
         assertEquals(one, one.keepingLatest())
         assertEquals(RackViewState(scroll = 64), RackViewState(scroll = 64).keepingLatest())
+    }
+
+    @Test
+    fun aStateWhoseOrderOfOpeningIsUnknownStillKeepsOneCard() {
+        val unordered = RackViewState(openCards = persistentSetOf(distortion, equaliser, delay))
+
+        val kept = unordered.keepingLatest()
+
+        assertEquals(1, kept.openCards.size)
+        assertTrue(unordered.openCards.containsAll(kept.openCards))
+        // From there the transitions know the order again.
+        assertEquals(persistentSetOf(distortion), kept.opened(distortion, singleOpen = false).keepingLatest().openCards)
     }
 
     @Test
