@@ -473,3 +473,34 @@ TEST_CASE("a sine rests shallower than the curve at its peak: the detector reads
     }
     WARN("compressor, a 0 dB sine against the curve at its peak: up to " << largest << " dB shallower (a square tone: exact)");
 }
+
+TEST_CASE("every compressor preset renders a finite sound, no sample above 4.0", "[effects][compressor]") {
+    // The oracle's preset table (FR-061) drives one render each: a second of noise at full scale.
+    Noise noise{77};
+    std::vector<float> sound(2 * 48000);
+    for (float& sample : sound) sample = noise.next();
+    for (const auto& preset : fixtures::kCompressorPresets) {
+        INFO(std::string(preset.name));
+        CompressorEffect effect;
+        effect.prepare(kRate);
+        effect.apply(fromFixture(preset.values).data());
+        std::vector<float> out = sound;
+        render(effect, out, 256);
+        for (const float sample : out) {
+            REQUIRE(std::isfinite(sample));
+            REQUIRE(std::fabs(sample) <= 4.0f);
+        }
+    }
+    // The first of them is what a new compressor is before any settings arrive: the same sound, bit for bit.
+    CompressorEffect untouched;
+    untouched.prepare(kRate);
+    std::vector<float> before = sound;
+    render(untouched, before, 256);
+    CompressorEffect given;
+    given.prepare(kRate);
+    given.apply(fromFixture(fixtures::kCompressorPresets[0].values).data());
+    std::vector<float> after = sound;
+    render(given, after, 256);
+    REQUIRE(std::memcmp(before.data(), after.data(), before.size() * sizeof(float)) == 0);
+    REQUIRE(std::memcmp(before.data(), sound.data(), before.size() * sizeof(float)) != 0);
+}
