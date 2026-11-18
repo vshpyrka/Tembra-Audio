@@ -1,18 +1,191 @@
 #include "effects/compressor_effect.h"
 
+#include <algorithm>
+#include <cmath>
+
 namespace tembra::fx {
 
-void CompressorEffect::prepare(double rate) { rate_ = rate; }
+namespace {
 
-void CompressorEffect::reset() {}
+constexpr float kDbPerNeper = 8.685889638065035f;     // 20 / ln 10: dB = this · ln(amplitude)
+constexpr float kNepersPerDb = 0.11512925464970229f;  // ln 10 / 20: amplitude = exp(this · dB)
+constexpr float kSilentDb = -120.0f;
+/**
+ * A release that has come within this of 0 dB while nothing asks for reduction is over: the state rests on exactly 0,
+ * the meter with it, and no sample is multiplied any more (a ten-thousandth of a decibel is a factor of 1.00001).
+ */
+constexpr double kRestDb = 1e-4;
 
-void CompressorEffect::apply(const float* values) { (void)values; }
+float defaultOf(uint32_t index) { return paramRange(TEMBRA_EFFECT_COMPRESSOR, index).fallback; }
 
-void CompressorEffect::process(float* stereo, uint32_t frames) {
-    (void)stereo;
-    (void)frames;
+/** The ratio as the slope of the reduction above the knee: 0 at 1:1, −0.75 at 4:1. */
+float slopeOf(float ratio) { return 1.0f / ratio - 1.0f; }
+
+/** 1 − α for a time constant of [ms] at [rate]: the part of the way covered in one frame. */
+double perFrame(float ms, double rate) { return 1.0 - std::exp(-1.0 / (static_cast<double>(ms) / 1000.0 * rate)); }
+
+}  // namespace
+
+CompressorEffect::CompressorEffect()
+    : attackMs_(defaultOf(compressor::kAttackMs)), releaseMs_(defaultOf(compressor::kReleaseMs)) {
+    threshold_.snap(defaultOf(compressor::kThresholdDb));
+    slope_.snap(slopeOf(defaultOf(compressor::kRatio)));
+    knee_.snap(defaultOf(compressor::kKneeDb));
+    makeup_.snap(defaultOf(compressor::kMakeupDb));
+    snapControls();
 }
 
-double CompressorEffect::ringSeconds() const { return 0.0; }
+void CompressorEffect::prepare(double rate) {
+    rate_ = rate;
+    threshold_.prepare(rate);
+    slope_.prepare(rate);
+    knee_.prepare(rate);
+    makeup_.prepare(rate);
+    attack_ = perFrame(attackMs_, rate_);
+    release_ = perFrame(releaseMs_, rate_);
+    releaseSeconds_ = static_cast<double>(releaseMs_) / 1000.0;
+    reset();
+}
+
+void CompressorEffect::reset() {
+    clock_.restart();
+    snapControls();
+    reduction_ = 0.0;
+    deepest_ = 0.0;
+    peak_ = 0.0f;
+    fresh_ = true;
+}
+
+void CompressorEffect::apply(const float* values) {
+    threshold_.setTarget(values[compressor::kThresholdDb]);
+    slope_.setTarget(slopeOf(values[compressor::kRatio]));
+    knee_.setTarget(values[compressor::kKneeDb]);
+    makeup_.setTarget(values[compressor::kMakeupDb]);
+    if (values[compressor::kAttackMs] != attackMs_) {
+        attackMs_ = values[compressor::kAttackMs];
+        attack_ = perFrame(attackMs_, rate_);
+    }
+    if (values[compressor::kReleaseMs] != releaseMs_) {
+        releaseMs_ = values[compressor::kReleaseMs];
+        release_ = perFrame(releaseMs_, rate_);
+        releaseSeconds_ = static_cast<double>(releaseMs_) / 1000.0;
+    }
+    if (fresh_) snapControls();
+}
+
+void CompressorEffect::snapControls() {
+    threshold_.finish();
+    slope_.finish();
+    knee_.finish();
+    makeup_.finish();
+    thresholdRamp_.snap(threshold_.value());
+    slopeRamp_.snap(slope_.value());
+    kneeRamp_.snap(knee_.value());
+    makeupRamp_.snap(makeup_.value());
+    findQuietBelow();
+}
+
+void CompressorEffect::stepControls() {
+    threshold_.step();
+    slope_.step();
+    knee_.step();
+    makeup_.step();
+    thresholdRamp_.aim(threshold_.value());
+    slopeRamp_.aim(slope_.value());
+    kneeRamp_.aim(knee_.value());
+    makeupRamp_.aim(makeup_.value());
+    findQuietBelow();
+}
+
+void CompressorEffect::findQuietBelow() {
+    // The knee begins at T − W/2. Both cross the period in straight lines, so the lower of its two ends is under every
+    // frame's: a frame quieter than that is not reduced, and its logarithm need not be taken.
+    const float db = std::min(thresholdRamp_.value - 0.5f * kneeRamp_.value, thresholdRamp_.target - 0.5f * kneeRamp_.target);
+    if (db == quietBelowDb_) return;
+    quietBelowDb_ = db;
+    quietBelow_ = std::max(kFloor, std::exp(kNepersPerDb * db));
+}
+
+void CompressorEffect::process(float* stereo, uint32_t frames) {
+    fresh_ = false;
+    while (frames > 0) {
+        if (clock_.atTick()) stepControls();
+        const uint32_t n = std::min(frames, clock_.untilTick());
+        renderChunk(stereo, n);
+        clock_.advance(n);
+        stereo += 2 * static_cast<size_t>(n);
+        frames -= n;
+    }
+}
+
+void CompressorEffect::renderChunk(float* stereo, uint32_t frames) {
+    float threshold = thresholdRamp_.value;
+    float slope = slopeRamp_.value;
+    float knee = kneeRamp_.value;
+    float makeup = makeupRamp_.value;
+    const float thresholdStep = thresholdRamp_.step;
+    const float slopeStep = slopeRamp_.step;
+    const float kneeStep = kneeRamp_.step;
+    const float makeupStep = makeupRamp_.step;
+    const float quietBelow = quietBelow_;
+    const double attack = attack_;
+    const double release = release_;
+    double reduction = reduction_;
+    double deepest = deepest_;
+    float peakSeen = peak_;
+
+    for (uint32_t i = 0; i < frames; ++i) {
+        threshold += thresholdStep;
+        slope += slopeStep;
+        knee += kneeStep;
+        makeup += makeupStep;
+
+        const float left = stereo[2 * i];
+        const float right = stereo[2 * i + 1];
+        const float peak = std::max(std::fabs(left), std::fabs(right));
+        if (peak > peakSeen) peakSeen = peak;
+
+        // The gain computer: how far the curve lies under the input at this frame's level.
+        double wanted = 0.0;
+        if (peak > quietBelow) {
+            const float over = kDbPerNeper * std::log(peak) - threshold;
+            const float half = 0.5f * knee;
+            if (over >= half) {
+                wanted = static_cast<double>(slope * over);
+            } else if (over > -half) {
+                const float into = over + half;
+                wanted = static_cast<double>(slope * into * into / (2.0f * knee));
+            }
+        }
+
+        // The ballistics: attack while the reduction deepens, release while it recovers.
+        reduction += (wanted - reduction) * (wanted < reduction ? attack : release);
+        if (wanted == 0.0 && reduction > -kRestDb) reduction = 0.0;
+        if (reduction < deepest) deepest = reduction;
+
+        const float totalDb = static_cast<float>(reduction) + makeup;
+        if (totalDb != 0.0f) {
+            const float gain = std::exp(kNepersPerDb * totalDb);
+            stereo[2 * i] = left * gain;
+            stereo[2 * i + 1] = right * gain;
+        }
+    }
+
+    thresholdRamp_.value = threshold;
+    slopeRamp_.value = slope;
+    kneeRamp_.value = knee;
+    makeupRamp_.value = makeup;
+    reduction_ = reduction;
+    deepest_ = deepest;
+    peak_ = peakSeen;
+}
+
+bool CompressorEffect::readings(float& reductionDb, float& inputDb) {
+    reductionDb = static_cast<float>(deepest_);
+    inputDb = peak_ > kFloor ? std::max(kSilentDb, kDbPerNeper * std::log(peak_)) : kSilentDb;
+    deepest_ = 0.0;
+    peak_ = 0.0f;
+    return true;
+}
 
 }  // namespace tembra::fx
