@@ -93,9 +93,9 @@ import kotlin.math.roundToInt
  * measured, before its handles are placed, and lays its handles out from its own top left corner (a `Box` over the
  * plot does); a handle takes no room there, its root is a point at that corner.
  *
- * **Drag.** A drag in any direction past the touch slop is the handle's and is consumed from then on, so nothing
- * scrolls under it; before the slop nothing is consumed, and a drag that starts beside the box never reaches it. Each
- * move reports through [onDrag] where the finger has carried the point, in the unit square and as [limit] allows it:
+ * **Drag.** A drag in any direction past the touch slop is the handle's and its moves are consumed from then on, so
+ * nothing scrolls under it; a move inside the slop is not consumed, and a drag that starts beside the box never reaches
+ * it. Each move reports through [onDrag] where the finger has carried the point, in the unit square and as [limit] allows it:
  * the finger's own place on the plot, less its distance from the point at the touch, whatever point the caller shows in
  * answer (one held on a curve or in a range does not pull the finger's count with it). Every move arrives, also while
  * the box keeps pace with the finger. The drag runs inside the `timeline.curveDrag` animation section and ends with one
