@@ -50,4 +50,12 @@ Collected from the work packages as they were merged; each is a spec-level point
 | Knob | `PanKnob` is now a caller of `Knob` | its pointer glides on a jump (double tap, Home, undo) instead of leaping, and follows the finger continuously; `PanKnobTest` is unchanged and green |
 | Knob | "The whole travel in 200 dp" against the pan knob's 2 dp per percent | 200 dp is the distance from the origin to the far end: the whole travel from `Start`, each half from `Centre` |
 | Seam | T036 asks for a maximum under 1 ms for 1 000 calls | the cost tests reuse the mixer's handling (one re-measure, p99 under 1 ms, maximum under 10 ms) |
+| Engine | The settings block's `take()` accepted a mix of two sets on ARM (19 of 20 000 applies at `-O2`) | the values of a set are release stores and an acquire fence precedes the second look at the version |
+| Engine | "Keep their place among the others" in rule 6 | the longest common subsequence of the old and the new order is not ramped |
+| Engine | The guard of rule 8 | it also catches infinities and resets the meter |
+| Engine | A setter stalled across a close and a reopen of the transport can land one stale store | the callback clamps it again; not closed |
+| Session | The session read no health; the one-second reader was composed in measurement builds only, so the overload notice could never appear in a release build | `AudioHealthTicker` runs in every build and hands each reading to the session; publishing stays gated to measurement builds |
+| Session | The sync table lists a rack's chain before its switch | the switch is sent first, also in the bind, so a rack that is off never sounds for a block |
+| Session | A rack whose handles another track index takes after a track move | it is emptied first: the engine keeps a handle in one rack |
+| Session | Under-runs for the overload notice | they are `AudioHealth.xruns`; a stream's first reading is only a baseline |
 | Model | A known effect type holding an unknown choice or an unreadable value | it is kept as an unknown effect, whole, rather than making the project unreadable |
