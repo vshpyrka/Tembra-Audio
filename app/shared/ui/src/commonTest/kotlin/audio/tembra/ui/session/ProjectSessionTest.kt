@@ -57,6 +57,7 @@ import audio.tembra.core.project.RecordTake
 import audio.tembra.core.recording.RecordingState
 import audio.tembra.core.recording.TakeStopReason
 import audio.tembra.engine.AudioEvent
+import audio.tembra.engine.EffectLevels
 import audio.tembra.engine.FakeAudioEngine
 import audio.tembra.engine.AudioState
 import audio.tembra.engine.MixSnapshot
@@ -1111,6 +1112,103 @@ class ProjectSessionTest {
         advanceUntilIdle()
         assertEquals(listOf("createEffect(3)=3", "setRackOn(0,true)", "setRack(0,[3])"), rackCalls(closed))
         assertEquals(-30f, engine.effects.getValue(3).values[0])
+        assertEquals(emptyList(), engine.refusedEffectCalls)
+    }
+
+    // --- Live readings (feature 013, contracts/effects-session.md "Readings"; T097) --------------------------------------
+
+    private fun watchCalls(from: Int): List<String> = engine.calls.drop(from).filter { it.startsWith("watchEffect") }
+
+    /** Nine compressors, five on the drums and four on the bass: the engine's effects 1 to 9. */
+    private suspend fun TestScope.openWithNineCompressors(): List<EffectId> {
+        openDemo()
+        val ids = List(9) { EffectId("compressor-$it") }
+        ids.forEachIndexed { index, id -> assertNull(session.edit(AddEffect(if (index < 5) drumsRack else bassRack, EffectType.Compressor, id))) }
+        return ids
+    }
+
+    @Test
+    fun watchEffectHandsOutEightSlotsAndRefusesANinth() = runTest(dispatcher) {
+        val ids = openWithNineCompressors()
+        val before = engine.calls.size
+        assertEquals(listOf(0, 1, 2, 3, 4, 5, 6, 7, -1), ids.map { session.watchEffect(it) })
+        assertEquals(List(8) { "watchEffect($it,${it + 1})" }, engine.calls.drop(before), "a ninth card has no slot and no call")
+        assertEquals(listOf(1, 2, 3, 4, 5, 6, 7, 8), engine.watched.toList())
+        // A slot let go is the next one handed out.
+        session.unwatchEffect(3)
+        assertEquals(3, session.watchEffect(ids[8]))
+        assertEquals(9, engine.watched[3])
+        assertEquals(emptyList(), engine.refusedEffectCalls)
+    }
+
+    /** Two cards of one effect (the inline row and the settings screen) share its slot; the last to leave empties it. */
+    @Test
+    fun holdersOfOneEffectAreCountedAndTheLastOneClearsTheEnginesSlot() = runTest(dispatcher) {
+        openWithCompressor()
+        val before = engine.calls.size
+        assertEquals(0, session.watchEffect(compressorId))
+        assertEquals(0, session.watchEffect(compressorId))
+        assertEquals(listOf("watchEffect(0,1)"), engine.calls.drop(before), "the engine is told once")
+        session.unwatchEffect(0)
+        assertEquals(listOf("watchEffect(0,1)"), engine.calls.drop(before), "a holder is left")
+        session.unwatchEffect(0)
+        assertEquals(listOf("watchEffect(0,1)", "watchEffect(0,0)"), engine.calls.drop(before))
+        session.unwatchEffect(0)  // nobody holds it
+        session.unwatchEffect(-1) // a card that got no slot
+        session.unwatchEffect(8)
+        assertEquals(2, engine.calls.drop(before).size)
+    }
+
+    @Test
+    fun effectTelemetryReadsTheEngineOncePerFrameTime() = runTest(dispatcher) {
+        openWithCompressor()
+        session.watchEffect(compressorId)
+        engine.scriptedEffects = { block, into ->
+            into.reductionDb[0] = -6f * block
+            into.inputDb[0] = -12f
+            into.activeMask = 1
+        }
+        val into = EffectLevels()
+        session.effectTelemetry.read(10L, into)
+        session.effectTelemetry.read(10L, EffectLevels())
+        assertEquals(1, engine.readEffectsCount, "every card of one frame shares one read")
+        assertEquals(-6f, into.reductionDb[0])
+        assertEquals(-12f, into.inputDb[0])
+        assertEquals(1, into.activeMask)
+        session.effectTelemetry.read(20L, into)
+        assertEquals(2, engine.readEffectsCount)
+        assertEquals(-12f, into.reductionDb[0])
+    }
+
+    /** A new transport hands out new handles: the cards on show keep their slots and the engine is told again. */
+    @Test
+    fun watchedSlotsAreRepointedAfterABind() = runTest(dispatcher) {
+        openWithCompressor()
+        assertEquals(0, session.watchEffect(compressorId))
+        session.transportHostVisible(false)
+        runCurrent()
+        val closed = engine.calls.size
+        session.unwatchEffect(0)
+        assertEquals(0, session.watchEffect(compressorId), "a card may come and go while the transport is away")
+        assertEquals(emptyList(), engine.calls.drop(closed), "the closed transport emptied every slot itself")
+        session.transportHostVisible(true)
+        advanceUntilIdle()
+        assertEquals(listOf("watchEffect(0,2)"), watchCalls(closed))
+        assertEquals(listOf("createEffect(3)=2", "setRackOn(0,true)", "setRack(0,[2])"), engineDispatcher.calls, "the slots are pointed on the caller's thread")
+        assertEquals(emptyList(), engine.refusedEffectCalls)
+    }
+
+    /** The engine never destroys an effect a slot still names; undo brings it back under a new handle and the slot follows. */
+    @Test
+    fun aWatchedEffectIsClearedBeforeItsDestroyAndPointedAgainWhenItComesBack() = runTest(dispatcher) {
+        openWithCompressor()
+        session.watchEffect(compressorId)
+        val before = engine.calls.size
+        session.edit(RemoveEffect(drumsRack, compressorId))
+        assertEquals(listOf("setRack(0,[])", "watchEffect(0,0)", "destroyEffect(1)"), engine.calls.drop(before))
+        val beforeUndo = engine.calls.size
+        session.undo()
+        assertEquals(listOf("createEffect(3)=2", "setRack(0,[2])", "watchEffect(0,2)"), rackCalls(beforeUndo))
         assertEquals(emptyList(), engine.refusedEffectCalls)
     }
 
