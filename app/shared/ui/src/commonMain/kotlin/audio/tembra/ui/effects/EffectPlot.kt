@@ -14,6 +14,9 @@ import audio.tembra.ui.session.EffectTelemetry
  *
  * [owner] is whose rack the effect is in, in words (the track's name or "Master"), and [tempo] and [signature] are the
  * project's: the delay's plot draws its beat lines from them, and every handle's description starts with the owner.
+ * [held] answers whether a knob of the same card is held right now; the card knows its knobs and the plot adds its own
+ * handles. While either holds, a change of the settings is shown at once (FR-043); otherwise it glides (FR-044). It is
+ * read in effects and in the draw phase, never in the composable body.
  */
 @Composable
 internal fun EffectPlot(
@@ -24,6 +27,7 @@ internal fun EffectPlot(
     owner: String = "",
     tempo: Tempo = Tempo.Default,
     signature: TimeSignature = TimeSignature.Default,
+    held: () -> Boolean = { false },
 ) {
     Box(modifier)
 }
