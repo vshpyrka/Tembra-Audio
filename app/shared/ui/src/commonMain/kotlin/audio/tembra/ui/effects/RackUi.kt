@@ -17,6 +17,8 @@ import kotlinx.collections.immutable.persistentListOf
 data class RackUi(
     val target: RackTarget,
     val title: String = EffectsCopy.effects,
+    /** Whose rack it is in words, for screen readers: the track's name, or "Master" (spec FR-066: "Track 1, Parametric EQ, band 3"). */
+    val owner: String = "",
     /** The rack's own switch (spec FR-013); each card keeps its own in [EffectUi.on]. */
     val on: Boolean = true,
     val effects: ImmutableList<EffectUi> = persistentListOf(),
