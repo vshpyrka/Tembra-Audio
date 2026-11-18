@@ -153,7 +153,7 @@ internal fun CurveHandle(
     val daw = TembraTheme.daw
     val spacing = TembraTheme.spacing
     val motion = TembraTheme.motion
-    val readoutStyle = TembraTheme.typographyExtras.tabularParam
+    val numberStyle = TembraTheme.typographyExtras.tabularParam
     val source = interactionSource ?: remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
     val focused by source.collectIsFocusedAsState()
@@ -165,16 +165,18 @@ internal fun CurveHandle(
     val currentOnDrag by rememberUpdatedState(onDrag)
     val currentOnSettled by rememberUpdatedState(onSettled)
     val currentOnStep by rememberUpdatedState(onStep)
+    val currentOnPage by rememberUpdatedState(onPage)
     val currentOnStepped by rememberUpdatedState(onStepped)
     val currentOnHome by rememberUpdatedState(onHome)
     val currentVertical by rememberUpdatedState(vertical)
+    // The readout changes with every frame of a drag: it is read where it is shown and said, so that alone follows it.
+    val currentReadout = rememberUpdatedState(readout)
     val held = remember { mutableStateOf(false) }
     val limited = remember { FloatArray(2) }
     val reported = remember { FloatArray(2) }
     // Where the box was last placed on the plot, in pixels: written when it is placed, read by the drag.
     val placedAt = remember { IntArray(2) }
     val box = spacing.touchTargetMin
-    val readoutGap = spacing.xs
     val node = daw.lavenderPrimary
     val centre = colors.onSurface
     val digit = if (on) colors.inverseOnSurface else daw.lavenderPrimary
@@ -204,7 +206,7 @@ internal fun CurveHandle(
     }
 
     fun pageBy(direction: Int) {
-        onPage(direction)
+        currentOnPage(direction)
         currentOnStepped()
     }
 
@@ -231,10 +233,10 @@ internal fun CurveHandle(
         val measurer = rememberTextMeasurer()
         val fontScale = LocalDensity.current.fontScale
         // The number is part of the picture, as the node is: it keeps its size at every font scale (the description names it).
-        remember(number, readoutStyle, fontScale, measurer) {
+        remember(number, numberStyle, fontScale, measurer) {
             measurer.measure(
                 text = number.toString(),
-                style = readoutStyle.copy(fontSize = readoutStyle.fontSize / fontScale, lineHeight = readoutStyle.lineHeight / fontScale),
+                style = numberStyle.copy(fontSize = numberStyle.fontSize / fontScale, lineHeight = numberStyle.lineHeight / fontScale),
             )
         }
     }
@@ -411,7 +413,7 @@ internal fun CurveHandle(
                     )
                     .semantics(mergeDescendants = true) {
                         contentDescription = description
-                        stateDescription = readout
+                        stateDescription = currentReadout.value
                         val at = position()
                         progressBarRangeInfo = ProgressBarRangeInfo((if (horizontal) at.x else at.y).toProgress(), 0f..1f, 0)
                         if (enabled) {
@@ -427,40 +429,62 @@ internal fun CurveHandle(
                         }
                     },
             )
-            if (marked && readout.isNotEmpty()) {
-                val shape = TembraTheme.shapes.extraSmall
-                // The one text that follows a held control's value; it adds nothing to the box's size and is the state's twin.
-                Text(
-                    text = readout,
-                    style = readoutStyle,
-                    color = colors.onSurface,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier
-                        .layout { measurable, _ ->
-                            val bubble = measurable.measure(Constraints())
-                            layout(0, 0) {
-                                // Placed from the box's centre: to the right where the plot has room or the left has none, held inside its height.
-                                val at = position()
-                                val x = transform.pixelX(at.x)
-                                val y = transform.pixelY(at.y)
-                                val reach = box.toPx() / 2 + readoutGap.toPx()
-                                val fitsRight = x + reach + bubble.width <= transform.width
-                                val fitsLeft = x - reach - bubble.width >= 0f
-                                val left = if (fitsRight || !fitsLeft) reach else -reach - bubble.width
-                                val top = (y - bubble.height / 2f).coerceIn(0f, max(0f, transform.height - bubble.height))
-                                bubble.place(left.toPixel(), (top - y).toPixel())
-                            }
-                        }
-                        .testTagIfSet(testTag?.let { "$it.readout" })
-                        .semantics { hideFromAccessibility() }
-                        .background(daw.surfaceLevel4, shape)
-                        .border(spacing.seam, daw.surfaceLevel2Border, shape)
-                        .padding(horizontal = spacing.sm, vertical = spacing.xs),
+            if (marked) {
+                HandleReadout(
+                    readout = { currentReadout.value },
+                    position = position,
+                    transform = transform,
+                    testTag = testTag?.let { "$it.readout" },
                 )
             }
         }
     }
+}
+
+/**
+ * The value of a marked handle beside it (spec FR-046): `tabularParam` on `surfaceLevel4` with a `seam` border, to the
+ * right of the handle's box where the plot has room or the left has none, and held inside the plot's height. It is the
+ * one text that follows a held control's value, read here so that nothing else is composed again with it; it adds
+ * nothing to the handle's size and is kept from screen readers, which hear the same value as the handle's state. An
+ * empty readout shows nothing.
+ */
+@Composable
+private fun HandleReadout(readout: () -> String, position: () -> Offset, transform: PlotTransform, testTag: String?) {
+    val text = readout()
+    if (text.isEmpty()) return
+    val daw = TembraTheme.daw
+    val spacing = TembraTheme.spacing
+    val shape = TembraTheme.shapes.extraSmall
+    val box = spacing.touchTargetMin
+    val gap = spacing.xs
+    Text(
+        text = text,
+        style = TembraTheme.typographyExtras.tabularParam,
+        color = TembraTheme.colors.onSurface,
+        maxLines = 1,
+        softWrap = false,
+        modifier = Modifier
+            .layout { measurable, _ ->
+                val bubble = measurable.measure(Constraints())
+                // Placed from the box's centre, where its parent stands it.
+                layout(0, 0) {
+                    val at = position()
+                    val x = transform.pixelX(at.x)
+                    val y = transform.pixelY(at.y)
+                    val reach = box.toPx() / 2 + gap.toPx()
+                    val fitsRight = x + reach + bubble.width <= transform.width
+                    val fitsLeft = x - reach - bubble.width >= 0f
+                    val left = if (fitsRight || !fitsLeft) reach else -reach - bubble.width
+                    val top = (y - bubble.height / 2f).coerceIn(0f, max(0f, transform.height - bubble.height))
+                    bubble.place(left.toPixel(), (top - y).toPixel())
+                }
+            }
+            .testTagIfSet(testTag)
+            .semantics { hideFromAccessibility() }
+            .background(daw.surfaceLevel4, shape)
+            .border(spacing.seam, daw.surfaceLevel2Border, shape)
+            .padding(horizontal = spacing.sm, vertical = spacing.xs),
+    )
 }
 
 /**
