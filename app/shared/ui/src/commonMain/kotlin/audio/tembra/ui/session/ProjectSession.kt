@@ -27,6 +27,7 @@ import audio.tembra.core.project.PlaybackPolicy
 import audio.tembra.core.project.PlaybackState
 import audio.tembra.core.project.PlaybackTransition
 import audio.tembra.core.project.Project
+import audio.tembra.core.project.ProjectChange
 import audio.tembra.core.project.ProjectEdit
 import audio.tembra.core.project.ProjectEditor
 import audio.tembra.core.project.ProjectId
@@ -66,6 +67,8 @@ import audio.tembra.data.projects.ProjectViewState
 import audio.tembra.data.projects.WaveformOverview
 import audio.tembra.engine.ArrangementSnapshot
 import audio.tembra.engine.AudioEvent
+import audio.tembra.engine.EffectsAudio
+import audio.tembra.engine.EngineDispatchers
 import audio.tembra.engine.MetronomeAudio
 import audio.tembra.engine.MixSnapshot
 import audio.tembra.engine.PlayResult
@@ -124,6 +127,11 @@ import kotlinx.coroutines.sync.withLock
  * lives in the [RecordingController] beside this class: the session forwards the intents, feeds it the signals only
  * the session sees (a deleted track, the project closing, the host hidden, the transport closed, an interruption,
  * the routes) and applies the take it hands back as one undo step ([RecordingHost]).
+ *
+ * The racks (feature 013, contracts/effects-session.md) add no launch site: [EffectsEngineSync] is called on the
+ * caller's thread for every edit, arrangement and history step, each a bounded store or create on the engine, and only
+ * the bind of a new transport, with its many creates, runs on the engine's blocking dispatcher, inside the transport's
+ * own bind.
  */
 @Inject
 @SingleIn(AppScope::class)
@@ -131,13 +139,16 @@ class ProjectSession(
     private val repository: ProjectRepository,
     private val audio: TimelineAudio,
     metronome: MetronomeAudio,
+    effects: EffectsAudio,
     private val preferences: MetronomePreferences,
     private val host: BackgroundPlaybackHost,
     private val recording: RecordingController,
     @Named("session") private val scope: CoroutineScope,
-    /** Optional bindings: the graph provides neither, tests pass a scripted reader and the test dispatcher. */
+    /** Optional bindings: the graph provides none of them, tests pass a scripted reader and the test dispatchers. */
     overviewReader: OverviewReader = SystemOverviewReader,
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    /** Where a new transport's racks are created (feature 013): many bounded calls, so never the caller's thread. */
+    private val engineDispatcher: CoroutineDispatcher = EngineDispatchers.blocking,
 ) : PlaybackGuard, RecordingHost, SessionActivity {
 
     private val _state = MutableStateFlow(SessionState())
@@ -203,6 +214,12 @@ class ProjectSession(
     private val pushedPans = FloatArray(ArrangementSnapshot.MAX_TRACKS)
     private var meterHolders = 0
 
+    // The racks (feature 013, contracts/effects-session.md). The engine holds an effect per handle for the open
+    // transport only; the sync remembers what it gave it and sends what differs. Main thread, except a bind's creates.
+    private val effectsSync = EffectsEngineSync(effects)
+    /** True while a bind's creates run on [engineDispatcher]: this thread leaves the sync alone until they return. */
+    private var effectsBinding = false
+
     // --- Lifecycle ---------------------------------------------------------------------------------------------------
 
     /** Starts the observers once; later calls do nothing. */
@@ -259,7 +276,7 @@ class ProjectSession(
                 val next = if (coalesces(edit, lastEdit)) current.copy(present = result.project) else current.push(result.project)
                 lastEdit = edit
                 history = next
-                applyToEngine(result.project, edit)
+                applyToEngine(current.present, result.project, edit)
                 topUpSources(result.project)
                 settle(next)
                 null
@@ -267,21 +284,29 @@ class ProjectSession(
         }
     }
 
-    /** Ends a coalesced run of gain or volume changes: the next one starts a new undo step. */
+    /**
+     * Ends a coalesced run (a fader's, a knob's or a curve handle's drag, a run of key or wheel steps): the next change
+     * starts a new undo step. Called on every gesture's release and, for key and wheel steps, 500 ms after the last.
+     */
     fun closeEditGroup() {
         lastEdit = null
     }
 
-    fun undo() {
-        val current = history ?: return
-        if (!current.canUndo) return
-        restore(current.undo(), current.present)
+    /**
+     * One step back; returns what the step changed, so the screen in front can name it when it is not on show (feature
+     * 013, spec FR-015), or null when there was nothing to undo.
+     */
+    fun undo(): ProjectChange? {
+        val current = history ?: return null
+        if (!current.canUndo) return null
+        return restore(current.undo(), current.present)
     }
 
-    fun redo() {
-        val current = history ?: return
-        if (!current.canRedo) return
-        restore(current.redo(), current.present)
+    /** One step forward again; returns what the step changed, or null when there was nothing to redo. */
+    fun redo(): ProjectChange? {
+        val current = history ?: return null
+        if (!current.canRedo) return null
+        return restore(current.redo(), current.present)
     }
 
     /** The metronome toggle is stored with the project but is not an undo step (spec FR-036). */
@@ -514,6 +539,7 @@ class ProjectSession(
     private fun detachTransport() {
         if (transportOpen) {
             transportOpen = false
+            unbindEffects()
             // The close runs on the engine's serial dispatcher (T102), under the mutex so a re-attach waits for it; the
             // next screen's start queues behind it on the same dispatcher, which keeps the hand-over ordered.
             scope.launch(CoroutineName("closeTransport")) { transportMutex.withLock { audio.closeTransport() } }
@@ -538,9 +564,9 @@ class ProjectSession(
 
     /**
      * Opens the engine's transport for the open project and gives it everything a fresh transport forgets (tempo,
-     * master, arrangement, click) and the stopped position; true when the transport is open and bound. One open at a
-     * time, and never cancelled once begun: a leave that lands while it runs closes it again as soon as it returns.
-     * False when the host is hidden, the device is busy or it failed.
+     * master, arrangement, click, racks) and the stopped position; true when the transport is open and bound. One open
+     * at a time, and never cancelled once begun: a leave that lands while it runs closes it again as soon as it returns.
+     * False when the host is hidden (also when it left while the racks were created), the device is busy or it failed.
      */
     private suspend fun bindTransport(): Boolean = transportMutex.withLock {
         withContext(NonCancellable) {
@@ -549,6 +575,7 @@ class ProjectSession(
             detached = false
             val project = history?.present ?: return@withContext true
             pushEngine(project, _state.value.metronomeOn)
+            if (!transportOpen) return@withContext false // the host left while the racks were created: the device is closing
             // Play may already have moved the state on from Stopped; either way the engine resumes where the user left.
             when (val playback = _state.value.playback) {
                 is PlaybackState.Stopped -> audio.seek(playback.positionBeats)
@@ -576,14 +603,55 @@ class ProjectSession(
         return true
     }
 
-    /** Everything the engine's transport must hold for [project], in the contract's order. */
-    private fun pushEngine(project: Project, metronomeOn: Boolean) {
+    /**
+     * Everything the engine's transport must hold for [project], in the contract's order. The racks come last (feature
+     * 013): theirs is the one part that leaves the caller's thread, and whatever the project became meanwhile is sent
+     * when it returns.
+     */
+    private suspend fun pushEngine(project: Project, metronomeOn: Boolean) {
         audio.setTempo(project.tempo, project.timeSignature)
         audio.setMaster(project.masterVolume.toLinear())
         pushArrangement(project)
         bridge.apply(settings, project.tempo, project.timeSignature)
         bridge.setEnabled(metronomeOn)
         if (meterHolders > 0) audio.setMetering(true)  // a mixer open across the rebind keeps its meters (feature 012)
+        bindEffects(project)
+    }
+
+    /**
+     * The racks of [project] into the transport that just opened (contracts/effects-session.md "The engine in step"): a
+     * new transport holds no effect, and creating them all is many bounded calls, so they run on [engineDispatcher].
+     * While they do, this thread leaves the racks alone ([inStep]); the bind ends with what the project became
+     * meanwhile, or with nothing bound when the host left and the transport is closing.
+     */
+    private suspend fun bindEffects(project: Project) {
+        if (project.holdsNoEffect()) {
+            effectsSync.bind(project) // nothing to create: no reason to leave the thread
+            return
+        }
+        effectsBinding = true
+        try {
+            withContext(engineDispatcher) { effectsSync.bind(project) }
+        } finally {
+            effectsBinding = false
+        }
+        if (!transportOpen) {
+            effectsSync.unbind()
+            return
+        }
+        val present = history?.present ?: return
+        if (present !== project) effectsSync.restore(project, present)
+    }
+
+    /** The transport closed or is closing and took the engine's effects with it; a bind in flight sees that when it returns. */
+    private fun unbindEffects() {
+        if (!effectsBinding) effectsSync.unbind()
+    }
+
+    /** One step of keeping the engine's racks in step, on the caller's thread; left out while a bind runs, which ends with the difference. */
+    private inline fun inStep(step: EffectsEngineSync.() -> Unit) {
+        if (effectsBinding) return
+        effectsSync.step()
     }
 
     // --- Open and close ----------------------------------------------------------------------------------------------
@@ -668,6 +736,7 @@ class ProjectSession(
                 transportOpen = false
             }
         }
+        unbindEffects()
         sources.closeAll()
         history = null
         opened = null
@@ -708,25 +777,25 @@ class ProjectSession(
         scope.launch(CoroutineName("ensureSources")) { ensureSourcesAndPush() }
     }
 
-    /** The smallest engine update for a settled [edit] (contracts/project-session.md "Engine binding rules"). */
-    private fun applyToEngine(project: Project, edit: ProjectEdit) {
+    /**
+     * The smallest engine update for a settled [edit] that turned [before] into [project] (contracts/project-session.md
+     * "Engine binding rules"; for the seven rack edits contracts/effects-session.md "The engine in step").
+     */
+    private fun applyToEngine(before: Project, project: Project, edit: ProjectEdit) {
         when (edit) {
             is SetGain -> pushTrack(project, edit.id)
             is SetPan -> pushPan(project, edit.id)
             is SetMuted -> pushTrack(project, edit.id)
             is SetSoloed -> project.tracks.indices.forEach { pushTrack(project, it) }
-            is SetTempo, is SetTimeSignature -> pushTempo(project)
+            is SetTempo -> pushTempo(project)
+            is SetTimeSignature -> {
+                pushTempo(project)
+                inStep { apply(before, project, edit) } // a delay in time is held in beats of the signature's unit
+            }
             is SetMasterVolume -> audio.setMaster(project.masterVolume.toLinear())
             is RenameProject, is SetDescription, is SetKey, is RenameTrack, is SetLabel, is SetCountIn -> Unit
             is AddTrack, is MoveTrack, is DeleteTrack, is ImportClips, is SplitClip, is MoveClip, is DeleteClip, is RecordTake -> pushArrangement(project)
-            // Feature 013: nothing reaches the engine yet; the effects' engine sync of T069/T070 fills these seven branches.
-            is AddEffect -> Unit
-            is RemoveEffect -> Unit
-            is MoveEffect -> Unit
-            is SetEffectOn -> Unit
-            is SetRackOn -> Unit
-            is SetEffectSettings -> Unit
-            is AdjustEffect -> Unit
+            is AddEffect, is RemoveEffect, is MoveEffect, is SetEffectOn, is SetRackOn, is SetEffectSettings, is AdjustEffect -> inStep { apply(before, project, edit) }
         }
     }
 
@@ -772,6 +841,7 @@ class ProjectSession(
             is ArrangementResult.Mapped -> {
                 audio.setArrangement(result.snapshot)
                 pushPans(project)
+                inStep { afterArrangement(project) } // a rack is the engine's by track index, as a pan is
             }
             ArrangementResult.TooLarge -> _messages.trySend(SessionMessage.ProjectTooLarge)
         }
@@ -784,8 +854,11 @@ class ProjectSession(
         audio.resetMixClip(MixSnapshot.MASTER_INDEX)
     }
 
-    /** Undo and redo re-push what differs from [before] (the metronome toggle and the count-in stay as they are: not history). */
-    private fun restore(next: EditHistory, before: Project) {
+    /**
+     * Undo and redo re-push what differs from [before] (the metronome toggle and the count-in stay as they are: not
+     * history) and return the step's change.
+     */
+    private fun restore(next: EditHistory, before: Project): ProjectChange? {
         val project = next.present.copy(metronomeOn = before.metronomeOn, countIn = before.countIn)
         val restored = next.copy(present = project)
         lastEdit = null
@@ -796,8 +869,10 @@ class ProjectSession(
         }
         if (project.masterVolume != before.masterVolume) audio.setMaster(project.masterVolume.toLinear())
         pushArrangement(project)
+        inStep { restore(before, project) }
         topUpSources(project)
         settle(restored)
+        return ProjectChange.between(before, project)
     }
 
     /** After the history changed: retire what no snapshot references, schedule the save, publish. */
@@ -1049,3 +1124,6 @@ class ProjectSession(
  * animator scale), so the open is retried for up to five seconds. */
 private const val ATTACH_ATTEMPTS = 50
 private const val ATTACH_RETRY_MS = 100L
+
+/** True when no rack of the project holds an effect: a transport's bind then has nothing to create. */
+private fun Project.holdsNoEffect(): Boolean = masterEffects.chain.isEmpty() && tracks.all { it.effects.chain.isEmpty() }

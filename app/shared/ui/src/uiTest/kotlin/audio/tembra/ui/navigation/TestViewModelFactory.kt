@@ -42,6 +42,7 @@ class TestViewModelFactory : MetroViewModelFactory() {
         repository = repository,
         audio = engine,
         metronome = engine,
+        effects = engine,
         preferences = preferences,
         host = FakeBackgroundPlaybackHost(),
         recording = RecordingController(
