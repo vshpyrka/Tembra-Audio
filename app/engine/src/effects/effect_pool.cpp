@@ -44,6 +44,10 @@ EffectPool::~EffectPool() = default;
 
 void EffectPool::open(uint32_t rate) {
     if (isOpen()) close();
+    // Again what close() left, so a switch or a watch that a setter stored while the last transport was closing (it
+    // had passed the check before) does not reach this one: a new transport starts with every rack on and no watch.
+    for (auto& on : rackOn_) on.store(1, std::memory_order_release);
+    for (auto& watched : watch_) watched.store(0, std::memory_order_release);
     levels_.store(emptyEffectLevels());
     levelsPublished_ = false;
     rate_.store(rate == 0 ? 48000 : rate, std::memory_order_release);
