@@ -150,6 +150,7 @@ int32_t EffectPool::install(std::unique_ptr<Effect> effect, uint32_t kind, const
     EffectSlot& slot = slots_[index];
     slot.effect = std::move(effect);
     slot.presence = Presence(static_cast<double>(rate), 0.0f);
+    slot.reached = 0.0f;
     slot.gate.prepare(static_cast<double>(rate));
     slot.gate.rest();
     slot.seenVersion = EffectSlot::kNoVersion;
