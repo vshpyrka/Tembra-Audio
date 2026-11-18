@@ -1,8 +1,10 @@
 package audio.tembra.core.effects.plot
 
+import audio.tembra.core.curve.HandleLimit
 import audio.tembra.core.curve.MutableCurve
 import audio.tembra.core.curve.ThroughPoints
 import audio.tembra.core.effects.ReverbSettings
+import audio.tembra.core.effects.SettingUnit
 import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.sqrt
@@ -30,6 +32,27 @@ object ReverbPlot {
     private const val MIN_DECAY_HIGH = 0.1
 
     private const val MILLISECONDS = 1000.0
+
+    /** The id of the handle at the ring's end. */
+    const val DECAY: String = "decay"
+
+    /** The id of the marker's handle. */
+    const val PRE_DELAY: String = "preDelay"
+
+    /** The id of the handle at the ring's start. */
+    const val MIX: String = "mix"
+
+    /** Where the shortest ring ends without a pre-delay, and the longest after the longest pre-delay. */
+    private val DecayStart = PlotAxis.time(0.2f)
+    private val DecayEnd = PlotAxis.time(10.2f)
+
+    /** Where the longest pre-delay, 200 ms, stands. */
+    private val PreDelayEnd = PlotAxis.time(0.2f)
+
+    private val DecayHandle = PlotHandle(id = DECAY, horizontal = ReverbSettings.Decay, vertical = null, limit = HandleLimit.box(DecayStart, 0f, DecayEnd, 0f))
+    private val PreDelayHandle = PlotHandle(id = PRE_DELAY, horizontal = ReverbSettings.PreDelay, vertical = null, limit = HandleLimit.box(0f, 1f, PreDelayEnd, 1f))
+    private val MixHandle = PlotHandle(id = MIX, horizontal = null, vertical = ReverbSettings.Mix, limit = HandleLimit.box(0f, 0f, 1f, 1f))
+    private val Handles: List<PlotHandle> = listOf(DecayHandle, PreDelayHandle, MixHandle)
 
     /**
      * Fills [into] with the reverb's picture: the ring as the main curve and the highs' as the second, the plain
@@ -64,6 +87,69 @@ object ReverbPlot {
 
     /** The marker's label: the pre-delay as its knob reads it, "20 ms". */
     fun markerLabel(settings: ReverbSettings): String = ReverbSettings.PreDelay.format(settings.preDelayMs)
+
+    /**
+     * The plot's handles, the same list for every [settings], in the contract's order: `decay`, the ring's end, which
+     * moves sideways along the baseline; `preDelay`, the marker's, which moves sideways along the top of the plot;
+     * `mix`, the ring's start, which moves up and down on the marker.
+     */
+    fun handles(settings: ReverbSettings): List<PlotHandle> = Handles
+
+    /**
+     * [settings] after [handle] was dragged to ([x], [y]) of the plot. `decay`: the ring ends at the time at [x], so
+     * Decay is that time less the pre-delay. `preDelay`: the pre-delay is the time at [x]. `mix`: Mix is the level at
+     * [y]. Each is held inside its range, and only that setting changes; another plot's handle changes nothing.
+     */
+    fun drag(settings: ReverbSettings, handle: PlotHandle, x: Float, y: Float): ReverbSettings = when (handle.id) {
+        DECAY -> if (x.isNaN()) {
+            settings
+        } else {
+            val end = PlotAxis.timeAt(x.coerceIn(DecayStart, DecayEnd))
+            settings.copy(decaySeconds = ReverbSettings.Decay.clamp(end - ReverbSettings.PreDelay.clamp(settings.preDelayMs) / MILLISECONDS.toFloat()))
+        }
+        PRE_DELAY -> when {
+            x.isNaN() -> settings
+            // The end of the handle's way is the longest pre-delay itself, not the figure the axis reads back there.
+            x >= PreDelayEnd -> settings.copy(preDelayMs = ReverbSettings.PreDelay.range.endInclusive)
+            else -> settings.copy(preDelayMs = ReverbSettings.PreDelay.clamp(PlotAxis.timeAt(x.coerceAtLeast(0f)) * MILLISECONDS.toFloat()))
+        }
+        MIX -> if (y.isNaN()) settings else settings.copy(mix = ReverbSettings.Mix.clamp(y))
+        else -> settings
+    }
+
+    /**
+     * [settings] after [handle] moved by [dx] steps of an arrow key or a wheel notch to the right and [dy] up (spec
+     * FR-019): a hundredth of the travel of Decay or of the pre-delay sideways, one per cent of Mix up and down, each
+     * along the handle's own direction.
+     */
+    fun step(settings: ReverbSettings, handle: PlotHandle, dx: Int, dy: Int): ReverbSettings = moved(settings, handle, dx, dy, page = false)
+
+    /** As [step], by pages (Page Up, Page Down): a tenth of a time's travel, ten per cent of Mix. */
+    fun page(settings: ReverbSettings, handle: PlotHandle, dx: Int, dy: Int): ReverbSettings = moved(settings, handle, dx, dy, page = true)
+
+    /** The plot in words, for a screen reader: "Reverb: decay 1.8 s, pre-delay 20 ms, damping 40 %, mix 25 %". */
+    fun describe(settings: ReverbSettings): String =
+        "Reverb: decay ${ReverbSettings.Decay.format(settings.decaySeconds)}, pre-delay ${ReverbSettings.PreDelay.format(settings.preDelayMs)}, " +
+            "damping ${ReverbSettings.Damping.format(settings.damping)}, mix ${ReverbSettings.Mix.format(settings.mix)}"
+
+    /** What [handle] reads beside it while it is held: "1.8 s", "20 ms" or "25 %". Empty for another plot's handle. */
+    fun readout(settings: ReverbSettings, handle: PlotHandle): String = when (handle.id) {
+        DECAY -> ReverbSettings.Decay.format(settings.decaySeconds)
+        PRE_DELAY -> ReverbSettings.PreDelay.format(settings.preDelayMs)
+        MIX -> ReverbSettings.Mix.format(settings.mix)
+        else -> ""
+    }
+
+    /** What a pointer over the plot at ([x], [y]) reads: the time and the level at that place. "1.2 s · 25 %". */
+    fun hover(x: Float, y: Float): String =
+        PlotWords.time(PlotAxis.timeAt(x.coerceIn(0f, 1f))) + PlotWords.SEPARATOR + SettingUnit.Percent.format(y.coerceIn(0f, 1f))
+
+    private fun moved(settings: ReverbSettings, handle: PlotHandle, dx: Int, dy: Int, page: Boolean): ReverbSettings = when (handle.id) {
+        DECAY -> if (dx == 0) settings else settings.copy(decaySeconds = DecayHandle.sideways(settings.decaySeconds, dx, page))
+        PRE_DELAY -> if (dx == 0) settings else settings.copy(preDelayMs = PreDelayHandle.sideways(settings.preDelayMs, dx, page))
+        MIX -> if (dy == 0) settings else settings.copy(mix = MixHandle.upward(settings.mix, dy, page))
+        else -> settings
+    }
 
     /** Draws into [curve] a ring that starts at [start] seconds at the height [mix] and falls by 60 dB over [decay] seconds. */
     private fun ring(frame: PlotFrame, curve: MutableCurve, start: Double, decay: Double, mix: Double) {

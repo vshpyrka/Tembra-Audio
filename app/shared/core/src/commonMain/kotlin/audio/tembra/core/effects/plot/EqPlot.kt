@@ -1,8 +1,12 @@
 package audio.tembra.core.effects.plot
 
+import audio.tembra.core.curve.HandleLimit
 import audio.tembra.core.curve.ThroughPoints
 import audio.tembra.core.effects.EqBand
+import audio.tembra.core.effects.EqBandType
 import audio.tembra.core.effects.EqSettings
+import audio.tembra.core.effects.EqSlope
+import audio.tembra.core.effects.SettingUnit
 import kotlin.math.PI
 import kotlin.math.min
 import kotlin.math.pow
@@ -47,6 +51,21 @@ object EqPlot {
 
     /** The labels of the frame's upright grid lines, in their order (spec FR-025). */
     val gridLabels: List<String> = listOf("20 Hz", "100 Hz", "1 kHz", "10 kHz", "20 kHz")
+
+    private val NodeIds: List<String> = List(EqSettings.BANDS) { "band${it + 1}" }
+
+    /** A node of a type with a gain moves anywhere inside the plot; one without stays on the 0 dB line. */
+    private val Nodes: List<PlotHandle> = List(EqSettings.BANDS) {
+        PlotHandle(id = NodeIds[it], horizontal = EqSettings.frequency(it), vertical = EqSettings.gain(it), limit = HandleLimit.box(0f, 0f, 1f, 1f))
+    }
+    private val NodesWithoutGain: List<PlotHandle> = List(EqSettings.BANDS) {
+        PlotHandle(id = NodeIds[it], horizontal = EqSettings.frequency(it), vertical = null, limit = HandleLimit.box(0f, ZERO_DB, 1f, ZERO_DB))
+    }
+
+    /** The four nodes for every pattern of types: bit `b` of a list's index is set when band `b`'s type has a gain. */
+    private val NodeLists: List<List<PlotHandle>> = List(1 shl EqSettings.BANDS) { pattern ->
+        List(EqSettings.BANDS) { if (pattern and (1 shl it) != 0) Nodes[it] else NodesWithoutGain[it] }
+    }
 
     /**
      * Fills [into] with the equaliser's picture: the curve, a node per band at its frequency and gain (on the 0 dB
@@ -114,6 +133,114 @@ object EqPlot {
             for (section in 0 until fillSections(band, sections, 0)) power *= sections[section].power(frequencyHz.toDouble(), RATE)
         }
         return Biquad.levelDb(power).toFloat()
+    }
+
+    /** The id of the node of the band at [band], 0…3: `band1` to `band4`. */
+    fun nodeId(band: Int): String = NodeIds.getOrElse(band) { "band${band + 1}" }
+
+    /**
+     * The plot's handles: one node per band, `band1` to `band4`. A node sets its band's frequency sideways and, for a
+     * type with a gain, the gain up and down, inside the plot; the node of a type without a gain (the cuts and the
+     * notch) moves along the 0 dB line only. The list depends on the bands' types alone and is the same instance for
+     * the same types.
+     */
+    fun handles(settings: EqSettings): List<PlotHandle> {
+        var pattern = 0
+        for (band in 0 until min(settings.bands.size, EqSettings.BANDS)) {
+            if (settings.bands[band].type.hasGain) pattern = pattern or (1 shl band)
+        }
+        return NodeLists[pattern]
+    }
+
+    /**
+     * [settings] after the node [handle] was dragged to ([x], [y]) of the plot: its band's frequency is the pitch at
+     * [x] and, for a type with a gain, its gain the level at [y], both held inside the plot. A type without a gain
+     * keeps the gain it holds. Nothing else changes; another plot's handle changes nothing.
+     */
+    fun drag(settings: EqSettings, handle: PlotHandle, x: Float, y: Float): EqSettings {
+        val band = NodeIds.indexOf(handle.id)
+        val current = settings.bands.getOrNull(band) ?: return settings
+        val frequency = EqSettings.frequency(band).clamp(PlotAxis.frequencyAt(x.coerceIn(0f, 1f)))
+        val gain = if (current.type.hasGain) {
+            EqSettings.gain(band).clamp(PlotAxis.decibelAt(y.coerceIn(0f, 1f), PlotAxis.EQ_LOW_DB, PlotAxis.EQ_HIGH_DB))
+        } else {
+            current.gainDb
+        }
+        return settings.withBand(band) { it.copy(frequencyHz = frequency, gainDb = gain) }
+    }
+
+    /**
+     * [settings] after the node [handle] moved by [dx] steps of an arrow key or a wheel notch to the right and [dy]
+     * up: a semitone of its band's frequency and half a decibel of its gain each (spec FR-019). A node of a type
+     * without a gain does not move up or down.
+     */
+    fun step(settings: EqSettings, handle: PlotHandle, dx: Int, dy: Int): EqSettings = moved(settings, handle, dx, dy, page = false)
+
+    /** As [step], by pages (Page Up, Page Down): an octave and six decibels each. */
+    fun page(settings: EqSettings, handle: PlotHandle, dx: Int, dy: Int): EqSettings = moved(settings, handle, dx, dy, page = true)
+
+    /**
+     * The plot in words, for a screen reader, band by band: "Parametric EQ: band 1 low cut 80 Hz 24 dB per octave,
+     * band 2 bell 300 Hz −2.5 dB, band 3 notch 900 Hz, band 4 off".
+     */
+    fun describe(settings: EqSettings): String = buildString {
+        append("Parametric EQ: ")
+        for (band in 0 until min(settings.bands.size, EqSettings.BANDS)) {
+            if (band > 0) append(", ")
+            append("band ").append(band + 1).append(' ').append(words(settings.bands[band], band))
+        }
+    }
+
+    /**
+     * What the node [handle] reads beside it: its band's frequency and its gain, or its slope for a cut, or the
+     * frequency alone for a notch: "3.2 kHz · +4.2dB", "80 Hz · 24 dB/oct", "900 Hz" (spec FR-026). Empty for another
+     * plot's handle.
+     */
+    fun readout(settings: EqSettings, handle: PlotHandle): String {
+        val band = NodeIds.indexOf(handle.id)
+        val current = settings.bands.getOrNull(band) ?: return ""
+        val frequency = EqSettings.frequency(band).format(current.frequencyHz)
+        return when (current.type) {
+            EqBandType.LowShelf, EqBandType.Bell, EqBandType.HighShelf -> frequency + PlotWords.SEPARATOR + EqSettings.gain(band).format(current.gainDb)
+            EqBandType.LowCut, EqBandType.HighCut -> frequency + PlotWords.SEPARATOR + when (current.slope) {
+                EqSlope.Db12 -> "12 dB/oct"
+                EqSlope.Db24 -> "24 dB/oct"
+            }
+            EqBandType.Notch -> frequency
+        }
+    }
+
+    /** What a pointer over the plot at ([x], [y]) reads: the pitch and the level change at that place. "1 kHz · +6.0dB". */
+    fun hover(x: Float, y: Float): String =
+        SettingUnit.Hertz.format(PlotAxis.frequencyAt(x.coerceIn(0f, 1f))) + PlotWords.SEPARATOR +
+            SettingUnit.Decibel.format(PlotAxis.decibelAt(y.coerceIn(0f, 1f), PlotAxis.EQ_LOW_DB, PlotAxis.EQ_HIGH_DB))
+
+    private fun moved(settings: EqSettings, handle: PlotHandle, dx: Int, dy: Int, page: Boolean): EqSettings {
+        val band = NodeIds.indexOf(handle.id)
+        val current = settings.bands.getOrNull(band) ?: return settings
+        val node = if (current.type.hasGain) Nodes[band] else NodesWithoutGain[band]
+        val frequency = node.sideways(current.frequencyHz, dx, page)
+        val gain = node.upward(current.gainDb, dy, page)
+        if (frequency == current.frequencyHz && gain == current.gainDb) return settings
+        return settings.withBand(band) { it.copy(frequencyHz = frequency, gainDb = gain) }
+    }
+
+    /** One band in words: its type, its frequency and what its type reads besides, or "off". */
+    private fun words(band: EqBand, index: Int): String {
+        if (!band.on) return "off"
+        val frequency = EqSettings.frequency(index).format(band.frequencyHz)
+        val slope = when (band.slope) {
+            EqSlope.Db12 -> "12 dB per octave"
+            EqSlope.Db24 -> "24 dB per octave"
+        }
+        return when (band.type) {
+            EqBandType.LowCut -> "low cut $frequency $slope"
+            EqBandType.LowShelf -> "low shelf $frequency ${PlotWords.decibels(band.gainDb)}"
+            EqBandType.Bell -> "bell $frequency ${PlotWords.decibels(band.gainDb)}"
+            EqBandType.Notch -> "notch $frequency"
+            EqBandType.HighShelf -> "high shelf $frequency ${PlotWords.decibels(band.gainDb)}"
+            EqBandType.HighCut -> "high cut $frequency $slope"
+        }
     }
 
     /** A band that is off, and a Bell or a shelf at 0 dB, are skipped: they change nothing. */
