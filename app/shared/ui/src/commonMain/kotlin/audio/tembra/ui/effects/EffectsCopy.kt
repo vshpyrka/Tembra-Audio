@@ -1,5 +1,10 @@
 package audio.tembra.ui.effects
 
+import audio.tembra.core.effects.EffectType
+import audio.tembra.core.effects.RackTarget
+import audio.tembra.core.project.Project
+import audio.tembra.core.project.findTrack
+
 /**
  * The effects' user-facing strings (feature 013, contracts/effects-ui.md "Copy"), kept as data so tests assert the exact
  * text. The values' readouts ("3.2 kHz", "+4.2dB", "4:1") are the core settings' (spec FR-019) and the presets' names
@@ -60,6 +65,27 @@ object EffectsCopy {
     const val reverbLine = "Puts the sound in a room"
     const val delay = "Delay"
     const val delayLine = "Repeats the sound as echoes"
+
+    /** An effect's name on its card and in every message; [unavailableEffect] for a type this version does not know (spec FR-038). */
+    fun name(type: EffectType?): String = when (type) {
+        EffectType.Distortion -> distortion
+        EffectType.ParametricEq -> parametricEq
+        EffectType.Compressor -> compressor
+        EffectType.Reverb -> reverb
+        EffectType.Delay -> delay
+        null -> unavailableEffect
+    }
+
+    /**
+     * Whose rack [target] is, in words (spec FR-015, FR-066): the track's name in [project], or [master]. A track the
+     * project does not hold, or no project, reads as plain "Track".
+     */
+    fun name(target: RackTarget, project: Project?): String = when (target) {
+        is RackTarget.Track -> project?.findTrack(target.id)?.name ?: track
+        RackTarget.Master -> master
+    }
+
+    private const val track = "Track"
 
     // The settings' names under their knobs, in the DSP contract's order per effect (spec FR-021, FR-024, FR-028,
     // FR-031, FR-034); Mix and Damping are shared.
