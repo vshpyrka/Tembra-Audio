@@ -251,16 +251,15 @@ class CurvePathTest {
         }.toCurve()
         val plot = PlotTransform()
         val path = Path()
-        var frames = 0
+        var padding = 0f
         setContent {
             Box(
                 Modifier
                     .size(PLOT_WIDTH, PLOT_HEIGHT)
                     .testTag(PLOT)
                     .drawBehind {
-                        frames++
-                        val pad = PLOT_PADDING.toPx()
-                        plot.set(size.width, size.height, pad, pad, pad, pad)
+                        padding = PLOT_PADDING.toPx()
+                        plot.set(size.width, size.height, padding, padding, padding, padding)
                         rising.writeTo(path, plot)
                         drawRect(Color.Black)
                         drawPath(path, Color.White, style = Stroke(width = STROKE.toPx()))
@@ -270,25 +269,26 @@ class CurvePathTest {
         // The clock stands still before the pixels are read.
         mainClock.autoAdvance = false
         val image = onNodeWithTag(PLOT).captureToImage()
-        assertTrue(frames > 0, "the plot was never drawn")
-        assertNear(image.width.toFloat(), plot.width, 1f, "the transform's width against the capture's")
-        assertNear(image.height.toFloat(), plot.height, 1f, "the transform's height against the capture's")
+        assertTrue(padding > 0f, "the plot was never drawn")
+        // The places are worked out here from the capture alone, not read back from the transform under test.
+        val across = image.width - 2 * padding
+        val up = image.height - 2 * padding
+        fun column(x: Float): Int = (padding + x * across).roundToInt()
+        fun rowFromTheBottom(y: Float): Int = (image.height - padding - y * up).roundToInt()
+        fun rowFromTheTop(y: Float): Int = (padding + y * up).roundToInt()
+        fun isStroke(x: Int, y: Int): Boolean = image.averageColorAt(x, y, radius = 0).isCloserTo(Color.White, Color.Black)
         for (fraction in listOf(0.05f, 0.25f, 0.5f, 0.75f, 0.95f)) {
             val point = rising.pointAt(0, fraction)
-            val x = plot.pixelX(point.x).roundToInt()
-            val y = plot.pixelY(point.y).roundToInt()
-            assertTrue(image.averageColorAt(x, y, radius = 0).isCloserTo(Color.White, Color.Black), "no stroke at the fraction $fraction of the cubic ($x, $y)")
+            val x = column(point.x)
+            assertTrue(isStroke(x, rowFromTheBottom(point.y)), "no stroke at the fraction $fraction of the cubic ($x, ${rowFromTheBottom(point.y)})")
             // The same heights read from the top instead would put the stroke here: nothing is drawn there.
             if (fraction != 0.5f) {
-                val mirrored = (plot.height - plot.pixelY(point.y)).roundToInt()
-                assertTrue(image.averageColorAt(x, mirrored, radius = 0).isCloserTo(Color.Black, Color.White), "a stroke at the mirror image of the fraction $fraction ($x, $mirrored)")
+                assertTrue(!isStroke(x, rowFromTheTop(point.y)), "a stroke at the mirror image of the fraction $fraction ($x, ${rowFromTheTop(point.y)})")
             }
         }
         // Clear of the curve: the two corners of the square it does not visit.
-        val upperLeft = image.averageColorAt(plot.pixelX(0.1f).roundToInt(), plot.pixelY(0.9f).roundToInt(), radius = 0)
-        val lowerRight = image.averageColorAt(plot.pixelX(0.9f).roundToInt(), plot.pixelY(0.1f).roundToInt(), radius = 0)
-        assertTrue(upperLeft.isCloserTo(Color.Black, Color.White), "a stroke in the upper left corner")
-        assertTrue(lowerRight.isCloserTo(Color.Black, Color.White), "a stroke in the lower right corner")
+        assertTrue(!isStroke(column(0.1f), rowFromTheBottom(0.9f)), "a stroke in the upper left corner")
+        assertTrue(!isStroke(column(0.9f), rowFromTheBottom(0.1f)), "a stroke in the lower right corner")
     }
 
     private companion object {
