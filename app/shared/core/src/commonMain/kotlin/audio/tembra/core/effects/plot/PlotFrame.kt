@@ -195,8 +195,8 @@ class PlotFrame {
         /** The most bars a plot has: a delay's plain sound and six echoes. */
         const val MAX_BARS: Int = 7
 
-        /** The most dashed markers a plot has. */
-        const val MAX_MARKERS: Int = 2
+        /** The most dashed markers a plot has: the reverb's pre-delay. */
+        const val MAX_MARKERS: Int = 1
 
         /** The most grid lines a plot has in one direction: a delay's eight beats. */
         const val MAX_GRID: Int = 8
