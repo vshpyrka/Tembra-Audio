@@ -49,6 +49,7 @@ class ProjectSessionBusyTest {
         repository = repository,
         audio = engine,
         metronome = engine,
+        effects = engine,
         preferences = FakeMetronomePreferences(),
         host = FakeBackgroundPlaybackHost(),
         recording = RecordingController(
