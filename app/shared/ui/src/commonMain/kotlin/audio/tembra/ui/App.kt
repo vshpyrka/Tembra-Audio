@@ -88,13 +88,16 @@ fun App(
                 if (textWarm) DestinationsDrawnAhead()
                 AppContent(developerView) { NavigationShell() }
                 WarmUpText(onWarm = { textWarm = true })
-                // Measurement builds only (feature 007): the one-second audio-health publisher and the stress journey's
-                // "write engine health" control; PERF_ENABLED is a compile-time constant, so release builds carry neither.
+                // The one-second read of the engine's health, in every build since feature 013: the session watches it for
+                // racks the device cannot keep up with (spec FR-056); only measurement builds publish its counters.
+                AudioHealthTicker(appGraph.audioEngine, appGraph.projectSession)
+                // Measurement builds only (feature 007): the stress journey's "write engine health" control;
+                // PERF_ENABLED is a compile-time constant, so release builds do not carry it.
                 if (PerfBuild.PERF_ENABLED) {
-                    AudioHealthTicker(appGraph.audioEngine)
                     AudioHealthWriteButton(
                         engine = appGraph.audioEngine,
                         modifier = Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.safeDrawing),
+                        overloadNotices = { appGraph.projectSession.overloadNotices },
                     )
                 }
             }

@@ -4,25 +4,37 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import audio.tembra.engine.AudioEngine
 import audio.tembra.engine.perf.AudioHealthPublisher
+import audio.tembra.engine.perf.PerfBuild
 import audio.tembra.engine.perf.PerfTrace
+import audio.tembra.ui.session.ProjectSession
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
 /**
- * Publishes the engine's audio-health counters once per second through the facade while the root composition lives
- * (feature 007, spec FR-015), together with the meter frames the mixer sheet missed ([meterFrames], feature 012). The
- * named launch site of the publisher: a `LaunchedEffect` keyed by the engine, owned by the root wiring composable,
- * cancelled with it. Composed only in measurement builds; when the audio spine adds the app's telemetry loop, this
- * folds into it.
+ * Reads the engine's audio health once per second while the root composition lives. In every build the reading goes
+ * to the project session, which watches it for the under-runs of racks the device cannot keep up with (feature 013,
+ * spec FR-056): the session launches nothing of its own for that. In measurement builds the counters are also
+ * published through the facade (feature 007, spec FR-015), with the meter frames the mixer sheet missed
+ * ([meterFrames], feature 012) and the overload notices the session counted (feature 013). The named launch site of
+ * both: a `LaunchedEffect` keyed by the engine and the session, owned by the root wiring composable, cancelled with it.
  */
 @Composable
-fun AudioHealthTicker(engine: AudioEngine, meterFrames: MeterFrameCounter = MeterFrameCounter.shared) {
-    LaunchedEffect(engine) {
+fun AudioHealthTicker(engine: AudioEngine, session: ProjectSession, meterFrames: MeterFrameCounter = MeterFrameCounter.shared) {
+    LaunchedEffect(engine, session) {
         while (isActive) {
-            AudioHealthPublisher.publish(engine, PerfTrace, meterFrames.dropped)
+            audioHealthTick(engine, session, meterFrames)
             delay(TICK_MILLIS)
         }
     }
+}
+
+/**
+ * One tick of [AudioHealthTicker], apart from its loop so that it is tested without a composition: the session sees
+ * the reading first, so a notice it counts on this tick is in the counters published with it.
+ */
+internal fun audioHealthTick(engine: AudioEngine, session: ProjectSession, meterFrames: MeterFrameCounter) {
+    session.audioHealthRead(engine.audioHealth())
+    if (PerfBuild.PERF_ENABLED) AudioHealthPublisher.publish(engine, PerfTrace, meterFrames.dropped, session.overloadNotices)
 }
 
 private const val TICK_MILLIS = 1_000L

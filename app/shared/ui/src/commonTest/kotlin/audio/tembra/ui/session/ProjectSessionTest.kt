@@ -30,6 +30,7 @@ import audio.tembra.core.project.RemoveEffect
 import audio.tembra.core.project.RenameTrack
 import audio.tembra.core.project.SetEffectOn
 import audio.tembra.core.project.SetEffectSettings
+import audio.tembra.core.project.SetRackOn
 import audio.tembra.core.project.SetGain
 import audio.tembra.core.project.SetMasterVolume
 import audio.tembra.core.project.SetPan
@@ -63,6 +64,9 @@ import audio.tembra.engine.AudioState
 import audio.tembra.engine.MixSnapshot
 import audio.tembra.engine.PlayResult
 import audio.tembra.engine.TransportSnapshot
+import audio.tembra.engine.perf.AudioHealth
+import audio.tembra.ui.perf.MeterFrameCounter
+import audio.tembra.ui.perf.audioHealthTick
 import audio.tembra.ui.platform.FakeAudioRouteMonitor
 import audio.tembra.ui.platform.FakeBackgroundPlaybackHost
 import audio.tembra.ui.platform.FakeMicrophonePermission
@@ -138,6 +142,7 @@ class ProjectSessionTest {
         overviewReader = { overview },
         ioDispatcher = dispatcher,
         engineDispatcher = engineDispatcher,
+        clock = dispatcher.scheduler.timeSource,
     )
 
     @AfterTest
@@ -1210,6 +1215,119 @@ class ProjectSessionTest {
         session.undo()
         assertEquals(listOf("createEffect(3)=2", "setRack(0,[2])", "watchEffect(0,2)"), rackCalls(beforeUndo))
         assertEquals(emptyList(), engine.refusedEffectCalls)
+    }
+
+    // --- Overload (feature 013, spec FR-056; contracts/effects-session.md "Overload"; T149) ------------------------------
+
+    private val overloaded: Boolean get() = session.state.value.effectsOverloaded
+
+    /**
+     * One reading of the app's one-second health ticker, a second after the one before: the stream has counted
+     * [underRuns] so far, or no stream is open (null).
+     */
+    private fun TestScope.tick(underRuns: Int?) {
+        advanceTimeBy(1_000)
+        engine.scriptAudioHealth(underRuns?.let { AudioHealth(callbacks = 1, lastMicros = 0, maxMicros = 0, overBudget = 0, xruns = it, realtime = true) })
+        audioHealthTick(engine, session, MeterFrameCounter())
+    }
+
+    @Test
+    fun threeUnderRunsWithinTenSecondsWhileAnEffectSoundsSetEffectsOverloaded() = runTest(dispatcher) {
+        openWithCompressor()
+        tick(0) // the first reading of a stream only says where its count stands
+        tick(1)
+        tick(1)
+        tick(2)
+        assertFalse(overloaded, "two do not")
+        tick(2)
+        tick(2)
+        assertFalse(overloaded)
+        tick(3)
+        assertTrue(overloaded, "the third, five seconds after the first")
+    }
+
+    @Test
+    fun underRunsSpreadOverMoreThanTenSecondsDoNot() = runTest(dispatcher) {
+        openWithCompressor()
+        tick(0)
+        tick(1) // at 2 s
+        repeat(4) { tick(1) }
+        tick(2) // at 7 s
+        repeat(4) { tick(2) }
+        tick(3) // at 12 s: the first is ten seconds old
+        assertFalse(overloaded)
+        tick(4) // at 13 s: three within six seconds
+        assertTrue(overloaded)
+    }
+
+    @Test
+    fun underRunsWhileNoEffectSoundsDoNotCount() = runTest(dispatcher) {
+        openDemo()
+        tick(0)
+        tick(5)
+        assertFalse(overloaded, "a project without effects")
+        session.edit(AddEffect(drumsRack, EffectType.Compressor, compressorId))
+        session.edit(SetEffectOn(drumsRack, compressorId, false))
+        tick(10)
+        assertFalse(overloaded, "its only effect is off")
+        session.edit(SetEffectOn(drumsRack, compressorId, true))
+        session.edit(SetRackOn(drumsRack, false))
+        tick(15)
+        assertFalse(overloaded, "its rack is off")
+        session.edit(SetRackOn(drumsRack, true))
+        tick(18)
+        assertTrue(overloaded, "three in one second while the compressor sounds")
+    }
+
+    /** The notice is a flag whichever screen is in front shows once; the app itself switches nothing off. */
+    @Test
+    fun theOverloadNoticeIsShownOncePerOpenedProjectAndNothingIsSwitchedOff() = runTest(dispatcher) {
+        openWithCompressor()
+        val project = session.state.value.project
+        val before = engine.calls.size
+        tick(0)
+        tick(3)
+        assertTrue(overloaded)
+        assertEquals(0L, session.overloadNotices, "counted when a screen shows it, not before")
+        session.overloadNoticeShown()
+        assertFalse(overloaded, "no other screen shows it again")
+        assertEquals(1L, session.overloadNotices)
+        session.overloadNoticeShown() // a second screen that saw the flag in the same frame
+        assertEquals(1L, session.overloadNotices)
+        tick(9)
+        tick(15)
+        assertFalse(overloaded, "no second notice for this project")
+        assertEquals(project, session.state.value.project, "no effect was switched off, removed or changed")
+        assertEquals(emptyList(), rackCalls(before))
+        // Another project opens: its notice may follow once more.
+        val other = repository.create("Other")
+        session.open(other.id)
+        runCurrent()
+        session.edit(AddEffect(RackTarget.Master, EffectType.Reverb, reverbId))
+        tick(0) // the new transport's stream counts from zero
+        tick(3)
+        assertTrue(overloaded)
+        session.overloadNoticeShown()
+        assertEquals(2L, session.overloadNotices)
+    }
+
+    @Test
+    fun aReadingWithoutThisProjectsTransportStartsTheCountAfresh() = runTest(dispatcher) {
+        openWithCompressor()
+        tick(0)
+        tick(null) // no stream is open
+        tick(7)
+        assertFalse(overloaded, "what a stream counted before its first reading is not held against the effects")
+        session.transportHostVisible(false)
+        runCurrent()
+        tick(20)
+        tick(40)
+        assertFalse(overloaded, "the tuner's or the metronome's stream is not this project's")
+        session.transportHostVisible(true)
+        advanceUntilIdle()
+        tick(2)
+        tick(5)
+        assertTrue(overloaded, "three under-runs of the reopened transport")
     }
 
     // --- Stop-and-leave guard ----------------------------------------------------------------------------------------

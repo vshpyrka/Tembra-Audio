@@ -52,6 +52,7 @@ import audio.tembra.core.project.SetTempo
 import audio.tembra.core.project.SetTimeSignature
 import audio.tembra.core.project.SplitClip
 import audio.tembra.core.project.TrackId
+import audio.tembra.core.project.anyEffectSounding
 import audio.tembra.core.project.tempoMap
 import audio.tembra.core.recording.RecordingState
 import audio.tembra.data.metronome.MetronomePreferences
@@ -77,6 +78,7 @@ import audio.tembra.engine.PlayResult
 import audio.tembra.engine.TimelineAudio
 import audio.tembra.engine.TransportOpenResult
 import audio.tembra.engine.TransportSnapshot
+import audio.tembra.engine.perf.AudioHealth
 import audio.tembra.engine.perf.PerfSection
 import audio.tembra.engine.perf.PerfTrace
 import audio.tembra.ui.drop.DropCopy
@@ -113,6 +115,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.time.TimeSource
 
 /**
  * The open project's lifecycle (contracts/project-session.md; spec FR-005 to FR-008a, FR-035, FR-046): open, edit,
@@ -133,7 +136,8 @@ import kotlinx.coroutines.sync.withLock
  * The racks (feature 013, contracts/effects-session.md) add no launch site: [EffectsEngineSync] is called on the
  * caller's thread for every edit, arrangement and history step, each a bounded store or create on the engine, and only
  * the bind of a new transport, with its many creates, runs on the engine's blocking dispatcher, inside the transport's
- * own bind.
+ * own bind. The overload watch has no loop either: the app's one-second health ticker hands each reading in
+ * ([audioHealthRead]).
  */
 @Inject
 @SingleIn(AppScope::class)
@@ -151,6 +155,8 @@ class ProjectSession(
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     /** Where a new transport's racks are created (feature 013): many bounded calls, so never the caller's thread. */
     private val engineDispatcher: CoroutineDispatcher = EngineDispatchers.blocking,
+    /** What the ten seconds of the overload watch are measured on (feature 013); tests pass the scheduler's virtual time. */
+    clock: TimeSource = TimeSource.Monotonic,
 ) : PlaybackGuard, RecordingHost, SessionActivity {
 
     private val _state = MutableStateFlow(SessionState())
@@ -231,6 +237,17 @@ class ProjectSession(
     private val effectsSync = EffectsEngineSync(effects, beforeDestroy = watches::clear)
     /** True while a bind's creates run on [engineDispatcher]: this thread leaves the sync alone until they return. */
     private var effectsBinding = false
+
+    // The overload watch (feature 013, spec FR-056): the stream's under-run count at the last health reading, and the
+    // times of the latest under-runs that happened while an effect sounded. One notice per opened project.
+    private val sessionStarted = clock.markNow()
+    private var lastUnderRuns = UNDER_RUNS_UNKNOWN
+    private val underRunsAtMillis = ArrayDeque<Long>(OVERLOAD_UNDER_RUNS)
+    private var overloadNoticed = false
+
+    /** The overload notices screens have shown since the app started: the `audio.overloadNotices` counter. */
+    var overloadNotices: Long = 0L
+        private set
 
     // --- Lifecycle ---------------------------------------------------------------------------------------------------
 
@@ -519,6 +536,47 @@ class ProjectSession(
     /** One holder of [slot] left; the last one empties the engine's slot. −1 (a card that got no slot) does nothing. */
     fun unwatchEffect(slot: Int) = watches.release(slot)
 
+    // --- Overload (feature 013, spec FR-056; contracts/effects-session.md "Overload") ----------------------------------
+
+    /**
+     * One reading of the engine's health, handed in once a second by the app's health ticker (`AudioHealthTicker`), the
+     * one-second reader that exists: the session launches nothing for it. The under-runs the open transport's stream
+     * counted since the reading before, while any effect of the project sounds, enter a ten-second window; three or
+     * more in it set [SessionState.effectsOverloaded], until a screen has shown the notice ([overloadNoticeShown]).
+     * A stream's first reading only says where its count stands: no stream ([health] is null), another screen's stream
+     * (the transport is closed) or a count that fell (a new stream) start it afresh. Nothing is switched off.
+     */
+    fun audioHealthRead(health: AudioHealth?) {
+        val project = history?.present
+        if (health == null || project == null || !transportOpen) {
+            lastUnderRuns = UNDER_RUNS_UNKNOWN
+            return
+        }
+        val since = lastUnderRuns
+        lastUnderRuns = health.xruns
+        if (since == UNDER_RUNS_UNKNOWN || health.xruns <= since) return
+        if (overloadNoticed || _state.value.effectsOverloaded || !project.anyEffectSounding) return
+        val now = sessionStarted.elapsedNow().inWholeMilliseconds
+        repeat(minOf(health.xruns - since, OVERLOAD_UNDER_RUNS)) { underRunsAtMillis.addLast(now) }
+        while (underRunsAtMillis.size > OVERLOAD_UNDER_RUNS) underRunsAtMillis.removeFirst()
+        if (underRunsAtMillis.size == OVERLOAD_UNDER_RUNS && now - underRunsAtMillis.first() < OVERLOAD_WINDOW_MS) {
+            _state.update { it.copy(effectsOverloaded = true) }
+        }
+    }
+
+    /**
+     * The screen in front showed the overload notice: the flag goes down so that no other screen shows it again, the
+     * notice is counted (`audio.overloadNotices`), and none follows until another project opens. A call while the flag
+     * is down (a second screen that saw it in the same frame) does nothing.
+     */
+    fun overloadNoticeShown() {
+        if (!_state.value.effectsOverloaded) return
+        overloadNoticed = true
+        overloadNotices++
+        underRunsAtMillis.clear()
+        _state.update { it.copy(effectsOverloaded = false) }
+    }
+
     override suspend fun confirmLeave(): Boolean {
         val phase = recording.state.value.phase
         if (!isPlaying) {
@@ -774,6 +832,9 @@ class ProjectSession(
             }
         }
         unbindEffects()
+        lastUnderRuns = UNDER_RUNS_UNKNOWN
+        underRunsAtMillis.clear()
+        overloadNoticed = false // the next project may have its own notice
         sources.closeAll()
         history = null
         opened = null
@@ -1162,6 +1223,15 @@ class ProjectSession(
         const val NOT_FOUND = "The project could not be found"
         /** `PlayResult.Failed` code when the transport could not be opened (the engine was busy or its device failed). */
         const val NO_TRANSPORT = -1
+
+        /** Before a stream's first health reading its under-run count is not known. */
+        const val UNDER_RUNS_UNKNOWN = -1
+
+        /** Spec FR-056 of feature 013: the sound broke up at least this often … */
+        const val OVERLOAD_UNDER_RUNS = 3
+
+        /** … within this long, while an effect sounded. */
+        const val OVERLOAD_WINDOW_MS = 10_000L
     }
 }
 
