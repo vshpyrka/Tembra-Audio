@@ -59,6 +59,12 @@ struct EffectSlot {
     std::unique_ptr<Effect> effect;
 
     Presence presence;                 // 0 while off, leaving or moving; 1 in the sound
+    /**
+     * How far the effect has come into the sound since it last started from reset(): the highest presence it has had,
+     * 0 while it is out and 1 once it has been wholly in. While it is below 1 the rack fades what the effect hears
+     * with it (effect_rack.cpp, "Coming in"), so its lines never hold a sound that begins in the middle of a wave.
+     */
+    float reached = 0.0f;
     IdleGate gate;
     uint32_t seenVersion = kNoVersion;  // the settings version last applied
     double framesPerBeat = 0.0;         // the tempo last given
