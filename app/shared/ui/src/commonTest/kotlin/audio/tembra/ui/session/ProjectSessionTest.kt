@@ -1,7 +1,19 @@
 package audio.tembra.ui.session
 
+import audio.tembra.core.effects.CompressorSettings
+import audio.tembra.core.effects.DistortionCharacter
+import audio.tembra.core.effects.DistortionSettings
+import audio.tembra.core.effects.Effect
+import audio.tembra.core.effects.EffectId
+import audio.tembra.core.effects.EffectRack
+import audio.tembra.core.effects.EffectType
+import audio.tembra.core.effects.RackTarget
+import audio.tembra.core.effects.ReverbSettings
 import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.metronome.Subdivision
+import audio.tembra.core.metronome.TimeSignature
+import audio.tembra.core.project.AddEffect
+import audio.tembra.core.project.AdjustEffect
 import audio.tembra.core.project.AudioAsset
 import audio.tembra.core.project.AudioAssetId
 import audio.tembra.core.project.AudioFormat
@@ -12,13 +24,20 @@ import audio.tembra.core.project.DeleteTrack
 import audio.tembra.core.project.GainDb
 import audio.tembra.core.project.Pan
 import audio.tembra.core.project.PlaybackState
+import audio.tembra.core.project.ProjectChange
+import audio.tembra.core.project.ProjectField
+import audio.tembra.core.project.RemoveEffect
 import audio.tembra.core.project.RenameTrack
+import audio.tembra.core.project.SetEffectOn
+import audio.tembra.core.project.SetEffectSettings
 import audio.tembra.core.project.SetGain
 import audio.tembra.core.project.SetMasterVolume
 import audio.tembra.core.project.SetPan
 import audio.tembra.core.project.SetSoloed
 import audio.tembra.core.project.SetTempo
+import audio.tembra.core.project.SetTimeSignature
 import audio.tembra.core.project.Percent
+import audio.tembra.core.project.rack
 import audio.tembra.data.metronome.FakeMetronomePreferences
 import audio.tembra.data.projects.DemoProject
 import audio.tembra.data.projects.DemoProjectIds
@@ -90,12 +109,16 @@ class ProjectSessionTest {
     private val permission = FakeMicrophonePermission(MicrophonePermissionStatus.Granted)
     private val routes = FakeAudioRouteMonitor()
     private val timelinePreferences = FakeTimelinePreferences()
+
+    /** Where the racks' bind runs in place of the engine's blocking dispatcher: on the test's scheduler, and watched. */
+    private val engineDispatcher = EngineTestDispatcher(dispatcher, engine)
     private val session = newSession(repository)
 
     private fun newSession(repository: FakeProjectRepository) = ProjectSession(
         repository = repository,
         audio = engine,
         metronome = engine,
+        effects = engine,
         preferences = preferences,
         host = host,
         recording = RecordingController(
@@ -113,6 +136,7 @@ class ProjectSessionTest {
         scope = scope,
         overviewReader = { overview },
         ioDispatcher = dispatcher,
+        engineDispatcher = engineDispatcher,
     )
 
     @AfterTest
@@ -816,6 +840,278 @@ class ProjectSessionTest {
         session.resetTrackClip(bassTrack)
         session.resetMasterClip()
         assertEquals(listOf("resetMixClip(1)", "resetMixClip(64)"), engine.calls.drop(beforeReset))
+    }
+
+    // --- Racks (feature 013, contracts/effects-session.md; T038) --------------------------------------------------------
+
+    private val drumsRack = RackTarget.Track(drumsTrack)
+    private val bassRack = RackTarget.Track(bassTrack)
+    private val compressorId = EffectId("compressor")
+    private val reverbId = EffectId("reverb")
+
+    /** The demo with a compressor on the drums: the engine's effect 1, alone in rack 0. */
+    private suspend fun TestScope.openWithCompressor() {
+        openDemo()
+        assertNull(session.edit(AddEffect(drumsRack, EffectType.Compressor, compressorId)))
+    }
+
+    private fun settingsOf(target: RackTarget, id: EffectId) = session.state.value.project?.rack(target)?.chain?.firstOrNull { it.id == id }?.settings
+
+    private fun threshold(db: Float) = AdjustEffect(drumsRack, compressorId, CompressorSettings(thresholdDb = db))
+
+    private fun rackCalls(from: Int): List<String> = engine.calls.drop(from).filter { "Effect" in it || "Rack" in it }
+
+    @Test
+    fun aRunOfAdjustmentsOnOneEffectIsOneUndoStepUntilTheGroupCloses() = runTest(dispatcher) {
+        openWithCompressor()
+        session.edit(threshold(-20f))
+        session.edit(threshold(-25f))
+        session.edit(threshold(-30f))
+        session.closeEditGroup()
+        session.edit(threshold(-35f))
+        session.undo()
+        assertEquals(CompressorSettings(thresholdDb = -30f), settingsOf(drumsRack, compressorId))
+        session.undo()
+        assertEquals(CompressorSettings(), settingsOf(drumsRack, compressorId), "the three adjustments undo as one")
+        session.undo()
+        assertNull(settingsOf(drumsRack, compressorId), "the add was a step of its own")
+        assertFalse(session.state.value.canUndo)
+    }
+
+    @Test
+    fun adjustmentsOfTwoEffectsAreTwoSteps() = runTest(dispatcher) {
+        openWithCompressor()
+        session.edit(AddEffect(drumsRack, EffectType.Reverb, reverbId))
+        session.edit(threshold(-30f))
+        session.edit(AdjustEffect(drumsRack, reverbId, ReverbSettings(mix = 0.6f)))
+        session.edit(threshold(-40f))
+        session.undo()
+        assertEquals(CompressorSettings(thresholdDb = -30f), settingsOf(drumsRack, compressorId), "the adjustment after the reverb's is a new step")
+        session.undo()
+        assertEquals(ReverbSettings(), settingsOf(drumsRack, reverbId))
+        assertEquals(CompressorSettings(thresholdDb = -30f), settingsOf(drumsRack, compressorId))
+        session.undo()
+        assertEquals(CompressorSettings(), settingsOf(drumsRack, compressorId))
+    }
+
+    /** Two knobs of one card held together share one step until the first is released (spec FR-014). */
+    @Test
+    fun interleavedAdjustmentsOfTwoSettingsOfOneEffectAreOneStepUntilTheGroupCloses() = runTest(dispatcher) {
+        openWithCompressor()
+        session.edit(AdjustEffect(drumsRack, compressorId, CompressorSettings(thresholdDb = -24f)))
+        session.edit(AdjustEffect(drumsRack, compressorId, CompressorSettings(thresholdDb = -24f, ratio = 6f)))
+        session.edit(AdjustEffect(drumsRack, compressorId, CompressorSettings(thresholdDb = -30f, ratio = 6f)))
+        session.edit(AdjustEffect(drumsRack, compressorId, CompressorSettings(thresholdDb = -30f, ratio = 8f)))
+        session.closeEditGroup()
+        session.edit(AdjustEffect(drumsRack, compressorId, CompressorSettings(thresholdDb = -30f, ratio = 10f)))
+        session.undo()
+        assertEquals(CompressorSettings(thresholdDb = -30f, ratio = 8f), settingsOf(drumsRack, compressorId))
+        session.undo()
+        assertEquals(CompressorSettings(), settingsOf(drumsRack, compressorId), "both knobs' steps undo as one")
+    }
+
+    /** A chip, a band's switch, a preset and a reset are `SetEffectSettings`: never merged, whatever came before. */
+    @Test
+    fun aChoiceIsItsOwnStep() = runTest(dispatcher) {
+        openDemo()
+        val distortion = EffectId("distortion")
+        session.edit(AddEffect(drumsRack, EffectType.Distortion, distortion))
+        session.edit(SetEffectSettings(drumsRack, distortion, DistortionSettings(character = DistortionCharacter.Tape)))
+        session.edit(SetEffectSettings(drumsRack, distortion, DistortionSettings(character = DistortionCharacter.Clip)))
+        session.edit(AdjustEffect(drumsRack, distortion, DistortionSettings(character = DistortionCharacter.Clip, drive = 0.8f)))
+        session.edit(SetEffectSettings(drumsRack, distortion, DistortionSettings(character = DistortionCharacter.Tube, drive = 0.8f)))
+        session.undo()
+        assertEquals(DistortionSettings(character = DistortionCharacter.Clip, drive = 0.8f), settingsOf(drumsRack, distortion))
+        session.undo()
+        assertEquals(DistortionSettings(character = DistortionCharacter.Clip), settingsOf(drumsRack, distortion), "a drag after a choice is a new step")
+        session.undo()
+        assertEquals(DistortionSettings(character = DistortionCharacter.Tape), settingsOf(drumsRack, distortion))
+        session.undo()
+        assertEquals(DistortionSettings(), settingsOf(drumsRack, distortion))
+    }
+
+    /** The step's change, so a screen can name what was undone when it is not on show (spec FR-015). */
+    @Test
+    fun undoReturnsTheChange() = runTest(dispatcher) {
+        assertNull(session.undo(), "no project")
+        assertNull(session.redo())
+        openWithCompressor()
+        session.edit(threshold(-30f))
+        session.closeEditGroup()
+        session.edit(SetTempo(Tempo(100)))
+        assertEquals(ProjectChange.ProjectFieldChanged(ProjectField.Tempo), session.undo())
+        assertEquals(ProjectChange.EffectSettingChanged(drumsRack, EffectType.Compressor, "threshold"), session.undo())
+        assertEquals(ProjectChange.EffectRemoved(drumsRack, EffectType.Compressor), session.undo(), "the add undone reads as a removal")
+        assertNull(session.undo(), "nothing left to undo")
+        assertEquals(ProjectChange.EffectAdded(drumsRack, EffectType.Compressor), session.redo())
+        assertEquals(ProjectChange.EffectSettingChanged(drumsRack, EffectType.Compressor, "threshold"), session.redo())
+        assertEquals(ProjectChange.ProjectFieldChanged(ProjectField.Tempo), session.redo())
+        assertNull(session.redo(), "nothing left to redo")
+    }
+
+    @Test
+    fun rackEditsReachTheEngineAsTheSmallestCalls() = runTest(dispatcher) {
+        openDemo()
+        val before = engine.calls.size
+        session.edit(AddEffect(drumsRack, EffectType.Compressor, compressorId))
+        session.edit(AddEffect(RackTarget.Master, EffectType.Reverb, reverbId))
+        session.edit(threshold(-24f))
+        session.edit(SetEffectOn(RackTarget.Master, reverbId, false))
+        assertEquals(
+            listOf("createEffect(3)=1", "setRack(0,[1])", "createEffect(4)=2", "setRack(64,[2])", "setEffectParam(1,0,-24.0)", "setEffectOn(2,false)"),
+            engine.calls.drop(before),
+        )
+        assertEquals(emptyList(), engineDispatcher.calls, "one edit stays on the caller's thread")
+        assertEquals(emptyList(), engine.refusedEffectCalls)
+    }
+
+    @Test
+    fun undoOfARemoveRestoresTheEffectAndRecreatesItInTheEngine() = runTest(dispatcher) {
+        openWithCompressor()
+        session.edit(threshold(-30f))
+        val beforeRemove = engine.calls.size
+        session.edit(RemoveEffect(drumsRack, compressorId))
+        assertEquals(listOf("setRack(0,[])", "destroyEffect(1)"), engine.calls.drop(beforeRemove))
+        val beforeUndo = engine.calls.size
+        assertEquals(ProjectChange.EffectAdded(drumsRack, EffectType.Compressor), session.undo())
+        assertEquals(CompressorSettings(thresholdDb = -30f), settingsOf(drumsRack, compressorId), "with the settings it had")
+        assertEquals(listOf("setArrangement(tracks=4,clips=5)", "createEffect(3)=2", "setRack(0,[2])"), engine.calls.drop(beforeUndo))
+        assertEquals(-30f, engine.effects.getValue(2).values[0])
+        val beforeRedo = engine.calls.size
+        session.redo()
+        assertEquals(listOf("setArrangement(tracks=4,clips=5)", "setRack(0,[])", "destroyEffect(2)"), engine.calls.drop(beforeRedo))
+        assertEquals(emptyList(), engine.refusedEffectCalls)
+    }
+
+    /** A rack is the engine's by track index: after the arrangement, the targets whose index changed are set again. */
+    @Test
+    fun racksFollowTheirTracksAfterTheArrangementWhenTheIndicesMove() = runTest(dispatcher) {
+        openDemo()
+        session.edit(AddEffect(bassRack, EffectType.Compressor, compressorId))
+        val before = engine.calls.size
+        session.edit(DeleteTrack(drumsTrack))  // the bass moves from index 1 to 0
+        val calls = engine.calls.drop(before)
+        assertTrue(calls.first().startsWith("setArrangement("), calls.toString())
+        assertEquals(listOf("setRack(1,[])", "setRack(0,[1])"), rackCalls(before))
+        val beforeUndo = engine.calls.size
+        session.undo()
+        val undone = engine.calls.drop(beforeUndo)
+        assertTrue(undone.indexOfFirst { it.startsWith("setArrangement(") } < undone.indexOf("setRack(0,[])"), undone.toString())
+        assertEquals(listOf("setRack(0,[])", "setRack(1,[1])"), rackCalls(beforeUndo))
+        assertEquals(emptyList(), engine.refusedEffectCalls)
+    }
+
+    @Test
+    fun aChangedBeatUnitResendsTheBeatsOfADelayInTimeAndATempoSendsNothing() = runTest(dispatcher) {
+        openDemo()
+        session.edit(AddEffect(drumsRack, EffectType.Delay, EffectId("delay")))
+        val before = engine.calls.size
+        session.edit(SetTimeSignature(TimeSignature.SixEight))
+        assertEquals(listOf("setTempo", "setArrangement", "setGrid", "selectSound", "setEffectParam"), callNames().drop(before))
+        assertEquals("setEffectParam(1,2,2.0)", engine.calls.last(), "a quarter note is two beats where the signature counts eighths")
+        val beforeTempo = engine.calls.size
+        session.edit(SetTempo(Tempo(100)))
+        assertEquals(emptyList(), rackCalls(beforeTempo), "the engine follows the tempo itself")
+        val beforeUndo = engine.calls.size
+        session.undo()
+        session.undo()
+        assertEquals(listOf("setEffectParam(1,2,1.0)"), rackCalls(beforeUndo))
+    }
+
+    /**
+     * A new transport holds no effect: the bind creates them all, which is many calls, so it runs on the engine's
+     * blocking dispatcher inside the transport's bind, after everything else and before the position.
+     */
+    @Test
+    fun racksArePushedWhenATransportBindsOffTheMainDispatcher() = runTest(dispatcher) {
+        openWithCompressor()
+        session.edit(AddEffect(RackTarget.Master, EffectType.Reverb, reverbId))
+        session.edit(SetEffectOn(RackTarget.Master, reverbId, false))
+        session.transportHostVisible(false)
+        runCurrent() // the hand-over close lands and takes the engine's effects with it
+        val closed = engine.calls.size
+        session.edit(threshold(-30f))
+        assertEquals(emptyList(), engine.calls.drop(closed), "no transport, no call")
+        session.transportHostVisible(true)
+        advanceUntilIdle()
+        val bind = listOf("createEffect(3)=3", "createEffect(4)=4", "setEffectOn(4,false)", "setRackOn(0,true)", "setRack(0,[3])", "setRackOn(64,true)", "setRack(64,[4])")
+        assertEquals(
+            listOf("openTransport", "setTempo(124, 4/4)", "setMaster(0.8)", "setArrangement(tracks=4,clips=5)", "setGrid", "selectSound", "setMetronome(false)") + bind + "seek(0.0)",
+            engine.calls.drop(closed).map { if (it.startsWith("setGrid") || it.startsWith("selectSound")) it.substringBefore('(') else it },
+        )
+        assertEquals(bind, engineDispatcher.calls, "every call of the bind was made on the engine's dispatcher, and nothing else")
+        assertEquals(-30f, engine.effects.getValue(3).values[0], "at the settings the document holds by then")
+        assertEquals(emptyList(), engine.refusedEffectCalls)
+        // The edits after the bind use the new handles, on the caller's thread again.
+        session.edit(threshold(-12f))
+        assertEquals("setEffectParam(3,0,-12.0)", engine.calls.last())
+        assertEquals(bind, engineDispatcher.calls)
+    }
+
+    @Test
+    fun openingAProjectBindsItsRacksOffTheMainDispatcherAfterTheClick() = runTest(dispatcher) {
+        val racked = demo.copy(
+            tracks = demo.tracks.replacingAt(0, demo.tracks[0].copy(effects = EffectRack(chain = persistentListOf(Effect(compressorId, settings = CompressorSettings()))))),
+        )
+        val session = newSession(FakeProjectRepository(initial = listOf(racked)))
+        session.start()
+        runCurrent()
+        session.open(racked.id)
+        runCurrent()
+        val bind = listOf("createEffect(3)=1", "setRackOn(0,true)", "setRack(0,[1])")
+        assertEquals(
+            listOf("openTransport") + List(4) { "openClipSource" } + listOf("setTempo", "setMaster", "setArrangement", "setGrid", "selectSound", "setMetronome", "createEffect", "setRackOn", "setRack"),
+            callNames(),
+        )
+        assertEquals(bind, engineDispatcher.calls)
+        assertEquals(racked, session.state.value.project)
+    }
+
+    /** An edit made while the creates run waits for them: the bind ends with whatever the project became meanwhile. */
+    @Test
+    fun anEditWhileTheRacksBindReachesTheEngineWhenTheBindEnds() = runTest(dispatcher) {
+        openWithCompressor()
+        session.transportHostVisible(false)
+        runCurrent()
+        engineDispatcher.hold = true
+        session.transportHostVisible(true)
+        runCurrent() // the transport is open again and the bind waits on the engine's dispatcher
+        val before = engine.calls.size
+        session.edit(threshold(-30f))
+        session.edit(AddEffect(RackTarget.Master, EffectType.Reverb, reverbId))
+        assertEquals(emptyList(), engine.calls.drop(before), "the racks are left alone while the bind runs")
+        engineDispatcher.release()
+        advanceUntilIdle()
+        assertEquals(
+            listOf("createEffect(3)=2", "setRackOn(0,true)", "setRack(0,[2])", "setEffectParam(2,0,-30.0)", "createEffect(4)=3", "setRack(64,[3])", "seek(0.0)"),
+            engine.calls.drop(before),
+        )
+        assertEquals(listOf("createEffect(3)=2", "setRackOn(0,true)", "setRack(0,[2])"), engineDispatcher.calls)
+        assertEquals(emptyList(), engine.refusedEffectCalls)
+    }
+
+    /** The host leaves while the creates run: the transport closes with everything in it and nothing stays bound. */
+    @Test
+    fun leavingWhileTheRacksBindLeavesNothingBound() = runTest(dispatcher) {
+        openWithCompressor()
+        session.transportHostVisible(false)
+        runCurrent()
+        engineDispatcher.hold = true
+        session.transportHostVisible(true)
+        runCurrent()
+        session.transportHostVisible(false)
+        engineDispatcher.release()
+        advanceUntilIdle()
+        assertEquals("closeTransport", engine.calls.last())
+        assertEquals(AudioState.Idle, engine.audioState)
+        val closed = engine.calls.size
+        session.edit(threshold(-30f))
+        assertEquals(emptyList(), engine.calls.drop(closed), "no handle of the closed transport is used")
+        session.transportHostVisible(true)
+        advanceUntilIdle()
+        assertEquals(listOf("createEffect(3)=3", "setRackOn(0,true)", "setRack(0,[3])"), rackCalls(closed))
+        assertEquals(-30f, engine.effects.getValue(3).values[0])
+        assertEquals(emptyList(), engine.refusedEffectCalls)
     }
 
     // --- Stop-and-leave guard ----------------------------------------------------------------------------------------
