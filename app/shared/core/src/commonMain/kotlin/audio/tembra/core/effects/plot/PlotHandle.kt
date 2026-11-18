@@ -25,5 +25,20 @@ class PlotHandle(
     val vertical: EffectSetting?,
     val limit: HandleLimit,
 ) {
+    /**
+     * [value] of the [horizontal] setting moved by [count] steps of an arrow key or a wheel notch, or by as many
+     * pages when [page] (spec FR-019); unchanged for no step and for a handle that does not move sideways.
+     */
+    internal fun sideways(value: Float, count: Int, page: Boolean): Float = moved(horizontal, value, count, page)
+
+    /** As [sideways], for the [vertical] setting. */
+    internal fun upward(value: Float, count: Int, page: Boolean): Float = moved(vertical, value, count, page)
+
     override fun toString(): String = id
+
+    private fun moved(setting: EffectSetting?, value: Float, count: Int, page: Boolean): Float = when {
+        setting == null || count == 0 -> value
+        page -> setting.page(value, count)
+        else -> setting.step(value, count)
+    }
 }
