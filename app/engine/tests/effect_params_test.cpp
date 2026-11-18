@@ -12,6 +12,7 @@
 #include "effects/effect_params.h"
 #include "effects/effect_pool.h"
 #include "tembra_engine.h"
+#include "test_effects.h"
 
 using tembra::fx::EffectParams;
 using tembra::fx::EffectPool;
@@ -57,6 +58,51 @@ TEST_CASE("whole sets written from four threads reach a reader as one write or n
     CHECK(oddVersions == 0);
     // Every writer has finished its last set: the version is even again.
     CHECK((params.version.load() & 1u) == 0);
+}
+
+TEST_CASE("presets pushed from four threads are applied by a rack as one whole set each", "[effects][params][rack]") {
+    // The same promise through the engine's own optimised code (the effects' sources are built at -O2): the writers are
+    // EffectPool::setParams, the reader is the rack's once-per-block take, and what the effect is given by apply() is
+    // looked at. This is the case that caught the reader looking at the version before it had read the values: on a
+    // weakly ordered processor about one applied set in two hundred was a mix of two presets.
+    tembra::testfx::RackBench bench;
+    tembra::testfx::Probe probe;
+    const uint32_t handle = bench.add(std::make_unique<tembra::testfx::ProbedEffect>(&probe));
+    REQUIRE(handle != 0);
+    REQUIRE(bench.chain({handle}) == TEMBRA_OK);
+    std::atomic<bool> stop{false};
+    std::vector<std::thread> writers;
+    for (uint32_t writer = 0; writer < 4; ++writer) {
+        writers.emplace_back([&bench, &stop, handle, writer] {
+            float values[kMaxParams];
+            for (uint32_t round = 0; !stop.load(std::memory_order_acquire); ++round) {
+                const float stamp = static_cast<float>(writer * 100000u + round % 100000u);
+                for (float& value : values) value = stamp;
+                bench.pool->setParams(handle, values, kMaxParams);
+                std::this_thread::yield();
+            }
+        });
+    }
+    float stereo[2] = {0.0f, 0.0f};
+    int applied = 0;
+    int mixed = 0;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+    while (applied < 20000 && std::chrono::steady_clock::now() < deadline) {
+        const int before = probe.applies;
+        bench.block(stereo, 1);  // one render block: the rack takes the settings once
+        if (probe.applies == before) continue;
+        ++applied;
+        for (uint32_t i = 1; i < kMaxParams; ++i) {
+            if (probe.values[i] != probe.values[0]) {
+                ++mixed;
+                break;
+            }
+        }
+    }
+    stop.store(true, std::memory_order_release);
+    for (std::thread& writer : writers) writer.join();
+    REQUIRE(applied == 20000);
+    CHECK(mixed == 0);
 }
 
 TEST_CASE("the version is even after every write and the reader takes each change once", "[effects][params]") {
