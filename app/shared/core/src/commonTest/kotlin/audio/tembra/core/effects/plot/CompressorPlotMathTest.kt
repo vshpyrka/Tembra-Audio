@@ -1,15 +1,18 @@
 package audio.tembra.core.effects.plot
 
 import audio.tembra.core.curve.Curve
+import audio.tembra.core.curve.CurvePoint
 import audio.tembra.core.curve.SegmentKind
 import audio.tembra.core.effects.CompressorSettings
 import audio.tembra.core.effects.EffectFixtures
+import audio.tembra.core.effects.EqSettings
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
@@ -199,6 +202,164 @@ class CompressorPlotMathTest {
         assertEquals(0, frame.gridXCount)
         assertEquals(0, frame.gridYCount)
         assertEquals(0f, frame.baseline)
+    }
+
+    // --- The handles (contracts/effect-dsp.md "Handles"; spec FR-019, FR-029, FR-046, FR-066) --------------------------
+
+    private val threshold: PlotHandle get() = CompressorPlot.handles(CompressorSettings())[0]
+    private val ratio: PlotHandle get() = CompressorPlot.handles(CompressorSettings())[1]
+
+    @Test
+    fun theThresholdHandleMovesSidewaysAndTheRatioHandleUpAndDownAtTheRightEdge() {
+        val handles = CompressorPlot.handles(CompressorSettings())
+
+        assertEquals(listOf("threshold", "ratio"), handles.map { it.id })
+        assertEquals(listOf(CompressorPlot.THRESHOLD, CompressorPlot.RATIO), handles.map { it.id })
+        assertSame(CompressorSettings.Threshold, threshold.horizontal)
+        assertEquals(null, threshold.vertical)
+        assertEquals(CurvePoint(0.3f, 0.9f), threshold.limit.apply(0.3f, 0.9f))
+        assertEquals(CurvePoint(0f, -0.4f), threshold.limit.apply(-0.2f, -0.4f))
+        assertEquals(CurvePoint(1f, 0.5f), threshold.limit.apply(1.3f, 0.5f))
+        assertEquals(null, ratio.horizontal)
+        assertSame(CompressorSettings.Ratio, ratio.vertical)
+        assertEquals(CurvePoint(1f, 0.6f), ratio.limit.apply(0.2f, 0.6f))
+        assertEquals(CurvePoint(1f, 1f), ratio.limit.apply(0.2f, 1.6f))
+        assertEquals(CurvePoint(1f, 0f), ratio.limit.apply(1.4f, -0.6f))
+    }
+
+    @Test
+    fun theRatioHandleIsListedWhileTheThresholdIsAtMostMinusThreeDecibels() {
+        assertEquals(listOf("threshold", "ratio"), CompressorPlot.handles(CompressorSettings(thresholdDb = -60f)).map { it.id })
+        assertEquals(listOf("threshold", "ratio"), CompressorPlot.handles(CompressorSettings(thresholdDb = -3f)).map { it.id })
+        assertEquals(listOf("threshold"), CompressorPlot.handles(CompressorSettings(thresholdDb = -2.9f)).map { it.id })
+        assertEquals(listOf("threshold"), CompressorPlot.handles(CompressorSettings(thresholdDb = 0f)).map { it.id })
+        assertEquals(-3f, CompressorPlot.RATIO_HANDLE_MAX_THRESHOLD_DB)
+    }
+
+    @Test
+    fun aSidewaysDragSetsTheThreshold() {
+        val before = CompressorSettings(thresholdDb = -18f, ratio = 4f, attackMs = 12f, releaseMs = 180f, kneeDb = 6f, makeupDb = 2f)
+
+        val after = CompressorPlot.drag(before, threshold, at(-30f), 0.95f)
+
+        assertEquals(-30f, after.thresholdDb, 1e-4f)
+        assertEquals(before.copy(thresholdDb = after.thresholdDb), after, "only Threshold changes")
+        assertEquals(-60f, CompressorPlot.drag(before, threshold, -0.3f, 0.5f).thresholdDb)
+        assertEquals(0f, CompressorPlot.drag(before, threshold, 1.3f, 0.5f).thresholdDb)
+    }
+
+    @Test
+    fun anUpAndDownDragSetsTheRatioWhoseCurveEndsUnderThePointer() {
+        val settings = listOf(
+            // The right end above the knee.
+            CompressorSettings(thresholdDb = -18f, kneeDb = 6f, makeupDb = 0f),
+            CompressorSettings(thresholdDb = -30f, kneeDb = 0f, makeupDb = 4f),
+            // The right end inside the knee.
+            CompressorSettings(thresholdDb = -6f, kneeDb = 24f, makeupDb = 0f),
+        )
+        for (before in settings) {
+            for (wanted in listOf(1.5f, 2f, 4f, 10f, 20f)) {
+                val y = at(CompressorCurve.outDb(0f, before.copy(ratio = wanted)))
+
+                val after = CompressorPlot.drag(before.copy(ratio = 7f), ratio, 0.3f, y)
+
+                assertEquals(wanted, after.ratio, wanted * 2e-3f, "$before")
+                assertEquals(before.copy(ratio = after.ratio), after, "only Ratio changes")
+            }
+        }
+    }
+
+    @Test
+    fun theRatioIsHeldBetweenOneAndTwenty() {
+        val before = CompressorSettings(thresholdDb = -18f, ratio = 4f, kneeDb = 6f, makeupDb = 0f)
+
+        // At the top the curve's end is the diagonal's: 1:1. At the bottom it would take more than 20:1.
+        assertEquals(1f, CompressorPlot.drag(before, ratio, 1f, 1.2f).ratio, 1e-4f)
+        assertEquals(1f, CompressorPlot.drag(before, ratio, 1f, 1f).ratio, 1e-4f)
+        assertEquals(20f, CompressorPlot.drag(before, ratio, 1f, 0f).ratio, 1e-3f)
+        assertEquals(20f, CompressorPlot.drag(before, ratio, 1f, -0.5f).ratio, 1e-3f)
+    }
+
+    @Test
+    fun theRatioHandleDoesNothingWhileItIsNotOffered() {
+        val settings = CompressorSettings(thresholdDb = -1f, ratio = 4f)
+
+        assertSame(settings, CompressorPlot.drag(settings, ratio, 1f, 0.5f))
+        assertSame(settings, CompressorPlot.step(settings, ratio, 0, 1))
+        assertSame(settings, CompressorPlot.page(settings, ratio, 0, 1))
+    }
+
+    @Test
+    fun aHandleOfAnotherPlotChangesNothing() {
+        val settings = CompressorSettings()
+        val other = EqPlot.handles(EqSettings.Default).first()
+
+        assertSame(settings, CompressorPlot.drag(settings, other, 0.5f, 0.5f))
+        assertSame(settings, CompressorPlot.step(settings, other, 1, 1))
+        assertSame(settings, CompressorPlot.page(settings, other, 1, 1))
+        assertEquals("", CompressorPlot.readout(settings, other))
+    }
+
+    @Test
+    fun theLimitsHoldAPositionAsTheDragReadsIt() {
+        val settings = CompressorSettings(thresholdDb = -24f, ratio = 3f, kneeDb = 8f, makeupDb = 5f)
+        for (handle in CompressorPlot.handles(settings)) {
+            for (x in listOf(-0.4f, 0f, 0.37f, 1f, 1.3f)) {
+                for (y in listOf(-0.3f, 0.2f, 0.75f, 0.91f, 1.4f)) {
+                    val held = handle.limit.apply(x, y)
+                    assertEquals(CompressorPlot.drag(settings, handle, held.x, held.y), CompressorPlot.drag(settings, handle, x, y), "$handle at $x, $y")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aStepMovesTheThresholdByHalfADecibelAndTheRatioHandleByAHundredthOfItsTravel() {
+        val settings = CompressorSettings(thresholdDb = -18f, ratio = 4f)
+
+        assertEquals(-17.5f, CompressorPlot.step(settings, threshold, 1, 0).thresholdDb, 1e-5f)
+        assertEquals(-19f, CompressorPlot.step(settings, threshold, -2, 0).thresholdDb, 1e-5f)
+        assertEquals(settings, CompressorPlot.step(settings, threshold, 0, 1), "the threshold handle does not move up or down by keys")
+        // The curve's right end falls as the ratio rises: a step up is a hundredth of the travel less ratio.
+        val travel = CompressorSettings.Ratio.travelOf(4f)
+        assertEquals(CompressorSettings.Ratio.valueOf(travel - 0.01f), CompressorPlot.step(settings, ratio, 0, 1).ratio, 1e-4f)
+        assertEquals(CompressorSettings.Ratio.valueOf(travel + 0.01f), CompressorPlot.step(settings, ratio, 0, -1).ratio, 1e-4f)
+        assertEquals(settings, CompressorPlot.step(settings, ratio, 1, 0), "the ratio handle does not move sideways")
+        assertEquals(0f, CompressorPlot.step(CompressorSettings(thresholdDb = -0.2f), threshold, 1, 0).thresholdDb)
+    }
+
+    @Test
+    fun aPageMovesTheThresholdBySixDecibelsAndTheRatioHandleByATenthOfItsTravel() {
+        val settings = CompressorSettings(thresholdDb = -18f, ratio = 4f)
+
+        assertEquals(-12f, CompressorPlot.page(settings, threshold, 1, 0).thresholdDb, 1e-5f)
+        assertEquals(-24f, CompressorPlot.page(settings, threshold, -1, 0).thresholdDb, 1e-5f)
+        val travel = CompressorSettings.Ratio.travelOf(4f)
+        assertEquals(CompressorSettings.Ratio.valueOf(travel - 0.1f), CompressorPlot.page(settings, ratio, 0, 1).ratio, 1e-4f)
+        assertEquals(CompressorSettings.Ratio.valueOf(travel + 0.1f), CompressorPlot.page(settings, ratio, 0, -1).ratio, 1e-4f)
+    }
+
+    @Test
+    fun thePlotIsDescribedByWhatItsCurveShows() {
+        assertEquals("Compressor: threshold −18 dB, ratio 4 to 1, knee 6 dB", CompressorPlot.describe(CompressorSettings()))
+        assertEquals(
+            "Compressor: threshold −20 dB, ratio 2.5 to 1, knee 12 dB, make-up 2 dB",
+            CompressorPlot.describe(CompressorSettings(thresholdDb = -20f, ratio = 2.5f, kneeDb = 12f, makeupDb = 2f)),
+        )
+        assertEquals(
+            "Compressor: threshold −6 dB, ratio 20 to 1, knee 0 dB",
+            CompressorPlot.describe(CompressorSettings(thresholdDb = -6f, ratio = 20f, kneeDb = 0f)),
+        )
+    }
+
+    @Test
+    fun theHandlesReadTheirSettingsAndThePointerTheLevelInAndOut() {
+        val settings = CompressorSettings(thresholdDb = -22f, ratio = 2.5f)
+
+        assertEquals("−22.0dB", CompressorPlot.readout(settings, threshold))
+        assertEquals("2.5:1", CompressorPlot.readout(settings, ratio))
+        assertEquals("In −18.0dB · Out −13.5dB", CompressorPlot.hover(at(-18f), at(-13.5f)))
+        assertEquals("In −60.0dB · Out +0.0dB", CompressorPlot.hover(0f, 1f))
     }
 
     private companion object {
