@@ -486,6 +486,80 @@ class CurveHandleTest {
         assertEquals(1, settled)
     }
 
+    /**
+     * A finger that goes on by the same step, the handle following each step before the next: seen from the handle's own
+     * box such a finger never moves, and a move that changes nothing for the controls under the finger is not delivered.
+     * Here nothing else under the finger takes pointer input, and every step is still reported (spec FR-043, FR-049).
+     */
+    @Test
+    fun aSteadyDragWhoseEveryStepTheHandleHasFollowedReportsEachStep() = runComposeUiTest {
+        setHandle()
+        onNodeWithTag(TAG).performTouchInput {
+            down(center)
+            moveBy(Offset(slopPx + dp(20.dp), 0f))
+        }
+        waitForIdle()
+        repeat(3) {
+            onNodeWithTag(TAG).performTouchInput { moveBy(Offset(dp(20.dp), 0f)) }
+            waitForIdle()
+        }
+        onNodeWithTag(TAG).performTouchInput { up() }
+        assertEquals(4, drags.size, "the reports $drags")
+        listOf(0.6f, 0.7f, 0.8f, 0.9f).forEachIndexed { step, x -> assertPoint(x, 0.5f, drags[step], "step $step") }
+        assertEquals(1, settled)
+        waitForIdle()
+        assertCentredOn(0.9f, 0.5f)
+    }
+
+    /** Two handles that lie over each other: the finger moves the upper one only. */
+    @Test
+    fun aTouchOnTwoHandlesThatOverlapMovesTheUpperOneOnly() = runComposeUiTest {
+        setContent {
+            TembraTheme {
+                ReadSurroundings()
+                Plot {
+                    Handle(echo = false, at = { Offset(0.45f, 0.5f) }, tag = OFF)
+                    Handle()
+                }
+            }
+        }
+        onNodeWithTag(TAG).performTouchInput {
+            down(center)
+            moveBy(Offset(slopPx + dp(40.dp), 0f))
+            up()
+        }
+        waitForIdle()
+        assertEquals(1, drags.size, "the reports $drags")
+        assertPoint(0.7f, 0.5f, drags.last(), "the upper handle's point")
+        assertEquals(1, settled, "both handles ended a gesture")
+    }
+
+    /** A handle that stands at the plot's top left corner, where every handle's place is counted from, answers as anywhere. */
+    @Test
+    fun aHandleAtThePlotsCornerAnswersUnderLaterHandles() = runComposeUiTest {
+        point.value = Offset(-0.05f, 1.1f)
+        setContent {
+            TembraTheme {
+                ReadSurroundings()
+                Plot {
+                    Handle()
+                    Handle(echo = false, at = { Offset(0.8f, 0.3f) }, tag = OFF)
+                    Handle(echo = false, at = { Offset(0.6f, 0.7f) }, tag = NUMBERED, number = 2)
+                }
+            }
+        }
+        assertCentredOn(-0.05f, 1.1f)
+        onNodeWithTag(TAG).performTouchInput {
+            down(center)
+            moveBy(Offset(slopPx + dp(40.dp), 0f))
+            up()
+        }
+        waitForIdle()
+        assertEquals(1, drags.size, "the reports $drags")
+        assertPoint(0.15f, 1.1f, drags.last(), "the corner handle's point")
+        assertEquals(1, settled)
+    }
+
     /** Spec FR-006: a handle that leaves the screen under the finger ends its gesture as a release, the value kept. */
     @Test
     fun aHandleRemovedWhileItIsHeldSettlesOnce() = runComposeUiTest {
