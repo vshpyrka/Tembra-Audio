@@ -28,4 +28,9 @@ data class RackUi(
     /** The project's tempo and signature: a delay's time in step with the project and the beat lines of its plot (spec FR-034, FR-035). */
     val tempo: Tempo = Tempo.Default,
     val signature: TimeSignature = TimeSignature.Default,
+    /**
+     * Whose rack this is in words, the first part of every control's accessible name ("Track 1, Parametric EQ, band
+     * 3"; spec FR-066): the track's name, or "Master". Empty until the rack's owner is known.
+     */
+    val targetName: String = "",
 )
