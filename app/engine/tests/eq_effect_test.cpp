@@ -608,3 +608,22 @@ TEST_CASE("a band above half the rate is held under it", "[effects][eq]") {
         REQUIRE(std::fabs(sample) < 64.0f);
     }
 }
+
+TEST_CASE("every equaliser preset renders a finite sound, no sample above 4.0", "[effects][eq]") {
+    // The oracle's preset table (FR-061) drives one render each: a second of noise at full scale.
+    const std::vector<float> noise = stereoNoise(48000, 77, 1.0f);
+    for (const auto& preset : fixtures::kEqPresets) {
+        INFO(std::string(preset.name));
+        EqEffect effect;
+        effect.prepare(kRate);
+        effect.apply(fromFixture(preset.values).data());
+        std::vector<float> output = noise;
+        render(effect, output, 256);
+        for (const float sample : output) {
+            REQUIRE(std::isfinite(sample));
+            REQUIRE(std::fabs(sample) <= 4.0f);
+        }
+    }
+    // The first of them is what a new equaliser is.
+    REQUIRE(fromFixture(fixtures::kEqPresets[0].values) == defaults());
+}

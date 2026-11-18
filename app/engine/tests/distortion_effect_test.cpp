@@ -856,3 +856,32 @@ TEST_CASE("the distortion follows the transport's rate and stays finite on anyth
         }
     }
 }
+
+TEST_CASE("every distortion preset renders a finite sound, no sample above 4.0", "[effects][distortion]") {
+    // The oracle's preset table (FR-061) drives one render each: a second of noise at full scale.
+    const std::vector<float> noise = stereoNoise(48000, 77, 1.0f);
+    for (const auto& preset : fixtures::kDistortionPresets) {
+        INFO(std::string(preset.name));
+        DistortionEffect effect;
+        effect.prepare(kRate);
+        effect.apply(fromFixture(preset.values).data());
+        std::vector<float> out = noise;
+        render(effect, out, 256);
+        for (const float sample : out) {
+            REQUIRE(std::isfinite(sample));
+            REQUIRE(std::fabs(sample) <= 4.0f);
+        }
+    }
+    // The first of them is what a new distortion is before any settings arrive: the same sound, bit for bit.
+    DistortionEffect untouched;
+    untouched.prepare(kRate);
+    std::vector<float> before = noise;
+    render(untouched, before, 256);
+    DistortionEffect given;
+    given.prepare(kRate);
+    given.apply(fromFixture(fixtures::kDistortionPresets[0].values).data());
+    std::vector<float> after = noise;
+    render(given, after, 256);
+    REQUIRE(std::memcmp(before.data(), after.data(), before.size() * sizeof(float)) == 0);
+    REQUIRE_FALSE(isDelayed(noise, before, kL));
+}
