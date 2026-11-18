@@ -1,12 +1,15 @@
 package audio.tembra.core.effects.plot
 
 import audio.tembra.core.curve.Curve
+import audio.tembra.core.curve.CurvePoint
+import audio.tembra.core.effects.DistortionSettings
 import audio.tembra.core.effects.EffectFixtures
 import audio.tembra.core.effects.ReverbSettings
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
@@ -157,6 +160,169 @@ class ReverbPlotMathTest {
 
         assertEquals(0, frame.gridXCount)
         assertEquals(0, frame.gridYCount)
+    }
+
+    // --- The handles (contracts/effect-dsp.md "Handles"; spec FR-019, FR-032, FR-046, FR-066) --------------------------
+
+    private val handles: List<PlotHandle> get() = ReverbPlot.handles(ReverbSettings())
+    private val decay: PlotHandle get() = handles[0]
+    private val preDelay: PlotHandle get() = handles[1]
+    private val mix: PlotHandle get() = handles[2]
+
+    @Test
+    fun theHandlesAreDecaySidewaysPreDelaySidewaysAndMixUpAndDown() {
+        assertEquals(listOf("decay", "preDelay", "mix"), handles.map { it.id })
+        assertEquals(listOf(ReverbPlot.DECAY, ReverbPlot.PRE_DELAY, ReverbPlot.MIX), handles.map { it.id })
+        assertSame(handles, ReverbPlot.handles(ReverbSettings(mix = 0.9f)))
+
+        // The ring's end, along the baseline, as far as the shortest and the longest ring reach.
+        assertSame(ReverbSettings.Decay, decay.horizontal)
+        assertEquals(null, decay.vertical)
+        assertEquals(CurvePoint(0.5f, 0f), decay.limit.apply(0.5f, 0.7f))
+        assertEquals(CurvePoint(PlotAxis.time(0.2f), 0f), decay.limit.apply(0f, 0.7f))
+        assertEquals(CurvePoint(PlotAxis.time(10.2f), 0f), decay.limit.apply(1f, -0.2f))
+
+        // The marker, along the top, over the 200 ms a pre-delay may take.
+        assertSame(ReverbSettings.PreDelay, preDelay.horizontal)
+        assertEquals(null, preDelay.vertical)
+        assertEquals(CurvePoint(0.05f, 1f), preDelay.limit.apply(0.05f, 0.3f))
+        assertEquals(CurvePoint(PlotAxis.time(0.2f), 1f), preDelay.limit.apply(0.6f, 0.3f))
+        assertEquals(CurvePoint(0f, 1f), preDelay.limit.apply(-0.1f, 0.3f))
+
+        // The ring's start, up and down.
+        assertEquals(null, mix.horizontal)
+        assertSame(ReverbSettings.Mix, mix.vertical)
+        assertEquals(CurvePoint(0.3f, 1f), mix.limit.apply(0.3f, 1.5f))
+        assertEquals(CurvePoint(0.3f, 0f), mix.limit.apply(0.3f, -0.5f))
+    }
+
+    @Test
+    fun aDragOfTheRingsEndSetsDecay() {
+        val before = ReverbSettings(decaySeconds = 1.8f, preDelayMs = 100f, damping = 0.4f, mix = 0.25f)
+
+        val after = ReverbPlot.drag(before, decay, PlotAxis.time(3.1f), 0.6f)
+
+        // The end stands at the pre-delay plus Decay.
+        assertEquals(3f, after.decaySeconds, 1e-4f)
+        assertEquals(before.copy(decaySeconds = after.decaySeconds), after, "only Decay changes")
+        assertEquals(0.2f, ReverbPlot.drag(before, decay, 0f, 0f).decaySeconds)
+        assertEquals(0.2f, ReverbPlot.drag(before, decay, -0.5f, 0f).decaySeconds)
+        assertEquals(10f, ReverbPlot.drag(before, decay, 1f, 0f).decaySeconds)
+    }
+
+    @Test
+    fun aDragOfTheMarkerSetsThePreDelay() {
+        val before = ReverbSettings(decaySeconds = 1.8f, preDelayMs = 20f, damping = 0.4f, mix = 0.25f)
+
+        val after = ReverbPlot.drag(before, preDelay, PlotAxis.time(0.08f), 0.2f)
+
+        assertEquals(80f, after.preDelayMs, 1e-2f)
+        assertEquals(before.copy(preDelayMs = after.preDelayMs), after, "only Pre-delay changes")
+        assertEquals(0f, ReverbPlot.drag(before, preDelay, -0.2f, 1f).preDelayMs)
+        assertEquals(200f, ReverbPlot.drag(before, preDelay, 0.7f, 1f).preDelayMs)
+    }
+
+    @Test
+    fun aDragOfTheRingsStartSetsMix() {
+        val before = ReverbSettings(decaySeconds = 1.8f, preDelayMs = 20f, damping = 0.4f, mix = 0.25f)
+
+        val after = ReverbPlot.drag(before, mix, 0.9f, 0.62f)
+
+        assertEquals(0.62f, after.mix)
+        assertEquals(before.copy(mix = 0.62f), after, "only Mix changes")
+        assertEquals(0f, ReverbPlot.drag(before, mix, 0f, -0.3f).mix)
+        assertEquals(1f, ReverbPlot.drag(before, mix, 0f, 1.3f).mix)
+    }
+
+    @Test
+    fun aDraggedHandleStandsUnderThePointer() {
+        val before = ReverbSettings(decaySeconds = 1.8f, preDelayMs = 50f, damping = 0.4f, mix = 0.25f)
+
+        fill(ReverbPlot.drag(before, decay, 0.6f, 0f))
+        assertEquals(0.6f, frame.pointX(0), 1e-5f)
+
+        fill(ReverbPlot.drag(before, preDelay, 0.1f, 1f))
+        assertEquals(0.1f, frame.pointX(1), 1e-5f)
+
+        fill(ReverbPlot.drag(before, mix, 0f, 0.7f))
+        assertEquals(0.7f, frame.pointY(2), 1e-6f)
+    }
+
+    @Test
+    fun aHandleOfAnotherPlotChangesNothing() {
+        val settings = ReverbSettings()
+        val other = DistortionPlot.handles(DistortionSettings()).first()
+
+        assertSame(settings, ReverbPlot.drag(settings, other, 0.5f, 0.5f))
+        assertSame(settings, ReverbPlot.step(settings, other, 1, 1))
+        assertSame(settings, ReverbPlot.page(settings, other, 1, 1))
+        assertEquals("", ReverbPlot.readout(settings, other))
+    }
+
+    @Test
+    fun theLimitsHoldAPositionAsTheDragReadsIt() {
+        val settings = ReverbSettings(decaySeconds = 2.4f, preDelayMs = 35f, damping = 0.45f, mix = 0.38f)
+        for (handle in handles) {
+            for (x in listOf(-0.4f, 0f, 0.07f, 0.37f, 0.95f, 1f, 1.3f)) {
+                for (y in listOf(-0.3f, 0.2f, 0.75f, 1.4f)) {
+                    val held = handle.limit.apply(x, y)
+                    assertEquals(ReverbPlot.drag(settings, handle, held.x, held.y), ReverbPlot.drag(settings, handle, x, y), "$handle at $x, $y")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aStepIsAHundredthOfTheTravelForTheTimesAndOnePerCentForMix() {
+        val settings = ReverbSettings(decaySeconds = 1.8f, preDelayMs = 20f, damping = 0.4f, mix = 0.25f)
+
+        val decayTravel = ReverbSettings.Decay.travelOf(1.8f)
+        assertEquals(ReverbSettings.Decay.valueOf(decayTravel + 0.01f), ReverbPlot.step(settings, decay, 1, 0).decaySeconds, 1e-4f)
+        assertEquals(ReverbSettings.Decay.valueOf(decayTravel - 0.02f), ReverbPlot.step(settings, decay, -2, 0).decaySeconds, 1e-4f)
+        assertEquals(settings, ReverbPlot.step(settings, decay, 0, 1))
+        // Pre-delay's travel is 200 ms.
+        assertEquals(22f, ReverbPlot.step(settings, preDelay, 1, 0).preDelayMs, 1e-3f)
+        assertEquals(18f, ReverbPlot.step(settings, preDelay, -1, 0).preDelayMs, 1e-3f)
+        assertEquals(settings, ReverbPlot.step(settings, preDelay, 0, -1))
+        assertEquals(0.26f, ReverbPlot.step(settings, mix, 0, 1).mix, 1e-6f)
+        assertEquals(0.24f, ReverbPlot.step(settings, mix, 0, -1).mix, 1e-6f)
+        assertEquals(settings, ReverbPlot.step(settings, mix, 1, 0))
+        val stepped = ReverbPlot.step(settings, decay, 1, 0)
+        assertEquals(settings.copy(decaySeconds = stepped.decaySeconds), stepped, "only Decay changes")
+    }
+
+    @Test
+    fun aPageIsATenthOfTheTravelForTheTimesAndTenPerCentForMix() {
+        val settings = ReverbSettings(decaySeconds = 1.8f, preDelayMs = 20f, damping = 0.4f, mix = 0.25f)
+
+        val decayTravel = ReverbSettings.Decay.travelOf(1.8f)
+        assertEquals(ReverbSettings.Decay.valueOf(decayTravel + 0.1f), ReverbPlot.page(settings, decay, 1, 0).decaySeconds, 1e-4f)
+        assertEquals(40f, ReverbPlot.page(settings, preDelay, 1, 0).preDelayMs, 1e-3f)
+        assertEquals(0f, ReverbPlot.page(settings, preDelay, -1, 0).preDelayMs)
+        assertEquals(0.35f, ReverbPlot.page(settings, mix, 0, 1).mix, 1e-6f)
+        assertEquals(0.15f, ReverbPlot.page(settings, mix, 0, -1).mix, 1e-6f)
+    }
+
+    @Test
+    fun thePlotIsDescribedByItsFourSettings() {
+        assertEquals("Reverb: decay 1.8 s, pre-delay 20 ms, damping 40 %, mix 25 %", ReverbPlot.describe(ReverbSettings()))
+        assertEquals(
+            "Reverb: decay 8 s, pre-delay 80 ms, damping 15 %, mix 50 %",
+            ReverbPlot.describe(ReverbSettings(decaySeconds = 8f, preDelayMs = 80f, damping = 0.15f, mix = 0.5f)),
+        )
+    }
+
+    @Test
+    fun theHandlesReadTheirSettingsAndThePointerTheTimeAndTheLevel() {
+        val settings = ReverbSettings(decaySeconds = 2.4f, preDelayMs = 35f, damping = 0.45f, mix = 0.38f)
+
+        assertEquals("2.4 s", ReverbPlot.readout(settings, decay))
+        assertEquals("35 ms", ReverbPlot.readout(settings, preDelay))
+        assertEquals("38 %", ReverbPlot.readout(settings, mix))
+        assertEquals("1.2 s · 25 %", ReverbPlot.hover(PlotAxis.time(1.2f), 0.25f))
+        assertEquals("350 ms · 80 %", ReverbPlot.hover(PlotAxis.time(0.35f), 0.8f))
+        assertEquals("0 ms · 0 %", ReverbPlot.hover(-0.2f, -0.1f))
+        assertEquals("12 s · 100 %", ReverbPlot.hover(1.4f, 1.3f))
     }
 
     private companion object {
