@@ -1236,3 +1236,214 @@ TEST_CASE("the mixer setters need the transport, and the arrangement seeds the l
     CHECK_FALSE(renderer->mixParams().metering());
     tembra_transport_close();
 }
+
+// --- Effects (feature 013, specs/013-track-effects/contracts/engine-c-abi-v9.md; T027) ---------------------------------
+
+#include "effects/effect_pool.h"
+#include "effects/flush_denormals.h"
+#include "test_effects.h"
+
+namespace {
+
+void openWithTracks(uint32_t tracks) {
+    tembra_transport_config config{};
+    REQUIRE(tembra_transport_open(&config) == TEMBRA_OK);
+    tembra_arrangement arrangement{};
+    arrangement.track_count = tracks;
+    for (uint32_t t = 0; t < tracks; ++t) arrangement.tracks[t] = tembra_track_state{1.0f, 1u};
+    REQUIRE(tembra_transport_set_arrangement(&arrangement) == TEMBRA_OK);
+}
+
+/** Puts one of the tests' effects into the engine's pool (the engine core's test seam). */
+uint32_t adoptEffect(std::unique_ptr<tembra::fx::Effect> effect, std::initializer_list<float> params = {}) {
+    uint32_t handle = 0;
+    REQUIRE(tembra::EngineCore::instance().adoptEffectForTest(std::move(effect), params.size() > 0 ? params.begin() : nullptr,
+                                                                 static_cast<uint32_t>(params.size()), handle) == TEMBRA_OK);
+    REQUIRE(handle != 0);
+    return handle;
+}
+
+/** One duplex callback of [frames] with [level] at the device's input; the left side of what it rendered. */
+std::vector<float> pullWithInput(tembra::FakeAudioDevice* fake, uint32_t frames, float level) {
+    std::vector<float> input(frames, level);
+    fake->feedInputWhileRendering(input.data(), 1, frames);
+    return pullMono(fake, frames);
+}
+
+/** The nine effect functions with arguments that are fine: every command answers [expected]. */
+void expectEffectCommands(int32_t expected, uint32_t handle) {
+    uint32_t made = 3;
+    CHECK(tembra_effect_create(TEMBRA_EFFECT_REVERB, nullptr, 0, &made) == expected);
+    CHECK(made == 0);
+    CHECK(tembra_effect_destroy(handle) == expected);
+    CHECK(tembra_rack_set(TEMBRA_RACK_MASTER_INDEX, nullptr, 0) == expected);
+    CHECK(tembra_rack_set_enabled(TEMBRA_RACK_MASTER_INDEX, 0) == expected);
+    CHECK(tembra_effect_set_enabled(handle, 0) == expected);
+    CHECK(tembra_effect_set_param(handle, 0, 1.0f) == expected);
+    const float values[2] = {1.0f, 2.0f};
+    CHECK(tembra_effect_set_params(handle, values, 2) == expected);
+    CHECK(tembra_effects_watch(0, 0) == expected);
+}
+
+}  // namespace
+
+TEST_CASE("the nine effect functions return TEMBRA_ERR_STATE before the transport opens", "[engine][effects]") {
+    installFake();
+    REQUIRE(tembra_audio_state() == TEMBRA_AUDIO_IDLE);
+    expectEffectCommands(TEMBRA_ERR_STATE, tembra::fx::EffectPool::handleOf(0, 1));
+    tembra_effect_levels levels;
+    levels.block = 5;
+    levels.active_mask = 1;
+    levels.reduction_db[0] = -6.0f;
+    tembra_effects_read(&levels);  // the ninth: zeros while the transport is closed
+    CHECK(levels.block == 0);
+    CHECK(levels.active_mask == 0);
+    CHECK(levels.reduction_db[0] == 0.0f);
+    REQUIRE(tembra_audio_state() == TEMBRA_AUDIO_IDLE);  // and none of them opened anything
+}
+
+TEST_CASE("closing the transport frees every effect and clears every rack, switch and watch slot", "[engine][effects]") {
+    tembra::FakeAudioDevice* fake = installFake();
+    openWithTracks(2);
+    tembra::testfx::Probe onTrack;
+    tembra::testfx::Probe onMaster;
+    tembra::testfx::Probe loose;
+    tembra::testfx::Probe retired;
+    const uint32_t a = adoptEffect(std::make_unique<tembra::testfx::ProbedEffect>(&onTrack));
+    const uint32_t b = adoptEffect(std::make_unique<tembra::testfx::MeteredEffect>(&onMaster));
+    const uint32_t c = adoptEffect(std::make_unique<tembra::testfx::ProbedEffect>(&loose));
+    const uint32_t d = adoptEffect(std::make_unique<tembra::testfx::ProbedEffect>(&retired));
+    REQUIRE(tembra_rack_set(0, &a, 1) == TEMBRA_OK);
+    REQUIRE(tembra_rack_set(TEMBRA_RACK_MASTER_INDEX, &b, 1) == TEMBRA_OK);
+    REQUIRE(tembra_rack_set_enabled(0, 0) == TEMBRA_OK);
+    REQUIRE(tembra_effects_watch(3, b) == TEMBRA_OK);
+    REQUIRE(tembra_effect_destroy(d) == TEMBRA_OK);
+    pullMono(fake, 256);
+    pullMono(fake, 256);
+    tembra_effect_levels levels{};
+    tembra_effects_read(&levels);
+    CHECK(levels.block >= 2);  // watched: the callback publishes
+    CHECK(onTrack.applies == 1);  // the callback took the racks: their effects have their settings
+    CHECK(onMaster.applies == 1);
+    tembra::fx::EffectPool& pool = tembra::EngineCore::instance().effectPoolForTest();
+    CHECK(pool.liveEffects() == 3);
+    CHECK_FALSE(onTrack.destroyed);
+
+    tembra_transport_close();
+    CHECK(onTrack.destroyed);
+    CHECK(onMaster.destroyed);
+    CHECK(loose.destroyed);
+    CHECK(retired.destroyed);
+    CHECK(pool.liveEffects() == 0);
+    CHECK(pool.retiredEffects() == 0);
+    expectEffectCommands(TEMBRA_ERR_STATE, a);
+    tembra_effects_read(&levels);
+    CHECK(levels.block == 0);
+
+    // The next transport starts with none: stale handles, empty racks that are on, nothing watched.
+    openWithTracks(2);
+    CHECK(tembra_effect_set_param(a, 0, 1.0f) == TEMBRA_ERR_ARGUMENT);
+    CHECK(tembra_rack_set(0, &a, 1) == TEMBRA_ERR_ARGUMENT);
+    CHECK(tembra_effect_destroy(c) == TEMBRA_ERR_ARGUMENT);
+    CHECK(pool.rackEnabled(0));
+    pullMono(fake, 256);
+    pullMono(fake, 256);
+    CHECK(pool.beginBlock().racks[0].count == 0);
+    CHECK(pool.beginBlock().racks[TEMBRA_RACK_MASTER_INDEX].count == 0);
+    tembra_effects_read(&levels);
+    CHECK(levels.block == 0);  // no slot is watched: the callback publishes nothing
+    tembra::testfx::Probe fresh;
+    const uint32_t e = adoptEffect(std::make_unique<tembra::testfx::ProbedEffect>(&fresh));
+    CHECK(tembra_rack_set(0, &e, 1) == TEMBRA_OK);
+    pullMono(fake, 256);
+    CHECK(fresh.applies == 1);
+    // The test hook that swaps the device closes the transport too.
+    installFake();
+    CHECK(fresh.destroyed);
+    CHECK(tembra_audio_state() == TEMBRA_AUDIO_IDLE);
+}
+
+TEST_CASE("flush-to-zero is in force inside the render callback and restored after it", "[engine][effects]") {
+    tembra::FakeAudioDevice* fake = installFake();
+    openWithTracks(1);
+    const tembra_capture_config capture = monoCapture();
+    REQUIRE(tembra_transport_arm(&capture) == TEMBRA_OK);
+    REQUIRE(tembra_transport_set_monitor(1, 0) == TEMBRA_OK);
+    tembra::testfx::Probe probe;
+    const uint32_t handle = adoptEffect(std::make_unique<tembra::testfx::ProbedEffect>(&probe));
+    REQUIRE(tembra_rack_set(TEMBRA_RACK_MASTER_INDEX, &handle, 1) == TEMBRA_OK);
+#if defined(__x86_64__) || defined(__i386__) || defined(__aarch64__) || defined(__arm__)
+    REQUIRE_FALSE(tembra::fx::FlushDenormals::active());  // the test's own thread computes denormals as the standard says
+    for (int block = 0; block < 8; ++block) pullWithInput(fake, 256, 0.25f);
+    // The test effect read the floating-point control register from inside apply() and process(): the callback's.
+    REQUIRE(probe.applies >= 1);
+    REQUIRE(probe.processCalls >= 1);
+    CHECK(probe.flushInApply);
+    CHECK(probe.flushInProcess);
+    CHECK_FALSE(tembra::fx::FlushDenormals::active());  // restored when the callback returned
+
+    // A denormal really is flushed in there and really is kept out here.
+    volatile float tiny = 1e-38f;
+    volatile float smaller = tiny * 0.01f;
+    CHECK(smaller != 0.0f);
+
+    // A thread that already flushes keeps doing so after the callback: the scope restores what it found.
+    {
+        const tembra::fx::FlushDenormals outer;
+        pullWithInput(fake, 256, 0.25f);
+        CHECK(tembra::fx::FlushDenormals::active());
+        volatile float flushed = tiny * 0.01f;
+        CHECK(flushed == 0.0f);
+    }
+    CHECK_FALSE(tembra::fx::FlushDenormals::active());
+#else
+    pullWithInput(fake, 256, 0.25f);
+    SUCCEED("this architecture has no flush-to-zero switch the engine sets");
+#endif
+    tembra_transport_disarm();
+    tembra_transport_close();
+}
+
+TEST_CASE("through the engine the monitored input passes the armed track's rack and the master's, and a broken block is counted in the health", "[engine][effects]") {
+    tembra::FakeAudioDevice* fake = installFake();
+    openWithTracks(2);
+    const tembra_capture_config capture = monoCapture();
+    REQUIRE(tembra_transport_arm(&capture) == TEMBRA_OK);
+    REQUIRE(tembra_transport_set_monitor(1, 1) == TEMBRA_OK);
+    for (int block = 0; block < 8; ++block) pullWithInput(fake, 256, 0.4f);
+    CHECK(std::abs(pullWithInput(fake, 256, 0.4f).back() - 0.4f) < 1e-6f);  // no effect yet: the input as it is
+
+    const uint32_t half = adoptEffect(std::make_unique<tembra::testfx::GainEffect>(), {0.5f});
+    const uint32_t broken = adoptEffect(std::make_unique<tembra::testfx::BrokenEffect>(), {0.0f});
+    REQUIRE(tembra_rack_set(1, &half, 1) == TEMBRA_OK);                           // the armed track
+    REQUIRE(tembra_rack_set(TEMBRA_RACK_MASTER_INDEX, &broken, 1) == TEMBRA_OK);  // the master
+    for (int block = 0; block < 8; ++block) pullWithInput(fake, 256, 0.4f);
+    CHECK(std::abs(pullWithInput(fake, 256, 0.4f).back() - 0.2f) < 1e-6f);
+    REQUIRE(tembra_mixer_set_pan(1, -1.0f) == TEMBRA_OK);  // the input follows the track's pan (rule 3)
+    for (int block = 0; block < 8; ++block) pullWithInput(fake, 256, 0.4f);
+    CHECK(std::abs(pullWithInput(fake, 256, 0.4f).back() - 0.2f * 1.41421356f) < 1e-6f);
+    REQUIRE(tembra_mixer_set_pan(1, 0.0f) == TEMBRA_OK);
+    for (int block = 0; block < 8; ++block) pullWithInput(fake, 256, 0.4f);
+
+    tembra_audio_health health{};
+    REQUIRE(tembra_engine_audio_health(&health) == 0);
+    CHECK(health.broken_output == 0);
+    REQUIRE(tembra_effect_set_param(broken, 0, 1.0f) == TEMBRA_OK);
+    for (int block = 0; block < 3; ++block) CHECK(peakOf(pullWithInput(fake, 256, 0.4f)) == 0.0f);
+    REQUIRE(tembra_engine_audio_health(&health) == 0);
+    CHECK(health.broken_output == 3);
+    REQUIRE(tembra_effect_set_param(broken, 0, 0.0f) == TEMBRA_OK);
+    for (int block = 0; block < 8; ++block) pullWithInput(fake, 256, 0.4f);
+    CHECK(std::abs(pullWithInput(fake, 256, 0.4f).back() - 0.2f) < 1e-6f);
+    REQUIRE(tembra_engine_audio_health(&health) == 0);
+    CHECK(health.broken_output == 3);
+
+    // A new transport starts its count at zero.
+    tembra_transport_disarm();
+    tembra_transport_close();
+    openWithTracks(2);
+    pullMono(fake, 256);
+    REQUIRE(tembra_engine_audio_health(&health) == 0);
+    CHECK(health.broken_output == 0);
+    tembra_transport_close();
+}

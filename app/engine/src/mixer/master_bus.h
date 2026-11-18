@@ -30,6 +30,13 @@ public:
     /** Adds [frames] stereo frames of one strip. */
     void add(const float* stereo, uint32_t frames);
 
+    /**
+     * The summed block of the frames given to begin(), interleaved stereo, before the master gain and the clamp
+     * (feature 013; contracts/engine-c-abi-v9.md, renderer rule 4): the master's rack processes it in place between
+     * the last add() and finish(), so its effects sit before the master volume.
+     */
+    float* mix() { return accumulator_.data(); }
+
     /** Writes the summed block times the master gain, clamped to ±1.0, into [outStereo]; notes whether the clamp engaged. */
     void finish(float* outStereo, uint32_t frames);
 

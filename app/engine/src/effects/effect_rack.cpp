@@ -1,0 +1,318 @@
+#include "effects/effect_rack.h"
+
+#include <algorithm>
+#include <cstring>
+
+namespace tembra::fx {
+
+namespace {
+
+/** [out] = [dry] + p * ([out] - [dry]) per frame, p from [presence]; exact at both ends of the ramp. */
+void blend(float* out, const float* dry, uint32_t frames, Presence& presence) {
+    for (uint32_t i = 0; i < frames; ++i) {
+        const float p = presence.next();
+        if (p >= 1.0f) continue;
+        if (p <= 0.0f) {
+            out[2 * i] = dry[2 * i];
+            out[2 * i + 1] = dry[2 * i + 1];
+            continue;
+        }
+        out[2 * i] = dry[2 * i] + p * (out[2 * i] - dry[2 * i]);
+        out[2 * i + 1] = dry[2 * i + 1] + p * (out[2 * i + 1] - dry[2 * i + 1]);
+    }
+}
+
+}  // namespace
+
+void EffectRack::setPending(bool pending) {
+    // The pool counts the racks that are between two orders: while there is one, the callback does not report the
+    // table as settled and the host frees nothing that table dropped (EffectPool::sweep).
+    if (pending == pending_) return;
+    pending_ = pending;
+    if (pool_ != nullptr) pool_->rackChanging(pending ? 1 : -1);
+}
+
+void EffectRack::bind(EffectPool* pool, uint32_t target, uint32_t rate) {
+    setPending(false);
+    pool_ = pool;
+    target_ = target;
+    current_ = RackOrder{};
+    wanted_ = RackOrder{};
+    for (bool& leaving : leaving_) leaving = false;
+    presence_.prepare(static_cast<double>(rate == 0 ? 48000 : rate));
+    presence_.snap(1.0f);
+    moving_ = false;
+    present_ = false;
+}
+
+// --- Once per render block ---------------------------------------------------------------------------------------------
+
+void EffectRack::setOrder(const RackOrder& order) {
+    if (pool_ == nullptr || order == wanted_) return;
+    wanted_ = order;
+    if (wanted_ == current_) {
+        // Back to what runs: whatever was fading out for the change fades back in.
+        setPending(false);
+        for (bool& leaving : leaving_) leaving = false;
+    } else {
+        setPending(true);
+        markLeaving();
+    }
+    moving_ = true;
+}
+
+void EffectRack::markLeaving() {
+    // The effects that keep their place among the others are a longest common subsequence of the two orders (at most
+    // eight by eight); every other effect of the current order leaves or moves, and fades out first.
+    uint8_t length[kRackEffects + 1][kRackEffects + 1] = {};
+    for (int32_t i = static_cast<int32_t>(current_.count) - 1; i >= 0; --i) {
+        for (int32_t j = static_cast<int32_t>(wanted_.count) - 1; j >= 0; --j) {
+            length[i][j] = current_.slot[i] == wanted_.slot[j] ? static_cast<uint8_t>(length[i + 1][j + 1] + 1)
+                                                               : std::max(length[i + 1][j], length[i][j + 1]);
+        }
+    }
+    uint32_t i = 0;
+    uint32_t j = 0;
+    while (i < current_.count) {
+        if (j < wanted_.count && current_.slot[i] == wanted_.slot[j]) {
+            leaving_[i] = false;
+            ++i;
+            ++j;
+        } else if (j >= wanted_.count || length[i + 1][j] >= length[i][j + 1]) {
+            leaving_[i] = true;
+            ++i;
+        } else {
+            ++j;
+        }
+    }
+}
+
+void EffectRack::sync(uint32_t poolSlot, double framesPerBeat) {
+    EffectSlot& slot = pool_->slot(poolSlot);
+    if (slot.framesPerBeat != framesPerBeat) {
+        slot.framesPerBeat = framesPerBeat;
+        slot.effect->setFramesPerBeat(framesPerBeat);
+    }
+    float values[kMaxParams];
+    if (pool_->params(poolSlot).take(values, slot.seenVersion)) {
+        // Clamped again here: a store through a handle that went stale between a setter's check and its store may have
+        // landed in the block of the effect that reuses the slot, and apply() is promised values inside its ranges.
+        const uint32_t kind = pool_->kindOf(poolSlot);
+        for (uint32_t i = 0; i < kMaxParams; ++i) values[i] = EffectPool::clampFor(kind, i, values[i]);
+        slot.effect->apply(values);
+    }
+}
+
+void EffectRack::prepare(double framesPerBeat) {
+    if (pool_ == nullptr || vacant()) return;
+    if (pending_ && current_.count == 0) tryAdopt();  // nothing has to fade out first
+    presence_.setTarget(pool_->rackEnabled(target_) ? 1.0f : 0.0f);
+    const uint64_t block = pool_->block();
+    for (uint32_t i = 0; i < current_.count; ++i) {
+        const uint32_t poolSlot = current_.slot[i];
+        EffectSlot& slot = pool_->slot(poolSlot);
+        sync(poolSlot, framesPerBeat);
+        slot.sounded.store(false, std::memory_order_relaxed);
+        const bool in = !leaving_[i] && pool_->params(poolSlot).isEnabled();
+        slot.presence.setTarget(in ? 1.0f : 0.0f);
+        // Held although the newest table dropped it: the host may have destroyed it and must not free it yet.
+        if (leaving_[i]) slot.lastHeld.store(block, std::memory_order_release);
+    }
+    if (pending_) {
+        // The effects about to enter have their settings before the order is adopted, which may be inside this block.
+        for (uint32_t j = 0; j < wanted_.count; ++j) {
+            const uint32_t poolSlot = wanted_.slot[j];
+            if (current_.holds(poolSlot)) continue;
+            if (pool_->slot(poolSlot).owner == EffectSlot::kNoOwner) sync(poolSlot, framesPerBeat);
+        }
+    }
+    refresh();
+}
+
+// --- The change of order -------------------------------------------------------------------------------------------------
+
+uint32_t EffectRack::framesUntilOut() const {
+    uint32_t frames = 0;
+    for (uint32_t i = 0; i < current_.count; ++i) {
+        if (!leaving_[i]) continue;
+        const Presence& presence = pool_->slot(current_.slot[i]).presence;
+        if (presence.target() != 0.0f) return 1;  // not told yet: the next block's prepare() starts its fade
+        frames = std::max(frames, presence.framesToTarget());
+    }
+    return frames;
+}
+
+bool EffectRack::tryAdopt() {
+    if (!pending_) return true;
+    for (uint32_t i = 0; i < current_.count; ++i) {
+        if (leaving_[i] && !pool_->slot(current_.slot[i]).presence.atZero()) return false;
+    }
+    // An effect another rack is still fading out cannot run in two racks at once: wait for that rack to let it go.
+    for (uint32_t j = 0; j < wanted_.count; ++j) {
+        const uint8_t owner = pool_->slot(wanted_.slot[j]).owner;
+        if (owner != EffectSlot::kNoOwner && owner != target_ + 1) return false;
+    }
+    adopt();
+    return true;
+}
+
+void EffectRack::adopt() {
+    const RackOrder old = current_;
+    for (uint32_t i = 0; i < old.count; ++i) {
+        if (wanted_.holds(old.slot[i])) continue;
+        EffectSlot& gone = pool_->slot(old.slot[i]);  // at zero, and reset when it got there
+        gone.owner = EffectSlot::kNoOwner;
+        gone.sounded.store(false, std::memory_order_relaxed);
+    }
+    current_ = wanted_;
+    for (uint32_t j = 0; j < current_.count; ++j) {
+        const uint32_t poolSlot = current_.slot[j];
+        EffectSlot& slot = pool_->slot(poolSlot);
+        const int32_t before = old.indexOf(poolSlot);
+        const bool stays = before >= 0 && !leaving_[before];
+        if (!stays) {
+            // Entering or moved: it holds nothing (a new effect is as reset() leaves it, a moved one was reset at zero)
+            // and comes in from nothing.
+            slot.gate.rest();
+            slot.presence.snap(0.0f);
+            slot.presence.setTarget(pool_->params(poolSlot).isEnabled() ? 1.0f : 0.0f);
+        }
+        slot.owner = static_cast<uint8_t>(target_ + 1);
+    }
+    for (bool& leaving : leaving_) leaving = false;
+    setPending(false);
+    // A rack that held nothing had nothing to fade: its own ramp stands where its switch is.
+    if (old.count == 0) presence_.snap(pool_->rackEnabled(target_) ? 1.0f : 0.0f);
+}
+
+// --- Sound ---------------------------------------------------------------------------------------------------------------
+
+void EffectRack::process(float* stereo, uint32_t frames) {
+    if (pool_ == nullptr) return;
+    while (frames > 0) {
+        uint32_t n = frames;
+        if (pending_ && !tryAdopt()) {
+            // The old order runs until the leaving effects are out, and not a frame longer.
+            const uint32_t left = framesUntilOut();
+            if (left > 0 && left < n) n = left;
+        }
+        if (presence_.atZero()) {
+            advanceChunk(n);
+        } else {
+            renderChunk(stereo, n);
+        }
+        stereo += static_cast<size_t>(n) * 2;
+        frames -= n;
+    }
+    if (pending_) tryAdopt();
+    refresh();
+}
+
+void EffectRack::renderChunk(float* stereo, uint32_t frames) {
+    const size_t bytes = static_cast<size_t>(frames) * 2 * sizeof(float);
+    const bool rackFades = !presence_.atOne();
+    if (rackFades) std::memcpy(pool_->rackDry(), stereo, bytes);
+    for (uint32_t i = 0; i < current_.count; ++i) {
+        EffectSlot& slot = pool_->slot(current_.slot[i]);
+        if (slot.presence.atZero()) continue;  // off, or gone: not a call
+        const bool fades = !slot.presence.atOne();
+        if (fades) std::memcpy(pool_->effectDry(), stereo, bytes);
+        Effect& effect = *slot.effect;
+        if (slot.gate.admit(stereo, frames, effect.ringSeconds())) {
+            effect.process(stereo, frames);
+            slot.sounded.store(true, std::memory_order_relaxed);
+            if (slot.gate.finish(stereo, frames)) effect.reset();
+        }
+        if (fades) {
+            blend(stereo, pool_->effectDry(), frames, slot.presence);
+            if (slot.presence.atZero()) {
+                effect.reset();  // out of the sound: it starts clean when it returns
+                slot.gate.rest();
+            }
+        }
+    }
+    if (rackFades) {
+        blend(stereo, pool_->rackDry(), frames, presence_);
+        if (presence_.atZero()) resetSound();
+    }
+}
+
+void EffectRack::advanceChunk(uint32_t frames) {
+    for (uint32_t i = 0; i < current_.count; ++i) {
+        EffectSlot& slot = pool_->slot(current_.slot[i]);
+        if (slot.presence.settled()) continue;
+        slot.presence.advance(frames);
+        if (slot.presence.atZero()) {
+            slot.effect->reset();
+            slot.gate.rest();
+        }
+    }
+    if (!presence_.settled()) {
+        presence_.advance(frames);
+        if (presence_.atZero()) resetSound();
+    }
+}
+
+void EffectRack::advance(uint32_t frames) {
+    if (pool_ == nullptr || !moving_) return;
+    advanceChunk(frames);
+    if (pending_) tryAdopt();
+    refresh();
+}
+
+void EffectRack::resetSound() {
+    for (uint32_t i = 0; i < current_.count; ++i) {
+        EffectSlot& slot = pool_->slot(current_.slot[i]);
+        slot.effect->reset();
+        slot.gate.rest();
+    }
+}
+
+void EffectRack::reset() {
+    if (pool_ == nullptr) return;
+    resetSound();
+}
+
+void EffectRack::clear() {
+    if (pool_ != nullptr) {
+        resetSound();
+        for (uint32_t i = 0; i < current_.count; ++i) {
+            EffectSlot& slot = pool_->slot(current_.slot[i]);
+            slot.owner = EffectSlot::kNoOwner;
+            slot.sounded.store(false, std::memory_order_relaxed);
+            slot.presence.snap(0.0f);
+        }
+    }
+    current_ = RackOrder{};
+    wanted_ = RackOrder{};
+    setPending(false);
+    for (bool& leaving : leaving_) leaving = false;
+    presence_.snap(1.0f);
+    moving_ = false;
+    present_ = false;
+}
+
+// --- State ---------------------------------------------------------------------------------------------------------------
+
+void EffectRack::refresh() {
+    bool moving = pending_ || !presence_.settled();
+    bool present = false;
+    for (uint32_t i = 0; i < current_.count; ++i) {
+        const Presence& presence = pool_->slot(current_.slot[i]).presence;
+        if (!presence.settled()) moving = true;
+        if (!presence.atZero()) present = true;
+    }
+    moving_ = moving;
+    present_ = present;
+}
+
+bool EffectRack::idle() const {
+    if (pool_ == nullptr || !sounds()) return true;
+    for (uint32_t i = 0; i < current_.count; ++i) {
+        const EffectSlot& slot = pool_->slot(current_.slot[i]);
+        if (!slot.presence.atZero() && !slot.gate.idle()) return false;
+    }
+    return true;
+}
+
+}  // namespace tembra::fx

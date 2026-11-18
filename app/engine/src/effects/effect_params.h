@@ -39,10 +39,13 @@ struct EffectParams {
         version.fetch_add(2, std::memory_order_release);
     }
 
-    /** The first [count] settings as one set: the callback sees all of them or none. */
+    /**
+     * The first [count] settings as one set: the callback sees all of them or none. The values are release stores: a
+     * reader that has seen one of them has, after its acquire fence, also seen the odd version that came before it.
+     */
     void setAll(const float* values, uint32_t count) {
         beginSet();
-        for (uint32_t i = 0; i < count && i < kMaxParams; ++i) value[i].store(values[i], std::memory_order_relaxed);
+        for (uint32_t i = 0; i < count && i < kMaxParams; ++i) value[i].store(values[i], std::memory_order_release);
         version.fetch_add(1, std::memory_order_release);
     }
 
@@ -61,7 +64,11 @@ struct EffectParams {
         const uint32_t before = version.load(std::memory_order_acquire);
         if ((before & 1u) != 0 || before == seen) return false;
         for (uint32_t i = 0; i < kMaxParams; ++i) out[i] = value[i].load(std::memory_order_relaxed);
-        if (version.load(std::memory_order_acquire) != before) return false;
+        // The fence orders the 24 loads before the second look at the version. Without it a weakly ordered processor
+        // (every ARM the app ships on) and the optimiser are both free to look at the version first and read values of
+        // a set that began afterwards: a copy of two sets under one unchanged version.
+        std::atomic_thread_fence(std::memory_order_acquire);
+        if (version.load(std::memory_order_relaxed) != before) return false;
         seen = before;
         return true;
     }

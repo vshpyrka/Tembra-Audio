@@ -2,6 +2,7 @@
 // pipeline (analyzer + analysis thread), the tone renderer, the sample player, the metronome (feature 004,
 // research R1: the owner moved here from tuner/tuner_engine so the tuner does not own the metronome) and, since
 // feature 009 (research R2), the project transport: the transport renderer, the disk streamer and the clip sources.
+// Since feature 013 it also owns the effect pool, behind a mutex of its own.
 #ifndef TEMBRA_CORE_ENGINE_CORE_H
 #define TEMBRA_CORE_ENGINE_CORE_H
 
@@ -18,6 +19,7 @@
 #include "capture/peak_ring.h"
 #include "capture/take_recorder.h"
 #include "core/audio_health.h"
+#include "effects/effect_pool.h"
 #include "metronome/click_set.h"
 #include "metronome/metronome_grid.h"
 #include "metronome/metronome_renderer.h"
@@ -44,6 +46,11 @@ namespace tembra {
  * (research R1). The transport (feature 009) owns a TransportRenderer built at the stream rate, a DiskStreamer
  * thread that primes and refills the clip sources, and the clip-source table whose handles the arrangement names;
  * a source an arrangement references is never closed, and a closed one is freed two blocks after its retirement.
+ * The effects (feature 013, contracts/engine-c-abi-v9.md) live in an EffectPool that exists for the engine's life and
+ * is open exactly while a transport is: create, destroy and rack take `effects_`, a mutex no other command takes, and
+ * never `commands_`; the switches, the settings, the watch and the read are lock-free calls into the pool. None of the
+ * nine touches anything `commands_` guards: the pool itself knows whether a transport is open (its rate), so a rack
+ * edit or a knob never waits behind play or record-stop. `commands_` is taken before `effects_` (open and close).
  */
 class EngineCore {
 public:
@@ -117,6 +124,21 @@ public:
     /** 0..63 a strip, TEMBRA_MIXER_MASTER_INDEX the master; applied at the callback's next block. */
     int32_t resetMixClip(uint32_t index);
 
+    // --- Effects (feature 013, contracts/engine-c-abi-v9.md): never under commands_ ----------------------------------
+
+    /** The three structural calls take effects_ (create allocates and prepares on the calling thread); ERR_STATE unless a transport is open. */
+    int32_t createEffect(uint32_t kind, const float* params, uint32_t count, uint32_t& outHandle);
+    int32_t destroyEffect(uint32_t handle);
+    int32_t setRack(uint32_t target, const uint32_t* handles, uint32_t count);
+    /** Lock-free: atomic stores into blocks that live as long as the engine, so a close racing one of them is harmless. */
+    int32_t setRackEnabled(uint32_t target, bool enabled) { return effectPool_.setRackEnabled(target, enabled); }
+    int32_t setEffectEnabled(uint32_t handle, bool enabled) { return effectPool_.setEnabled(handle, enabled); }
+    int32_t setEffectParam(uint32_t handle, uint32_t index, float value) { return effectPool_.setParam(handle, index, value); }
+    int32_t setEffectParams(uint32_t handle, const float* values, uint32_t count) { return effectPool_.setParams(handle, values, count); }
+    int32_t watchEffect(uint32_t slot, uint32_t handle) { return effectPool_.watch(slot, handle); }
+    /** A seqlock copy; zeros while no transport is open. */
+    void readEffects(tembra_effect_levels& out) const { effectPool_.readLevels(out); }
+
     uint32_t state() const { return state_.load(std::memory_order_acquire); }
     void read(tembra_pitch_reading& out) const;
 
@@ -132,6 +154,10 @@ public:
     std::unique_lock<std::mutex> holdCommandsForTest();
     /** Test seam (feature 012): the renderer the telemetry reads, to inspect the seeded parameters; null before the first open. */
     TransportRenderer* transportRendererForTest();
+    /** Test seam (feature 013): puts the caller's effect into the pool as createEffect does one of the five kinds. */
+    int32_t adoptEffectForTest(std::unique_ptr<fx::Effect> effect, const float* params, uint32_t count, uint32_t& outHandle);
+    /** Test seam (feature 013): the pool, to inspect what the lock-free calls stored. */
+    fx::EffectPool& effectPoolForTest() { return effectPool_; }
 #endif
 
 private:
@@ -269,6 +295,12 @@ private:
     uint32_t inputBlockChannels_ = 0;
     uint32_t inputBlockFrames_ = 0;
     uint32_t inputBlockShort_ = 0;
+
+    // Effects (feature 013, research R6, R7). The pool lives for the engine's life: its 520 settings blocks are what
+    // the lock-free setters store into, whatever the transport does meanwhile. effects_ serialises create, destroy and
+    // rack with each other and with the pool's open and close; it is never held across anything that waits.
+    std::mutex effects_;
+    fx::EffectPool effectPool_;
 };
 
 }  // namespace tembra
