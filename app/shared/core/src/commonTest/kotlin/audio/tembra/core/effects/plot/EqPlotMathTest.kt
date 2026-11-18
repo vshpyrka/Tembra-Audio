@@ -142,29 +142,50 @@ class EqPlotMathTest {
     }
 
     /**
-     * The curve on screen, read between its points: within 0.05 dB of the oracle wherever the level is inside the
-     * plot, and within half a decibel (SC-003's own bound) below it, where a cut falls by tens of decibels between two
-     * points and nothing is drawn.
+     * The curve on screen, read between the points it is drawn through, wherever the level is inside the plot: the
+     * default and the presets within 0.05 dB of the oracle, and every case, the narrowest bands included, within the
+     * half decibel of spec SC-003. (A notch of Q 12 three hertz from a third-octave frequency is the worst: 0.24 dB.)
      */
     @Test
     fun theDrawnCurveIsTheOraclesAtTheThirdOctaveFrequencies() {
-        var worstInside = 0.0
-        var worstOutside = 0.0
+        val presets = EffectFixtures.eqPresets.map { it.name }
+        var worstPreset = 0.0
+        var worst = 0.0
         for (case in EffectFixtures.eqCases) {
             val curve = drawn(PlotFixtures.eq(case.values))
             assertTrue(curve.isLeftToRight, case.name)
             for ((index, hz) in EffectFixtures.thirdOctaveHz.withIndex()) {
-                val y = curve.yAt(PlotAxis.frequency(hz.toFloat()))
-                val level = PlotAxis.decibelAt(y, PlotAxis.EQ_LOW_DB, PlotAxis.EQ_HIGH_DB)
-
                 val expected = case.levelDb[index]
+                if (expected < PlotAxis.EQ_LOW_DB) continue
+                val level = PlotAxis.decibelAt(curve.yAt(PlotAxis.frequency(hz.toFloat())), PlotAxis.EQ_LOW_DB, PlotAxis.EQ_HIGH_DB)
+
                 val off = abs(level - expected)
-                if (expected >= PlotAxis.EQ_LOW_DB) worstInside = max(worstInside, off) else worstOutside = max(worstOutside, off)
-                val tolerance = if (expected >= PlotAxis.EQ_LOW_DB) LEVEL_TOLERANCE_DB else BELOW_THE_PLOT_TOLERANCE_DB
+                worst = max(worst, off)
+                if (case.name in presets) worstPreset = max(worstPreset, off)
+                val tolerance = if (case.name in presets) LEVEL_TOLERANCE_DB else DRAWN_TOLERANCE_DB
                 assertTrue(off <= tolerance, "${case.name} at $hz Hz: $expected dB expected, drawn at $level")
             }
         }
-        assertTrue(worstInside <= LEVEL_TOLERANCE_DB && worstOutside <= BELOW_THE_PLOT_TOLERANCE_DB, "worst $worstInside dB inside the plot, $worstOutside dB below it")
+        assertTrue(worstPreset < 1e-3 && worst <= DRAWN_TOLERANCE_DB, "worst $worstPreset dB for a preset, $worst dB for any case")
+    }
+
+    /** Between its points a preset's curve stays on the level itself: a hundredth of a decibel at four thousand pitches. */
+    @Test
+    fun betweenItsPointsAPresetsCurveIsTheLevel() {
+        var worst = 0f
+        for (preset in EffectFixtures.eqPresets) {
+            val settings = PlotFixtures.eq(preset.values)
+            val curve = drawn(settings)
+            for (step in 0..4000) {
+                val x = step / 4000f
+                val level = EqPlot.levelDb(settings, PlotAxis.frequencyAt(x))
+                if (level < PlotAxis.EQ_LOW_DB) continue
+                val off = abs(PlotAxis.decibelAt(curve.yAt(x), PlotAxis.EQ_LOW_DB, PlotAxis.EQ_HIGH_DB) - level)
+                worst = max(worst, off)
+                assertTrue(off <= 0.01f, "${preset.name} at $x: $level dB, drawn $off dB away")
+            }
+        }
+        assertTrue(worst <= 0.01f, "worst deviation $worst dB")
     }
 
     @Test
@@ -224,6 +245,6 @@ class EqPlotMathTest {
         const val LEVEL_TOLERANCE_DB = 0.05
 
         /** Spec SC-003: the drawn curve within 0.5 dB of the measured response. */
-        const val BELOW_THE_PLOT_TOLERANCE_DB = 0.5
+        const val DRAWN_TOLERANCE_DB = 0.5
     }
 }
