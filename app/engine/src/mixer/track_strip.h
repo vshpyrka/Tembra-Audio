@@ -58,12 +58,6 @@ public:
         right_.advance(frames);
     }
 
-    /** The left side's gain for the next sample, both ramps advanced (the monitor strip runs at the centre, where the sides agree). */
-    float nextGain() {
-        right_.next();
-        return left_.next();
-    }
-
     float currentGain() const { return left_.current(); }
     float targetGain() const { return left_.target(); }
     float currentRightGain() const { return right_.current(); }
