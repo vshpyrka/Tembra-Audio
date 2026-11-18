@@ -225,37 +225,59 @@ TEST_CASE("every one of the nine effect functions returns within a millisecond w
         std::this_thread::sleep_for(std::chrono::milliseconds(200));
     });
     while (!held.load(std::memory_order_acquire)) std::this_thread::yield();
-    const Clock::time_point start = Clock::now();
+
+    // Each of the nine is timed by itself; nothing is asserted until the mutex is free again.
+    struct Timed {
+        const char* name;
+        int32_t result;
+        Clock::duration took;
+    };
+    std::vector<Timed> calls;
+    calls.reserve(10);
+    const auto timed = [&calls](const char* name, const auto& call) {
+        const Clock::time_point start = Clock::now();
+        const int32_t result = call();
+        calls.push_back(Timed{name, result, Clock::now() - start});
+    };
+    uint32_t made = 0;
     uint32_t delay = 0;
-    const int32_t created = tembra_effect_create(TEMBRA_EFFECT_DELAY, nullptr, 0, &delay);  // the largest effect
-    const int32_t destroyed = tembra_effect_destroy(spare);
     const uint32_t chain[2] = {eq, compressor};
-    const int32_t racked = tembra_rack_set(0, chain, 2);
-    const int32_t rackSwitched = tembra_rack_set_enabled(0, 0);
-    const int32_t switched = tembra_effect_set_enabled(eq, 0);
-    const int32_t set = tembra_effect_set_param(compressor, tembra::fx::compressor::kThresholdDb, -30.0f);
-    const int32_t setAll = tembra_effect_set_params(eq, eqValues, 24);
-    const int32_t watched = tembra_effects_watch(1, compressor);
     tembra_effect_levels levels{};
-    tembra_effects_read(&levels);
-    const auto elapsed = Clock::now() - start;
+    timed("tembra_effect_create", [&] { return tembra_effect_create(TEMBRA_EFFECT_COMPRESSOR, nullptr, 0, &made); });
+    timed("tembra_effect_destroy", [&] { return tembra_effect_destroy(spare); });
+    timed("tembra_rack_set", [&] { return tembra_rack_set(0, chain, 2); });
+    timed("tembra_rack_set_enabled", [&] { return tembra_rack_set_enabled(0, 0); });
+    timed("tembra_effect_set_enabled", [&] { return tembra_effect_set_enabled(eq, 0); });
+    timed("tembra_effect_set_param", [&] { return tembra_effect_set_param(compressor, tembra::fx::compressor::kThresholdDb, -30.0f); });
+    timed("tembra_effect_set_params", [&] { return tembra_effect_set_params(eq, eqValues, 24); });
+    timed("tembra_effects_watch", [&] { return tembra_effects_watch(1, compressor); });
+    timed("tembra_effects_read", [&] {
+        tembra_effects_read(&levels);
+        return static_cast<int32_t>(TEMBRA_OK);
+    });
+    // The largest effect, a delay with its six-second lines, by itself: its create allocates and touches megabytes on
+    // this thread, which is its own cost (the facade's cost test bounds it on the devices), not a wait.
+    const Clock::time_point delayStart = Clock::now();
+    const int32_t delayCreated = tembra_effect_create(TEMBRA_EFFECT_DELAY, nullptr, 0, &delay);
+    const Clock::duration delayTook = Clock::now() - delayStart;
     holder.join();
+
     // The mutex is held for 200 ms: a call that waited behind it would take that long. A millisecond on a development
     // Mac; 20 ms on GitHub's shared macOS runners, which preempt the test thread for milliseconds at a time.
     const auto bound = std::getenv("GITHUB_ACTIONS") != nullptr ? std::chrono::milliseconds(20) : std::chrono::milliseconds(1);
-    INFO("the nine calls took " << std::chrono::duration_cast<std::chrono::microseconds>(elapsed).count() << " us");
-    CHECK(elapsed < bound);
-    CHECK(created == TEMBRA_OK);
-    CHECK(destroyed == TEMBRA_OK);
-    CHECK(racked == TEMBRA_OK);
-    CHECK(rackSwitched == TEMBRA_OK);
-    CHECK(switched == TEMBRA_OK);
-    CHECK(set == TEMBRA_OK);
-    CHECK(setAll == TEMBRA_OK);
-    CHECK(watched == TEMBRA_OK);
+    REQUIRE(calls.size() == 9);
+    for (const Timed& call : calls) {
+        INFO(call.name << " took " << std::chrono::duration_cast<std::chrono::microseconds>(call.took).count() << " us");
+        CHECK(call.result == TEMBRA_OK);
+        CHECK(call.took < bound);
+    }
+    INFO("creating a delay took " << std::chrono::duration_cast<std::chrono::microseconds>(delayTook).count() << " us");
+    CHECK(delayCreated == TEMBRA_OK);
+    CHECK(delayTook < std::chrono::milliseconds(50));  // a quarter of the hold: it did not wait for it
 
     // What was done while the mutex was held is there.
     EffectPool& pool = tembra::EngineCore::instance().effectPoolForTest();
+    CHECK(pool.resolve(made) >= 0);
     CHECK(pool.resolve(delay) >= 0);
     CHECK(pool.resolve(spare) == -1);
     CHECK_FALSE(pool.rackEnabled(0));
