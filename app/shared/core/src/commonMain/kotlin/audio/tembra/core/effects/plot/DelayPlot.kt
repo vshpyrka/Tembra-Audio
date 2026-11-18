@@ -33,27 +33,29 @@ object DelayPlot {
     /** An echo lower than this is not drawn. */
     const val ECHO_FLOOR: Float = FLOOR.toFloat()
 
+    /** The id of the handle on the first echo's top. */
+    const val TIME: String = "time"
+
+    /** The id of the handle on the second echo's top. */
+    const val FEEDBACK: String = "feedback"
+
     /** With ping-pong the middle line lies here, and a level of 1 reaches from it to the plot's edge. */
     private const val MIDDLE = 0.5f
 
     private const val MILLISECONDS = 1000.0
-    private const val BEAT_LINES = 8
 
     /** The three ways the plot is laid out sideways. */
     private const val IN_TIME_QUARTERS = 0
     private const val IN_TIME_EIGHTHS = 1
     private const val FREE = 2
     private const val LAYOUTS = 3
+
+    /** In time with the project a line stands on each of the eight beats; free, at these seconds. */
+    private const val BEAT_LINES = 8
     private val SecondLines = floatArrayOf(0.5f, 1f, 2f, 4f, 8f)
 
     private val BeatLabels: List<String> = List(BEAT_LINES) { (it + 1).toString() }
     private val SecondLabels: List<String> = SecondLines.map { SettingUnit.Seconds.format(it) }
-
-    /** The id of the handle on the first echo's top. */
-    const val TIME: String = "time"
-
-    /** The id of the handle on the second echo's top. */
-    const val FEEDBACK: String = "feedback"
 
     /** Where a free delay's shortest and longest first echo stand: 1 ms and 2 s. */
     private val FreeStart = PlotAxis.time(0.001f)
@@ -68,7 +70,8 @@ object DelayPlot {
 
     /**
      * The two handles for each way the plot is laid out: in time with a signature that counts quarters, in time with
-     * one that counts eighths, free; each without and with ping-pong. The list of [layoutOf].
+     * one that counts eighths, free; each without and with ping-pong. A layout's lists are at twice [layoutOf], the
+     * one with ping-pong after the one without.
      */
     private val HandleLists: List<List<PlotHandle>> = List(LAYOUTS * 2) { index ->
         val pingPong = index % 2 == 1
