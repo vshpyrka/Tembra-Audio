@@ -46,6 +46,11 @@ data class EffectUi(
      * once per request; the request ends when the host leaves, so a screen shown again is not scrolled a second time.
      */
     val reveal: Int = 0,
+    /**
+     * True while a knob or a handle of this card is held and has changed it: the plot then follows the settings without
+     * a glide (data-model.md §9 "Glide"). False again once every held control of the rack is let go.
+     */
+    val held: Boolean = false,
 ) {
     companion object {
         /** [watchSlot] of a card that reads nothing from the engine: not an open compressor's, or a ninth watcher's. */

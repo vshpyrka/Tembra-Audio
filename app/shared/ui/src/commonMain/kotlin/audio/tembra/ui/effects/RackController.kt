@@ -10,24 +10,34 @@ import audio.tembra.core.effects.EqSettings
 import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.project.AddEffect
 import audio.tembra.core.project.AdjustEffect
+import audio.tembra.core.project.MoveDirection
+import audio.tembra.core.project.MoveEffect
+import audio.tembra.core.project.RemoveEffect
 import audio.tembra.core.project.SetEffectOn
 import audio.tembra.core.project.SetEffectSettings
+import audio.tembra.core.project.SetRackOn
 import audio.tembra.core.project.rack
 import audio.tembra.engine.perf.PerfSection
 import audio.tembra.engine.perf.PerfTrace
 import audio.tembra.ui.session.ProjectSession
 import audio.tembra.ui.session.SessionState
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.PersistentMap
+import kotlinx.collections.immutable.PersistentSet
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
+import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -53,10 +63,37 @@ class RackController(
     target: RackTarget? = null,
 ) {
     private val marks = MutableStateFlow(Marks(target))
+    private val sent = Channel<RackMessage>(Channel.BUFFERED)
     private var stepRun: Job? = null
 
     /** Whose rack this is; null until the track settings name a track. */
     val target: RackTarget? get() = marks.value.target
+
+    /**
+     * One-shot messages for the snackbar of the screen in front (research R22), to its one collector: each is handed
+     * over once, and one sent while nobody collects waits in the buffer for the host, until the host leaves ([hidden]).
+     */
+    val messages: Flow<RackMessage> = sent.receiveAsFlow()
+
+    /** The sixteen intents as the section, its cards and their controls take them: built once, the same object for the controller's life. */
+    val callbacks: RackCallbacks = RackCallbacks(
+        onAdd = ::add,
+        onRemove = ::remove,
+        onMove = ::move,
+        onEffectOn = ::setOn,
+        onRackOn = ::setRackOn,
+        onAdjust = ::adjust,
+        onChoose = ::choose,
+        onSettled = ::settled,
+        onStepSettled = ::stepSettled,
+        onPreset = ::preset,
+        onReset = ::reset,
+        onToggleCard = ::toggleCard,
+        onSelectBand = ::selectBand,
+        onUndo = ::undo,
+        onRedo = ::redo,
+        onHeld = ::held,
+    )
 
     /**
      * The rack as its section renders it, following the project, the store and this controller's own marks; null while
@@ -93,12 +130,61 @@ class RackController(
     }
 
     /**
-     * The host left the screen: a run of key or wheel steps ends now, and the request to bring a card into view ends
-     * with the host that was asked, so the rack is shown where it was left when a host returns (spec FR-007).
+     * The host left the screen: a run of key or wheel steps ends now; nothing is held any more; the request to bring a
+     * card into view ends with the host that was asked, so the rack is shown where it was left when a host returns
+     * (spec FR-007); a reading slot a card did not give back is given back for it; and a message nobody showed is
+     * dropped, because its moment has passed.
      */
     fun hidden() {
         settled()
-        marks.update { it.copy(revealed = null) }
+        val watches = marks.value.watches
+        marks.update { it.copy(revealed = null, holds = 0, heldCards = persistentSetOf(), watches = persistentMapOf()) }
+        for (watch in watches.values) repeat(watch.holders) { session.unwatchEffect(watch.slot) }
+        do {
+            val dropped = sent.tryReceive()
+        } while (dropped.isSuccess)
+    }
+
+    /**
+     * The card of [id] shows live readings from now on (a compressor's reduction meter and the marker on its curve):
+     * it takes one of the engine's eight slots through the session, and [EffectUi.watchSlot] carries it while the card
+     * is open and its effect sounds. Called by the card as it enters composition and paired with one [unwatch] as it
+     * leaves; a ninth watched effect gets no slot and its card shows no live marker.
+     */
+    fun watch(id: EffectId) {
+        val slot = session.watchEffect(id)
+        marks.update { marks ->
+            val holders = marks.watches[id]?.holders ?: 0
+            marks.copy(watches = marks.watches.putting(id, Watch(slot, holders + 1)))
+        }
+    }
+
+    /** One [watch] of [id] ended; the last one gives the slot back. Without a [watch] before it, nothing happens. */
+    fun unwatch(id: EffectId) {
+        val watch = marks.value.watches[id] ?: return
+        session.unwatchEffect(watch.slot)
+        marks.update { marks ->
+            val left = watch.holders - 1
+            marks.copy(watches = if (left > 0) marks.watches.putting(id, watch.copy(holders = left)) else marks.watches.removing(id))
+        }
+    }
+
+    /**
+     * A knob or a handle was pressed ([held] true) or let go (false). From the first press to the last release every
+     * card a control changes is marked ([EffectUi.held]), so its plot follows without a glide. The first press also
+     * ends a run of key or wheel steps, so the drag it begins is an undo step of its own (spec FR-014); a second
+     * control pressed while one is held joins that one's step, as the session's contract says.
+     */
+    fun held(held: Boolean) {
+        if (held) {
+            if (marks.value.holds == 0) settled()
+            marks.update { it.copy(holds = it.holds + 1) }
+        } else {
+            marks.update {
+                val holds = (it.holds - 1).coerceAtLeast(0)
+                it.copy(holds = holds, heldCards = if (holds == 0) persistentSetOf() else it.heldCards)
+            }
+        }
     }
 
     // --- Intents -----------------------------------------------------------------------------------------------------
@@ -121,6 +207,23 @@ class RackController(
         }
     }
 
+    /**
+     * "Remove" in a card's menu (spec FR-012): at once, without a question, answered by [RackMessage.Removed] whose
+     * action is [undo]. The card's view state stays in the store, so an effect that returns is shown as it was left.
+     */
+    fun remove(id: EffectId) {
+        val target = target ?: return
+        val effect = effect(id) ?: return
+        if (session.edit(RemoveEffect(target, id)) == null) sent.trySend(RackMessage.Removed(EffectsCopy.name(effect.type), ::undo))
+    }
+
+    /** "Move up" and "Move down" (spec FR-012): the effect changes places with its neighbour; nothing at the rack's ends. */
+    fun move(id: EffectId, direction: MoveDirection) {
+        val target = target ?: return
+        if (effect(id) == null) return
+        PerfTrace.section(PerfSection.TIMELINE_CARD_MOVE) { session.edit(MoveEffect(target, id, direction)) }
+    }
+
     /** A card's switch (spec FR-013): a step of its own; the switch it already has is no edit. */
     fun setOn(id: EffectId, on: Boolean) {
         val target = target ?: return
@@ -128,19 +231,45 @@ class RackController(
         if (effect.on != on) session.edit(SetEffectOn(target, id, on))
     }
 
+    /** The rack's switch (spec FR-013): the whole rack off or on, every effect's own switch left as it is. */
+    fun setRackOn(on: Boolean) {
+        val target = target ?: return
+        val rack = rack() ?: return
+        if (rack.on != on) session.edit(SetRackOn(target, on))
+    }
+
     /**
      * One step of a continuous gesture on a knob or a handle (spec FR-014): the steps of one effect up to [settled], or
      * to half a second after the last [stepSettled], are one undo step. Settings the effect already holds are no edit.
+     * While a control is held ([held]) the card is marked as the one it changes.
      */
     fun adjust(id: EffectId, settings: EffectSettings) {
         val target = target ?: return
-        if (differs(id, settings)) session.edit(AdjustEffect(target, id, settings))
+        if (!differs(id, settings)) return
+        marks.update { if (it.holds > 0) it.copy(heldCards = it.heldCards.adding(id)) else it }
+        session.edit(AdjustEffect(target, id, settings))
     }
 
     /** A choice that is an undo step by itself (spec FR-014): a chip, a band's switch. What is already chosen is no edit. */
     fun choose(id: EffectId, settings: EffectSettings) {
         val target = target ?: return
         if (differs(id, settings)) session.edit(SetEffectSettings(target, id, settings))
+    }
+
+    /**
+     * A preset chosen by its [name] in the card's menu (spec FR-061, FR-062): every setting of the effect in one step,
+     * its switch as it is. A name the effect's type does not have changes nothing.
+     */
+    fun preset(id: EffectId, name: String) {
+        val type = effect(id)?.type ?: return
+        val preset = EffectPresets.of(type).firstOrNull { it.name == name } ?: return
+        choose(id, preset.settings)
+    }
+
+    /** "Reset to default" (spec FR-012): every setting of the effect at once, which is its preset "Default". */
+    fun reset(id: EffectId) {
+        val type = effect(id)?.type ?: return
+        choose(id, EffectSettings.defaultOf(type))
     }
 
     /** A drag released or a double tap done: the undo step of [adjust] ends now. */
@@ -152,13 +281,14 @@ class RackController(
 
     /**
      * A key or wheel step done: the undo step ends [STEP_RUN_MILLIS] after the last one, so a run of steps is one step
-     * (spec FR-014). Each call starts the wait again.
+     * (spec FR-014). Each call starts the wait again. A wait that ends while a control is held leaves the step to that
+     * control's release.
      */
     fun stepSettled() {
         stepRun?.cancel()
         stepRun = scope.launch(CoroutineName("closeStepRun")) {
             delay(STEP_RUN_MILLIS)
-            session.closeEditGroup()
+            if (marks.value.holds == 0) session.closeEditGroup()
         }
     }
 
@@ -199,9 +329,9 @@ class RackController(
                 is RackTarget.Track -> EffectsCopy.effects
                 RackTarget.Master -> EffectsCopy.master
             },
+            owner = EffectsCopy.name(target, project),
             canUndo = state.canUndo && historyOpen,
             canRedo = state.canRedo && historyOpen,
-            targetName = EffectsCopy.name(target, project),
         )
         if (project == null) return empty
         val rack = project.rack(target) ?: return empty
@@ -218,6 +348,10 @@ class RackController(
     private fun card(effect: Effect, index: Int, rack: EffectRack, view: RackViewState, marks: Marks): EffectUi {
         val type = effect.type
         val preset = EffectPresets.nameOf(effect.settings)
+        val open = effect.id in view.openCards
+        // As `EffectRack.sounding` counts: an effect of an unknown type never changes the sound (spec FR-038).
+        val sounds = rack.on && effect.on && type != null
+        val reads = open && sounds && type == EffectType.Compressor
         return EffectUi(
             id = effect.id,
             index = index,
@@ -225,16 +359,17 @@ class RackController(
             name = EffectsCopy.name(type),
             caption = if (type == null) "" else preset ?: EffectsCopy.presetCustom,
             on = effect.on,
-            // As `EffectRack.sounding` counts: an effect of an unknown type never changes the sound (spec FR-038).
-            sounds = rack.on && effect.on && type != null,
-            open = effect.id in view.openCards,
+            sounds = sounds,
+            open = open,
             settings = effect.settings,
             selectedBand = selectedBand(effect, view),
+            watchSlot = if (reads) marks.watches[effect.id]?.slot ?: EffectUi.NO_WATCH else EffectUi.NO_WATCH,
             isFirst = index == 0,
             isLast = index == rack.chain.lastIndex,
             presets = type?.let(presetNames::getValue) ?: persistentListOf(),
             preset = preset,
             reveal = if (marks.revealed == effect.id) marks.reveal else 0,
+            held = effect.id in marks.heldCards,
         )
     }
 
@@ -278,15 +413,22 @@ class RackController(
     }
 
     /**
-     * What the controller itself remembers: whose rack it shows, whether its host allows one open card, and the card
-     * "Add effect" last added with the token of that request ([EffectUi.reveal]).
+     * What the controller itself remembers: whose rack it shows, whether its host allows one open card, the card "Add
+     * effect" last added with the token of that request ([EffectUi.reveal]), how many controls are held and the cards
+     * they have changed since the first was pressed, and the reading slot of each effect a card watches.
      */
     private data class Marks(
         val target: RackTarget?,
         val singleOpen: Boolean = false,
         val revealed: EffectId? = null,
         val reveal: Int = 0,
+        val holds: Int = 0,
+        val heldCards: PersistentSet<EffectId> = persistentSetOf(),
+        val watches: PersistentMap<EffectId, Watch> = persistentMapOf(),
     )
+
+    /** An effect's slot of the engine's readings (−1 when the eight were taken) and how many cards of this host hold it. */
+    private data class Watch(val slot: Int, val holders: Int)
 
     private companion object {
         /** How long after the last key or wheel step a run of them ends (spec FR-014). */
