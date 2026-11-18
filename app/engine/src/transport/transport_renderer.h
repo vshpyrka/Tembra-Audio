@@ -8,7 +8,12 @@
 // block also carries the input the device read in the same callback: the renderer measures it for the meter, runs
 // the count-in pre-roll (the clock before the start, no clip, the click forced on), begins a take sample-accurately
 // at the start, mutes the armed track's clips under the take, mixes the monitor strip after the clips and pushes the
-// kept frames into the capture source's fifo.
+// kept frames into the capture source's fifo. Since feature 013 (contracts/engine-c-abi-v9.md "Renderer rules") the
+// block also runs the effects: one rack per track before its strip and the master's between the sum and the master
+// gain, over an EffectPool the host fills. Once per render block it takes the newest rack table, the changed settings
+// and the tempo; a track whose rack is not in the sound takes the path of revision 8 untouched; a track rings out after
+// its clip until its rack is idle; the monitored input joins the armed track before its rack; while stopped only the
+// racks working on the input run; a block that holds a value that is not a number leaves as silence.
 #ifndef TEMBRA_TRANSPORT_TRANSPORT_RENDERER_H
 #define TEMBRA_TRANSPORT_TRANSPORT_RENDERER_H
 
@@ -19,6 +24,9 @@
 #include <vector>
 
 #include "capture/capture_source.h"
+#include "effects/effect_pool.h"
+#include "effects/effect_rack.h"
+#include "effects/rack_table.h"
 #include "metronome/metronome_renderer.h"
 #include "metronome/triple_buffer.h"
 #include "mixer/master_bus.h"
@@ -84,6 +92,15 @@ public:
     /** Clears strip [index]'s clip latch (0..63) or the master's (TEMBRA_MIXER_MASTER_INDEX) at the next publish. */
     void requestClipReset(uint32_t index) { meter_.requestReset(index); }
 
+    // --- The effects (feature 013, contracts/engine-c-abi-v9.md) ------------------------------------------------------
+
+    /**
+     * The pool whose racks this renderer runs: 65 racks bound to it, holding nothing. Host thread, before the callback
+     * can see the renderer (or while no callback can run). Null, the default, is a renderer without effects: every
+     * track takes revision 8's path and no block is checked.
+     */
+    void setEffects(fx::EffectPool* pool);
+
     /** The click voice the transport drives (research R4); set before the callback can see this renderer. */
     void setMetronome(MetronomeRenderer* metronome) { metronome_.store(metronome, std::memory_order_release); }
     void setMetronomeEnabled(bool enabled) { metronomeEnabled_.store(enabled, std::memory_order_release); }
@@ -93,8 +110,9 @@ public:
     uint64_t seek(int64_t frame) { return clock_.requestSeek(frame); }
 
     /**
-     * Drops every voice, command, the position and the session's health counters. Host thread, only while no callback
-     * can run (the stream is closed, or the transport is being opened).
+     * Drops every voice, command, the position and the session's health counters, and resets and empties every rack
+     * (the next block takes the pool's table again). Host thread, only while no callback can run (the stream is closed,
+     * or the transport is being opened).
      */
     void silence();
 
@@ -103,7 +121,7 @@ public:
     /** The armed input, prepared by the host; null disarms (a running take was ended by the host before). */
     void setCapture(CaptureSource* source) { capture_.store(source, std::memory_order_release); }
 
-    /** The armed track whose clips fall silent under a take and whose gain the monitor follows; -1 none. */
+    /** The armed track whose clips fall silent under a take and which the monitored input joins before its rack; -1 none. */
     void setArmedTrack(int32_t index) { armedTrack_.store(index, std::memory_order_release); }
 
     /** Monitoring on or off (a 5 ms fade); the callback clears it itself after an output reopen. */
@@ -148,6 +166,8 @@ public:
     uint32_t masterClips() const { return masterClips_.load(std::memory_order_relaxed); }
     /** The meter's measurement calls so far (the test that metering off measures nothing). */
     uint64_t meterMeasureCalls() const { return meter_.measureCalls(); }
+    /** Blocks whose output held a value that was not a number and left as silence (health counter broken_output, feature 013). */
+    uint32_t brokenOutput() const { return brokenOutput_.load(std::memory_order_relaxed); }
 
     // --- Audio thread ----------------------------------------------------------------------------------------------
 
@@ -176,7 +196,11 @@ private:
     void requestSources(int64_t position);
     uint32_t renderPlaying(int64_t position, uint32_t frames, float* out, const InputBlock& input, uint32_t inputOffset);
     uint32_t renderSegment(int64_t position, uint32_t frames, float* out, const float* inputSlice, uint32_t inputChannels, bool clips);
-    void renderMonitor(uint32_t frames, const float* inputSlice, uint32_t inputChannels);
+    bool renderInput(float* out, uint32_t frames, const float* inputSlice, uint32_t inputChannels);
+    int32_t monitoredTrack(uint32_t trackCount, const float* inputSlice, uint32_t inputChannels) const;
+    void prepareRacks();
+    void advanceRacks(uint32_t frames);
+    void racksAtStart(bool jumped);
 
     const uint32_t rate_;
     const uint32_t releaseFrames_;
@@ -244,9 +268,19 @@ private:
     bool generationsSeen_ = false;
     uint32_t seenInputGeneration_ = 0;
     uint32_t seenOutputGeneration_ = 0;
-    MonitorStrip monitor_;
-    int32_t monitorTrack_ = -1;
-    std::vector<float> monitorScratch_;
+    MonitorStrip monitor_;  // the input's 5 ms fade; the armed track's strip does the rest (feature 013, rule 3)
+
+    // Effects (feature 013), callback-owned but the pool pointer and the counter.
+    fx::EffectPool* effects_ = nullptr;                   // set while the callback cannot see the renderer
+    std::array<fx::EffectRack, fx::kRackTargets> racks_;  // the tracks' racks, then the master's
+    uint64_t appliedTable_ = UINT64_MAX;                  // the rack table version the racks were given
+    std::vector<float> preFader_;                         // rule 1: a track's stereo block before its rack and strip
+    std::array<bool, TEMBRA_MAX_TRACKS> balanceLaw_{};    // each track's last law: true after a stereo source
+    bool resetOnPlay_ = false;                            // rule 7: a seek arrived while stopped
+    bool inputWorking_ = false;                           // rule 7: stopped, and racks work on the monitored input
+    int32_t inputTrack_ = -1;                             // the track whose rack does (the master's does with it)
+    bool brokenThisBlock_ = false;                        // rule 8
+    std::atomic<uint32_t> brokenOutput_{0};
 };
 
 }  // namespace tembra

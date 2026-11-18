@@ -46,6 +46,17 @@ public:
     }
 
     /**
+     * Idle with nothing held (the effect was just made or reset and has not sounded since): it is skipped until sound
+     * arrives, which then plays through it at once. A rack that has only such effects is idle from the start.
+     */
+    void rest() {
+        silentFrames_ = 0;
+        gain_ = 1.0f;
+        closing_ = false;
+        idle_ = true;
+    }
+
+    /**
      * Looks at the [frames] the effect is about to process. True when the effect is to process them; false when it is
      * idle and the input is silent, in which case the caller leaves the block as it is (zeros).
      */

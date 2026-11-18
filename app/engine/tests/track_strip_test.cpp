@@ -271,3 +271,95 @@ TEST_CASE("audible = 0 silences both sides whatever the pan, and the gain scales
     CHECK(maxStep(left) < 0.01f);
     CHECK(maxStep(right) < 0.01f);
 }
+
+// --- Feature 013: the strip after a stereo rack (research R5; contracts/engine-c-abi-v9.md, renderer rule 1; T055) ---
+
+namespace {
+
+/** A mono signal with a shape of its own per frame, so a wrong sample shows. */
+float monoAt(uint32_t frame) { return 0.6f * std::sin(0.05f * static_cast<float>(frame)) + 0.001f * static_cast<float>(frame % 97); }
+
+}  // namespace
+
+TEST_CASE("processStereo with the mono law renders a duplicated mono source bit for bit as process renders the source", "[mixer][strip][effects]") {
+    // What keeps a mono track with effects as loud at every pan position as without them: the rack hands the strip a
+    // stereo block, and the strip still applies the constant-power law of the mono source to both sides.
+    for (const float pan : {-1.0f, -0.6f, 0.0f, 0.35f, 1.0f}) {
+        INFO("pan " << pan);
+        tembra::TrackStrip plain(kRate);
+        tembra::TrackStrip afterRack(kRate);
+        plain.snap(0.8f, 0.0f, true, false);
+        afterRack.snap(0.8f, 0.0f, true, false);
+        std::vector<float> mono(256);
+        std::vector<float> duplicated(512);
+        std::vector<float> expected(512);
+        std::vector<float> out(512);
+        bool same = true;
+        for (uint32_t block = 0; block < 8; ++block) {
+            if (block == 1) {  // a pan and gain move: both ramps run through the comparison
+                plain.setTarget(1.3f, pan, true);
+                afterRack.setTarget(1.3f, pan, true);
+            }
+            for (uint32_t i = 0; i < 256; ++i) {
+                mono[i] = monoAt(block * 256 + i);
+                duplicated[2 * i] = duplicated[2 * i + 1] = mono[i];
+            }
+            plain.process(mono.data(), 1, expected.data(), 256);
+            afterRack.processStereo(duplicated.data(), false, out.data(), 256);
+            same = same && out == expected;
+        }
+        CHECK(same);
+        CHECK_FALSE(afterRack.stereo());
+        // Hard left with the mono law: the left side carries the square root of two, the right nothing.
+        if (pan == -1.0f) {
+            CHECK_THAT(out[2 * 255], WithinAbs(1.3f * kRoot2 * mono[255], 1e-6));
+            CHECK(out[2 * 255 + 1] == 0.0f);
+        }
+    }
+}
+
+TEST_CASE("processStereo with the balance law renders a stereo source bit for bit as process does", "[mixer][strip][effects]") {
+    for (const float pan : {-1.0f, -0.5f, 0.0f, 0.5f, 1.0f}) {
+        INFO("pan " << pan);
+        tembra::TrackStrip plain(kRate);
+        tembra::TrackStrip afterRack(kRate);
+        plain.snap(1.0f, 0.0f, true, true);
+        afterRack.snap(1.0f, 0.0f, true, true);
+        plain.setTarget(0.9f, pan, true);
+        afterRack.setTarget(0.9f, pan, true);
+        std::vector<float> stereo(1024);
+        for (uint32_t i = 0; i < 512; ++i) {
+            stereo[2 * i] = monoAt(i);
+            stereo[2 * i + 1] = -0.5f * monoAt(i + 31);
+        }
+        std::vector<float> expected(1024);
+        std::vector<float> out(1024);
+        plain.process(stereo.data(), 2, expected.data(), 512);
+        afterRack.processStereo(stereo.data(), true, out.data(), 512);
+        CHECK(out == expected);
+        CHECK(afterRack.stereo());
+    }
+}
+
+TEST_CASE("processStereo may write over its input, and a change of law ramps like a change of source", "[mixer][strip][effects]") {
+    tembra::TrackStrip strip(kRate);
+    strip.snap(1.0f, -0.5f, true, false);  // a mono source left of centre: boosted on the left by the constant-power law
+    std::vector<float> block(2 * 1024, 1.0f);
+    strip.processStereo(block.data(), false, block.data(), 1024);  // in place
+    float left = 1.0f;
+    float right = 1.0f;
+    tembra::PanLaw::gains(-0.5f, false, left, right);
+    CHECK_THAT(block[0], WithinAbs(left, 1e-6));
+    CHECK_THAT(block[1], WithinAbs(right, 1e-6));
+    CHECK(left > 1.0f);
+
+    // The same track now plays a stereo clip: the balance law caps the left at 1, reached over the strip's 10 ms.
+    std::fill(block.begin(), block.end(), 1.0f);
+    strip.processStereo(block.data(), true, block.data(), 1024);
+    std::vector<float> leftSide;
+    for (uint32_t i = 0; i < 1024; ++i) leftSide.push_back(block[2 * i]);
+    CHECK(leftSide.front() > 1.0f);
+    CHECK(leftSide[kRampFrames] == 1.0f);
+    CHECK(maxStep(leftSide) <= (left - 1.0f) / kRampFrames + 1e-6f);
+    CHECK(strip.stereo());
+}

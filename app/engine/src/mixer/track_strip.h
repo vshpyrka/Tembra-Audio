@@ -2,8 +2,9 @@
 // side gain times audibility (mute and solo are resolved to one audible flag in Kotlin), one 10 ms ramp per side so
 // gain, pan, mute and solo changes are all smoothed and land exactly on their targets. Mono sources are duplicated to
 // both outputs and shaped by the constant-power law (1/1 at the centre: a centred track renders as revision 7 did);
-// stereo sources pass through with balance (the opposite side attenuates, nothing is boosted). Callback-only; no
-// allocation, every loop bounded by the block.
+// stereo sources pass through with balance (the opposite side attenuates, nothing is boosted). Since feature 013 a
+// track whose rack is in the sound hands the strip a stereo block and names the law of its source (processStereo).
+// Callback-only; no allocation, every loop bounded by the block.
 #ifndef TEMBRA_MIXER_TRACK_STRIP_H
 #define TEMBRA_MIXER_TRACK_STRIP_H
 
@@ -42,16 +43,19 @@ public:
      */
     void process(const float* in, uint32_t channels, float* outStereo, uint32_t frames);
 
+    /**
+     * The strip after a stereo rack (feature 013, research R5; contracts/engine-c-abi-v9.md, renderer rule 1): [inStereo]
+     * holds [frames] interleaved stereo frames whatever the track's source was, and [balanceLaw] names that source's
+     * law: false for a mono source (the constant-power law on both sides, so a mono track is as loud at every pan
+     * position with effects as without), true for a stereo one (balance). A change of law re-targets the ramps as a
+     * change of source does. [outStereo] may be [inStereo].
+     */
+    void processStereo(const float* inStereo, bool balanceLaw, float* outStereo, uint32_t frames);
+
     /** The ramps keep moving while nothing plays on the track, so the next clip starts at the settled gains. */
     void advance(uint32_t frames) {
         left_.advance(frames);
         right_.advance(frames);
-    }
-
-    /** The left side's gain for the next sample, both ramps advanced (the monitor strip runs at the centre, where the sides agree). */
-    float nextGain() {
-        right_.next();
-        return left_.next();
     }
 
     float currentGain() const { return left_.current(); }
