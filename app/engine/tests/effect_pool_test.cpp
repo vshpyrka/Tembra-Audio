@@ -255,6 +255,31 @@ TEST_CASE("a destroyed effect is freed by a later host call two rendered blocks 
     auto pool = std::make_unique<EffectPool>();
     pool->open(kRate);
 
+    SECTION("never before the callback has said its racks settled on a table from the destroy on") {
+        // The two blocks are the contract's wording; what makes the free safe is the callback's own word.
+        Probe probe;
+        const uint32_t handle = adopt(*pool, &probe);
+        REQUIRE(pool->setRack(0, &handle, 1) == TEMBRA_OK);
+        block(*pool);  // the callback runs the table that names it, and says so
+        const uint64_t named = pool->settledVersion();
+        CHECK(named == pool->beginBlock().version);
+        pool->rackChanging(1);  // a rack begins a change of order (EffectRack::setOrder does this)
+        REQUIRE(pool->setRack(0, nullptr, 0) == TEMBRA_OK);
+        REQUIRE(pool->destroy(handle) == TEMBRA_OK);
+        for (int i = 0; i < 10; ++i) {
+            block(*pool);
+            pool->sweep();
+        }
+        CHECK(pool->settledVersion() == named);  // a rack is still between two orders: nothing newer is settled
+        CHECK_FALSE(probe.destroyed);            // ten blocks have ended, and it stays
+        pool->rackChanging(-1);  // the rack adopted the new order
+        block(*pool);
+        CHECK(pool->settledVersion() == pool->beginBlock().version);
+        CHECK_FALSE(probe.destroyed);  // the callback never frees
+        pool->sweep();
+        CHECK(probe.destroyed);
+    }
+
     SECTION("an effect no rack ever held: two blocks after the destroy") {
         Probe probe;
         const uint32_t handle = adopt(*pool, &probe);

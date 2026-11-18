@@ -24,12 +24,20 @@ void blend(float* out, const float* dry, uint32_t frames, Presence& presence) {
 
 }  // namespace
 
+void EffectRack::setPending(bool pending) {
+    // The pool counts the racks that are between two orders: while there is one, the callback does not report the
+    // table as settled and the host frees nothing that table dropped (EffectPool::sweep).
+    if (pending == pending_) return;
+    pending_ = pending;
+    if (pool_ != nullptr) pool_->rackChanging(pending ? 1 : -1);
+}
+
 void EffectRack::bind(EffectPool* pool, uint32_t target, uint32_t rate) {
+    setPending(false);
     pool_ = pool;
     target_ = target;
     current_ = RackOrder{};
     wanted_ = RackOrder{};
-    pending_ = false;
     for (bool& leaving : leaving_) leaving = false;
     presence_.prepare(static_cast<double>(rate == 0 ? 48000 : rate));
     presence_.snap(1.0f);
@@ -44,10 +52,10 @@ void EffectRack::setOrder(const RackOrder& order) {
     wanted_ = order;
     if (wanted_ == current_) {
         // Back to what runs: whatever was fading out for the change fades back in.
-        pending_ = false;
+        setPending(false);
         for (bool& leaving : leaving_) leaving = false;
     } else {
-        pending_ = true;
+        setPending(true);
         markLeaving();
     }
     moving_ = true;
@@ -104,7 +112,7 @@ void EffectRack::prepare(double framesPerBeat) {
         const uint32_t poolSlot = current_.slot[i];
         EffectSlot& slot = pool_->slot(poolSlot);
         sync(poolSlot, framesPerBeat);
-        slot.sounded = false;
+        slot.sounded.store(false, std::memory_order_relaxed);
         const bool in = !leaving_[i] && pool_->params(poolSlot).isEnabled();
         slot.presence.setTarget(in ? 1.0f : 0.0f);
         // Held although the newest table dropped it: the host may have destroyed it and must not free it yet.
@@ -154,7 +162,7 @@ void EffectRack::adopt() {
         if (wanted_.holds(old.slot[i])) continue;
         EffectSlot& gone = pool_->slot(old.slot[i]);  // at zero, and reset when it got there
         gone.owner = EffectSlot::kNoOwner;
-        gone.sounded = false;
+        gone.sounded.store(false, std::memory_order_relaxed);
     }
     current_ = wanted_;
     for (uint32_t j = 0; j < current_.count; ++j) {
@@ -172,7 +180,7 @@ void EffectRack::adopt() {
         slot.owner = static_cast<uint8_t>(target_ + 1);
     }
     for (bool& leaving : leaving_) leaving = false;
-    pending_ = false;
+    setPending(false);
     // A rack that held nothing had nothing to fade: its own ramp stands where its switch is.
     if (old.count == 0) presence_.snap(pool_->rackEnabled(target_) ? 1.0f : 0.0f);
 }
@@ -212,7 +220,7 @@ void EffectRack::renderChunk(float* stereo, uint32_t frames) {
         Effect& effect = *slot.effect;
         if (slot.gate.admit(stereo, frames, effect.ringSeconds())) {
             effect.process(stereo, frames);
-            slot.sounded = true;
+            slot.sounded.store(true, std::memory_order_relaxed);
             if (slot.gate.finish(stereo, frames)) effect.reset();
         }
         if (fades) {
@@ -271,13 +279,13 @@ void EffectRack::clear() {
         for (uint32_t i = 0; i < current_.count; ++i) {
             EffectSlot& slot = pool_->slot(current_.slot[i]);
             slot.owner = EffectSlot::kNoOwner;
-            slot.sounded = false;
+            slot.sounded.store(false, std::memory_order_relaxed);
             slot.presence.snap(0.0f);
         }
     }
     current_ = RackOrder{};
     wanted_ = RackOrder{};
-    pending_ = false;
+    setPending(false);
     for (bool& leaving : leaving_) leaving = false;
     presence_.snap(1.0f);
     moving_ = false;

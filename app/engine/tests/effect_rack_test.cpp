@@ -430,6 +430,7 @@ TEST_CASE("a removed effect is held until it has faded out and freed two blocks 
     bench.run(2 * kRampFrames, 96, tone);
 
     // Removed and destroyed in one go: the callback has not even seen the new table yet.
+    const uint64_t settledWithIt = bench.pool->settledVersion();
     REQUIRE(bench.chain({}) == TEMBRA_OK);
     REQUIRE(bench.pool->destroy(handle) == TEMBRA_OK);
     int blocksHeld = 0;
@@ -441,10 +442,14 @@ TEST_CASE("a removed effect is held until it has faded out and freed two blocks 
         if (bench.rack.order().count == 1) {
             ++blocksHeld;
             REQUIRE_FALSE(probe.destroyed);
+            // The rack is between two orders: the callback does not call the new table settled.
+            REQUIRE(bench.pool->settledVersion() == settledWithIt);
         } else if (heldBefore) {
-            // The block in which the fade ended and the rack let go: still two blocks to wait from its start.
+            // The block in which the fade ended and the rack let go: the callback says so at that block's end, and
+            // there are still two blocks to wait from its start.
             blocksAfter = 0;
             REQUIRE_FALSE(probe.destroyed);
+            REQUIRE(bench.pool->settledVersion() > settledWithIt);
         } else {
             ++blocksAfter;
         }

@@ -15,10 +15,16 @@
 // while the effect lives, so a handle is never 0 and always a positive int32 (the JNI returns it as a Kotlin Int).
 //
 // Destroying: refused while the published table names the handle. The effect is then retired, and freed by a later
-// host call once two render blocks have ended, counted from the block in progress at the destroy or from the last
-// block in which a rack of the callback still held the effect (a removed effect is held while it fades out),
-// whichever is later: the second of the two is a whole block that ran without it. The callback never frees (the rule
-// of clip sources, EngineCore::retireSourceLocked).
+// host call when both of these hold. (1) The callback has said so: at the end of a block in which no rack was still
+// changing its order it publishes the version of the table it runs (settledVersion), and a version from the destroy
+// on means that no rack holds the effect and none ever will, since no later table names it. That is a release store
+// read with an acquire load, the only thing the safety of the free rests on. (2) Two render blocks have ended, counted
+// from the block in progress at the destroy or from the last block in which a rack still held the effect (a removed
+// effect is held while it fades out), whichever is later: the rule of clip sources (EngineCore::retireSourceLocked),
+// kept as the contract words it. The callback never frees.
+//
+// What the callback owes the pool for (1): every rack bound to it is given each new table's order (EffectRack::setOrder)
+// in the block that took the table, before the block's sound. TransportRenderer does that for its 65 racks.
 #ifndef TEMBRA_EFFECTS_EFFECT_POOL_H
 #define TEMBRA_EFFECTS_EFFECT_POOL_H
 
@@ -57,7 +63,11 @@ struct EffectSlot {
     uint32_t seenVersion = kNoVersion;  // the settings version last applied
     double framesPerBeat = 0.0;         // the tempo last given
     uint8_t owner = kNoOwner;           // the rack that runs it: target + 1
-    bool sounded = false;               // process() ran in this render block (the readings' active bit)
+    /**
+     * process() ran in this render block (the readings' active bit). Atomic because the readings look at it through a
+     * watched handle, which may be a stale one whose slot the host is filling again; only the callback sets it.
+     */
+    std::atomic<bool> sounded{false};
 
     /** Callback to host: the last block in which a rack still held the slot although the newest table no longer named it. */
     std::atomic<uint64_t> lastHeld{0};
@@ -168,10 +178,23 @@ public:
     /** Render blocks ended since the engine started (the clock of the retire rule). */
     uint64_t blocksRendered() const { return blocks_.load(std::memory_order_acquire); }
 
+    /** The newest table version the callback has reported itself settled on: no rack holds anything that table does not name. */
+    uint64_t settledVersion() const { return settled_.load(std::memory_order_acquire); }
+
     // --- The audio callback -----------------------------------------------------------------------------------------------
 
     /** The newest rack table: the one triple-buffer read of a render block. */
-    const RackTable& beginBlock() { return tables_.latest(); }
+    const RackTable& beginBlock() {
+        const RackTable& table = tables_.latest();
+        takenVersion_ = table.version;
+        return table;
+    }
+
+    /** A rack bound to this pool began (+1) or ended (-1) a change of order: while any is changing nothing is settled. */
+    void rackChanging(int32_t delta) {
+        changingRacks_ += delta;
+        if (changingRacks_ < 0) changingRacks_ = 0;
+    }
 
     /** The number of the render block in progress. */
     uint64_t block() const { return blocks_.load(std::memory_order_relaxed); }
@@ -187,8 +210,8 @@ public:
 
     /**
      * Ends a render block: writes the watched effects' readings (renderer rule 9; one seqlock store while any slot is
-     * watched, one empty record when the last watch ends) stamped with the renderer's [rendererBlock], and counts the
-     * block for the retire rule.
+     * watched, one empty record when the last watch ends) stamped with the renderer's [rendererBlock], tells the host
+     * which table the racks have settled on (one store, and only when it changed), and counts the block.
      */
     void endBlock(uint64_t rendererBlock) {
         EffectLevelsRecord record{};
@@ -203,7 +226,7 @@ public:
             EffectSlot& watchedSlot = slots_[static_cast<uint32_t>(index)];
             record.reduction_db[n] = kNoReductionDb;
             record.input_db[n] = kSilentInputDb;
-            if (!watchedSlot.sounded) continue;
+            if (!watchedSlot.sounded.load(std::memory_order_relaxed)) continue;
             watchedSlot.effect->readings(record.reduction_db[n], record.input_db[n]);
             record.active_mask |= 1u << n;
         }
@@ -211,6 +234,11 @@ public:
             record.block = rendererBlock;
             levels_.store(record);
             levelsPublished_ = watched;
+        }
+        // No rack is on its way from one order to another: what the racks hold is what the taken table names.
+        if (changingRacks_ == 0 && takenVersion_ != settledPublished_) {
+            settled_.store(takenVersion_, std::memory_order_release);
+            settledPublished_ = takenVersion_;
         }
         blocks_.store(blocks_.load(std::memory_order_relaxed) + 1, std::memory_order_release);
     }
@@ -220,8 +248,9 @@ private:
 
     struct HostSlot {
         Use use = Use::Free;
-        uint8_t owner = 0;       // the rack of the published table that names it: target + 1
-        uint64_t retiredAt = 0;  // the block that was in progress when it was destroyed
+        uint8_t owner = 0;            // the rack of the published table that names it: target + 1
+        uint64_t retiredAt = 0;       // the block that was in progress when it was destroyed
+        uint64_t retiredVersion = 0;  // the table published at the destroy: it and every later one do not name the slot
     };
 
     int32_t install(std::unique_ptr<Effect> effect, uint32_t kind, const float* params, uint32_t count, uint32_t& outHandle);
@@ -234,12 +263,16 @@ private:
     std::atomic<uint32_t> watch_[kWatchSlots];
     std::atomic<uint32_t> rate_{0};  // 0 while the transport is closed
     std::atomic<uint64_t> blocks_{0};
+    std::atomic<uint64_t> settled_{0};  // callback to host: the table version the racks have settled on
 
     // Host to callback and back.
     EffectSlot slots_[kSlots];
     TripleBuffer<RackTable> tables_;
     Seqlock<EffectLevelsRecord> levels_;
     bool levelsPublished_ = false;  // callback-owned: a record with a watched slot went out last
+    uint64_t takenVersion_ = 0;     // callback-owned: the version of the table beginBlock() returned
+    uint64_t settledPublished_ = 0; // callback-owned: what settled_ holds
+    int32_t changingRacks_ = 0;     // callback-owned: racks between two orders
     std::vector<float> rackDry_;
     std::vector<float> effectDry_;
 

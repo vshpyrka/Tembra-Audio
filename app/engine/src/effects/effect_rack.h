@@ -89,6 +89,7 @@ public:
     bool changing() const { return pending_; }
 
 private:
+    void setPending(bool pending);
     void markLeaving();
     bool tryAdopt();
     void adopt();
