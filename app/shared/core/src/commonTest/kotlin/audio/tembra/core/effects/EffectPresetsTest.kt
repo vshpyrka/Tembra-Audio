@@ -73,6 +73,29 @@ class EffectPresetsTest {
         assertNull(EffectPresets.nameOf(UnknownEffectSettings("limiter", JsonObject(emptyMap()))))
     }
 
+    /**
+     * The oracle's preset tables, which the engine's renders are driven by as well (contracts/effect-dsp.md "The oracle
+     * and the fixtures": every preset equals the oracle's table). A delay's note value is written there in quarter
+     * notes, which are the beats of 4/4.
+     */
+    @Test
+    fun everyPresetHoldsTheValuesOfTheOraclesTable() {
+        for (type in EffectType.entries) {
+            val rows = when (type) {
+                EffectType.Distortion -> EffectFixtures.distortionPresets
+                EffectType.ParametricEq -> EffectFixtures.eqPresets
+                EffectType.Compressor -> EffectFixtures.compressorPresets
+                EffectType.Reverb -> EffectFixtures.reverbPresets
+                EffectType.Delay -> EffectFixtures.delayPresets
+            }
+            val presets = EffectPresets.of(type)
+            assertEquals(rows.map { it.name }, presets.map { it.name }, type.wire)
+            for ((index, row) in rows.withIndex()) {
+                assertContentEquals(row.values, presets[index].settings.values(four), "${type.wire}: ${row.name}")
+            }
+        }
+    }
+
     // --- The values of contracts/effect-dsp.md "Presets", in the ABI's parameter order ------------------------------
 
     @Test
