@@ -1,5 +1,6 @@
 package audio.tembra.ui.session
 
+import audio.tembra.core.effects.EffectId
 import audio.tembra.core.metronome.MetronomeSettings
 import audio.tembra.core.project.AddEffect
 import audio.tembra.core.project.AddTrack
@@ -67,6 +68,7 @@ import audio.tembra.data.projects.ProjectViewState
 import audio.tembra.data.projects.WaveformOverview
 import audio.tembra.engine.ArrangementSnapshot
 import audio.tembra.engine.AudioEvent
+import audio.tembra.engine.EffectLevels
 import audio.tembra.engine.EffectsAudio
 import audio.tembra.engine.EngineDispatchers
 import audio.tembra.engine.MetronomeAudio
@@ -139,7 +141,7 @@ class ProjectSession(
     private val repository: ProjectRepository,
     private val audio: TimelineAudio,
     metronome: MetronomeAudio,
-    effects: EffectsAudio,
+    private val effects: EffectsAudio,
     private val preferences: MetronomePreferences,
     private val host: BackgroundPlaybackHost,
     private val recording: RecordingController,
@@ -177,6 +179,12 @@ class ProjectSession(
 
     /** Draw-phase handle for the mixer's meters (feature 012, research R6): one engine read per frame, shared by every strip. */
     val mixTelemetry: MixTelemetry = MixTelemetry(::readMixFrame)
+
+    /**
+     * Draw-phase handle for the effects' live readings (feature 013, research R15): one engine read per frame time,
+     * shared by every card; entry `n` is the effect watched in slot `n` ([watchEffect]).
+     */
+    val effectTelemetry: EffectTelemetry = EffectTelemetry(::readEffectsFrame)
 
     private val sources = ClipSourceRegistry(audio)
     private val bridge = MetronomeBridge(metronome, audio)
@@ -216,7 +224,11 @@ class ProjectSession(
 
     // The racks (feature 013, contracts/effects-session.md). The engine holds an effect per handle for the open
     // transport only; the sync remembers what it gave it and sends what differs. Main thread, except a bind's creates.
-    private val effectsSync = EffectsEngineSync(effects)
+    // The watch slots belong to the cards on show and are pointed at the handles again whenever those change.
+    private val effectsFrameLevels = EffectLevels()
+    private var lastEffectsFrameNanos = Long.MIN_VALUE
+    private val watches = EffectWatchSlots(effects)
+    private val effectsSync = EffectsEngineSync(effects, beforeDestroy = watches::clear)
     /** True while a bind's creates run on [engineDispatcher]: this thread leaves the sync alone until they return. */
     private var effectsBinding = false
 
@@ -489,6 +501,24 @@ class ProjectSession(
     /** Clears the master's clip latch at the engine's next block (spec FR-012). */
     fun resetMasterClip() = audio.resetMixClip(MixSnapshot.MASTER_INDEX)
 
+    // --- The effects' live readings (feature 013, contracts/effects-session.md "Readings") -----------------------------
+
+    /**
+     * A card that shows [id]'s live readings takes a slot: entry `slot` of what [effectTelemetry] reads is that effect's
+     * from the engine's next block on. Returns the slot, 0…7, shared with every other holder of the same effect, or −1
+     * when the eight are taken by other effects (the card then shows no live marker). Every call is paired with one
+     * [unwatchEffect] of the slot it returned, −1 included. Synchronous: the engine's part is an atomic store, made
+     * again by the session whenever a new transport or an undo gives the effect another handle.
+     */
+    fun watchEffect(id: EffectId): Int {
+        val slot = watches.take(id)
+        if (slot != EffectWatchSlots.NONE && !effectsBinding) watches.point(effectsSync.handles)
+        return slot
+    }
+
+    /** One holder of [slot] left; the last one empties the engine's slot. −1 (a card that got no slot) does nothing. */
+    fun unwatchEffect(slot: Int) = watches.release(slot)
+
     override suspend fun confirmLeave(): Boolean {
         val phase = recording.state.value.phase
         if (!isPlaying) {
@@ -636,22 +666,29 @@ class ProjectSession(
             effectsBinding = false
         }
         if (!transportOpen) {
-            effectsSync.unbind()
+            unbindEffects()
             return
         }
-        val present = history?.present ?: return
-        if (present !== project) effectsSync.restore(project, present)
+        val present = history?.present
+        if (present != null && present !== project) effectsSync.restore(project, present)
+        watches.point(effectsSync.handles) // the cards on show kept their slots: the new handles go into them
     }
 
-    /** The transport closed or is closing and took the engine's effects with it; a bind in flight sees that when it returns. */
+    /** The transport closed or is closing and took the engine's effects and slots with it; a bind in flight sees that when it returns. */
     private fun unbindEffects() {
-        if (!effectsBinding) effectsSync.unbind()
+        if (effectsBinding) return
+        effectsSync.unbind()
+        watches.transportClosed()
     }
 
-    /** One step of keeping the engine's racks in step, on the caller's thread; left out while a bind runs, which ends with the difference. */
+    /**
+     * One step of keeping the engine's racks in step, on the caller's thread, and the watch slots after it (an effect
+     * that came back has another handle); left out while a bind runs, which ends with the difference.
+     */
     private inline fun inStep(step: EffectsEngineSync.() -> Unit) {
         if (effectsBinding) return
         effectsSync.step()
+        watches.point(effectsSync.handles)
     }
 
     // --- Open and close ----------------------------------------------------------------------------------------------
@@ -995,6 +1032,14 @@ class ProjectSession(
             audio.readMix(mixFrameSnapshot)
         }
         into.copyFrom(mixFrameSnapshot)
+    }
+
+    private fun readEffectsFrame(frameNanos: Long, into: EffectLevels) {
+        if (frameNanos != lastEffectsFrameNanos) {
+            lastEffectsFrameNanos = frameNanos
+            effects.readEffects(effectsFrameLevels)
+        }
+        into.copyFrom(effectsFrameLevels)
     }
 
     // --- Observers ---------------------------------------------------------------------------------------------------
