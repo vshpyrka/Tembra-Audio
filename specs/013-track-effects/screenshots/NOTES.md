@@ -58,4 +58,9 @@ Collected from the work packages as they were merged; each is a spec-level point
 | Session | The sync table lists a rack's chain before its switch | the switch is sent first, also in the bind, so a rack that is off never sounds for a block |
 | Session | A rack whose handles another track index takes after a track move | it is emptied first: the engine keeps a handle in one rack |
 | Session | Under-runs for the overload notice | they are `AudioHealth.xruns`; a stream's first reading is only a baseline |
+| Plot, equaliser | The contract's sampling (241 frequencies plus each band's own) leaves the DRAWN curve off by 0.54 dB for a Q 12 bell, 3.8 dB near 20 kHz and 6.4 dB on a Q 12 notch's flank, against SC-003's 0.5 dB | the spec's criterion wins: extra points are added around each band by its width (a departure from contracts/effect-dsp.md, noted in `EqPlot`) |
+| Plot, distortion | The contract says the curve's height at in = 0.7 "falls as Drive rises"; with the level factor it stops falling at Drive 52 % (Tube), 60 % (Tape), 40 % (Clip) | the handle on the curve sets Drive up to that point and a drag below it returns that point; the Drive knob covers the whole range |
+| Plot | Steps of a handle are geometric (+1 moves the handle up or right) | for Drive, Ratio and a ping-pong's Feedback the value falls as the handle rises |
+| Plot, reverb | The contract gives the reverb's plot no grid | none is drawn; its pre-delay marker's handle sits at the top of the plot |
+| Curve handle | Compose drops a pointer move that leaves the pointer's local position unchanged, so a handle that keeps pace with the finger lost every other move | the handle carries an inert stationary pointer node and reports plot-absolute positions; two tests guard it |
 | Model | A known effect type holding an unknown choice or an unreadable value | it is kept as an unknown effect, whole, rather than making the project unreadable |
