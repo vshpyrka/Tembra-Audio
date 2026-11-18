@@ -78,7 +78,7 @@ void EffectPool::release(uint32_t index) {
     EffectSlot& slot = slots_[index];
     slot.effect.reset();
     slot.owner = EffectSlot::kNoOwner;
-    slot.sounded = false;
+    slot.sounded.store(false, std::memory_order_relaxed);
     host_[index] = HostSlot{};
     free_[(freeHead_ + freeCount_) % kSlots] = static_cast<uint16_t>(index);
     ++freeCount_;
@@ -86,11 +86,15 @@ void EffectPool::release(uint32_t index) {
 
 void EffectPool::sweep() {
     if (retired_ == 0) return;
-    // The block count first, the slot's mark second: a mark the callback writes after this load can only belong to a
-    // block the count does not cover yet, and then the effect stays.
+    // What the free rests on: the callback's own word that its racks have settled on a table from the destroy on. Such
+    // a table does not name the effect and no later one will, so no rack holds it or will hold it again.
+    const uint64_t settled = settled_.load(std::memory_order_acquire);
+    // And the contract's two blocks. The block count first, the slot's mark second: a mark the callback writes after
+    // this load can only belong to a block the count does not cover yet, and then the effect stays.
     const uint64_t blocks = blocks_.load(std::memory_order_acquire);
     for (uint32_t i = 0; i < kSlots; ++i) {
         if (host_[i].use != Use::Retired) continue;
+        if (settled < host_[i].retiredVersion) continue;
         const uint64_t held = slots_[i].lastHeld.load(std::memory_order_acquire);
         const uint64_t last = std::max(host_[i].retiredAt, held);
         if (blocks < last + kRetireBlocks) continue;
@@ -151,13 +155,13 @@ int32_t EffectPool::install(std::unique_ptr<Effect> effect, uint32_t kind, const
     slot.seenVersion = EffectSlot::kNoVersion;
     slot.framesPerBeat = 0.0;
     slot.owner = EffectSlot::kNoOwner;
-    slot.sounded = false;
+    slot.sounded.store(false, std::memory_order_relaxed);
     slot.lastHeld.store(0, std::memory_order_relaxed);
 
     // Free (even) to live (odd); the store publishes everything above to whoever resolves the handle.
     const uint32_t generation = block.generation.load(std::memory_order_relaxed) + 1;
     block.generation.store(generation, std::memory_order_release);
-    host_[index] = HostSlot{Use::Live, 0, 0};
+    host_[index] = HostSlot{Use::Live, 0, 0, 0};
     ++live_;
     outHandle = handleOf(index, generation);
     return TEMBRA_OK;
@@ -178,6 +182,7 @@ int32_t EffectPool::destroy(uint32_t handle) {
     }
     host_[index].use = Use::Retired;
     host_[index].retiredAt = blocks_.load(std::memory_order_acquire);
+    host_[index].retiredVersion = hostTable_.version;
     --live_;
     ++retired_;
     return TEMBRA_OK;
