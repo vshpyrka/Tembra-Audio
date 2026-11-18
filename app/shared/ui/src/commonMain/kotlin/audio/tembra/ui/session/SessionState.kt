@@ -32,6 +32,12 @@ data class SessionState(
     val unavailable: String? = null,
     /** The recording session (feature 010): the armed track, the phase, the monitor and the growing take. */
     val recording: RecordingUi = RecordingUi(),
+    /**
+     * The device could not keep up with the project's effects (feature 013, spec FR-056): the sound broke up three
+     * times within ten seconds while an effect sounded. True from then until the screen in front has shown its notice
+     * and said so (`ProjectSession.overloadNoticeShown`); once per opened project. The app switches nothing off.
+     */
+    val effectsOverloaded: Boolean = false,
 ) {
     val isPlaying: Boolean get() = playback is PlaybackState.Playing || playback is PlaybackState.Starting
 }
