@@ -2,6 +2,7 @@ package audio.tembra.ui.effects
 
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.effects.CompressorSettings
+import audio.tembra.core.effects.DelaySettings
 import audio.tembra.core.effects.DistortionCharacter
 import audio.tembra.core.effects.DistortionSettings
 import audio.tembra.core.effects.Effect
@@ -10,12 +11,15 @@ import audio.tembra.core.effects.EffectRack
 import audio.tembra.core.effects.EffectType
 import audio.tembra.core.effects.EqSettings
 import audio.tembra.core.effects.RackTarget
+import audio.tembra.core.effects.ReverbSettings
 import audio.tembra.core.effects.UnknownEffectSettings
+import audio.tembra.core.project.MoveDirection
 import audio.tembra.core.project.SetRackOn
 import audio.tembra.core.project.rack
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -27,6 +31,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -35,7 +40,8 @@ import kotlin.test.assertTrue
 /**
  * The rack's state holder over the session and the fakes (feature 013, contracts/effects-session.md "State holders";
  * spec FR-011 to FR-015, FR-017, FR-026, FR-062; T079): the mapping to [RackUi] and every intent as exactly the
- * session calls of the contract.
+ * session calls of the contract. With it the watch slot of an open compressor and the held card (T097), remove with
+ * its message, move, the rack's switch and reset (T114), and the presets (T136).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class RackControllerTest {
@@ -70,6 +76,16 @@ class RackControllerTest {
 
     private fun callsSince(mark: Int): List<String> = engine.calls.drop(mark)
 
+    private fun types(): List<EffectType?> = chain().map { it.type }
+
+    /** Every message the controller hands its host from here on, in order. */
+    private fun TestScope.messages(): List<RackMessage> {
+        val seen = mutableListOf<RackMessage>()
+        backgroundScope.launch { controller.messages.collect { seen += it } }
+        runCurrent()
+        return seen
+    }
+
     /** Adds an effect of [type] at the end of the drums' rack and returns its id. */
     private fun added(type: EffectType): EffectId {
         controller.add(type)
@@ -83,7 +99,7 @@ class RackControllerTest {
         val ui = rack()
         assertEquals(drums, ui.target)
         assertEquals("Effects", ui.title)
-        assertEquals("Drums", ui.targetName)
+        assertEquals("Drums", ui.owner)
         assertTrue(ui.on)
         assertEquals(emptyList(), ui.effects)
         assertTrue(ui.canAdd)
@@ -99,7 +115,7 @@ class RackControllerTest {
         val ui = assertNotNull(master.current)
         assertEquals(RackTarget.Master, ui.target)
         assertEquals("Master", ui.title)
-        assertEquals("Master", ui.targetName)
+        assertEquals("Master", ui.owner)
     }
 
     @Test
@@ -446,6 +462,356 @@ class RackControllerTest {
         bed.close()
     }
 
+    // --- Readings and the held card (T097) ---------------------------------------------------------------------------
+
+    @Test
+    fun anOpenCompressorThatSoundsReadsTheSlotItsCardTook() = test {
+        val compressor = added(EffectType.Compressor)
+        assertEquals(EffectUi.NO_WATCH, card(0).watchSlot, "no slot until its card takes one")
+
+        val mark = engine.calls.size
+        controller.watch(compressor)
+        assertEquals(0, card(0).watchSlot)
+        assertEquals(listOf("watchEffect(0,1)"), callsSince(mark))
+
+        controller.toggleCard(compressor)
+        assertEquals(EffectUi.NO_WATCH, card(0).watchSlot, "a collapsed card reads nothing")
+        controller.toggleCard(compressor)
+        controller.setOn(compressor, false)
+        assertEquals(EffectUi.NO_WATCH, card(0).watchSlot, "nor does one that does not sound")
+        controller.setOn(compressor, true)
+        assertEquals(0, card(0).watchSlot)
+
+        controller.unwatch(compressor)
+        assertEquals(EffectUi.NO_WATCH, card(0).watchSlot)
+        assertEquals("watchEffect(0,0)", engine.calls.last(), "the engine's slot is emptied")
+    }
+
+    @Test
+    fun onlyACompressorsCardHasASlot() = test {
+        val delay = added(EffectType.Delay)
+        controller.watch(delay)
+        assertEquals(EffectUi.NO_WATCH, card(0).watchSlot)
+        controller.unwatch(delay)
+    }
+
+    @Test
+    fun twoHoldersOfOneEffectShareItsSlotUntilTheLastLetsGo() = test {
+        val compressor = added(EffectType.Compressor)
+        controller.watch(compressor)
+        controller.watch(compressor)
+        val mark = engine.calls.size
+
+        controller.unwatch(compressor)
+        assertEquals(0, card(0).watchSlot)
+        assertEquals(emptyList(), callsSince(mark))
+
+        controller.unwatch(compressor)
+        assertEquals(EffectUi.NO_WATCH, card(0).watchSlot)
+        assertEquals(listOf("watchEffect(0,0)"), callsSince(mark))
+
+        controller.unwatch(compressor)
+        assertEquals(listOf("watchEffect(0,0)"), callsSince(mark), "letting go of nothing does nothing")
+    }
+
+    @Test
+    fun aNinthWatchedEffectGetsNoSlot() = test {
+        val eight = List(EffectRack.MAX) { added(EffectType.Compressor) }
+        eight.forEach(controller::watch)
+        assertEquals((0 until EffectRack.MAX).toList(), rack().effects.map { it.watchSlot })
+
+        val other = RackController(session, store, bed.scope, bass)
+        other.add(EffectType.Compressor)
+        val ninth = chain(bass).single().id
+        other.watch(ninth)
+        assertEquals(EffectUi.NO_WATCH, assertNotNull(other.current).effects.single().watchSlot)
+        other.unwatch(ninth)
+        assertEquals((0 until EffectRack.MAX).toList(), rack().effects.map { it.watchSlot }, "the eight keep theirs")
+    }
+
+    @Test
+    fun aHostThatLeavesGivesBackTheSlotsItStillHeld() = test {
+        val compressor = added(EffectType.Compressor)
+        controller.watch(compressor)
+        controller.hidden()
+        assertEquals("watchEffect(0,0)", engine.calls.last())
+        assertEquals(EffectUi.NO_WATCH, card(0).watchSlot)
+
+        val mark = engine.calls.size
+        controller.unwatch(compressor)
+        assertEquals(emptyList(), callsSince(mark), "the card's own release, arriving late, finds nothing to give back")
+    }
+
+    @Test
+    fun aHeldControlMarksTheCardItChangesUntilItIsLetGo() = test {
+        val distortion = added(EffectType.Distortion)
+        controller.add(EffectType.Delay)
+
+        controller.held(true)
+        assertEquals(listOf(false, false), rack().effects.map { it.held }, "whose control it is shows with its first step")
+        controller.adjust(distortion, DistortionSettings(drive = 0.5f))
+        assertEquals(listOf(true, false), rack().effects.map { it.held })
+
+        controller.settled()
+        controller.held(false)
+        assertEquals(listOf(false, false), rack().effects.map { it.held })
+
+        controller.adjust(distortion, DistortionSettings(drive = 0.6f))
+        assertEquals(listOf(false, false), rack().effects.map { it.held }, "a key or wheel step holds nothing")
+    }
+
+    @Test
+    fun twoControlsHeldTogetherKeepTheirCardsMarkedUntilBothAreLetGo() = test {
+        val distortion = added(EffectType.Distortion)
+        val reverb = added(EffectType.Reverb)
+        controller.held(true)
+        controller.held(true)
+        controller.adjust(distortion, DistortionSettings(drive = 0.5f))
+        controller.adjust(reverb, ReverbSettings(mix = 0.5f))
+        assertEquals(listOf(true, true), rack().effects.map { it.held })
+
+        controller.held(false)
+        assertEquals(listOf(true, true), rack().effects.map { it.held })
+        controller.held(false)
+        assertEquals(listOf(false, false), rack().effects.map { it.held })
+    }
+
+    @Test
+    fun aPressEndsARunOfStepsSoTheDragIsAStepOfItsOwn() = test {
+        val id = added(EffectType.Distortion)
+        controller.adjust(id, DistortionSettings(drive = 0.4f))
+        controller.stepSettled()
+        controller.held(true)
+        controller.adjust(id, DistortionSettings(drive = 0.6f))
+        advanceTimeBy(500)
+        runCurrent()
+        controller.adjust(id, DistortionSettings(drive = 0.7f))
+        controller.settled()
+        controller.held(false)
+
+        session.undo()
+        assertEquals(0.4f, drive(), "the drag, whole")
+        session.undo()
+        assertEquals(DistortionSettings().drive, drive(), "the steps before the press")
+    }
+
+    @Test
+    fun aStepWhileAControlIsHeldLeavesTheHeldControlsStepOpen() = test {
+        val id = added(EffectType.Distortion)
+        controller.held(true)
+        controller.adjust(id, DistortionSettings(drive = 0.5f))
+        controller.stepSettled()
+        advanceTimeBy(500)
+        runCurrent()
+        controller.adjust(id, DistortionSettings(drive = 0.6f))
+        controller.settled()
+        controller.held(false)
+
+        session.undo()
+        assertEquals(DistortionSettings().drive, drive(), "one step from press to release")
+    }
+
+    // --- Remove, move, the rack's switch, reset (T114) ----------------------------------------------------------------
+
+    @Test
+    fun removeTakesTheEffectOutAtOnceAndItsMessageUndoes() = test {
+        val seen = messages()
+        val distortion = added(EffectType.Distortion)
+        controller.add(EffectType.Delay)
+        val mark = engine.calls.size
+
+        controller.remove(distortion)
+        runCurrent()
+        assertEquals(listOf<EffectType?>(EffectType.Delay), types())
+        assertEquals(listOf("setRack(0,[2])", "destroyEffect(1)"), callsSince(mark))
+        val message = assertIs<RackMessage.Removed>(seen.single())
+        assertEquals("Distortion", message.name)
+
+        message.undo()
+        runCurrent()
+        assertEquals(listOf<EffectType?>(EffectType.Distortion, EffectType.Delay), types())
+        assertTrue(card(0).open, "the card returns as it was")
+        assertEquals(1, seen.size, "what the action brings back is on show: no second message")
+    }
+
+    @Test
+    fun removingAnEffectTheRackDoesNotHoldSaysNothing() = test {
+        val seen = messages()
+        controller.add(EffectType.Delay)
+        controller.remove(EffectId("gone"))
+        runCurrent()
+        assertEquals(1, chain().size)
+        assertEquals(emptyList(), seen)
+    }
+
+    @Test
+    fun moveSwapsTheEffectWithItsNeighbourAndStopsAtTheEnds() = test {
+        controller.add(EffectType.Distortion)
+        val delay = added(EffectType.Delay)
+        val mark = engine.calls.size
+
+        controller.move(delay, MoveDirection.Up)
+        assertEquals(listOf<EffectType?>(EffectType.Delay, EffectType.Distortion), types())
+        assertEquals(listOf("setRack(0,[2,1])"), callsSince(mark))
+        assertEquals(listOf(delay, chain()[1].id), rack().effects.map { it.id })
+        assertEquals(listOf(true, false), rack().effects.map { it.isFirst })
+
+        controller.move(delay, MoveDirection.Up)
+        assertEquals(listOf("setRack(0,[2,1])"), callsSince(mark), "the first card moves no further up")
+
+        session.undo()
+        assertEquals(listOf<EffectType?>(EffectType.Distortion, EffectType.Delay), types())
+        session.undo()
+        assertEquals(listOf<EffectType?>(EffectType.Distortion), types(), "the refused move left no step")
+    }
+
+    @Test
+    fun theRacksSwitchTurnsTheWholeRackOffAndLeavesEachEffectsOwn() = test {
+        controller.add(EffectType.Reverb)
+        val delay = added(EffectType.Delay)
+        controller.setOn(delay, false)
+        val mark = engine.calls.size
+
+        controller.setRackOn(false)
+        assertFalse(rack().on)
+        assertEquals(listOf(true, false), rack().effects.map { it.on })
+        assertEquals(listOf(false, false), rack().effects.map { it.sounds })
+        assertEquals(listOf("setRackOn(0,false)"), callsSince(mark))
+
+        controller.setRackOn(false)
+        assertEquals(listOf("setRackOn(0,false)"), callsSince(mark), "the switch already there is no edit")
+
+        controller.setRackOn(true)
+        assertTrue(rack().on)
+        assertEquals(listOf(true, false), rack().effects.map { it.sounds }, "exactly the effects that were on")
+    }
+
+    @Test
+    fun resetReturnsEverySettingToItsDefaultInOneStepAndKeepsTheSwitch() = test {
+        val id = added(EffectType.Compressor)
+        val squeezed = CompressorSettings(thresholdDb = -30f, ratio = 8f, makeupDb = 6f)
+        controller.adjust(id, squeezed)
+        controller.settled()
+        controller.setOn(id, false)
+
+        controller.reset(id)
+        assertEquals(CompressorSettings(), chain().single().settings)
+        assertFalse(chain().single().on)
+        assertEquals("Default", card(0).caption)
+
+        controller.reset(id)
+        session.undo()
+        assertEquals(squeezed, chain().single().settings, "resetting what is at its defaults made no step")
+    }
+
+    // --- Presets (T136) ------------------------------------------------------------------------------------------------
+
+    @Test
+    fun aPresetIsOneEditOfEverySettingThatKeepsTheSwitch() = test {
+        val id = added(EffectType.Compressor)
+        controller.setOn(id, false)
+        val mark = engine.calls.size
+
+        controller.preset(id, "Vocal Leveller")
+        assertEquals(CompressorSettings(thresholdDb = -24f, ratio = 3f, attackMs = 5f, releaseMs = 120f, kneeDb = 8f, makeupDb = 5f), chain().single().settings)
+        assertFalse(chain().single().on)
+        assertEquals(listOf("setEffectParams(1,n=6)"), callsSince(mark))
+
+        session.undo()
+        assertEquals(CompressorSettings(), chain().single().settings)
+        assertFalse(chain().single().on, "one step: the switch's own step is still there")
+    }
+
+    @Test
+    fun theCaptionReadsThePresetCustomAfterAnAdjustmentAndThePresetAgainAfterUndoingIt() = test {
+        val id = added(EffectType.Reverb)
+        controller.preset(id, "Plate")
+        assertEquals("Plate", card(0).caption)
+        assertEquals("Plate", card(0).preset)
+
+        controller.adjust(id, (chain().single().settings as ReverbSettings).copy(mix = 0.5f))
+        controller.settled()
+        assertEquals("Custom", card(0).caption)
+        assertNull(card(0).preset)
+
+        controller.undo()
+        assertEquals("Plate", card(0).caption)
+        assertEquals("Plate", card(0).preset)
+    }
+
+    @Test
+    fun thePresetDefaultIsResetToDefault() = test {
+        val byPreset = added(EffectType.Delay)
+        val byReset = added(EffectType.Delay)
+        controller.preset(byPreset, "Ping-Pong")
+        controller.preset(byReset, "Ping-Pong")
+
+        controller.preset(byPreset, "Default")
+        controller.reset(byReset)
+        assertEquals(chain()[1].settings, chain()[0].settings)
+        assertEquals(DelaySettings(), chain()[0].settings)
+        assertEquals(listOf("Default", "Default"), rack().effects.map { it.caption })
+    }
+
+    @Test
+    fun aPresetTheTypeDoesNotHaveChangesNothing() = test {
+        val id = added(EffectType.Delay)
+        controller.preset(id, "Large Hall")
+        assertEquals("Default", card(0).caption)
+        session.undo()
+        assertEquals(emptyList(), chain())
+    }
+
+    // --- The sixteen callbacks -----------------------------------------------------------------------------------------
+
+    @Test
+    fun theCallbacksAreTheIntents() = test {
+        val seen = messages()
+        val callbacks = controller.callbacks
+        callbacks.onAdd(EffectType.Distortion)
+        callbacks.onAdd(EffectType.ParametricEq)
+        val (distortion, equaliser) = chain().map { it.id }
+
+        callbacks.onMove(equaliser, MoveDirection.Up)
+        assertEquals(listOf(equaliser, distortion), chain().map { it.id })
+        callbacks.onEffectOn(distortion, false)
+        assertFalse(chain()[1].on)
+        callbacks.onRackOn(false)
+        assertFalse(rack().on)
+
+        callbacks.onHeld(true)
+        callbacks.onAdjust(distortion, DistortionSettings(drive = 0.5f))
+        assertTrue(card(1).held)
+        callbacks.onSettled()
+        callbacks.onHeld(false)
+        callbacks.onAdjust(distortion, DistortionSettings(drive = 0.6f))
+        callbacks.onStepSettled()
+        advanceTimeBy(500)
+        runCurrent()
+        callbacks.onChoose(distortion, DistortionSettings(character = DistortionCharacter.Clip, drive = 0.6f))
+        assertEquals(DistortionSettings(character = DistortionCharacter.Clip, drive = 0.6f), chain()[1].settings)
+        callbacks.onUndo()
+        callbacks.onUndo()
+        assertEquals(0.5f, drive(index = 1), "the step and the drag were two steps")
+        callbacks.onRedo()
+        assertEquals(0.6f, drive(index = 1))
+
+        callbacks.onPreset(distortion, "Crunch")
+        assertEquals("Crunch", card(1).caption)
+        callbacks.onReset(distortion)
+        assertEquals("Default", card(1).caption)
+
+        callbacks.onToggleCard(distortion)
+        assertFalse(card(1).open)
+        callbacks.onSelectBand(equaliser, 3)
+        assertEquals(3, card(0).selectedBand)
+
+        callbacks.onRemove(equaliser)
+        runCurrent()
+        assertEquals(listOf(distortion), chain().map { it.id })
+        assertIs<RackMessage.Removed>(seen.single())
+    }
+
     // --- Another target ------------------------------------------------------------------------------------------------
 
     @Test
@@ -454,7 +820,7 @@ class RackControllerTest {
         controller.point(bass)
         assertEquals(bass, controller.target)
         assertEquals(bass, rack().target)
-        assertEquals("Bass", rack().targetName)
+        assertEquals("Bass", rack().owner)
         assertEquals(emptyList(), rack().effects)
 
         controller.add(EffectType.Reverb)
