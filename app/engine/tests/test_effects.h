@@ -277,7 +277,7 @@ private:
  */
 class RackBench {
 public:
-    explicit RackBench(uint32_t rate = 48000, uint32_t target = 0) : pool(std::make_unique<tembra::fx::EffectPool>()), rate_(rate), target_(target) {
+    explicit RackBench(uint32_t rate = 48000, uint32_t target = 0) : pool(std::make_unique<tembra::fx::EffectPool>()), target_(target) {
         pool->open(rate);
         rack.bind(pool.get(), target, rate);
     }
@@ -355,7 +355,6 @@ public:
     }
 
 private:
-    uint32_t rate_;
     uint32_t target_;
     uint64_t applied_ = UINT64_MAX;
 };
