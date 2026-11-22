@@ -137,6 +137,9 @@ object PerfAnchors {
     fun effectsCardMenu(index: Int): String = "effects.card.menu.$index"
     fun effectsCardMenuEntry(index: Int, entry: String): String = "effects.card.menu.$index.$entry"
 
+    /** A row of the list "Presets" opens in the card menu's place: the type's preset `preset`, from 0 ("Default"). */
+    fun effectsCardPreset(index: Int, preset: Int): String = "effects.card.presets.$index.$preset"
+
     /** The card's plot: the journeys wait for it before they touch the card. */
     fun effectsPlot(index: Int): String = "effects.plot.$index"
     fun effectsHandle(index: Int, handle: String): String = "effects.handle.$index.$handle"
@@ -172,7 +175,7 @@ object PerfAnchors {
         MIXER_MASTER_FADER, MIXER_MASTER_METER, MIXER_MASTER_CLIP, MIXER_WINDOW_OPEN, TRACK_SETTINGS_PAN,
         TIMELINE_TRACK_EFFECTS, MIXER_MASTER_FX, EFFECTS_SECTION, EFFECTS_RACK_ON, EFFECTS_UNDO, EFFECTS_REDO, EFFECTS_ADD,
         effectsPicker("distortion"), effectsCard(0), effectsCardHeader(0), effectsCardOn(0),
-        effectsCardMenu(0), effectsCardMenuEntry(0, "remove"), effectsPlot(0),
+        effectsCardMenu(0), effectsCardMenuEntry(0, "remove"), effectsCardPreset(0, 0), effectsPlot(0),
         effectsHandle(0, "drive"), effectsKnob(0, "drive"), effectsChip(0, "clip"),
         effectsBand(0, 0), effectsBandOn(0, 0), effectsReduction(0),
         MASTER_EFFECTS_ROOT, MASTER_EFFECTS_CLOSE, PROJECTS_CARD_EFFECTS_LOAD,
