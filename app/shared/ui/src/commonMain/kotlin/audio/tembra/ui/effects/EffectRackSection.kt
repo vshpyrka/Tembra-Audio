@@ -50,6 +50,8 @@ internal fun EffectRackSection(
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
         RackHeader(
             title = rack.title,
+            on = rack.on,
+            onOn = callbacks.onRackOn,
             canUndo = rack.canUndo,
             canRedo = rack.canRedo,
             onUndo = callbacks.onUndo,

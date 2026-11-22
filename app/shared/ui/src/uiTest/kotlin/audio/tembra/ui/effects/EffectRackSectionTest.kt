@@ -29,6 +29,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
@@ -54,6 +55,8 @@ import audio.tembra.core.effects.NoteValue
 import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.metronome.TimeSignature
+import audio.tembra.ui.designsystem.averageColor
+import audio.tembra.ui.designsystem.luminance
 import audio.tembra.ui.theme.LocalTembraMotion
 import audio.tembra.ui.theme.TembraMotion
 import audio.tembra.ui.theme.TembraTheme
@@ -405,6 +408,74 @@ class EffectRackSectionTest {
         onNodeWithTag(EffectsTestTags.ADD).performClick()
         onNodeWithTag(EffectsTestTags.picker("distortion")).assertDoesNotExist()
         assertEquals(emptyList(), recorder.calls)
+    }
+
+    /** Spec FR-003, FR-013, FR-066 (T115): the rack's switch stands in the header, named "All effects". */
+    @Test
+    fun theRacksSwitchIsNamedAllEffectsAndReportsTheRack() = runComposeUiTest {
+        setSection(RackFixtures.rackOf(EffectType.Distortion, open = null), showHistory = true)
+        onNodeWithTag(EffectsTestTags.RACK_ON)
+            .assertIsOn()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
+            .assertContentDescriptionEquals(EffectsCopy.allEffects)
+            .assertHeightIsAtLeast(44.dp)
+        onNodeWithTag(EffectsTestTags.RACK_ON).performClick()
+        assertEquals(listOf("rackOn(false)"), recorder.calls)
+        // Keyboard order (spec FR-065): the rack's switch, then Undo and Redo.
+        val switch = onNodeWithTag(EffectsTestTags.RACK_ON).getUnclippedBoundsInRoot()
+        val undo = onNodeWithTag(EffectsTestTags.UNDO).getUnclippedBoundsInRoot()
+        val redo = onNodeWithTag(EffectsTestTags.REDO).getUnclippedBoundsInRoot()
+        assertTrue(switch.right <= undo.left && undo.right <= redo.left, "the header does not read switch, Undo, Redo")
+    }
+
+    /** Spec FR-013 (T114): the rack's switch dims every card, and each card's own switch still shows its own state. */
+    @Test
+    fun theRacksSwitchDimsEveryCardWhileEachKeepsItsOwnSwitchsState() = runComposeUiTest {
+        val effects = listOf(
+            RackFixtures.effect(0, EffectType.Distortion, open = false, on = true),
+            RackFixtures.effect(1, EffectType.Compressor, open = false, on = false),
+            RackFixtures.effect(2, EffectType.Reverb, open = false, on = true),
+        )
+        setSection(RackFixtures.rack(effects, on = true))
+        fun brightness(card: Int): Float =
+            onNodeWithTag("${EffectsTestTags.cardOn(card)}.track", useUnmergedTree = true).captureToImage().averageColor().luminance()
+        val lit = listOf(brightness(0), brightness(2))
+        shown.value = RackFixtures.rack(effects, on = false)
+        waitForIdle()
+        onNodeWithTag(EffectsTestTags.RACK_ON).assertIsOff()
+        onNodeWithTag(EffectsTestTags.cardOn(0)).assertIsOn()
+        onNodeWithTag(EffectsTestTags.cardOn(1)).assertIsOff()
+        onNodeWithTag(EffectsTestTags.cardOn(2)).assertIsOn()
+        val dimmed = listOf(brightness(0), brightness(2))
+        for (card in lit.indices) assertTrue(dimmed[card] < lit[card] * 0.75f, "a card of a rack that is off reads ${dimmed[card]} against ${lit[card]}")
+        // Switched on again, exactly the two that were on sound: nothing of theirs was touched.
+        shown.value = RackFixtures.rack(effects, on = true)
+        waitForIdle()
+        assertTrue(abs(brightness(0) - lit[0]) < 0.02f, "the card did not return from its dim")
+        assertEquals(emptyList(), recorder.calls)
+    }
+
+    /** Spec FR-009, US4 scenario 2 (T114): a type may stand in a rack twice, each card with its own settings. */
+    @Test
+    fun aSecondEqualiserIsItsOwnCard() = runComposeUiTest {
+        val raised = EqSettings.Default.withBand(2) { it.copy(gainDb = 6f) }
+        setSection(
+            RackFixtures.rack(
+                listOf(
+                    RackFixtures.effect(0, EffectType.ParametricEq, open = true, settings = raised, selectedBand = 2),
+                    RackFixtures.effect(1, EffectType.ParametricEq, open = false),
+                ),
+            ),
+        )
+        onNodeWithTag(EffectsTestTags.cardHeader(0)).assert(hasText(EffectsCopy.parametricEq)).assert(hasText(EffectsCopy.presetCustom))
+        onNodeWithTag(EffectsTestTags.cardHeader(1)).assert(hasText(EffectsCopy.parametricEq)).assert(hasText(EffectsCopy.presetDefault))
+        onNodeWithTag(EffectsTestTags.band(0, 2)).assert(hasText("3 · Bell · 2.5 kHz · +6.0dB"))
+        onNodeWithTag(EffectsTestTags.band(1, 2)).assertDoesNotExist()
+        onNodeWithTag(EffectsTestTags.card(1)).assertHeightIsEqualTo(ROW_HEIGHT)
+        onNodeWithTag(EffectsTestTags.bandOn(0, 0)).performClick()
+        onNodeWithTag(EffectsTestTags.cardHeader(1)).performClick()
+        assertEquals(listOf("choose(e0)", "toggle(e1)"), recorder.calls)
+        assertEquals(raised.withBand(0) { it.copy(on = false) }, recorder.chosen.single().second)
     }
 
     private companion object {
