@@ -57,8 +57,9 @@ import kotlinx.coroutines.launch
  * its host's layout: the host says through [layout] whether one card or any number may be open.
  *
  * `kotlin-concurrency-and-flow`: [ui] is cold and collected by the ViewModel's own state, so nothing is launched by the
- * constructor; [current] is the same value read now. The one launch is `closeStepRun` in [stepSettled], owned by
- * [scope], restarted by each step and ended by [settled], [point] and [hidden]. Main thread only, like the session.
+ * constructor; [current] is the same value read now. [messages] is one-shot and for one collector. The one launch is
+ * `closeStepRun` in [stepSettled], owned by [scope], restarted by each step and ended by [settled], [point] and
+ * [hidden]. Main thread only, like the session.
  */
 class RackController(
     private val session: ProjectSession,
