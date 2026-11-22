@@ -60,8 +60,9 @@ import audio.tembra.ui.theme.TembraTheme
  * gives at least [PlotDefaults.MinHeight]. Its unit square lies inside the box as [PlotDefaults] says. An effect of a
  * type this version does not know has no picture and takes the caller's place with nothing in it.
  *
- * [owner] is whose rack the effect is in, in words (the track's name or "Master"), and [tempo] and [signature] are the
- * project's: the delay's plot draws its beat lines from them, and every handle's description starts with the owner.
+ * [tempo] and [signature] are the project's: the delay's plot draws its beat lines from them. They are required: a
+ * composable's default argument of the type `Tempo`, a value class with a rule about its number, fails on iOS. [owner]
+ * is whose rack the effect is in, in words (the track's name or "Master"): every handle's description starts with it.
  * [held] answers whether a knob of the same card is held right now; the card knows its knobs and the plot adds its own
  * handles. While either holds, a change of the settings is shown at once (FR-043); otherwise it glides (FR-044). It is
  * read in effects and in the draw phase, never in the composable body.
@@ -71,10 +72,10 @@ internal fun EffectPlot(
     effect: EffectUi,
     callbacks: RackCallbacks,
     telemetry: EffectTelemetry,
+    tempo: Tempo,
+    signature: TimeSignature,
     modifier: Modifier = Modifier,
     owner: String = "",
-    tempo: Tempo = Tempo.Default,
-    signature: TimeSignature = TimeSignature.Default,
     held: () -> Boolean = { false },
 ) {
     val settings = effect.settings

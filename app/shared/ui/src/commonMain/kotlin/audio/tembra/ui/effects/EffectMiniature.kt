@@ -16,13 +16,16 @@ import audio.tembra.core.metronome.TimeSignature
  * and the equaliser's area, and no handles, no grid, no ground and no words. It follows the settings at once: the frame
  * is filled and drawn in the draw phase, into storage the picture keeps. An effect of a type this version does not know
  * leaves the place empty. It says nothing to a screen reader: the card's header names the effect.
+ *
+ * [tempo] and [signature] are the project's, for a delay's echoes, and are required: a composable's default argument of
+ * the type `Tempo`, a value class with a rule about its number, fails on iOS.
  */
 @Composable
 internal fun EffectMiniature(
     effect: EffectUi,
+    tempo: Tempo,
+    signature: TimeSignature,
     modifier: Modifier = Modifier,
-    tempo: Tempo = Tempo.Default,
-    signature: TimeSignature = TimeSignature.Default,
 ) {
     val settings = effect.settings
     val type = settings.type
