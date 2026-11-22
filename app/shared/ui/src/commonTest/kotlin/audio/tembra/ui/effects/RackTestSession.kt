@@ -37,6 +37,9 @@ internal class RackTestSession(
     val scope = CoroutineScope(SupervisorJob() + dispatcher)
     val engine = FakeAudioEngine()
     val repository = FakeProjectRepository(initial = listOf(project))
+
+    /** The audio route: the built-in speaker until a test plugs headphones in, which is what lets monitoring sound. */
+    val routes = FakeAudioRouteMonitor()
     val session = ProjectSession(
         repository = repository,
         audio = engine,
@@ -47,7 +50,7 @@ internal class RackTestSession(
         recording = RecordingController(
             audio = engine,
             permission = FakeMicrophonePermission(MicrophonePermissionStatus.Granted),
-            routes = FakeAudioRouteMonitor(),
+            routes = routes,
             host = FakeBackgroundPlaybackHost(),
             preferences = FakeTimelinePreferences(),
             repository = repository,
@@ -71,9 +74,9 @@ internal class RackTestSession(
         test.runCurrent()
     }
 
-    /** Arms the project's first track and presses Record: a count-in runs, which is a running take to every screen. */
+    /** Arms the project's first track, unless a track is armed, and presses Record: a count-in runs, which is a running take to every screen. */
     fun startTake(test: TestScope) {
-        session.arm(project.tracks.first().id)
+        if (session.state.value.recording.armedTrack == null) session.arm(project.tracks.first().id)
         test.runCurrent()
         session.record()
         test.runCurrent()
