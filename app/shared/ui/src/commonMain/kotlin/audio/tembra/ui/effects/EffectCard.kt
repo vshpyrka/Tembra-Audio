@@ -19,23 +19,31 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.effects.EqSettings
 import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.metronome.TimeSignature
+import audio.tembra.core.project.MoveDirection
 import audio.tembra.ui.designsystem.TembraCard
+import audio.tembra.ui.designsystem.onSecondaryClick
+import audio.tembra.ui.designsystem.pointerMenuItem
 import audio.tembra.ui.session.EffectTelemetry
 import audio.tembra.ui.theme.TembraTheme
 
 /**
- * One effect of a rack as a card (feature 013, contracts/effects-ui.md "EffectCard"; spec FR-013, FR-016, FR-017,
- * FR-043, FR-045, FR-048, FR-065): the header row always, and while the card is open its body: the plot as wide as the
- * card, an equaliser's band rows, the chips and the knobs. The body opens and closes over the motion token's time and
- * leaves composition when it has closed, so a collapsed card holds no plot and no knob; under reduce motion it is
- * there or gone at once. A card whose effect does not sound draws dimmed, its controls as live as before.
+ * One effect of a rack as a card (feature 013, contracts/effects-ui.md "EffectCard"; spec FR-012, FR-013, FR-016,
+ * FR-017, FR-043, FR-045, FR-048, FR-064, FR-065): the header row always, and while the card is open its body: the
+ * plot as wide as the card, an equaliser's band rows, the chips and the knobs. The body opens and closes over the
+ * motion token's time and leaves composition when it has closed, so a collapsed card holds no plot and no knob; under
+ * reduce motion it is there or gone at once. A card whose effect does not sound draws dimmed, its controls as live as
+ * before.
  *
  * The card is one focus group. It keeps count of its knobs that a pointer holds: the plot asks it whether one is held
- * before it glides (spec FR-043, FR-044), and the rack is told when the first is pressed and the last let go.
+ * before it glides (spec FR-043, FR-044), and the rack is told when the first is pressed and the last let go. The
+ * header's menu moves, resets and removes the effect and sets a preset; a secondary click anywhere on the card opens
+ * that menu at the pointer (feature 011's rule).
+ *
  * [index] is the card's place in its rack, which its tags carry; [owner], [tempo] and [signature] are the rack's. The
  * last two have no default: a composable's default of the value class `Tempo` is built from zero on iOS, which the
  * class refuses, so the rack's are always handed down.
@@ -70,14 +78,32 @@ internal fun EffectCard(
             if (before == 1 && !now) callbacks.onHeld(false)
         }
     }
-    TembraCard(modifier = modifier.focusGroup(), testTag = EffectsTestTags.card(index)) {
+    val menu = rememberEffectMenuState()
+    val density = LocalDensity.current
+    TembraCard(
+        modifier = modifier
+            .focusGroup()
+            .pointerMenuItem(menu.anchor)
+            .onSecondaryClick(effect.id) { position -> menu.openAt(position, density) },
+        testTag = EffectsTestTags.card(index),
+    ) {
         Column(modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = dim.value }) {
             EffectCardHeader(
                 effect = effect,
                 onToggleCard = { callbacks.onToggleCard(effect.id) },
                 onOn = { on -> callbacks.onEffectOn(effect.id, on) },
+                onMenu = { entry ->
+                    when (entry) {
+                        EffectsTestTags.ENTRY_MOVE_UP -> callbacks.onMove(effect.id, MoveDirection.Up)
+                        EffectsTestTags.ENTRY_MOVE_DOWN -> callbacks.onMove(effect.id, MoveDirection.Down)
+                        EffectsTestTags.ENTRY_RESET -> callbacks.onReset(effect.id)
+                        EffectsTestTags.ENTRY_REMOVE -> callbacks.onRemove(effect.id)
+                    }
+                },
+                onPreset = { name -> callbacks.onPreset(effect.id, name) },
                 tempo = tempo,
                 signature = signature,
+                menu = menu,
             )
             AnimatedVisibility(
                 visible = effect.open && effect.type != null,

@@ -18,10 +18,15 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
@@ -30,10 +35,12 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -42,6 +49,7 @@ import androidx.compose.ui.unit.height
 import audio.tembra.core.effects.CompressorSettings
 import audio.tembra.core.effects.DistortionCharacter
 import audio.tembra.core.effects.DistortionSettings
+import audio.tembra.core.effects.EffectPresets
 import audio.tembra.core.effects.EffectType
 import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.metronome.TimeSignature
@@ -270,6 +278,133 @@ class EffectCardTest {
         assertNear(4f, (recorder.adjusted.last().second as CompressorSettings).ratio, "Home on Ratio", tolerance = 0.01f)
         // The other setting of the same card is kept: a knob changes its own setting only.
         assertNear(-40f, (recorder.adjusted.last().second as CompressorSettings).thresholdDb, "Threshold while Ratio went home", tolerance = 0.01f)
+    }
+
+    /** Spec FR-012 (T114): the card's menu moves, resets and removes the effect; each row closes the menu and reports itself. */
+    @Test
+    fun theMenuOffersPresetsTheMovesResetAndRemove() = runComposeUiTest {
+        setCard(RackFixtures.effect(1, EffectType.Distortion, isFirst = false, isLast = false))
+        onNodeWithTag(EffectsTestTags.cardMenu(1)).assertHeightIsAtLeast(44.dp).assertWidthIsAtLeast(44.dp)
+        onNodeWithTag(EffectsTestTags.menuEntry(1, EffectsTestTags.ENTRY_REMOVE)).assertDoesNotExist()
+        val rows = listOf(
+            EffectsTestTags.ENTRY_PRESETS to EffectsCopy.presets,
+            EffectsTestTags.ENTRY_MOVE_UP to EffectsCopy.moveUp,
+            EffectsTestTags.ENTRY_MOVE_DOWN to EffectsCopy.moveDown,
+            EffectsTestTags.ENTRY_RESET to EffectsCopy.resetToDefault,
+            EffectsTestTags.ENTRY_REMOVE to EffectsCopy.remove,
+        )
+        onNodeWithTag(EffectsTestTags.cardMenu(1)).performClick()
+        for ((entry, label) in rows) onNodeWithTag(EffectsTestTags.menuEntry(1, entry)).assertIsEnabled().assert(hasText(label))
+        val tops = rows.map { onNodeWithTag(EffectsTestTags.menuEntry(1, it.first)).getUnclippedBoundsInRoot().top.value }
+        assertEquals(tops.sorted(), tops, "the menu's rows are not in the contract's order")
+        onNodeWithTag(EffectsTestTags.menuEntry(1, EffectsTestTags.ENTRY_MOVE_UP)).performClick()
+        waitForIdle()
+        onNodeWithTag(EffectsTestTags.menuEntry(1, EffectsTestTags.ENTRY_MOVE_UP)).assertDoesNotExist()
+        for (entry in listOf(EffectsTestTags.ENTRY_MOVE_DOWN, EffectsTestTags.ENTRY_RESET, EffectsTestTags.ENTRY_REMOVE)) {
+            onNodeWithTag(EffectsTestTags.cardMenu(1)).performClick()
+            onNodeWithTag(EffectsTestTags.menuEntry(1, entry)).performClick()
+            waitForIdle()
+        }
+        assertEquals(listOf("move(e1,Up)", "move(e1,Down)", "reset(e1)", "remove(e1)"), recorder.calls)
+    }
+
+    /** Spec FR-012 (T114): the first card cannot move up and the last cannot move down; the rows stay listed. */
+    @Test
+    fun moveUpIsUnavailableOnTheFirstCardAndMoveDownOnTheLast() = runComposeUiTest {
+        setCard(RackFixtures.effect(0, EffectType.Reverb, isFirst = true, isLast = false))
+        onNodeWithTag(EffectsTestTags.cardMenu(0)).performClick()
+        onNodeWithTag(EffectsTestTags.menuEntry(0, EffectsTestTags.ENTRY_MOVE_UP)).assertIsNotEnabled()
+        onNodeWithTag(EffectsTestTags.menuEntry(0, EffectsTestTags.ENTRY_MOVE_DOWN)).assertIsEnabled()
+        onNodeWithTag(EffectsTestTags.menuEntry(0, EffectsTestTags.ENTRY_MOVE_UP)).performClick()
+        assertEquals(emptyList(), recorder.calls)
+        onNodeWithTag(EffectsTestTags.menuEntry(0, EffectsTestTags.ENTRY_MOVE_DOWN)).performClick()
+        waitForIdle()
+        assertEquals(listOf("move(e0,Down)"), recorder.calls)
+        shown.value = RackFixtures.effect(0, EffectType.Reverb, isFirst = false, isLast = true)
+        waitForIdle()
+        onNodeWithTag(EffectsTestTags.cardMenu(0)).performClick()
+        onNodeWithTag(EffectsTestTags.menuEntry(0, EffectsTestTags.ENTRY_MOVE_UP)).assertIsEnabled()
+        onNodeWithTag(EffectsTestTags.menuEntry(0, EffectsTestTags.ENTRY_MOVE_DOWN)).assertIsNotEnabled()
+    }
+
+    /** Spec FR-038 (T114): an effect this version does not know is kept, named as unavailable, and can only be moved or removed. */
+    @Test
+    fun anUnknownEffectReadsUnavailableAndOffersTheMovesAndRemoveOnly() = runComposeUiTest {
+        setCard(RackFixtures.effect(1, type = null, open = true, sounds = false, isFirst = false, isLast = false))
+        onNodeWithTag(EffectsTestTags.cardHeader(1)).assert(isHeading()).assert(hasText(EffectsCopy.unavailableEffect))
+        onNodeWithTag(EffectsTestTags.card(1)).assertHeightIsEqualTo(ROW_HEIGHT)
+        onNodeWithTag(EffectsTestTags.cardOn(1)).assertDoesNotExist()
+        onNodeWithTag(EffectsTestTags.knob(1, "drive")).assertDoesNotExist()
+        // Its row opens nothing.
+        onNodeWithTag(EffectsTestTags.cardHeader(1)).performClick()
+        assertEquals(emptyList(), recorder.calls)
+        onNodeWithTag(EffectsTestTags.cardMenu(1)).performClick()
+        for (entry in listOf(EffectsTestTags.ENTRY_MOVE_UP, EffectsTestTags.ENTRY_MOVE_DOWN, EffectsTestTags.ENTRY_REMOVE)) {
+            onNodeWithTag(EffectsTestTags.menuEntry(1, entry)).assertIsEnabled()
+        }
+        onNodeWithTag(EffectsTestTags.menuEntry(1, EffectsTestTags.ENTRY_PRESETS)).assertDoesNotExist()
+        onNodeWithTag(EffectsTestTags.menuEntry(1, EffectsTestTags.ENTRY_RESET)).assertDoesNotExist()
+        onNodeWithTag(EffectsTestTags.menuEntry(1, EffectsTestTags.ENTRY_REMOVE)).performClick()
+        waitForIdle()
+        assertEquals(listOf("remove(e1)"), recorder.calls)
+    }
+
+    /** Spec FR-061, FR-062 (T136): "Presets" lists the type's presets in the menu's place, "Default" first, the current one checked. */
+    @Test
+    fun theMenusPresetsListTheTypesPresetsWithDefaultFirstAndTheCurrentOneChecked() = runComposeUiTest {
+        val presets = EffectPresets.of(EffectType.Reverb)
+        val plate = presets.first { it.name == "Plate" }
+        setCard(RackFixtures.effect(0, EffectType.Reverb, settings = plate.settings))
+        onNodeWithTag(EffectsTestTags.cardHeader(0)).assert(hasText("Plate"))
+        onNodeWithTag(EffectsTestTags.cardMenu(0)).performClick()
+        onNodeWithTag(EffectsTestTags.cardPreset(0, 0)).assertDoesNotExist()
+        onNodeWithTag(EffectsTestTags.menuEntry(0, EffectsTestTags.ENTRY_PRESETS)).performClick()
+        waitForIdle()
+        // The list takes the menu's place.
+        onNodeWithTag(EffectsTestTags.menuEntry(0, EffectsTestTags.ENTRY_REMOVE)).assertDoesNotExist()
+        assertEquals(listOf(EffectPresets.DEFAULT, "Small Room", "Plate", "Large Hall", "Dreamy Space"), presets.map { it.name })
+        presets.forEachIndexed { place, preset ->
+            val row = onNodeWithTag(EffectsTestTags.cardPreset(0, place)).assert(hasText(preset.name))
+            if (preset.name == "Plate") row.assertIsSelected() else row.assertIsNotSelected()
+        }
+        onNodeWithTag(EffectsTestTags.cardPreset(0, 0)).assert(hasText(EffectsCopy.presetDefault))
+        onNodeWithTag("${EffectsTestTags.cardPreset(0, 2)}.check", useUnmergedTree = true).assertExists()
+        onNodeWithTag("${EffectsTestTags.cardPreset(0, 0)}.check", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithTag(EffectsTestTags.cardPreset(0, 3)).performClick()
+        waitForIdle()
+        assertEquals(listOf("preset(e0,Large Hall)"), recorder.calls, "choosing \"Presets\" or a preset reported something else")
+        onNodeWithTag(EffectsTestTags.cardPreset(0, 3)).assertDoesNotExist()
+    }
+
+    /** Spec FR-062 (T136): settings that are no preset's check no row. */
+    @Test
+    fun customSettingsCheckNoPreset() = runComposeUiTest {
+        setCard(RackFixtures.effect(0, EffectType.Compressor, settings = CompressorSettings(ratio = 7f)))
+        onNodeWithTag(EffectsTestTags.cardHeader(0)).assert(hasText(EffectsCopy.presetCustom))
+        onNodeWithTag(EffectsTestTags.cardMenu(0)).performClick()
+        onNodeWithTag(EffectsTestTags.menuEntry(0, EffectsTestTags.ENTRY_PRESETS)).performClick()
+        waitForIdle()
+        for (place in EffectPresets.of(EffectType.Compressor).indices) onNodeWithTag(EffectsTestTags.cardPreset(0, place)).assertIsNotSelected()
+    }
+
+    /** Spec FR-064, feature 011's rule: a secondary click anywhere on a card opens its menu at the pointer and does nothing else. */
+    @Test
+    fun aSecondaryClickOnTheCardOpensItsMenuAtThePointer() = runComposeUiTest {
+        setCard(RackFixtures.effect(0, EffectType.Reverb, isFirst = false, isLast = false))
+        val scale = pixelDensity.density
+        val local = Offset(60f * scale, 150f * scale)
+        onNodeWithTag(EffectsTestTags.card(0)).performMouseInput { rightClick(local) }
+        waitForIdle()
+        val click = onNodeWithTag(EffectsTestTags.card(0)).fetchSemanticsNode().positionOnScreen + local
+        // The list's first row stands just inside the list, whose corner is at the pointer.
+        val row = onNodeWithTag(EffectsTestTags.menuEntry(0, EffectsTestTags.ENTRY_PRESETS)).fetchSemanticsNode()
+        val topLeft = row.positionOnScreen
+        val bottomRight = topLeft + Offset(row.size.width.toFloat(), 5f * row.size.height)
+        val slack = 32f * scale
+        val nearX = abs(topLeft.x - click.x) <= slack || abs(bottomRight.x - click.x) <= slack
+        val nearY = abs(topLeft.y - click.y) <= slack || abs(bottomRight.y - click.y) <= slack
+        assertTrue(nearX && nearY, "the menu ($topLeft to $bottomRight px) is not at the pointer $click px")
+        assertEquals(emptyList(), recorder.calls, "the secondary click did something besides opening the menu")
     }
 
     // For the integrator, once `EffectPlot` and `EffectMiniature` draw (T080's last clause, US1 scenario 3; they need
