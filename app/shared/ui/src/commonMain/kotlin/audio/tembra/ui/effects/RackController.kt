@@ -146,6 +146,20 @@ class RackController(
     }
 
     /**
+     * How far the rack's screen was last scrolled, in pixels (spec FR-007): where a screen shown again without a door
+     * starts. Read when the screen composes, never observed, so a scroll recomposes nothing.
+     */
+    val scroll: Int
+        get() {
+            val target = target ?: return 0
+            val project = session.state.value.project ?: return 0
+            return store.state(project.id, target).scroll
+        }
+
+    /** The rack's screen came to rest [offset] pixels down: kept in the store for the rack, beyond this host. */
+    fun scrolled(offset: Int) = changeView { it.copy(scroll = offset) }
+
+    /**
      * The card of [id] shows live readings from now on (a compressor's reduction meter and the marker on its curve):
      * it takes one of the engine's eight slots through the session, and [EffectUi.watchSlot] carries it while the card
      * is open and its effect sounds. Called by the card as it enters composition and paired with one [unwatch] as it

@@ -812,6 +812,22 @@ class RackControllerTest {
         assertIs<RackMessage.Removed>(seen.single())
     }
 
+    // --- The screen's scroll offset (spec FR-007) ----------------------------------------------------------------------
+
+    @Test
+    fun theScrollOffsetIsKeptForEachRackInTheStore() = test {
+        assertEquals(0, controller.scroll)
+        controller.scrolled(320)
+        assertEquals(320, controller.scroll)
+        assertEquals(320, store.state(bed.project.id, drums).scroll)
+
+        controller.point(bass)
+        assertEquals(0, controller.scroll)
+        controller.point(drums)
+        assertEquals(320, controller.scroll)
+        assertEquals(320, RackController(session, store, bed.scope, drums).scroll, "another host of the rack starts from it")
+    }
+
     // --- Another target ------------------------------------------------------------------------------------------------
 
     @Test

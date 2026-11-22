@@ -2,6 +2,8 @@ package audio.tembra.ui.tracksettings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import audio.tembra.core.effects.EffectId
+import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.project.DeleteTrack
 import audio.tembra.core.project.GainDb
 import audio.tembra.core.project.InstrumentLabel
@@ -15,7 +17,14 @@ import audio.tembra.core.project.SetMuted
 import audio.tembra.core.project.SetSoloed
 import audio.tembra.core.project.TrackId
 import audio.tembra.core.project.findTrack
+import audio.tembra.ui.effects.EffectUi
 import audio.tembra.ui.effects.NestedTransport
+import audio.tembra.ui.effects.RackCallbacks
+import audio.tembra.ui.effects.RackController
+import audio.tembra.ui.effects.RackLayout
+import audio.tembra.ui.effects.RackUi
+import audio.tembra.ui.effects.RackViewStore
+import audio.tembra.ui.session.EffectTelemetry
 import audio.tembra.ui.session.ProjectSession
 import audio.tembra.ui.session.SessionState
 import audio.tembra.ui.session.TransportTelemetry
@@ -42,29 +51,70 @@ import kotlinx.coroutines.flow.update
 @Inject
 @ContributesIntoMap(AppScope::class)
 @ViewModelKey
-class TrackSettingsViewModel(private val session: ProjectSession) : ViewModel() {
+class TrackSettingsViewModel(private val session: ProjectSession, store: RackViewStore) : ViewModel() {
 
     private val view = MutableStateFlow(TrackSettingsViewState())
     private val transport = NestedTransport(session, viewModelScope)
 
-    val uiState: StateFlow<TrackSettingsUiState> = combine(session.state, view, transport.state, ::mapState)
-        .stateIn(viewModelScope, SharingStarted.Eagerly, mapState(session.state.value, view.value, transport.current))
+    /** The track's rack (feature 013): pointed at the track by [open], its cards' state in the store that outlives this ViewModel. */
+    private val rack = RackController(session, store, viewModelScope)
+
+    val uiState: StateFlow<TrackSettingsUiState> = combine(session.state, view, transport.state, rack.ui, ::mapState)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, mapState(session.state.value, view.value, transport.current, rack.current))
 
     val telemetry: TransportTelemetry get() = transport.telemetry
 
-    /** Shows [trackId]'s fields; a draft left by the other form of the same track is taken over (spec FR-042). */
-    fun open(trackId: TrackId) {
+    /** Draw-phase handle on the effects' readings (feature 013): a compressor card's meter and marker read it once per frame. */
+    val effectTelemetry: EffectTelemetry get() = session.effectTelemetry
+
+    /** The rack's sixteen intents, built once: the `rack` of the form's [TrackSettingsCallbacks]. */
+    val rackCallbacks: RackCallbacks get() = rack.callbacks
+
+    /**
+     * Shows [trackId]'s fields and points the rack at that track; a draft left by the other form of the same track is
+     * taken over (spec FR-042). Opened with [SettingsSection.Effects], the "Effects" section is asked into view: each
+     * such call is one new request ([TrackSettingsUiState.showSection], spec FR-058).
+     */
+    fun open(trackId: TrackId, section: SettingsSection = SettingsSection.Top) {
         val carried = session.settingsDraft.value?.takeIf { it.trackId == trackId }
-        view.update { TrackSettingsViewState(trackId = trackId, nameDraft = carried?.name) }
+        rack.point(RackTarget.Track(trackId))
+        view.update {
+            TrackSettingsViewState(
+                trackId = trackId,
+                nameDraft = carried?.name,
+                showSection = when (section) {
+                    SettingsSection.Top -> it.showSection
+                    SettingsSection.Effects -> it.showSection + 1
+                },
+            )
+        }
     }
 
     fun screenVisible(visible: Boolean) {
         transport.shown(visible)
         if (!visible) {
             commitName()
+            rack.hidden()
             session.closeEditGroup()
         }
     }
+
+    // --- The rack's host (feature 013) -------------------------------------------------------------------------------
+
+    /** The section's layout, told by the form's host when it is first known and whenever it changes (spec FR-017). */
+    fun rackLayout(layout: RackLayout) = rack.layout(layout)
+
+    /** How far the settings screen was last scrolled for this track's rack, in pixels: where a screen shown without a door starts (spec FR-007). */
+    val rackScroll: Int get() = rack.scroll
+
+    /** The settings screen came to rest [offset] pixels down. */
+    fun rackScrolled(offset: Int) = rack.scrolled(offset)
+
+    /** A compressor's card entered composition: it takes a reading slot, which its [EffectUi.watchSlot] then carries. */
+    fun watchEffect(id: EffectId) = rack.watch(id)
+
+    /** That card left composition: the slot is given back. */
+    fun unwatchEffect(id: EffectId) = rack.unwatch(id)
 
     // --- Fields ------------------------------------------------------------------------------------------------------
 
@@ -136,12 +186,22 @@ class TrackSettingsViewModel(private val session: ProjectSession) : ViewModel() 
 
     // --- Mapping -----------------------------------------------------------------------------------------------------
 
-    private fun mapState(state: SessionState, view: TrackSettingsViewState, transport: TransportUiState): TrackSettingsUiState {
+    private fun mapState(state: SessionState, view: TrackSettingsViewState, transport: TransportUiState, rack: RackUi?): TrackSettingsUiState {
         val project = state.project
         val track = view.trackId?.let { project?.findTrack(it) }
-        if (track == null) return TrackSettingsUiState(trackId = view.trackId, closed = view.trackId != null && project != null, transport = transport)
-        return TrackSettingsUiState(
-            trackId = track.id,
+        val historyOpen = !state.recording.takeRunning
+        val base = TrackSettingsUiState(
+            trackId = view.trackId,
+            transport = transport,
+            canUndo = state.canUndo && historyOpen,
+            canRedo = state.canRedo && historyOpen,
+            showSection = view.showSection,
+        )
+        // The rack and the track shown change in two steps when another track opens: a rack of another track is never
+        // paired with this track's fields, the track's empty rack (the state's default) stands in until its own arrives.
+        val shown = if (rack != null && rack.target == base.rack?.target) base.copy(rack = rack) else base
+        if (track == null) return shown.copy(closed = view.trackId != null && project != null)
+        return shown.copy(
             name = track.name,
             label = track.label,
             colorIndex = track.colorIndex,
@@ -151,8 +211,6 @@ class TrackSettingsViewModel(private val session: ProjectSession) : ViewModel() 
             soloed = track.soloed,
             nameDraft = view.nameDraft,
             confirmDelete = view.confirmDelete,
-            closed = false,
-            transport = transport,
         )
     }
 
