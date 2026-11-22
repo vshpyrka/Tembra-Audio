@@ -9,6 +9,7 @@ import audio.tembra.data.metronome.FakeMetronomePreferences
 import audio.tembra.data.projects.FakeProjectRepository
 import audio.tembra.data.timeline.FakeTimelinePreferences
 import audio.tembra.engine.FakeAudioEngine
+import audio.tembra.ui.effects.MasterEffectsViewModel
 import audio.tembra.ui.effects.RackViewStore
 import audio.tembra.ui.platform.FakeAudioFilePicker
 import audio.tembra.ui.platform.FakeWindowCapabilities
@@ -71,6 +72,7 @@ class TestViewModelFactory : MetroViewModelFactory() {
         get() = mapOf(
             TimelineViewModel::class to { TimelineViewModel(session, FakeAudioFilePicker(), preferences, timelinePreferences, FakeWindowControls(), FakeWindowCapabilities()) },
             TrackSettingsViewModel::class to { TrackSettingsViewModel(session, rackStore) },
+            MasterEffectsViewModel::class to { MasterEffectsViewModel(session, rackStore) },
             ProjectsViewModel::class to { ProjectsViewModel(repository, session, holder) },
         )
 
