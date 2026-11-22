@@ -11,8 +11,11 @@ import audio.tembra.core.effects.EffectType
 import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.project.AddEffect
 import audio.tembra.core.project.rack
+import audio.tembra.engine.perf.AudioHealth
 import audio.tembra.ui.effects.EffectUi
+import audio.tembra.ui.effects.EffectsCopy
 import audio.tembra.ui.effects.RackLayout
+import audio.tembra.ui.effects.RackMessage
 import audio.tembra.ui.effects.RackUi
 import audio.tembra.ui.effects.RackViewStore
 import audio.tembra.core.project.GainDb
@@ -49,6 +52,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -482,6 +486,71 @@ class TrackSettingsViewModelTest {
         viewModel.rackCallbacks.onAdjust(id, DistortionSettings(drive = 0.6f))
         session.undo()
         assertEquals(DistortionSettings(drive = 0.5f), rack().effects.single().settings, "the run ended with the screen")
+    }
+
+    // --- Messages (feature 013, research R22; T117, T124) --------------------------------------------------------------
+
+    /** Every message the ViewModel hands the screen from here on, in order. */
+    private fun TestScope.messages(): List<RackMessage> {
+        val seen = mutableListOf<RackMessage>()
+        backgroundScope.launch { viewModel.messages.collect { seen += it } }
+        runCurrent()
+        return seen
+    }
+
+    @Test
+    fun removingAnEffectTellsTheScreenWithAnUndo() = test {
+        openDrums()
+        val seen = messages()
+        viewModel.rackCallbacks.onAdd(EffectType.Distortion)
+        viewModel.rackCallbacks.onRemove(chain().single().id)
+        runCurrent()
+
+        val removed = assertIs<RackMessage.Removed>(seen.single())
+        assertEquals("Distortion removed", viewModel.messageText(removed))
+        removed.undo()
+        runCurrent()
+        assertEquals(listOf<EffectType?>(EffectType.Distortion), chain().map { it.type })
+        assertEquals(1, seen.size)
+    }
+
+    @Test
+    fun aStepThatIsNotTheRacksIsNamedWhenUndoneOrRedoneOnTheScreen() = test {
+        openDrums()
+        val seen = messages()
+        viewModel.setGain(GainDb(-6f))
+        viewModel.rackCallbacks.onAdd(EffectType.Delay)
+
+        viewModel.rackCallbacks.onUndo()
+        runCurrent()
+        assertEquals(emptyList(), seen, "the rack's own step is on show")
+
+        viewModel.rackCallbacks.onUndo()
+        runCurrent()
+        assertEquals("Undone: Gain, Drums", viewModel.messageText(seen.single()))
+
+        viewModel.rackCallbacks.onRedo()
+        runCurrent()
+        assertEquals("Redone: Gain, Drums", viewModel.messageText(seen.last()))
+        assertEquals(2, seen.size)
+    }
+
+    @Test
+    fun theOverloadNoticeReachesTheScreenInFrontAndIsShownOnce() = test {
+        openDrums()
+        val seen = messages()
+        viewModel.rackCallbacks.onAdd(EffectType.Reverb)
+        fun health(underRuns: Int) = AudioHealth(callbacks = 1, lastMicros = 0, maxMicros = 0, overBudget = 0, xruns = underRuns, realtime = true)
+        session.audioHealthRead(health(0))
+        session.audioHealthRead(health(3))
+        runCurrent()
+
+        assertEquals(listOf<RackMessage>(RackMessage.Overloaded), seen)
+        assertEquals(EffectsCopy.overload, viewModel.messageText(seen.single()))
+        viewModel.overloadNoticeShown()
+        runCurrent()
+        assertFalse(session.state.value.effectsOverloaded)
+        assertEquals(1, seen.size)
     }
 
     @Test

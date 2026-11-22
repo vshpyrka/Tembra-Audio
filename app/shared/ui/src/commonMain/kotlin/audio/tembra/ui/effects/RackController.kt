@@ -12,6 +12,7 @@ import audio.tembra.core.project.AddEffect
 import audio.tembra.core.project.AdjustEffect
 import audio.tembra.core.project.MoveDirection
 import audio.tembra.core.project.MoveEffect
+import audio.tembra.core.project.ProjectChange
 import audio.tembra.core.project.RemoveEffect
 import audio.tembra.core.project.SetEffectOn
 import audio.tembra.core.project.SetEffectSettings
@@ -37,6 +38,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -70,10 +74,17 @@ class RackController(
     val target: RackTarget? get() = marks.value.target
 
     /**
-     * One-shot messages for the snackbar of the screen in front (research R22), to its one collector: each is handed
-     * over once, and one sent while nobody collects waits in the buffer for the host, until the host leaves ([hidden]).
+     * One-shot messages for the snackbar of the screen in front (research R22), to its one collector. The rack's own
+     * (a removal with its undo, an undone or redone step that is not on show) come through a buffered channel: each is
+     * handed over once, and one sent while nobody collects waits for the host, until the host leaves ([hidden]).
+     * [RackMessage.Overloaded] follows the session's flag instead, because whichever screen is in front shows it: a
+     * collector is handed it when the flag goes up, or at once when it arrives while the flag is up, and says it was
+     * shown through [overloadNoticeShown].
      */
-    val messages: Flow<RackMessage> = sent.receiveAsFlow()
+    val messages: Flow<RackMessage> = merge(
+        sent.receiveAsFlow(),
+        session.state.map { it.effectsOverloaded }.distinctUntilChanged().filter { it }.map { RackMessage.Overloaded },
+    )
 
     /** The sixteen intents as the section, its cards and their controls take them: built once, the same object for the controller's life. */
     val callbacks: RackCallbacks = RackCallbacks(
@@ -319,17 +330,29 @@ class RackController(
         if (band in bands.indices) changeView { it.withBand(id, band) }
     }
 
-    /** One step back in the project's one history (spec FR-015); refused while a take runs, as on the Timeline. */
+    /**
+     * One step back in the project's one history (spec FR-015); refused while a take runs, as on the Timeline. A step
+     * that was not this rack's (another rack's, a clip's, a track's, the project's) is not on show here, so a message
+     * names it ([RackMessage.Undone]).
+     */
     fun undo() {
         if (takeRunning()) return
-        session.undo()
+        val change = session.undo() ?: return
+        if (!onShow(change)) sent.trySend(RackMessage.Undone(change))
     }
 
-    /** One step forward again; refused while a take runs. */
+    /** One step forward again; refused while a take runs. A step that was not this rack's is named ([RackMessage.Redone]). */
     fun redo() {
         if (takeRunning()) return
-        session.redo()
+        val change = session.redo() ?: return
+        if (!onShow(change)) sent.trySend(RackMessage.Redone(change))
     }
+
+    /**
+     * The host showed the overload notice ([RackMessage.Overloaded]): the session's flag goes down, so no other screen
+     * shows it again for this project (spec FR-056).
+     */
+    fun overloadNoticeShown() = session.overloadNoticeShown()
 
     // --- Mapping -----------------------------------------------------------------------------------------------------
 
@@ -407,6 +430,17 @@ class RackController(
     private fun differs(id: EffectId, settings: EffectSettings): Boolean = effect(id)?.let { it.settings != settings } ?: false
 
     private fun takeRunning(): Boolean = session.state.value.recording.takeRunning
+
+    /** True when [change] is a step of this rack, which its section shows as it happens; every other step is elsewhere. */
+    private fun onShow(change: ProjectChange): Boolean = when (change) {
+        is ProjectChange.EffectAdded -> change.target == target
+        is ProjectChange.EffectRemoved -> change.target == target
+        is ProjectChange.EffectMoved -> change.target == target
+        is ProjectChange.EffectSwitched -> change.target == target
+        is ProjectChange.RackSwitched -> change.target == target
+        is ProjectChange.EffectSettingChanged -> change.target == target
+        ProjectChange.ClipsChanged, ProjectChange.TracksChanged, is ProjectChange.TrackChanged, is ProjectChange.ProjectFieldChanged -> false
+    }
 
     /** Replaces this rack's view state in the store with [transform] of it; nothing without a target or a project. */
     private fun changeView(transform: (RackViewState) -> RackViewState) {

@@ -18,10 +18,12 @@ import audio.tembra.core.project.SetSoloed
 import audio.tembra.core.project.TrackId
 import audio.tembra.core.project.findTrack
 import audio.tembra.ui.effects.EffectUi
+import audio.tembra.ui.effects.EffectsCopy
 import audio.tembra.ui.effects.NestedTransport
 import audio.tembra.ui.effects.RackCallbacks
 import audio.tembra.ui.effects.RackController
 import audio.tembra.ui.effects.RackLayout
+import audio.tembra.ui.effects.RackMessage
 import audio.tembra.ui.effects.RackUi
 import audio.tembra.ui.effects.RackViewStore
 import audio.tembra.ui.session.EffectTelemetry
@@ -33,6 +35,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -69,6 +72,19 @@ class TrackSettingsViewModel(private val session: ProjectSession, store: RackVie
 
     /** The rack's sixteen intents, built once: the `rack` of the form's [TrackSettingsCallbacks]. */
     val rackCallbacks: RackCallbacks get() = rack.callbacks
+
+    /**
+     * One-shot messages for the snackbar of the form's host, to its one collector (feature 013, research R22): the
+     * removal of an effect with its undo, a step undone or redone here that is not this track's rack's, and the
+     * overload notice, which the host answers with [overloadNoticeShown]. [messageText] gives each its words.
+     */
+    val messages: Flow<RackMessage> get() = rack.messages
+
+    /** The host showed [RackMessage.Overloaded]: no other screen shows it again for this project (spec FR-056). */
+    fun overloadNoticeShown() = rack.overloadNoticeShown()
+
+    /** What the snackbar of [message] reads, the tracks named as the open project names them: "Undone: Drive, Track 1". */
+    fun messageText(message: RackMessage): String = EffectsCopy.message(message, session.state.value.project)
 
     /**
      * Shows [trackId]'s fields and points the rack at that track; a draft left by the other form of the same track is

@@ -13,9 +13,17 @@ import audio.tembra.core.effects.EqSettings
 import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.effects.ReverbSettings
 import audio.tembra.core.effects.UnknownEffectSettings
+import audio.tembra.core.project.AddEffect
+import audio.tembra.core.project.DeleteTrack
+import audio.tembra.core.project.GainDb
 import audio.tembra.core.project.MoveDirection
+import audio.tembra.core.project.ProjectChange
+import audio.tembra.core.project.SetEffectSettings
+import audio.tembra.core.project.SetGain
 import audio.tembra.core.project.SetRackOn
+import audio.tembra.core.project.TrackField
 import audio.tembra.core.project.rack
+import audio.tembra.engine.perf.AudioHealth
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -810,6 +818,111 @@ class RackControllerTest {
         runCurrent()
         assertEquals(listOf(distortion), chain().map { it.id })
         assertIs<RackMessage.Removed>(seen.single())
+    }
+
+    // --- A step that is not on show, and the overload notice (T117, T124) ----------------------------------------------
+
+    @Test
+    fun undoingAndRedoingAStepOfAnotherRackNamesIt() = test {
+        val seen = messages()
+        session.edit(AddEffect(bass, EffectType.Distortion))
+        session.edit(SetEffectSettings(bass, chain(bass).single().id, DistortionSettings(drive = 0.8f)))
+        val drive = ProjectChange.EffectSettingChanged(bass, EffectType.Distortion, "drive")
+
+        controller.undo()
+        runCurrent()
+        assertEquals(listOf<RackMessage>(RackMessage.Undone(drive)), seen)
+        assertEquals("Undone: Drive, Bass", EffectsCopy.message(seen.last(), session.state.value.project))
+
+        controller.redo()
+        runCurrent()
+        assertEquals(listOf(RackMessage.Undone(drive), RackMessage.Redone(drive)), seen)
+    }
+
+    @Test
+    fun aStepOfTheTimelineUndoneFromTheRackIsNamed() = test {
+        val seen = messages()
+        val drumsTrack = bed.project.tracks[0].id
+        session.edit(SetGain(drumsTrack, GainDb(-6f)))
+        session.closeEditGroup()
+        session.edit(DeleteTrack(bed.project.tracks[3].id))
+
+        controller.undo()
+        controller.undo()
+        runCurrent()
+        assertEquals(
+            listOf<RackMessage>(RackMessage.Undone(ProjectChange.TracksChanged), RackMessage.Undone(ProjectChange.TrackChanged(drumsTrack, TrackField.Gain))),
+            seen,
+        )
+    }
+
+    @Test
+    fun aStepOfTheRackOnShowIsNotNamed() = test {
+        val seen = messages()
+        val id = added(EffectType.Distortion)
+        controller.choose(id, DistortionSettings(character = DistortionCharacter.Tape))
+        controller.setRackOn(false)
+        repeat(3) { controller.undo() }
+        repeat(3) { controller.redo() }
+        runCurrent()
+        assertEquals(emptyList(), seen)
+        assertFalse(rack().on)
+    }
+
+    @Test
+    fun withNothingToUndoOrRedoNothingIsSaid() = test {
+        val seen = messages()
+        controller.undo()
+        controller.redo()
+        runCurrent()
+        assertEquals(emptyList(), seen)
+    }
+
+    /** Three under-runs between two readings of the engine's health while an effect sounds: the session's flag goes up. */
+    private fun overload() {
+        fun health(underRuns: Int) = AudioHealth(callbacks = 1, lastMicros = 0, maxMicros = 0, overBudget = 0, xruns = underRuns, realtime = true)
+        session.audioHealthRead(health(0))
+        session.audioHealthRead(health(3))
+    }
+
+    @Test
+    fun theOverloadNoticeIsHandedOverOnceWhenTheFlagRisesAndShownOnce() = test {
+        val seen = messages()
+        controller.add(EffectType.Reverb)
+        runCurrent()
+        assertEquals(emptyList(), seen)
+
+        overload()
+        runCurrent()
+        assertTrue(session.state.value.effectsOverloaded)
+        assertEquals(listOf<RackMessage>(RackMessage.Overloaded), seen)
+
+        controller.add(EffectType.Delay)
+        runCurrent()
+        assertEquals(1, seen.size, "while the flag stays up the notice is not handed over again")
+
+        controller.overloadNoticeShown()
+        runCurrent()
+        assertFalse(session.state.value.effectsOverloaded)
+        assertEquals(1L, session.overloadNotices)
+        assertEquals(1, seen.size)
+    }
+
+    @Test
+    fun aHostThatArrivesWhileTheFlagIsUpIsHandedTheNotice() = test {
+        controller.add(EffectType.Reverb)
+        overload()
+        assertEquals(RackMessage.Overloaded, controller.messages.first())
+    }
+
+    @Test
+    fun aMessageNobodyShowedIsDroppedWhenTheHostLeaves() = test {
+        val id = added(EffectType.Distortion)
+        controller.remove(id)
+        controller.hidden()
+
+        val seen = messages()
+        assertEquals(emptyList(), seen)
     }
 
     // --- The screen's scroll offset (spec FR-007) ----------------------------------------------------------------------
