@@ -63,4 +63,12 @@ Collected from the work packages as they were merged; each is a spec-level point
 | Plot | Steps of a handle are geometric (+1 moves the handle up or right) | for Drive, Ratio and a ping-pong's Feedback the value falls as the handle rises |
 | Plot, reverb | The contract gives the reverb's plot no grid | none is drawn; its pre-delay marker's handle sits at the top of the plot |
 | Curve handle | Compose drops a pointer move that leaves the pointer's local position unchanged, so a handle that keeps pace with the finger lost every other move | the handle carries an inert stationary pointer node and reports plot-absolute positions; two tests guard it |
+| iOS | A composable's DEFAULT argument of the type `Tempo` fails on iOS ("Tempo must be 40..240 bpm, was 0") | `EffectPlot`, `EffectMiniature`, the card and its parts take `tempo` and `signature` as required parameters before `modifier` |
+| Cards | `MenuItemSpec` has no second line and `TembraChipRow` cannot switch a chip off | the picker is a dropdown styled like `TembraMenu`; Sync and Ping-pong are a private toggle chip; a `supporting` field and a toggle form in the design system would remove both |
+| Cards | With no band selected | band 1 is marked and edited (the state defaults the selection to the first band) |
+| Cards | `TembraToggle`'s on-track is the design system's `secondary` (rose), against the spec's "never rose" for this feature's controls | unchanged: it is the design system's switch as every other screen uses it |
+| Plot | Above about 83 % Mix at a 160 dp plot the reverb's Mix handle overlaps the Pre-delay handle and takes the touch | not resolved; the Pre-delay knob remains |
+| Plot | A single key or wheel step is shown at once, a page glides; a press, not a release, selects a band; the wheel over a shelf's node steps its gain | as FR-044 words steps and jumps; choices where the spec is silent |
+| State | `RackUi.title` is "Master" for the master's rack (T106) | the section's header reads "Effects" on both hosts (FR-003); `RackUi.owner` carries the track's name or "Master" for descriptions |
+| State | `onHeld` carries no effect id | a card is marked held from its first adjustment during a hold |
 | Model | A known effect type holding an unknown choice or an unreadable value | it is kept as an unknown effect, whole, rather than making the project unreadable |
