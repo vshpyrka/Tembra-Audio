@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
+import audio.tembra.ui.designsystem.LevelMeterDefaults
 import audio.tembra.ui.theme.TembraShapes
 import audio.tembra.ui.theme.TembraTheme
 import kotlin.math.max
@@ -55,6 +56,16 @@ internal class PlotStyle(
     val miniatureStroke: Stroke,
     val miniatureBarWidth: Float,
     val miniaturePadding: Float,
+    /** The live readings (spec FR-030), in the mixer's meter colours: the bar's rail, its filled part to −12 dB and beyond, and a number that moves. */
+    val meterTrack: Color,
+    val meterBody: Color,
+    val meterWarning: Color,
+    val reading: Color,
+    val meterBarWidth: Float,
+    /** From the meter's right edge to its bar, and the length of a mark beside the bar. */
+    val meterInset: Float,
+    val meterTick: Float,
+    val markerRadius: Float,
 )
 
 /** The plot style of the current theme and density. */
@@ -93,6 +104,14 @@ internal fun rememberPlotStyle(): PlotStyle {
                 miniatureStroke = Stroke(PlotDefaults.MiniatureStroke.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
                 miniatureBarWidth = wholePixels(PlotDefaults.MiniatureStroke.toPx()),
                 miniaturePadding = PlotDefaults.MiniaturePadding.toPx(),
+                meterTrack = colors.surfaceContainerHighest,
+                meterBody = daw.meterBody,
+                meterWarning = daw.meterWarning,
+                reading = colors.onSurface,
+                meterBarWidth = wholePixels(LevelMeterDefaults.BarWidth.toPx()),
+                meterInset = spacing.sm.toPx(),
+                meterTick = PlotDefaults.MeterTick.toPx(),
+                markerRadius = PlotDefaults.MarkerRadius.toPx(),
             )
         }
     }

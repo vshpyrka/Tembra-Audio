@@ -19,8 +19,16 @@ internal object PlotDefaults {
     /** The plot's height where its card sets none. */
     val Height: Dp = 160.dp
 
-    /** The column of a compressor's gain-reduction meter at the right of its plot. */
+    /**
+     * The column of a compressor's gain-reduction meter at the right of its plot. Its bar is as wide as the mixer's
+     * (`LevelMeterDefaults.BarWidth`), stands `spacing.sm` in from the column's right edge and is as tall as the unit
+     * square, 0 dB at the top; its marks are [MeterTick] long beside it.
+     */
     val MeterWidth: Dp = 44.dp
+    val MeterTick: Dp = 3.dp
+
+    /** The dot on a compressor's curve at the level of the sound coming in. */
+    val MarkerRadius: Dp = 4.dp
 
     /** The curve, and the thinner second curve and reference lines. */
     val CurveStroke: Dp = 2.dp

@@ -1,5 +1,7 @@
 package audio.tembra.ui.effects
 
+import audio.tembra.core.effects.SettingUnit
+
 /**
  * What a plot writes and says besides its values (feature 013, contracts/effects-ui.md "Semantics and anchors"; spec
  * FR-035, FR-066), kept as data so tests assert the exact text. The values' readouts, the settings' names and the
@@ -19,4 +21,8 @@ internal object PlotCopy {
     /** The two actions that reach a handle's second setting: "Raise gain", "Lower gain". */
     fun raise(setting: String): String = "Raise ${setting.lowercase()}"
     fun lower(setting: String): String = "Lower ${setting.lowercase()}"
+
+    /** A compressor's meter as a screen reader names it, and its value in words: "−4.5 dB", "0 dB" (spec FR-030, FR-066). */
+    const val gainReduction = "Gain reduction"
+    fun decibels(value: Float): String = "${SettingUnit.Width.format(value)} dB"
 }

@@ -1,20 +1,25 @@
 package audio.tembra.ui.effects
 
+import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.unit.Dp
 import audio.tembra.core.effects.CompressorSettings
 import audio.tembra.core.effects.EffectSettings
 import audio.tembra.core.effects.plot.CompressorPlot
@@ -25,14 +30,134 @@ import kotlin.test.assertTrue
 
 /**
  * The compressor's plot (feature 013, contracts/effects-ui.md "Tests", contracts/effect-dsp.md "Compressor"; T087, T096;
- * spec FR-029, FR-066, FR-067): the level going out against the level coming in as one lavender curve over the dashed
- * diagonal, following the settings; its description in words; the same curve in the miniature. Semantics before pixels;
- * the pixels are read where the plot mathematics puts the curve.
+ * spec FR-029, FR-030, FR-066, FR-067): the level going out against the level coming in as one lavender curve over the
+ * dashed diagonal, following the settings; its two handles; the gain-reduction meter inside the plot at its right and
+ * the marker on the curve at the level of the sound coming in (T097, T103); its description in words; the same curve in
+ * the miniature. Semantics before pixels; the pixels are read where the plot mathematics puts the curve.
  */
 @OptIn(ExperimentalTestApi::class)
 class CompressorPlotTest : PlotTest(CompressorSettings(), EffectsCopy.compressor) {
 
+    /** The compressor's unit square ends before its meter's column. */
+    override val meterColumn: Dp get() = PlotDefaults.MeterWidth
+
+    private var inputDb = -12f
+    private var engineSounds = true
+    private val readings = ScriptedEffectTelemetry { _, into ->
+        if (engineSounds) {
+            into.reductionDb[SLOT] = -6f
+            into.inputDb[SLOT] = inputDb
+            into.activeMask = 1 shl SLOT
+        }
+    }
+
     private fun height(settings: CompressorSettings, x: Float): Float = CompressorPlot.heightAt(settings, x)
+
+    /** The plot of a card that watches the engine's readings in [SLOT], under a frozen clock, drawn in and at rest. */
+    private fun ComposeUiTest.setWatchedPlot() {
+        effect.value = effect.value.copy(watchSlot = SLOT)
+        mainClock.autoAdvance = false
+        setPlot(telemetry = readings)
+        settle()
+    }
+
+    /** Lets a glide and the readings' smoothing run out. */
+    private fun ComposeUiTest.settle() = mainClock.advanceTimeBy(DURATION_MILLIS * 2)
+
+    /** Whether the marker of the sound coming in is drawn at the unit position ([x], [y]). */
+    private fun ComposeUiTest.isMarkerAt(x: Float, y: Float, image: PixelMap): Boolean = image.most(pixelOf(x, y, image), probe()) { it.grid() } >= MARKER
+
+    /** Whether a marker is drawn anywhere in the unit square. */
+    private fun ComposeUiTest.isMarkerAnywhere(image: PixelMap): Boolean {
+        val from = pixelOf(0f, 1f, image)
+        val to = pixelOf(1f, 0f, image)
+        for (y in from.y.toInt()..to.y.toInt()) {
+            for (x in from.x.toInt()..to.x.toInt()) {
+                if (image[x, y].grid() >= MARKER) return true
+            }
+        }
+        return false
+    }
+
+    /** Spec FR-030: the card shows a gain-reduction meter; it stands inside the plot's box, at its right, as tall as the plot. */
+    @Test
+    fun theReductionMeterStandsInsideThePlotAtItsRight() = runComposeUiTest {
+        setWatchedPlot()
+        val meter = onNodeWithTag(EffectsTestTags.reduction(INDEX)).assertWidthIsEqualTo(PlotDefaults.MeterWidth).getBoundsInRoot()
+        val plot = plot().getBoundsInRoot()
+        assertEquals(plot.right, meter.right, "the meter's right edge")
+        assertEquals(plot.top, meter.top, "the meter's top")
+        assertEquals(plot.bottom, meter.bottom, "the meter's foot")
+        onNodeWithTag(EffectsTestTags.reduction(INDEX))
+            .assertContentDescriptionEquals("Gain reduction")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "−6 dB"))
+        // Without a slot the meter is there and at rest.
+        runOnUiThread { effect.value = effect.value.copy(watchSlot = EffectUi.NO_WATCH) }
+        settle()
+        onNodeWithTag(EffectsTestTags.reduction(INDEX)).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "0 dB"))
+    }
+
+    /** Spec FR-030: on the curve, a marker at the level of the sound coming in, which moves with the sound. */
+    @Test
+    fun theMarkerSitsOnTheCurveAtTheLevelOfTheSoundComingIn() = runComposeUiTest {
+        setWatchedPlot()
+        val default = CompressorSettings()
+        var image = picture()
+        // −12 dB in is four fifths of the way across; the curve is there a quarter as steep as the diagonal.
+        assertTrue(isMarkerAt(0.8f, height(default, 0.8f), image), "no marker on the curve at −12 dB")
+        assertTrue(!isMarkerAt(0.5f, 0.5f, image), "a marker at −30 dB")
+        inputDb = -30f
+        settle()
+        image = picture()
+        assertTrue(isMarkerAt(0.5f, 0.5f, image), "the marker did not follow the sound to −30 dB")
+        assertTrue(!isMarkerAt(0.8f, height(default, 0.8f), image), "the marker stayed at −12 dB")
+        // The curve changes under the marker: it stays on the curve.
+        runOnUiThread { show(default.copy(thresholdDb = -48f, ratio = 8f)) }
+        settle()
+        image = picture()
+        assertTrue(isMarkerAt(0.5f, height(shown as CompressorSettings, 0.5f), image), "the marker left the curve when the settings changed")
+        assertTrue(!isMarkerAt(0.5f, 0.5f, image), "the marker stayed where the old curve ran")
+    }
+
+    /** Spec FR-030: when no sound passes, or the effect does not sound, the marker disappears. */
+    @Test
+    fun theMarkerDisappearsWithoutSound() = runComposeUiTest {
+        setWatchedPlot()
+        assertTrue(isMarkerAnywhere(picture()), "no marker while the sound passes")
+        // The engine reports the effect as not sounding.
+        engineSounds = false
+        settle()
+        assertTrue(!isMarkerAnywhere(picture()), "a marker for an effect the engine does not sound")
+        engineSounds = true
+        settle()
+        assertTrue(isMarkerAnywhere(picture()))
+        // No sound passes: the level is under the plot's left edge.
+        inputDb = -120f
+        settle()
+        assertTrue(!isMarkerAnywhere(picture()), "a marker for silence")
+        inputDb = -12f
+        settle()
+        assertTrue(isMarkerAnywhere(picture()))
+        // The card's effect is switched off, or its rack is.
+        runOnUiThread { effect.value = effect.value.copy(sounds = false) }
+        settle()
+        assertTrue(!isMarkerAnywhere(picture()), "a marker for an effect that does not sound")
+        runOnUiThread { effect.value = effect.value.copy(sounds = true, watchSlot = EffectUi.NO_WATCH) }
+        settle()
+        assertTrue(!isMarkerAnywhere(picture()), "a marker for a card without a slot")
+    }
+
+    /** Spec FR-048: the marker is information; under reduce motion it stands at the level of the frame. */
+    @Test
+    fun underReduceMotionTheMarkerStandsAtTheLevelOfTheFrame() = runComposeUiTest {
+        effect.value = effect.value.copy(watchSlot = SLOT)
+        mainClock.autoAdvance = false
+        setPlot(reduceMotion = true, telemetry = readings)
+        repeat(3) { mainClock.advanceTimeByFrame() }
+        inputDb = -30f
+        repeat(2) { mainClock.advanceTimeByFrame() }
+        assertTrue(isMarkerAt(0.5f, 0.5f, picture()), "the marker two frames after the reading")
+    }
 
     @Test
     fun describesItsSettingsInWords() = runComposeUiTest {
@@ -270,5 +395,11 @@ class CompressorPlotTest : PlotTest(CompressorSettings(), EffectsCopy.compressor
     private companion object {
         /** A jump away from the default: a lower threshold and a steeper ratio. */
         val Deeper = CompressorSettings(thresholdDb = -36f, ratio = 8f)
+
+        /** The slot of the engine's readings the card watches. */
+        const val SLOT = 3
+
+        /** The share of a pixel the marker's colour covers where the marker is drawn; a grid line's tint is far below it. */
+        const val MARKER = 0.6f
     }
 }

@@ -30,15 +30,15 @@ internal fun DrawScope.drawPlotGround(frame: PlotFrame, canvas: PlotCanvas, styl
     val plot = canvas.transform
     drawRoundRect(style.background, cornerRadius = style.corner)
     for (index in 0 until frame.gridYCount) {
-        val y = crisp(plot.pixelY(frame.gridY[index]), style.lineWidth)
+        val y = crispLine(plot.pixelY(frame.gridY[index]), style.lineWidth)
         drawLine(style.grid, Offset(plot.left, y), Offset(plot.right, y), style.lineWidth)
     }
     for (index in 0 until frame.gridXCount) {
-        val x = crisp(plot.pixelX(frame.gridX[index]), style.lineWidth)
+        val x = crispLine(plot.pixelX(frame.gridX[index]), style.lineWidth)
         drawLine(style.grid, Offset(x, plot.top), Offset(x, plot.bottom), style.lineWidth)
     }
     if (frame.baseline > 0f) {
-        val y = crisp(plot.pixelY(frame.baseline), style.lineWidth)
+        val y = crispLine(plot.pixelY(frame.baseline), style.lineWidth)
         drawLine(style.baseline, Offset(plot.left, y), Offset(plot.right, y), style.lineWidth)
     }
     val top = plot.bottom + style.labelGap
@@ -75,13 +75,13 @@ internal fun DrawScope.drawPlotPicture(frame: PlotFrame, type: EffectType, canva
             drawPath(canvas.curve, style.curve, style = style.curveStroke)
         }
         for (index in 0 until frame.markerCount) {
-            val x = crisp(plot.pixelX(frame.markers[index]), style.lineWidth)
+            val x = crispLine(plot.pixelX(frame.markers[index]), style.lineWidth)
             drawLine(style.reference, Offset(x, plot.top), Offset(x, plot.bottom), style.lineWidth, pathEffect = style.dash)
         }
     }
     for (index in frame.handleCount until frame.pointCount) {
-        val x = crisp(plot.pixelX(frame.pointX(index)), style.lineWidth)
-        val y = crisp(plot.pixelY(frame.pointY(index)), style.lineWidth)
+        val x = crispLine(plot.pixelX(frame.pointX(index)), style.lineWidth)
+        val y = crispLine(plot.pixelY(frame.pointY(index)), style.lineWidth)
         drawLine(style.reference, Offset(x - style.markArm, y), Offset(x + style.markArm, y), style.lineWidth)
         drawLine(style.reference, Offset(x, y - style.markArm), Offset(x, y + style.markArm), style.lineWidth)
     }
@@ -141,7 +141,7 @@ private fun DrawScope.drawArea(frame: PlotFrame, canvas: PlotCanvas, style: Plot
 private fun DrawScope.drawBars(frame: PlotFrame, canvas: PlotCanvas, style: PlotStyle, width: Float) {
     val plot = canvas.transform
     for (index in 0 until frame.barCount) {
-        val x = crisp(plot.pixelX(frame.barX(index)), width)
+        val x = crispLine(plot.pixelX(frame.barX(index)), width)
         drawLine(if (index == 0) style.reference else style.curve, Offset(x, plot.pixelY(frame.barBase(index))), Offset(x, plot.pixelY(frame.barTip(index))), width)
     }
 }
@@ -150,7 +150,7 @@ private fun DrawScope.drawBars(frame: PlotFrame, canvas: PlotCanvas, style: Plot
  * The middle of an upright or level line of [width] whole pixels nearest to [position] whose sides lie on pixel edges:
  * at 1× a line of one pixel centred on a pixel edge would blur into two half-tone columns.
  */
-private fun crisp(position: Float, width: Float): Float = if (width.roundToInt() % 2 == 0) round(position) else floor(position) + 0.5f
+internal fun crispLine(position: Float, width: Float): Float = if (width.roundToInt() % 2 == 0) round(position) else floor(position) + 0.5f
 
 /** The second curve of the distortion and of the compressor is the dashed diagonal; the reverb's and the delay's is a curve of its own. */
 private fun secondIsDiagonal(type: EffectType): Boolean = when (type) {

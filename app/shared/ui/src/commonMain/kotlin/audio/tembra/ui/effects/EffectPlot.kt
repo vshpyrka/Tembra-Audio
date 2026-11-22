@@ -6,11 +6,14 @@ import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.LongState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -18,6 +21,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -26,19 +31,24 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.zIndex
 import audio.tembra.core.effects.EffectSettings
+import audio.tembra.core.effects.EffectType
 import audio.tembra.core.effects.EqSettings
+import audio.tembra.core.effects.plot.PlotAxis
 import audio.tembra.core.effects.plot.PlotHandle
 import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.metronome.TimeSignature
+import audio.tembra.engine.EffectLevels
 import audio.tembra.ui.curve.CurveHandle
+import audio.tembra.ui.designsystem.rememberFrameTick
 import audio.tembra.ui.session.EffectTelemetry
 import audio.tembra.ui.theme.TembraTheme
+import audio.tembra.ui.tuner.LevelSmoother
 
 /**
  * The plot of one effect's card (feature 013, contracts/effects-ui.md "Components", "Gestures", "Keyboard", "Semantics
- * and anchors", "Design conformance"; spec FR-020, FR-022, FR-025 to FR-027, FR-029, FR-032, FR-035, FR-043 to FR-046,
- * FR-048, FR-066, FR-067; research R4): what the effect does to the sound as a curve on the plot's ground, with a handle
- * on every point that sets it.
+ * and anchors", "Design conformance"; spec FR-020, FR-022, FR-025 to FR-027, FR-029, FR-030, FR-032, FR-035, FR-043 to
+ * FR-046, FR-048, FR-066, FR-067; research R4, R15): what the effect does to the sound as a curve on the plot's ground,
+ * with a handle on every point that sets it.
  *
  * **Picture.** The frame the effect's plot mathematics fills from the settings, drawn in the draw phase through one
  * reused `Path` for each curve; the labels are measured once for the lines they stand under. A change of the settings
@@ -55,6 +65,11 @@ import audio.tembra.ui.theme.TembraTheme
  * drag that starts on the empty part of the plot is the host's.
  *
  * **Pointer.** Under a hovering pointer the plot shows the values at the pointer.
+ *
+ * **Live.** A compressor's plot keeps a column at its right for the gain-reduction meter, inside the same box, and
+ * carries a marker on its curve at the level of the sound coming in. Both read [telemetry] for the card's watch slot
+ * in their own draw lambdas, each frame, on layers of their own, and rest while the effect does not sound or the card
+ * has no slot (spec FR-030).
  *
  * The plot is as wide as it is given and [PlotDefaults.Height] tall where its card sets no height; a card that sets one
  * gives at least [PlotDefaults.MinHeight]. Its unit square lies inside the box as [PlotDefaults] says. An effect of a
@@ -101,7 +116,11 @@ internal fun EffectPlot(
     val above = remember(sides, style, measurer) { if (sides) measurer.measure(PlotCopy.left, style.labelStyle) else null }
     val below = remember(sides, style, measurer) { if (sides) measurer.measure(PlotCopy.right, style.labelStyle) else null }
 
-    val touchReach = with(LocalDensity.current) { TembraTheme.spacing.touchTargetMin.toPx() / 2 }
+    val density = LocalDensity.current
+    val touchReach = with(density) { TembraTheme.spacing.touchTargetMin.toPx() / 2 }
+    val metered = hasMeter(type)
+    // A compressor's meter stands inside the box at its right: the unit square ends before the meter's column.
+    val paddingRight = style.paddingRight + if (metered) with(density) { PlotDefaults.MeterWidth.toPx() } else 0f
     val plotTag = EffectsTestTags.plot(effect.index)
     Box(
         modifier = modifier
@@ -111,13 +130,13 @@ internal fun EffectPlot(
             .semantics { contentDescription = settings.describePlot() }
             // The transform is set when the plot is measured, before its handles are placed, and again when it is drawn.
             .onSizeChanged {
-                state.canvas.transform.set(it.width.toFloat(), it.height.toFloat(), style.paddingLeft, style.paddingTop, style.paddingRight, style.paddingBottom)
+                state.canvas.transform.set(it.width.toFloat(), it.height.toFloat(), style.paddingLeft, style.paddingTop, paddingRight, style.paddingBottom)
             }
             .plotWidthInput(state, touchReach)
             .plotHover(state)
             .drawBehind {
                 val canvas = state.canvas
-                canvas.transform.set(size.width, size.height, style.paddingLeft, style.paddingTop, style.paddingRight, style.paddingBottom)
+                canvas.transform.set(size.width, size.height, style.paddingLeft, style.paddingTop, paddingRight, style.paddingBottom)
                 val frame = state.glide.frame()
                 drawPlotGround(frame, canvas, style, gridLabels)
                 drawPlotPicture(frame, type, canvas, style)
@@ -126,6 +145,19 @@ internal fun EffectPlot(
         // The handles and the readouts are laid out from the plot's top left corner, whichever way the text runs.
         contentAlignment = AbsoluteAlignment.TopLeft,
     ) {
+        if (metered) {
+            // The live readings (spec FR-030): none while the effect does not sound or the card has no slot.
+            val slot = if (effect.sounds) effect.watchSlot else EffectUi.NO_WATCH
+            val tick = rememberFrameTick(active = slot >= 0)
+            PlotLevelMarker(state, slot, telemetry, tick, style)
+            ReductionMeter(
+                slot = slot,
+                telemetry = telemetry,
+                tick = tick,
+                modifier = Modifier.align(AbsoluteAlignment.TopRight).fillMaxHeight(),
+                testTag = remember(effect.index) { EffectsTestTags.reduction(effect.index) },
+            )
+        }
         val bands = (settings as? EqSettings)?.bands
         val handles = settings.plotHandles(signature)
         for (index in handles.indices) {
@@ -228,6 +260,47 @@ private fun PlotHandleItem(
             )
         }
     }
+}
+
+/**
+ * The marker of the sound coming into a compressor (spec FR-030): a dot on the curve as it is on screen, at the level
+ * the engine reports for [slot], in the meter's colour. It is read and drawn each frame through [tick] on a layer of
+ * its own over the plot and under the handles, with the 30 ms smoothing of the mixer's meters (dropped under reduce
+ * motion), so the plot itself is not drawn again for it; there is none without a slot, while the effect does not
+ * sound and while no sound passes.
+ */
+@Composable
+private fun BoxScope.PlotLevelMarker(state: PlotState, slot: Int, telemetry: EffectTelemetry, tick: LongState, style: PlotStyle) {
+    val reduceMotion = TembraTheme.motion.reduceMotion
+    val levels = remember { EffectLevels() }
+    val smoother = remember(slot) { LevelSmoother() }
+    Box(
+        Modifier
+            .matchParentSize()
+            .graphicsLayer()
+            .drawBehind {
+                if (slot !in 0 until EffectLevels.SLOTS) return@drawBehind
+                val frameNanos = tick.longValue
+                telemetry.read(frameNanos, levels)
+                val input = EffectLevelMirror.inputOf(levels, slot)
+                if (input.isNaN()) return@drawBehind
+                val level = if (reduceMotion) input else smoother.advance(input, frameNanos)
+                val x = PlotAxis.decibel(level, PlotAxis.LEVEL_LOW_DB, PlotAxis.LEVEL_HIGH_DB).coerceIn(0f, 1f)
+                val y = state.glide.frame().curves[0].heightAt(x)
+                if (y.isNaN()) return@drawBehind
+                val plot = state.canvas.transform
+                val centre = Offset(plot.pixelX(x), plot.pixelY(y.coerceIn(0f, 1f)))
+                // A rim of the plot's ground keeps the dot apart from the curve it sits on.
+                drawCircle(style.background, radius = style.markerRadius + style.lineWidth, center = centre)
+                drawCircle(style.meterBody, radius = style.markerRadius, center = centre)
+            },
+    )
+}
+
+/** Only the compressor has live readings to show: the gain-reduction meter stands in its plot (spec FR-030). */
+private fun hasMeter(type: EffectType): Boolean = when (type) {
+    EffectType.Compressor -> true
+    EffectType.Distortion, EffectType.ParametricEq, EffectType.Reverb, EffectType.Delay -> false
 }
 
 /** What the pointer hovering over the plot reads, beside the pointer (spec FR-046); the one composable that follows the pointer. */
