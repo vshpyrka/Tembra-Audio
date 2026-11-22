@@ -12,14 +12,15 @@ import audio.tembra.core.effects.plot.DelayPlot
 import audio.tembra.core.effects.plot.DistortionPlot
 import audio.tembra.core.effects.plot.EqPlot
 import audio.tembra.core.effects.plot.PlotFrame
+import audio.tembra.core.effects.plot.PlotHandle
 import audio.tembra.core.effects.plot.ReverbPlot
 import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.metronome.TimeSignature
 
 /*
- * What a plot asks of an effect's settings (feature 013, contracts/effect-dsp.md "Curve"): each question goes to the
- * plot mathematics of the settings' own effect, so the plot itself never asks which effect it draws. An effect of a
- * type this version does not know has no picture (spec FR-038).
+ * What a plot asks of an effect's settings (feature 013, contracts/effect-dsp.md "Curve", "Handles"): each question goes
+ * to the plot mathematics of the settings' own effect, so the plot itself never asks which effect it draws. An effect
+ * of a type this version does not know has no picture and no handles (spec FR-038).
  */
 
 /** Fills [into] with the picture of these settings in a project at [tempo] in [signature]. Allocates nothing. */
@@ -62,3 +63,126 @@ internal fun EffectSettings.plotHasSides(): Boolean = when (this) {
     is DelaySettings -> pingPong
     is DistortionSettings, is EqSettings, is CompressorSettings, is ReverbSettings, is UnknownEffectSettings -> false
 }
+
+/** The plot's handles for these settings in a project in [signature], in the DSP contract's order; the same instances while nothing about them changes. */
+internal fun EffectSettings.plotHandles(signature: TimeSignature): List<PlotHandle> = when (this) {
+    is DistortionSettings -> DistortionPlot.handles(this)
+    is EqSettings -> EqPlot.handles(this)
+    is CompressorSettings -> CompressorPlot.handles(this)
+    is ReverbSettings -> ReverbPlot.handles(this)
+    is DelaySettings -> DelayPlot.handles(this, signature)
+    is UnknownEffectSettings -> emptyList()
+}
+
+/** These settings after [handle] was dragged to ([x], [y]) of the plot's unit square. */
+internal fun EffectSettings.dragged(handle: PlotHandle, x: Float, y: Float, signature: TimeSignature): EffectSettings = when (this) {
+    is DistortionSettings -> DistortionPlot.drag(this, handle, x, y)
+    is EqSettings -> EqPlot.drag(this, handle, x, y)
+    is CompressorSettings -> CompressorPlot.drag(this, handle, x, y)
+    is ReverbSettings -> ReverbPlot.drag(this, handle, x, y)
+    is DelaySettings -> DelayPlot.drag(this, handle, x, y, signature)
+    is UnknownEffectSettings -> this
+}
+
+/** These settings after [handle] moved by [dx] steps of an arrow key or a wheel notch to the right and [dy] up (spec FR-019). */
+internal fun EffectSettings.stepped(handle: PlotHandle, dx: Int, dy: Int): EffectSettings = when (this) {
+    is DistortionSettings -> DistortionPlot.step(this, handle, dx, dy)
+    is EqSettings -> EqPlot.step(this, handle, dx, dy)
+    is CompressorSettings -> CompressorPlot.step(this, handle, dx, dy)
+    is ReverbSettings -> ReverbPlot.step(this, handle, dx, dy)
+    is DelaySettings -> DelayPlot.step(this, handle, dx, dy)
+    is UnknownEffectSettings -> this
+}
+
+/** As [stepped], by pages (Page Up, Page Down). */
+internal fun EffectSettings.paged(handle: PlotHandle, dx: Int, dy: Int): EffectSettings = when (this) {
+    is DistortionSettings -> DistortionPlot.page(this, handle, dx, dy)
+    is EqSettings -> EqPlot.page(this, handle, dx, dy)
+    is CompressorSettings -> CompressorPlot.page(this, handle, dx, dy)
+    is ReverbSettings -> ReverbPlot.page(this, handle, dx, dy)
+    is DelaySettings -> DelayPlot.page(this, handle, dx, dy)
+    is UnknownEffectSettings -> this
+}
+
+/**
+ * These settings with what [handle] sets back at its default: a double tap on the handle and Home (spec FR-020). An
+ * equaliser's node returns its band's gain to 0 dB and keeps its frequency (spec FR-027); the first echo of a delay in
+ * time with the project returns to the default note value.
+ */
+internal fun EffectSettings.homed(handle: PlotHandle): EffectSettings = when (this) {
+    is EqSettings -> handle.vertical?.let { it.withValue(this, it.default) } ?: this
+    is DelaySettings -> if (sync && handle.id == DelayPlot.TIME) copy(note = DefaultDelay.note, mix = DelaySettings.Mix.default) else atDefaults(handle)
+    is DistortionSettings, is CompressorSettings, is ReverbSettings -> atDefaults(handle)
+    is UnknownEffectSettings -> this
+}
+
+/** What [handle] reads beside it and says as its state: "3.2 kHz · +4.2dB", "−18.0dB", "1/4 · 30 %". */
+internal fun EffectSettings.handleReadout(handle: PlotHandle): String = when (this) {
+    is DistortionSettings -> DistortionPlot.readout(this, handle)
+    is EqSettings -> EqPlot.readout(this, handle)
+    is CompressorSettings -> CompressorPlot.readout(this, handle)
+    is ReverbSettings -> ReverbPlot.readout(this, handle)
+    is DelaySettings -> DelayPlot.readout(this, handle)
+    is UnknownEffectSettings -> ""
+}
+
+/**
+ * What the handle at [index] of the plot's handles is called after its owner and its effect (spec FR-066): "band 3" for
+ * an equaliser's node, otherwise the setting it moves, "Threshold"; a handle with two settings is called by the one it
+ * moves sideways and offers the other as two actions.
+ */
+internal fun EffectSettings.handleName(handle: PlotHandle, index: Int): String = when (this) {
+    is EqSettings -> PlotCopy.band(index + 1)
+    is DistortionSettings, is CompressorSettings, is ReverbSettings, is DelaySettings, is UnknownEffectSettings ->
+        (handle.horizontal ?: handle.vertical)?.name ?: handle.id
+}
+
+/**
+ * How high the handle at [index] of the plot's [count] handles lies among them, from 1 for the lowest: of two handles
+ * whose touch boxes overlap, the upper one takes the finger. It is the one whose drag takes it away from the other.
+ * Later handles lie over earlier ones (the reverb's ring start over its marker, which it leaves when Mix falls), except
+ * that the compressor's Threshold lies over its Ratio, whose own way up and down never parts them near 0 dB, and that
+ * the equaliser's [selectedBand] lies over every other node.
+ */
+internal fun EffectSettings.handleRank(index: Int, count: Int, selectedBand: Int?): Int = when (this) {
+    is CompressorSettings -> count - index
+    is EqSettings -> if (index == selectedBand) count + 1 else index + 1
+    is DistortionSettings, is ReverbSettings, is DelaySettings, is UnknownEffectSettings -> index + 1
+}
+
+/** What a pointer over the plot at ([x], [y]) of its unit square reads (spec FR-046): "1 kHz · +6.0dB", "In −18.0dB · Out −13.5dB". */
+internal fun EffectSettings.hoverReadout(x: Float, y: Float): String = when (this) {
+    is DistortionSettings -> DistortionPlot.hover(x, y)
+    is EqSettings -> EqPlot.hover(x, y)
+    is CompressorSettings -> CompressorPlot.hover(x, y)
+    is ReverbSettings -> ReverbPlot.hover(x, y)
+    is DelaySettings -> DelayPlot.hover(this, x, y)
+    is UnknownEffectSettings -> ""
+}
+
+/**
+ * These settings with the effect doing nothing to the sound: the plain shape an opening card draws its curve in from
+ * (spec FR-045), which is the diagonal, the flat line, no ring, no echoes. The handles stand where they would for it.
+ */
+internal fun EffectSettings.plainShape(): EffectSettings = when (this) {
+    is DistortionSettings -> copy(drive = 0f)
+    is EqSettings -> {
+        var flat: EqSettings = this
+        for (band in bands.indices) flat = flat.withBand(band) { it.copy(on = false) }
+        flat
+    }
+    is CompressorSettings -> copy(ratio = CompressorSettings.Ratio.range.start, makeupDb = 0f)
+    is ReverbSettings -> copy(mix = 0f)
+    is DelaySettings -> copy(mix = 0f)
+    is UnknownEffectSettings -> this
+}
+
+/** These settings with both of [handle]'s settings at their defaults. */
+private fun EffectSettings.atDefaults(handle: PlotHandle): EffectSettings {
+    var next = this
+    handle.horizontal?.let { next = it.withValue(next, it.default) }
+    handle.vertical?.let { next = it.withValue(next, it.default) }
+    return next
+}
+
+private val DefaultDelay = DelaySettings()

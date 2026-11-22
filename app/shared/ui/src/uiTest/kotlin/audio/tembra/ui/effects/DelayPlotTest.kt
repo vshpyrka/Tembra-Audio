@@ -1,13 +1,27 @@
 package audio.tembra.ui.effects
 
 import androidx.compose.ui.graphics.PixelMap
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.effects.DelaySettings
+import audio.tembra.core.effects.EffectSettings
 import audio.tembra.core.effects.NoteValue
+import audio.tembra.core.effects.plot.DelayPlot
 import audio.tembra.core.effects.plot.PlotAxis
 import audio.tembra.core.metronome.TimeSignature
 import kotlin.math.roundToInt
@@ -147,8 +161,191 @@ class DelayPlotTest : PlotTest(Loud, EffectsCopy.delay) {
         setPlot()
         val image = picture()
         assertCurveAt(beat(1f), 0.4f, image, "the one echo")
-        assertNoCurveAt(beat(2f), 0f, image, "a second echo without feedback")
+        // The second echo's handle stands on the baseline; over it there is no bar.
+        assertNoCurveAt(beat(2f), 0.15f, image, "a second echo without feedback")
+        assertNoCurveAt(beat(3f), 0f, image, "a third echo without feedback")
         assertNoCurveAt(beat(1.5f), 0.4f, image, "a curve from a single echo")
+    }
+
+    private fun delay(settings: EffectSettings): DelaySettings = settings as DelaySettings
+
+    /** Spec FR-035: the first echo's top sets the time sideways, from note value to note value in time with the project, and Mix up and down. */
+    @Test
+    fun theFirstEchosTopSetsTheTimeFromNoteToNoteAndMix() = runComposeUiTest {
+        setPlot()
+        // A quarter note stands on beat 1; a dotted quarter on beat 1.5 is the next to the right, a half note on beat 2 the one after.
+        dragHandle(DelayPlot.TIME, beat(1.5f) - beat(1f), 0f, held = true)
+        assertTimeAndMix(Loud.copy(note = NoteValue.DottedQuarter), adjusted.last(), "the first echo dragged onto beat 1.5")
+        assertEquals(0, settled, "the drag settled while the finger was down")
+        assertEquals(listOf(true), heldCalls)
+        letGo(DelayPlot.TIME)
+        assertEquals(1, settled)
+        assertEquals(listOf(true, false), heldCalls)
+        dragHandle(DelayPlot.TIME, beat(2f) - beat(1.5f), 0f)
+        assertTimeAndMix(Loud.copy(note = NoteValue.Half), adjusted.last(), "the first echo dragged on to beat 2")
+        // Every report on the way was one of the note values the finger passed: the handle never stood between two.
+        val passed = setOf(NoteValue.Quarter, NoteValue.DottedQuarter, NoteValue.Half)
+        assertTrue(adjusted.all { delay(it).sync && delay(it).note in passed }, "a drag sideways left the note values on its way: $adjusted")
+        // Up and down is Mix.
+        dragHandle(DelayPlot.TIME, 0f, -0.3f)
+        assertTimeAndMix(Loud.copy(note = NoteValue.Half, mix = 0.5f), adjusted.last(), "the first echo's top three tenths of the plot lower", mixTolerance = 0.02f)
+    }
+
+    /** The first echo's handle sets the time and Mix together: [actual] is [expected] with its Mix within [mixTolerance], which the finger's place on the screen decides. */
+    private fun assertTimeAndMix(expected: DelaySettings, actual: EffectSettings, what: String, mixTolerance: Float = 1e-3f) {
+        assertNear(expected.mix, delay(actual).mix, mixTolerance, "$what: Mix")
+        assertEquals(expected, delay(actual).copy(mix = expected.mix), what)
+    }
+
+    /** Spec FR-035: free, the first echo's top sets the time in milliseconds. */
+    @Test
+    fun freeTheFirstEchosTopSetsTheTimeInMilliseconds() = runComposeUiTest {
+        val free = Loud.copy(sync = false, timeMs = 500f)
+        show(free)
+        setPlot()
+        dragHandle(DelayPlot.TIME, 0.1f, 0f)
+        val later = delay(adjusted.last())
+        assertNear(PlotAxis.timeAt(PlotAxis.time(0.5f) + 0.1f) * 1000f, later.timeMs, 40f, "the free time with the first echo a tenth of the plot later")
+        assertTimeAndMix(free.copy(timeMs = later.timeMs), later, "a drag sideways on a free delay")
+    }
+
+    /** Spec FR-035: the second echo's top sets Feedback when dragged up and down, and nothing else. */
+    @Test
+    fun theSecondEchosTopSetsFeedback() = runComposeUiTest {
+        setPlot()
+        // The second echo stands at Mix times Feedback: at 0.4 of the plot with Mix 80 % it is half.
+        dragHandle(DelayPlot.FEEDBACK, 0.2f, -0.16f)
+        val less = delay(adjusted.last())
+        assertNear(0.5f, less.feedback, 0.02f, "Feedback with the second echo's top at 0.4")
+        assertEquals(Loud.copy(feedback = less.feedback), less, "the drag changed more than Feedback")
+        assertEquals(1, settled)
+    }
+
+    /** Spec FR-020: a drag that starts on the empty part of the plot scrolls the rack and changes nothing. */
+    @Test
+    fun aDragBesideTheHandlesScrollsTheRackAndChangesNothing() = runComposeUiTest {
+        setPlot()
+        dragEmptyPlot(0.15f, 0.5f)
+        assertTrue(scroll.value > 0, "a drag on the empty plot did not scroll the rack")
+        assertEquals(emptyList(), adjusted)
+        assertEquals(0, settled)
+        val scrolled = scroll.value
+        dragHandle(DelayPlot.FEEDBACK, 0f, -0.2f)
+        assertEquals(scrolled, scroll.value, "the rack scrolled under a held handle")
+    }
+
+    /** Spec FR-020: a double tap on a handle returns its settings to their defaults. */
+    @Test
+    fun aDoubleTapReturnsAHandlesSettingsToTheirDefaults() = runComposeUiTest {
+        val set = Loud.copy(note = NoteValue.Half)
+        show(set)
+        setPlot()
+        handle(DelayPlot.TIME).performTouchInput { doubleClick() }
+        waitForIdle()
+        assertEquals(listOf<EffectSettings>(set.copy(note = NoteValue.Quarter, mix = 0.3f)), chosen, "the first echo returns to a quarter note at Mix 30 %")
+        handle(DelayPlot.FEEDBACK).performTouchInput { doubleClick() }
+        waitForIdle()
+        assertEquals(set.copy(note = NoteValue.Quarter, mix = 0.3f, feedback = 0.35f), chosen.last())
+        assertEquals(emptyList(), adjusted)
+        assertEquals(0, settled)
+    }
+
+    /** Spec FR-046, FR-066: a held or focused handle shows its value beside it; the first echo offers Mix as two named actions. */
+    @Test
+    fun theHandlesAreNamedAndShowTheirValues() = runComposeUiTest {
+        setPlot()
+        handle(DelayPlot.TIME)
+            .assertContentDescriptionEquals("Track 1, Delay, Time")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "1/4 · 80 %"))
+        handle(DelayPlot.FEEDBACK)
+            .assertContentDescriptionEquals("Track 1, Delay, Feedback")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "70 %"))
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.CustomActions))
+        val actions = handle(DelayPlot.TIME).fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        assertEquals(listOf("Raise mix", "Lower mix"), actions.map { it.label })
+        runOnUiThread { actions.last().action() }
+        waitForIdle()
+        assertNear(0.79f, delay(adjusted.last()).mix, 1e-4f, "Mix after the action that lowers it")
+        readoutOf(DelayPlot.FEEDBACK).assertDoesNotExist()
+        handle(DelayPlot.FEEDBACK).performTouchInput { down(center) }
+        waitForIdle()
+        readoutOf(DelayPlot.FEEDBACK).assertTextEquals("70 %")
+        handle(DelayPlot.FEEDBACK).performTouchInput { up() }
+        waitForIdle()
+        readoutOf(DelayPlot.FEEDBACK).assertDoesNotExist()
+        handle(DelayPlot.TIME).requestFocus()
+        waitForIdle()
+        readoutOf(DelayPlot.TIME).assertTextEquals("1/4 · 79 %")
+    }
+
+    /** Spec FR-019, FR-065: Left and Right walk the note values by their length, Up and Down step Mix and Feedback by one per cent. */
+    @Test
+    fun theKeysStepTheHandles() = runComposeUiTest {
+        setPlot()
+        handle(DelayPlot.TIME).requestFocus()
+        handle(DelayPlot.TIME).performKeyInput { pressKey(Key.DirectionRight) }
+        assertEquals(Loud.copy(note = NoteValue.DottedQuarter), adjusted.last(), "the next longer note value")
+        handle(DelayPlot.TIME).performKeyInput { pressKey(Key.DirectionLeft) }
+        handle(DelayPlot.TIME).performKeyInput { pressKey(Key.DirectionLeft) }
+        assertEquals(Loud.copy(note = NoteValue.DottedEighth), adjusted.last(), "the next shorter note value")
+        handle(DelayPlot.TIME).performKeyInput { pressKey(Key.DirectionUp) }
+        assertNear(0.81f, delay(adjusted.last()).mix, 1e-4f, "Mix after Up")
+        handle(DelayPlot.FEEDBACK).requestFocus()
+        handle(DelayPlot.FEEDBACK).performKeyInput { pressKey(Key.DirectionDown) }
+        assertNear(0.69f, delay(adjusted.last()).feedback, 1e-4f, "Feedback after Down")
+        assertEquals(5, stepSettled)
+        assertEquals(0, settled)
+    }
+
+    /** Spec FR-044: a mode chip's jump glides from the shape on screen. */
+    @Test
+    fun aJumpOfTheSettingsGlides() = runComposeUiTest {
+        setPlot()
+        assertGlidesTo(Loud.copy(pingPong = true), beat(2.5f))
+    }
+
+    /** Spec FR-048: under reduce motion the new shape is shown at once. */
+    @Test
+    fun underReduceMotionAJumpIsShownAtOnce() = runComposeUiTest {
+        setPlot(reduceMotion = true)
+        assertShowsAtOnce(Loud.copy(pingPong = true), beat(2.5f))
+    }
+
+    /** Spec FR-043: while a knob of the card is held the curve follows it in the same frame. */
+    @Test
+    fun whileAControlOfTheCardIsHeldThePlotFollowsAtOnce() = runComposeUiTest {
+        setPlot()
+        cardHeld = true
+        assertShowsAtOnce(Loud.copy(pingPong = true), beat(2.5f))
+    }
+
+    /** Spec FR-045: an opening card draws its echoes in from none: each bar grows where it belongs. */
+    @Test
+    fun anOpeningCardDrawsItsEchoesInFromNone() = runComposeUiTest {
+        val third = echo(Loud, 3)
+        mainClock.autoAdvance = false
+        setPlot()
+        repeat(2) { mainClock.advanceTimeByFrame() }
+        val first = drawnTop(beat(3f), picture())
+        assertTrue(first.isNaN() || first < third * 0.25f, "the card opened with its third echo at $first")
+        mainClock.advanceTimeBy(DURATION_MILLIS / 2)
+        val middle = drawnTop(beat(3f), picture())
+        assertTrue(middle > third * 0.2f && middle < third * 0.8f, "half the standard time after opening the third echo's bar reaches $middle of $third")
+        mainClock.advanceTimeBy(DURATION_MILLIS)
+        assertNear(third, drawnTop(beat(3f), picture()), HEIGHT_TOLERANCE, "the third echo's bar after the draw-in")
+    }
+
+    /** Spec FR-046: under a hovering pointer the plot shows the time and the level at the pointer, in beats in time with the project. */
+    @Test
+    fun underAHoveringPointerThePlotShowsTheValuesThere() = runComposeUiTest {
+        setPlot()
+        val place = placeOf(beat(4f), 0.9f)
+        plot().performMouseInput { moveTo(place) }
+        waitForIdle()
+        hoverReadout().assertTextEquals("4 beats · 90 %")
+        plot().performMouseInput { exit() }
+        waitForIdle()
+        hoverReadout().assertDoesNotExist()
     }
 
     /** Spec FR-017: the collapsed card's small picture is the same picture. */

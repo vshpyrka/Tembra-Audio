@@ -25,7 +25,9 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.effects.EffectId
@@ -40,6 +42,8 @@ import audio.tembra.ui.theme.LocalTembraMotion
 import audio.tembra.ui.theme.TembraMotion
 import audio.tembra.ui.theme.TembraSpacing
 import audio.tembra.ui.theme.TembraTheme
+import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.test.assertFalse
@@ -281,6 +285,155 @@ abstract class PlotTest(initial: EffectSettings, effectName: String) {
     protected fun frameOf(settings: EffectSettings, tempo: Tempo = Tempo.Default, signature: TimeSignature = TimeSignature.Default): PlotFrame =
         PlotFrame().also { settings.fillPlot(tempo, signature, it) }
 
+    /** The handle [id] of the plot, its readout beside it, and what the plot shows under a hovering pointer. */
+    protected fun ComposeUiTest.handle(id: String): SemanticsNodeInteraction = onNodeWithTag(EffectsTestTags.handle(INDEX, id))
+
+    protected fun ComposeUiTest.readoutOf(id: String): SemanticsNodeInteraction = onNodeWithTag(EffectsTestTags.handle(INDEX, id) + ".readout")
+
+    protected fun ComposeUiTest.hoverReadout(): SemanticsNodeInteraction = onNodeWithTag("$PLOT.hover")
+
+    /** The unit square's width and height on the screen, in pixels. */
+    protected fun ComposeUiTest.squareWidth(): Float = plot().getBoundsInRoot().let { dp(it.right - it.left - SPACING.lg * 2 - meterColumn) }
+
+    protected fun ComposeUiTest.squareHeight(): Float = plot().getBoundsInRoot().let { dp(it.bottom - it.top - SPACING.md - SPACING.lg) }
+
+    /** Where the unit position ([x], [y]) lies on the plot's node, for a pointer. */
+    protected fun ComposeUiTest.placeOf(x: Float, y: Float): Offset =
+        Offset(dp(SPACING.lg) + x * squareWidth(), dp(SPACING.md) + (1f - y) * squareHeight())
+
+    /**
+     * A finger comes down on the middle of the handle [id], which is its point, and moves by ([x], [y]) of the unit
+     * square, [y] upward: first as far as the touch slop along the way, which the handle does not count, then the
+     * way itself. It lifts at the end unless it is to stay [held].
+     */
+    protected fun ComposeUiTest.dragHandle(id: String, x: Float, y: Float, held: Boolean = false) {
+        val across = x * squareWidth()
+        val down = -y * squareHeight()
+        val length = hypot(across, down)
+        handle(id).performTouchInput {
+            down(center)
+            moveBy(Offset(across / length * slopPx, down / length * slopPx))
+            moveBy(Offset(across, down))
+            if (!held) up()
+        }
+        waitForIdle()
+    }
+
+    /**
+     * A finger's drag upward from the empty place ([x], [y]) of the plot, past the touch slop and 30 dp on, which the
+     * rack follows; it rests before it lifts, so that nothing is flung.
+     */
+    protected fun ComposeUiTest.dragEmptyPlot(x: Float, y: Float) {
+        val from = placeOf(x, y)
+        val way = slopPx + dp(30.dp)
+        plot().performTouchInput {
+            down(from)
+            moveBy(Offset(0f, -way / 2))
+            moveBy(Offset(0f, -way / 2))
+            advanceEventTime(300)
+            up()
+        }
+        waitForIdle()
+    }
+
+    /** The finger [dragHandle] left on the handle [id] lifts. */
+    protected fun ComposeUiTest.letGo(id: String) {
+        handle(id).performTouchInput { up() }
+        waitForIdle()
+    }
+
+    /**
+     * The height of the curve in the pixel column of the unit position [x], from the picture: the middle of the rows of
+     * the unit square the curve's colour covers, not a number where it covers none. For a column clear of every node
+     * and bar.
+     */
+    protected fun ComposeUiTest.drawnHeight(x: Float, image: PixelMap): Float {
+        val column = pixelOf(x, 0f, image).x.toInt()
+        val top = pixelOf(x, 1f, image).y
+        val bottom = pixelOf(x, 0f, image).y
+        var rows = 0
+        var sum = 0f
+        for (row in (top.toInt() - probe()).coerceAtLeast(0)..(bottom.toInt() + probe()).coerceAtMost(image.height - 1)) {
+            if (image[column, row].curve() < STROKE) continue
+            rows++
+            sum += row + 0.5f
+        }
+        return if (rows == 0) Float.NaN else (bottom - sum / rows) / (bottom - top)
+    }
+
+    /** The height of the top of what the curve's colour covers in the pixel column of the unit position [x]: a bar's tip. Not a number where it covers nothing. */
+    protected fun ComposeUiTest.drawnTop(x: Float, image: PixelMap): Float {
+        val column = pixelOf(x, 0f, image).x.toInt()
+        val top = pixelOf(x, 1f, image).y
+        val bottom = pixelOf(x, 0f, image).y
+        for (row in (top.toInt() - probe()).coerceAtLeast(0)..(bottom.toInt() + probe()).coerceAtMost(image.height - 1)) {
+            if (image[column, row].curve() >= STROKE) return (bottom - row) / (bottom - top)
+        }
+        return Float.NaN
+    }
+
+    protected fun assertNear(expected: Float, actual: Float, tolerance: Float, what: String) {
+        assertTrue(abs(expected - actual) <= tolerance, "$what: $actual is not $expected within $tolerance")
+    }
+
+    /** Whether [value] lies between [from] and [to], at least a fifth of their distance from either. */
+    private fun isWellBetween(value: Float, from: Float, to: Float): Boolean {
+        val margin = abs(to - from) * 0.2f
+        return value > minOf(from, to) + margin && value < maxOf(from, to) - margin
+    }
+
+    /**
+     * Spec FR-044: a jump of the settings glides. With the clock frozen, [jump] is made; half the standard time later
+     * the curve at [x] stands between where it was and where [to] puts it, and after the standard time on [to]'s.
+     */
+    protected fun ComposeUiTest.assertGlidesTo(to: EffectSettings, x: Float, jump: () -> Unit = { show(to) }) {
+        val from = curveHeight(shown, x)
+        val target = curveHeight(to, x)
+        assertTrue(abs(target - from) > 0.12f, "the two shapes are too close at $x to tell a glide: $from and $target")
+        mainClock.autoAdvance = false
+        runOnUiThread { jump() }
+        mainClock.advanceTimeBy(DURATION_MILLIS / 2)
+        val middle = drawnHeight(x, picture())
+        assertTrue(isWellBetween(middle, from, target), "half the standard time after the jump the curve at $x is at $middle, not between $from and $target")
+        mainClock.advanceTimeBy(DURATION_MILLIS)
+        assertNear(target, drawnHeight(x, picture()), HEIGHT_TOLERANCE, "the curve at $x after the glide")
+        mainClock.autoAdvance = true
+    }
+
+    /** Spec FR-043, FR-048: no glide. With the clock frozen, [change] is made and the curve at [x] stands on [to]'s within two frames. */
+    protected fun ComposeUiTest.assertShowsAtOnce(to: EffectSettings, x: Float, change: () -> Unit = { show(to) }) {
+        val from = curveHeight(shown, x)
+        val target = curveHeight(to, x)
+        assertTrue(abs(target - from) > 0.12f, "the two shapes are too close at $x to tell a glide: $from and $target")
+        mainClock.autoAdvance = false
+        runOnUiThread { change() }
+        repeat(2) { mainClock.advanceTimeByFrame() }
+        assertNear(target, drawnHeight(x, picture()), HEIGHT_TOLERANCE, "the curve at $x two frames after the change")
+        mainClock.autoAdvance = true
+    }
+
+    /**
+     * Spec FR-045: an opening card draws its curve in from the plain shape. With the clock frozen from before the plot
+     * exists, the curve at [x] stands near the plain shape's at first, between the two half the standard time later
+     * and on the settings' own after the standard time.
+     */
+    protected fun ComposeUiTest.assertDrawsIn(x: Float) {
+        val plain = curveHeight(shown.plainShape(), x)
+        val target = curveHeight(shown, x)
+        assertTrue(abs(target - plain) > 0.12f, "the plain shape is too close to the set one at $x: $plain and $target")
+        mainClock.autoAdvance = false
+        setPlot()
+        repeat(2) { mainClock.advanceTimeByFrame() }
+        val first = drawnHeight(x, picture())
+        assertTrue(abs(first - plain) < abs(target - plain) * 0.25f, "the card opened with its curve at $first, not near the plain shape's $plain")
+        mainClock.advanceTimeBy(DURATION_MILLIS / 2)
+        val middle = drawnHeight(x, picture())
+        assertTrue(isWellBetween(middle, plain, target), "half the standard time after opening the curve at $x is at $middle, not between $plain and $target")
+        mainClock.advanceTimeBy(DURATION_MILLIS)
+        assertNear(target, drawnHeight(x, picture()), HEIGHT_TOLERANCE, "the curve at $x after the draw-in")
+        mainClock.autoAdvance = true
+    }
+
     protected companion object {
         const val INDEX = 2
         const val OWNER = "Track 1"
@@ -314,6 +467,9 @@ abstract class PlotTest(initial: EffectSettings, effectName: String) {
         val WIDTH = 328.dp
         val VIEWPORT = 480.dp
         val ROOM = 24.dp
+
+        /** How far the height read from the picture may be from the plot mathematics' own, in the unit square: three pixels of the least plot. */
+        const val HEIGHT_TOLERANCE = 0.035f
 
         /** How far from a place a stroke may be drawn and still pass it. */
         val PROBE = 1.5.dp
