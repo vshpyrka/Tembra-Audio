@@ -19,6 +19,7 @@ import androidx.navigation3.scene.Scene
 import androidx.navigation3.scene.SinglePaneSceneStrategy
 import androidx.navigation3.ui.NavDisplay
 import audio.tembra.core.project.TrackId
+import audio.tembra.ui.tracksettings.SettingsSection
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.tracksettings.TrackSettingsKey
 import audio.tembra.ui.tracksettings.TrackSettingsScreen
@@ -37,7 +38,7 @@ internal fun TembraNavDisplay(
     layoutMode: LayoutMode,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    onOpenTrackSettings: (TrackId) -> Unit = {},
+    onOpenTrackSettings: (TrackId, SettingsSection) -> Unit = { _, _ -> },
     nestedTrackSettings: TrackId? = null,
     onCloseTrackSettings: () -> Unit = {},
     onSelectDestination: (Destination) -> Unit = {},
@@ -91,7 +92,7 @@ internal fun TembraNavDisplay(
                 DestinationContent(key.destination, onOpenTrackSettings, nestedTrackSettings, onCloseTrackSettings, onSelectDestination, onShowShortcuts)
             }
             entry<TrackSettingsKey> { key ->
-                TrackSettingsScreen(trackId = key.trackId, onBack = onBack)
+                TrackSettingsScreen(trackId = key.trackId, section = key.section, onBack = onBack)
             }
         },
     )

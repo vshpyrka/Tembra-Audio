@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
+import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.metronome.ClickSound
 import audio.tembra.core.metronome.MetronomeSettings
 import audio.tembra.core.metronome.MetronomeStyle
@@ -58,6 +59,9 @@ import audio.tembra.engine.perf.PerfSection
 import audio.tembra.engine.perf.PerfTrace
 import audio.tembra.ui.drop.DropOutcome
 import audio.tembra.ui.drop.DropPlan
+import audio.tembra.ui.effects.EffectsCopy
+import audio.tembra.ui.effects.RackMessage
+import audio.tembra.ui.effects.RackViewStore
 import audio.tembra.ui.metronome.TapCaption
 import audio.tembra.ui.mixer.MasterUi
 import audio.tembra.ui.mixer.MixerAnchors
@@ -77,6 +81,7 @@ import audio.tembra.ui.session.ProjectSession
 import audio.tembra.ui.session.SessionMessage
 import audio.tembra.ui.session.SessionState
 import audio.tembra.ui.session.TransportTelemetry
+import audio.tembra.ui.tracksettings.SettingsSection
 import audio.tembra.ui.transport.RecordButtonState
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
@@ -124,9 +129,13 @@ class TimelineViewModel(
     private val timelinePreferences: TimelinePreferences,
     private val windowControls: WindowControls,
     private val windowCapabilities: WindowCapabilities,
+    private val racks: RackViewStore,
 ) : ViewModel() {
 
     private val view = MutableStateFlow(TimelineViewState())
+
+    /** How many times the inline settings were asked to show their "Effects" section: the next request's token (feature 013). */
+    private var sectionRequests = 0
 
     /** Whether this device shows the overview strip (spec FR-015; T151): outside [view], so opening another project keeps it. */
     private val overviewStripShown = MutableStateFlow(true)
@@ -154,6 +163,14 @@ class TimelineViewModel(
     /** One-shot snackbar messages: the session's, mapped, merged with the ViewModel's own, to the one collector. */
     private val local = Channel<TimelineMessage>(Channel.BUFFERED)
     val messages: Flow<TimelineMessage> = merge(session.messages.map(::toMessage), local.receiveAsFlow())
+
+    /**
+     * One-shot requests to the shell for a screen above the Timeline (feature 013, research R21), to the one collector,
+     * the screen's wiring. A buffered channel: each request is handed over once, and one made while nobody collects
+     * waits for the collector, so a door is never lost and never opens twice.
+     */
+    private val nested = Channel<NestedScreenRequest>(Channel.BUFFERED)
+    val nestedRequests: Flow<NestedScreenRequest> = nested.receiveAsFlow()
 
     /** Draw-phase handle: the session reads the engine at most once per frame. */
     val telemetry: TransportTelemetry get() = session.transportTelemetry
@@ -378,8 +395,63 @@ class TimelineViewModel(
 
     fun dismissDeleteTrack() = view.update { it.copy(confirmDelete = null) }
 
-    /** The expanded layout's inline settings row: open for [id], closed for null (spec FR-041). */
-    fun expandTrack(id: TrackId?) = view.update { it.copy(expandedTrack = id) }
+    /**
+     * The expanded layout's inline settings row: open for [id] at its top, closed for null (spec FR-041). The header's
+     * chevron, the row's own collapse control and the hand-off across 840 dp; no section is asked into view.
+     */
+    fun expandTrack(id: TrackId?) = view.update { it.copy(expandedTrack = id, expandedSection = 0) }
+
+    /**
+     * "Track settings" in a track's menu (spec FR-041; feature 013, FR-058): the settings at their top, inline from
+     * 840 dp and as the shell's screen under it. The screen opens at its top wherever its rack's screen was left: the
+     * offset the racks' store keeps is for a screen shown again without a door (FR-007), so this door forgets it.
+     */
+    fun openTrackSettings(id: TrackId) {
+        if (inlineSettings) {
+            openInline(id, section = 0)
+        } else {
+            forgetRackScroll(id)
+            nested.trySend(NestedScreenRequest.TrackSettings(id, SettingsSection.Top))
+        }
+    }
+
+    /**
+     * "Effects" in a track's menu and the key "E" (feature 013, spec FR-057, FR-058): [id] becomes the selected track
+     * and its settings open with the "Effects" section in view, in the form the window asks for: inline from 840 dp,
+     * each call a new request ([TimelineUiState.expandedSection]); under it the shell is asked for the settings screen
+     * at that section. A track the project does not hold opens nothing.
+     */
+    fun openTrackEffects(id: TrackId) {
+        if (session.state.value.project?.findTrack(id) == null) return
+        selectTrack(id)
+        if (inlineSettings) {
+            sectionRequests += 1
+            openInline(id, section = sectionRequests)
+        } else {
+            nested.trySend(NestedScreenRequest.TrackSettings(id, SettingsSection.Effects))
+        }
+    }
+
+    /** The lanes box was last measured under the expanded layout: a track's settings open inline (spec FR-041). */
+    private val inlineSettings: Boolean get() = lanes.value.layout.inlineSettings
+
+    /**
+     * Opens [id]'s inline settings through one of the menu's doors. The inline form and the mixer sheet use the same
+     * lanes' area, so an open sheet closes and gives its metering back (feature 013, spec FR-058).
+     */
+    private fun openInline(id: TrackId, section: Int) {
+        if (view.value.mixer.open) closeMixerSheet()
+        view.update { it.copy(expandedTrack = id, expandedSection = section) }
+    }
+
+    /** Forgets how far the screen of [id]'s rack was scrolled; nothing while no project is open. */
+    private fun forgetRackScroll(id: TrackId) {
+        val project = session.state.value.project ?: return
+        val target = RackTarget.Track(id)
+        // Asked for first, so that the store holds this project's racks and no other's before it is written.
+        racks.state(project.id, target)
+        racks.update(target) { it.copy(scroll = 0) }
+    }
 
     /** One file onto [trackId] or the selected track; with no selection the toolbar's entry behaves as "as new track" (spec FR-043). */
     fun addAudio(trackId: TrackId?) {
@@ -414,13 +486,18 @@ class TimelineViewModel(
             return
         }
         if (view.value.mixer.open) {
-            PerfTrace.section(PerfSection.TIMELINE_MIXER_CLOSE) {
-                view.update { it.copy(mixer = it.mixer.copy(open = false)) }
-                session.setMetering(false)
-            }
+            closeMixerSheet()
         } else {
             view.update { it.copy(mixer = it.mixer.copy(open = true, height = MixerHeight.Half)) }
             session.setMetering(true)
+        }
+    }
+
+    /** Closes the open sheet and releases its metering count: the `timeline.mixerClose` section. */
+    private fun closeMixerSheet() {
+        PerfTrace.section(PerfSection.TIMELINE_MIXER_CLOSE) {
+            view.update { it.copy(mixer = it.mixer.copy(open = false)) }
+            session.setMetering(false)
         }
     }
 
@@ -648,6 +725,31 @@ class TimelineViewModel(
         local.trySend(TimelineMessage.CustomSoundFromMetronome)
     }
 
+    // --- Messages ----------------------------------------------------------------------------------------------------
+
+    /**
+     * A message of the inline settings' rack (feature 013, research R22): the Timeline's own snackbar shows it, in line
+     * with its other messages, since the inline row has no host of its own.
+     */
+    fun rackMessage(message: RackMessage) {
+        local.trySend(TimelineMessage.Rack(message, EffectsCopy.message(message, session.state.value.project)))
+    }
+
+    /** The action of [message]'s snackbar was pressed: the microphone's prompt or settings, or the undo of a removed effect. */
+    fun messageAction(message: TimelineMessage) {
+        when (message) {
+            is TimelineMessage.MicrophoneDenied -> requestMicrophone()
+            is TimelineMessage.Rack -> when (val rack = message.message) {
+                is RackMessage.Removed -> rack.undo()
+                is RackMessage.Undone, is RackMessage.Redone, RackMessage.Overloaded -> Unit
+            }
+            is TimelineMessage.ImportRefused, TimelineMessage.StartFailed, is TimelineMessage.DocumentUnavailable, is TimelineMessage.AssetsMissing,
+            TimelineMessage.SaveFailed, TimelineMessage.ProjectTooLarge, is TimelineMessage.EditRejected, TimelineMessage.PickFailed,
+            is TimelineMessage.NoAudioFound, TimelineMessage.CustomSoundFromMetronome, TimelineMessage.MonitorNeedsHeadphones,
+            TimelineMessage.RecordRefused, is TimelineMessage.TakeEnded, TimelineMessage.NoMicrophone -> Unit
+        }
+    }
+
     // --- Mapping -----------------------------------------------------------------------------------------------------
 
     private fun mapState(
@@ -686,6 +788,7 @@ class TimelineViewModel(
                 armed = track.id == armedTrack,
                 recordHere = track.id == armedTrack && !recordInBar,
                 pan = track.pan,
+                effectCount = track.effects.chain.size,
                 clips = track.clips.map { clip ->
                     val asset = project.assets[clip.assetId]
                     val available = asset?.isAvailable == true && clip.assetId !in state.missingAssets
@@ -766,6 +869,7 @@ class TimelineViewModel(
             canRedo = state.canRedo && !takeRunning,
             canSplit = canSplit,
             expandedTrack = view.expandedTrack?.takeIf { project.findTrack(it) != null },
+            expandedSection = view.expandedSection,
             sheet = view.sheet,
             isFirstContentReady = ready,
             missingAssets = state.missingAssets.size,

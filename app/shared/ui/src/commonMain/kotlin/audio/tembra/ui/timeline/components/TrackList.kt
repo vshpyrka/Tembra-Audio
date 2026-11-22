@@ -98,6 +98,14 @@ internal fun TrackList(
         val index = state.tracks.indexOfFirst { it.id == selectedTrack }
         if (index >= 0 && listState.layoutInfo.visibleItemsInfo.none { it.index == index }) listState.animateScrollToItem(index)
     }
+    // "Effects" in a track's menu and the key "E" ask for that track's inline settings with the rack in view (feature
+    // 013, spec FR-058): the list first brings the track's row into composition where it lies out of view, at once, as
+    // for a new track; the row then brings its section into the list's view. Keyed by the request, which is new each time.
+    LaunchedEffect(state.expandedSection) {
+        if (state.expandedSection == 0 || !layout.inlineSettings) return@LaunchedEffect
+        val index = state.tracks.indexOfFirst { it.id == state.expandedTrack }
+        if (index >= 0 && listState.layoutInfo.visibleItemsInfo.none { it.index == index }) listState.scrollToItem(index)
+    }
     val onScrollBy by rememberUpdatedState(callbacks.onScrollBy)
     // Files dropped on a track's row join that track, below the rows they become new tracks (feature 011, FR-026): the
     // zone is the row under the pointer, the beat the snapped one under it. Where the platform does not say where the
@@ -149,6 +157,8 @@ internal fun TrackList(
                         trackId = track.id,
                         onCollapse = { callbacks.onExpandTrack(null) },
                         modifier = if (playheadMask != null) Modifier.onGloballyPositioned { playheadMask.hole = it.boundsInRoot() } else Modifier,
+                        section = state.expandedSection,
+                        onMessage = callbacks.onRackMessage,
                     )
                 }
             }

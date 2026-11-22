@@ -1,9 +1,16 @@
 package audio.tembra.ui.tracksettings
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
@@ -11,24 +18,39 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import audio.tembra.core.effects.EffectType
+import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.project.GainDb
 import audio.tembra.core.project.InstrumentLabel
 import audio.tembra.core.project.Pan
+import audio.tembra.core.project.ProjectChange
 import audio.tembra.core.project.TrackId
-import kotlin.test.assertTrue
+import audio.tembra.ui.effects.EffectsTestTags
+import audio.tembra.ui.effects.RackFixtures
+import audio.tembra.ui.effects.RackLayout
+import audio.tembra.ui.effects.RackMessage
+import audio.tembra.ui.effects.RackRecorder
+import audio.tembra.ui.effects.showRackMessage
+import audio.tembra.ui.navigation.TestViewModelFactory
 import audio.tembra.ui.perf.PerfAnchors
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.ScriptedTransportTelemetry
@@ -36,40 +58,95 @@ import audio.tembra.ui.timeline.components.DELETE_CONFIRM_TAG
 import audio.tembra.ui.timeline.components.DELETE_DIALOG_TAG
 import audio.tembra.ui.transport.TransportCallbacks
 import audio.tembra.ui.transport.TransportUiState
+import dev.zacsweers.metrox.viewmodel.LocalMetroViewModelFactory
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
-/** The nested track-settings screen: the title, the form's fields, delete behind its dialog, back, the transport bar (T092, US2). */
+/**
+ * The nested track-settings screen: the title, the form's fields, delete behind its dialog, back, the transport bar
+ * (T092, US2); and, since feature 013, the track's rack in the "Effects" section with the screen as its host (T081,
+ * T114): the section's place and its history buttons, the layout told from the screen's size, the section brought to the
+ * top through its door, the scroll kept for the rack, and the rack's messages in the screen's snackbar.
+ */
 @OptIn(ExperimentalTestApi::class)
 class TrackSettingsScreenTest {
 
+    private class Owner : ViewModelStoreOwner {
+        override val viewModelStore: ViewModelStore = ViewModelStore()
+    }
+
     private val calls = mutableListOf<String>()
+    private val recorder = RackRecorder()
+    private val guitar = TrackId("t2")
     private val state = TrackSettingsUiState(
-        trackId = TrackId("t2"), name = "Guitar", label = InstrumentLabel.Guitar, colorIndex = 1, gainDb = GainDb(-2.4f), pan = Pan(-35),
+        trackId = guitar, name = "Guitar", label = InstrumentLabel.Guitar, colorIndex = 1, gainDb = GainDb(-2.4f), pan = Pan(-35),
         muted = true, soloed = false, transport = TransportUiState(lengthSeconds = 30.9677, hasProject = true),
     )
 
-    private fun ComposeUiTest.setScreen(state: TrackSettingsUiState = this@TrackSettingsScreenTest.state) {
-        mainClock.autoAdvance = false
+    /** The state on show, held so a test can change it under the screen, as the ViewModel does. */
+    private var shown by mutableStateOf(state)
+    private val snackbar = SnackbarHostState()
+
+    /** A rack's message for the screen's host to show; each new one takes the place of the one before, as the wiring's collector does. */
+    private var message by mutableStateOf<RackMessage?>(null)
+    private var overloadsShown = 0
+
+    /**
+     * The screen over controlled state. [size] makes it a window of that size whatever the test's own is (bounds are
+     * then read between nodes, never from the root's corner); [frozen] holds the clock, as the tests of feature 009 do.
+     */
+    private fun ComposeUiTest.setScreen(state: TrackSettingsUiState = this@TrackSettingsScreenTest.state, size: Pair<Dp, Dp>? = null, frozen: Boolean = true) {
+        mainClock.autoAdvance = !frozen
+        shown = state
         setContent {
             TembraTheme {
                 // The name field is controlled: the typed text comes back through the state, or the device's IME resets it.
                 var current by remember { mutableStateOf(state) }
-                TrackSettingsScreenContent(
-                    state = current,
-                    callbacks = TrackSettingsCallbacks(
-                        onName = { calls += "name($it)"; current = current.copy(name = it) }, onNameCommit = { calls += "commit" }, onLabel = { calls += "label($it)" },
-                        onGain = { calls += "gain(${it.readout})" }, onMute = { calls += "mute($it)" }, onSolo = { calls += "solo($it)" },
-                        onDelete = { calls += "delete" }, onConfirmDelete = { calls += "confirm" }, onDismissDelete = { calls += "dismiss" },
-                        onPan = { calls += "pan(${it.readout})" }, onPanSettled = { calls += "panSettled" },
-                    ),
-                    transportCallbacks = TransportCallbacks.None.copy(onPlayPause = { calls += "play" }),
-                    telemetry = ScriptedTransportTelemetry.stopped(0.0),
-                    onBack = { calls += "back" },
-                )
+                LaunchedEffect(shown) { current = shown }
+                val text = message
+                LaunchedEffect(text) {
+                    if (text != null) snackbar.showRackMessage(text, words(text)) { overloadsShown++ }
+                }
+                Box(if (size == null) Modifier else Modifier.requiredSize(size.first, size.second)) {
+                    TrackSettingsScreenContent(
+                        state = current,
+                        callbacks = TrackSettingsCallbacks(
+                            onName = { calls += "name($it)"; current = current.copy(name = it) }, onNameCommit = { calls += "commit" }, onLabel = { calls += "label($it)" },
+                            onGain = { calls += "gain(${it.readout})" }, onMute = { calls += "mute($it)" }, onSolo = { calls += "solo($it)" },
+                            onDelete = { calls += "delete" }, onConfirmDelete = { calls += "confirm" }, onDismissDelete = { calls += "dismiss" },
+                            onPan = { calls += "pan(${it.readout})" }, onPanSettled = { calls += "panSettled" },
+                            rack = recorder.callbacks,
+                            onRackLayout = { calls += "layout(${it.columns},${it.singleOpen},${it.plotBeside})" },
+                            onRackScroll = { calls += "scroll($it)" },
+                        ),
+                        transportCallbacks = TransportCallbacks.None.copy(onPlayPause = { calls += "play" }),
+                        telemetry = ScriptedTransportTelemetry.stopped(0.0),
+                        onBack = { calls += "back" },
+                        snackbarHostState = snackbar,
+                    )
+                }
             }
         }
     }
+
+    private fun words(message: RackMessage): String = when (message) {
+        is RackMessage.Removed -> "${message.name} removed"
+        is RackMessage.Undone -> "Undone: a step"
+        is RackMessage.Redone -> "Redone: a step"
+        RackMessage.Overloaded -> OVERLOAD
+    }
+
+    /** What the user asked for, in order: [calls] without what the screen tells its host by itself (the layout, the scroll at rest). */
+    private fun intents(): List<String> = calls.filterNot { it.startsWith("layout(") || it.startsWith("scroll(") }
+
+    private fun assertNear(expected: Dp, actual: Dp, what: String) {
+        assertTrue(abs((expected - actual).value) <= 1f, "$what: $actual is not $expected")
+    }
+
+    /** The top of the form's viewport: under the screen's header row. */
+    private fun ComposeUiTest.viewportTop(): Dp = onNodeWithTag(TrackSettingsTestTags.ROOT).getUnclippedBoundsInRoot().top + HEADER
 
     @Test
     fun theScreenShowsTheTrackAndItsFields() = runComposeUiTest {
@@ -87,8 +164,7 @@ class TrackSettingsScreenTest {
         assertTrue(pan.top >= gain.bottom, "the pan row $pan is not under the gain row $gain")
         onNodeWithText("L 35").assertExists()
         onNodeWithTag(TrackSettingsTestTags.PAN).performSemanticsAction(SemanticsActions.SetProgress) { it(20f) }
-        assertEquals(listOf("pan(R 20)", "panSettled"), calls)
-        calls.clear()
+        assertEquals(listOf("pan(R 20)", "panSettled"), intents())
         onNodeWithTag(TrackSettingsTestTags.MUTE).assertIsOn()
         onNodeWithTag(TrackSettingsTestTags.SOLO).assertIsOff()
         onNodeWithTag("transport.bar").assertExists()
@@ -102,48 +178,206 @@ class TrackSettingsScreenTest {
         onNodeWithTag(TrackSettingsTestTags.MUTE).performClick()
         onNodeWithTag(TrackSettingsTestTags.SOLO).performClick()
         onNodeWithTag(PerfAnchors.TRANSPORT_PLAY).performClick()
-        assertEquals(listOf("name(sGuitar)", "mute(false)", "solo(true)", "play"), calls)
+        assertEquals(listOf("name(sGuitar)", "mute(false)", "solo(true)", "play"), intents())
     }
 
     @Test
     fun theLabelMenuOffersEveryInstrumentAndNone() = runComposeUiTest {
-        setScreen()
-        mainClock.autoAdvance = true // the menu is a popup that needs frames to appear
+        setScreen(frozen = false) // the menu is a popup that needs frames to appear
         onNodeWithTag(TrackSettingsTestTags.LABEL).performClick()
         onNodeWithText("None").performClick()
-        assertEquals(listOf("label(null)"), calls)
+        assertEquals(listOf("label(null)"), intents())
     }
 
     @Test
     fun deleteAsksBeforeConfirming() = runComposeUiTest {
-        setScreen()
-        onNodeWithTag(TrackSettingsTestTags.DELETE).performClick()
-        assertEquals(listOf("delete"), calls)
+        setScreen(frozen = false)
+        onNodeWithTag(TrackSettingsTestTags.DELETE).performScrollTo().performClick()
+        assertEquals(listOf("delete"), intents())
     }
 
     @Test
     fun thePendingDeleteShowsTheDialogAndConfirms() = runComposeUiTest {
-        setScreen(state.copy(confirmDelete = true))
-        mainClock.autoAdvance = true // the dialog is a popup that needs frames to appear
+        setScreen(state.copy(confirmDelete = true), frozen = false) // the dialog is a popup that needs frames to appear
         onNodeWithTag(DELETE_DIALOG_TAG).assertExists()
         onNodeWithTag(DELETE_CONFIRM_TAG).performClick()
-        assertEquals(listOf("confirm"), calls)
+        assertEquals(listOf("confirm"), intents())
     }
 
-    /** The Effects section is a heading and exactly one sentence, no controls (spec FR-048; T112, US6). */
+    /**
+     * Feature 013 (spec FR-002, FR-003, FR-008; T081): the "Effects" section holds the track's rack in the place of
+     * feature 009's sentence, after the track's own controls and before "Delete track"; on the screen its header carries
+     * Undo and Redo, because Timeline's toolbar is not on show.
+     */
     @Test
-    fun theEffectsSectionIsAHeadingAndOneSentence() = runComposeUiTest {
-        setScreen()
-        onNodeWithTag(TrackSettingsTestTags.EFFECTS).assertExists()
-        onNodeWithTag(TrackSettingsTestTags.EFFECTS_TEXT).assertTextEquals("Effects for this track arrive in a later version.")
-        onNodeWithText("Effects").assertExists()
-        onNode(hasAnyAncestor(hasTestTag(TrackSettingsTestTags.EFFECTS)) and hasClickAction()).assertDoesNotExist()
+    fun theEffectsSectionHoldsTheTracksRackBeforeDeleteTrack() = runComposeUiTest {
+        setScreen(frozen = false)
+        onNodeWithTag(EffectsTestTags.SECTION).assertExists()
+        onNode(hasText("Effects") and isHeading()).assertExists()
+        onNodeWithText("No effects yet. Add one to shape this track.").assertExists()
+        onNodeWithText("Effects for this track arrive in a later version.").assertDoesNotExist()
+        val solo = onNodeWithTag(TrackSettingsTestTags.SOLO).getUnclippedBoundsInRoot()
+        val header = onNodeWithTag(EffectsTestTags.SECTION).getUnclippedBoundsInRoot()
+        val add = onNodeWithTag(EffectsTestTags.ADD).assertHasClickAction().getUnclippedBoundsInRoot()
+        val delete = onNodeWithTag(TrackSettingsTestTags.DELETE).getUnclippedBoundsInRoot()
+        assertTrue(header.top >= solo.bottom, "the section $header is not after the track's controls $solo")
+        assertTrue(add.top >= header.bottom && add.bottom <= delete.top, "\"Add effect\" $add is not between the header $header and \"Delete track\" $delete")
+        onNodeWithTag(EffectsTestTags.UNDO).assertExists()
+        onNodeWithTag(EffectsTestTags.REDO).assertExists()
+        onNodeWithTag(EffectsTestTags.RACK_ON).performScrollTo().performClick()
+        assertEquals(listOf("rackOn(false)"), recorder.calls)
+    }
+
+    /** The rack's cards are the form's (spec FR-002): a card's control reports through the form's rack callbacks. */
+    @Test
+    fun aCardOfTheRackReportsThroughTheFormsCallbacks() = runComposeUiTest {
+        val rack = RackFixtures.rack(listOf(RackFixtures.effect(0, EffectType.Distortion)), target = RackTarget.Track(guitar))
+        setScreen(state.copy(rack = rack), frozen = false)
+        onNodeWithTag(EffectsTestTags.card(0)).assertExists()
+        onNodeWithText("No effects yet. Add one to shape this track.").assertDoesNotExist()
+        onNodeWithTag(EffectsTestTags.cardOn(0)).performScrollTo().performClick()
+        assertEquals(listOf("effectOn(e0,false)"), recorder.calls)
+    }
+
+    /** Contracts/effects-ui.md "Layout rules" (T143): the screen derives the rack's layout from its own size and tells it, anew when it changes. */
+    @Test
+    fun theScreenTellsTheRackTheLayoutOfItsOwnSize() = runComposeUiTest {
+        var size by mutableStateOf(360.dp to 700.dp)
+        mainClock.autoAdvance = true
+        setContent {
+            TembraTheme {
+                Box(Modifier.requiredSize(size.first, size.second)) {
+                    TrackSettingsScreenContent(
+                        state = state,
+                        callbacks = TrackSettingsCallbacks.None.copy(onRackLayout = { calls += "layout(${it.columns},${it.singleOpen},${it.plotBeside})" }),
+                        transportCallbacks = TransportCallbacks.None,
+                        telemetry = ScriptedTransportTelemetry.stopped(0.0),
+                        onBack = {},
+                    )
+                }
+            }
+        }
+        waitForIdle()
+        assertEquals(RackLayout(columns = 1, singleOpen = true, plotBeside = false), RackLayout.from(360.dp, 700.dp))
+        assertEquals(listOf("layout(1,true,false)"), calls)
+        size = 700.dp to 360.dp
+        waitForIdle()
+        assertEquals(listOf("layout(1,true,false)", "layout(1,true,true)"), calls, "a window under 480 dp tall puts the plot beside the knobs")
+    }
+
+    /** Spec FR-058 (T081): opened through "Effects", the section's header stands at the top of what is visible. */
+    @Test
+    fun openedThroughEffectsTheSectionsHeaderIsAtTheTopOfTheViewport() = runComposeUiTest {
+        // As the wiring shows it: first as the ViewModel was before it was told the door, then with the request.
+        setScreen(size = 360.dp to 520.dp, frozen = false)
+        waitForIdle()
+        val before = onNodeWithTag(EffectsTestTags.SECTION).getUnclippedBoundsInRoot().top
+        assertTrue(before > viewportTop() + 100.dp, "the section starts under the track's own controls: $before")
+        shown = state.copy(showSection = 1)
+        waitForIdle()
+        assertNear(viewportTop(), onNodeWithTag(EffectsTestTags.SECTION).getUnclippedBoundsInRoot().top, "the section's header")
+        // The same request shown again (a recomposition) scrolls nothing; the user's own scroll stands.
+        onNodeWithTag(TrackSettingsTestTags.NAME).performScrollTo()
+        shown = state.copy(showSection = 1, muted = false)
+        waitForIdle()
+        assertTrue(onNodeWithTag(EffectsTestTags.SECTION).getUnclippedBoundsInRoot().top > viewportTop() + 100.dp, "the request was answered twice")
+    }
+
+    /** Spec FR-007: where the form comes to rest is told for the rack, once it rests. */
+    @Test
+    fun theScrollIsToldOnceItComesToRest() = runComposeUiTest {
+        setScreen(size = 360.dp to 420.dp, frozen = false)
+        waitForIdle()
+        calls.clear()
+        onNodeWithTag(TrackSettingsTestTags.DELETE).performScrollTo()
+        mainClock.advanceTimeBy(1_000)
+        waitForIdle()
+        val told = calls.filter { it.startsWith("scroll(") }
+        assertEquals(1, told.size, "one offset for one scroll: $calls")
+        assertTrue(told.single().removePrefix("scroll(").removeSuffix(")").toInt() > 0, "the offset told: $told")
+    }
+
+    /**
+     * Spec FR-007 (T081): shown again without a door, as on the hand-off from the inline form, the screen is where its
+     * rack was last scrolled to. The wiring over the real ViewModels: each showing is a new entry with a ViewModel of
+     * its own, and the racks' store outlives them.
+     */
+    @Test
+    fun shownAgainWithoutADoorTheScreenIsWhereItsRackWasLastScrolledTo() = runComposeUiTest {
+        val factory = TestViewModelFactory()
+        var track by mutableStateOf<TrackId?>(null)
+        var entry by mutableStateOf(1)
+        mainClock.autoAdvance = true
+        setContent {
+            LaunchedEffect(factory) { factory.openDemo() }
+            CompositionLocalProvider(LocalMetroViewModelFactory provides factory) {
+                TembraTheme {
+                    val id = track
+                    if (id != null && entry != 0) {
+                        key(entry) {
+                            val owner = remember { Owner() }
+                            CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
+                                Box(Modifier.requiredSize(360.dp, 420.dp)) { TrackSettingsScreen(trackId = id, onBack = {}) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        waitUntil(timeoutMillis = 5_000) { factory.project != null }
+        track = factory.project?.tracks?.first()?.id
+        waitForIdle()
+        val atTop = onNodeWithTag(TrackSettingsTestTags.NAME).getUnclippedBoundsInRoot().top
+        onNodeWithTag(TrackSettingsTestTags.DELETE).performScrollTo()
+        mainClock.advanceTimeBy(1_000)
+        waitForIdle()
+        val scrolled = onNodeWithTag(TrackSettingsTestTags.NAME).getUnclippedBoundsInRoot().top
+        assertTrue(scrolled < atTop - 50.dp, "the form did not scroll: $scrolled from $atTop")
+        // The entry leaves (the window grew past 840 dp and the form went inline) and a new one is shown (it shrank again).
+        entry = 0
+        waitForIdle()
+        onNodeWithTag(TrackSettingsTestTags.ROOT).assertDoesNotExist()
+        entry = 2
+        waitForIdle()
+        mainClock.advanceTimeBy(100)
+        waitForIdle()
+        assertNear(scrolled, onNodeWithTag(TrackSettingsTestTags.NAME).getUnclippedBoundsInRoot().top, "the name field of the screen shown again")
+    }
+
+    /** Spec FR-012 (T114): a removal is answered by a snackbar that names the effect and offers Undo. */
+    @Test
+    fun aRemovalIsASnackbarWithUndo() = runComposeUiTest {
+        var undone = 0
+        setScreen(frozen = false)
+        message = RackMessage.Removed("Distortion") { undone++ }
+        waitForIdle()
+        onNodeWithText("Distortion removed").assertExists()
+        onNodeWithText("Undo").performClick()
+        waitForIdle()
+        assertEquals(1, undone)
+        onNodeWithText("Distortion removed").assertDoesNotExist()
+    }
+
+    /** Spec FR-015 (T117): a step that is not on show is named in a plain line, without an action. */
+    @Test
+    fun aStepThatIsNotOnShowIsAPlainLine() = runComposeUiTest {
+        setScreen(frozen = false)
+        message = RackMessage.Undone(ProjectChange.ClipsChanged)
+        waitForIdle()
+        onNodeWithText("Undone: a step").assertExists()
+        onNodeWithText("Undo").assertDoesNotExist()
     }
 
     @Test
     fun backLeavesTheScreen() = runComposeUiTest {
         setScreen()
         onNodeWithTag(TrackSettingsTestTags.CLOSE).assertContentDescriptionEquals("Back").performClick()
-        assertEquals(listOf("back"), calls)
+        assertEquals(listOf("back"), intents())
+    }
+
+    private companion object {
+        /** The screen's header row, `TembraSpacing.toolbarHeight`. */
+        val HEADER = 48.dp
+        const val OVERLOAD = "This device can't keep up with all the effects. Turn some off to stop the crackling."
     }
 }

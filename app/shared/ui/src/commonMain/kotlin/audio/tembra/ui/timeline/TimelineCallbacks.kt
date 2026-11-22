@@ -14,6 +14,7 @@ import audio.tembra.core.project.GridSize
 import audio.tembra.core.project.Pan
 import audio.tembra.core.project.TrackId
 import audio.tembra.ui.drop.DropOutcome
+import audio.tembra.ui.effects.RackMessage
 import audio.tembra.ui.mixer.MixerHeight
 
 /** The timeline's intents as plain functions (Constitution II); [None] for previews and tests. */
@@ -115,6 +116,11 @@ data class TimelineCallbacks(
     val onLanesMeasured: (TimelineLayout, Dp) -> Unit = { _, _ -> },
     /** A double tap on the overview strip: the whole project in view (the "Fit project" of the viewport). */
     val onFit: () -> Unit = {},
+    // Effects (feature 013, contracts/effects-session.md "State holders")
+    /** "Effects" in a track's menu and the key "E": that track's settings with the rack in view, in the form the window asks for (spec FR-057). */
+    val onTrackEffects: (TrackId) -> Unit = {},
+    /** A message of the inline settings' rack, for the Timeline's own snackbar (research R22). */
+    val onRackMessage: (RackMessage) -> Unit = {},
 ) {
     companion object {
         val None = TimelineCallbacks(

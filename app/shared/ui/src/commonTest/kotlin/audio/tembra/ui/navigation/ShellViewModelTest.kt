@@ -1,9 +1,12 @@
 package audio.tembra.ui.navigation
 
+import audio.tembra.core.project.TrackId
 import audio.tembra.ui.session.FakePlaybackGuard
 import audio.tembra.ui.session.FakeSessionActivity
 import audio.tembra.ui.drop.FakeProjectFromAudio
 import audio.tembra.ui.drop.NoOpenedFiles
+import audio.tembra.ui.tracksettings.SettingsSection
+import audio.tembra.ui.tracksettings.TrackSettingsKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -83,5 +86,15 @@ class ShellViewModelTest {
         viewModel.select(Destination.Tuner)
         viewModel.select(Destination.Profile)
         assertEquals(Destination.Profile, viewModel.uiState.value.selected)
+    }
+
+    /** Feature 013 (spec FR-058; T082): the settings' key carries the door they were opened through, to the top of the back stack. */
+    @Test
+    fun theTrackSettingsKeyCarriesItsSection() = runTest {
+        val track = TrackId("t2")
+        viewModel.openTrackSettings(track, SettingsSection.Effects)
+        assertEquals(TrackSettingsKey(track, SettingsSection.Effects), viewModel.uiState.value.backStack.last())
+        viewModel.openTrackSettings(track, SettingsSection.Top)
+        assertEquals(TrackSettingsKey(track), viewModel.uiState.value.backStack.last())
     }
 }

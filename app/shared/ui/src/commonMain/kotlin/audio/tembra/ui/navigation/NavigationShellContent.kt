@@ -39,6 +39,7 @@ import audio.tembra.ui.designsystem.StopAndLeaveDialog
 import audio.tembra.ui.designsystem.TembraNavigationBar
 import audio.tembra.ui.designsystem.TembraNavigationRail
 import audio.tembra.core.project.TrackId
+import audio.tembra.ui.tracksettings.SettingsSection
 import audio.tembra.ui.session.DialogRequest
 import audio.tembra.ui.perf.traceWindowRelayout
 import audio.tembra.ui.shortcuts.LocalShortcutPlatform
@@ -71,7 +72,7 @@ fun NavigationShellContent(
     modifier: Modifier = Modifier,
     dialog: DialogRequest? = null,
     busy: Boolean = false,
-    onOpenTrackSettings: (TrackId) -> Unit = {},
+    onOpenTrackSettings: (TrackId, SettingsSection) -> Unit = { _, _ -> },
     onCloseTrackSettings: () -> Unit = {},
 ) {
     val items = remember { Destination.entries.map { NavigationItemSpec(it.id, it.label, it.icon) } }
@@ -150,7 +151,7 @@ private fun EndRailFrame(
     state: ShellUiState,
     onSelect: (String) -> Unit,
     onBack: () -> Unit,
-    onOpenTrackSettings: (TrackId) -> Unit,
+    onOpenTrackSettings: (TrackId, SettingsSection) -> Unit,
     onCloseTrackSettings: () -> Unit,
     onSelectDestination: (Destination) -> Unit,
     onShowShortcuts: () -> Unit,

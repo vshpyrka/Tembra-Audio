@@ -31,11 +31,17 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LookaheadScope
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import audio.tembra.core.effects.EffectId
 import audio.tembra.core.effects.RackTarget
+import audio.tembra.engine.perf.PerfSection
+import audio.tembra.engine.perf.PerfTrace
+import audio.tembra.ui.perf.traceFirstDraw
 import audio.tembra.ui.session.EffectTelemetry
 import audio.tembra.ui.theme.TembraTheme
 import kotlinx.coroutines.flow.first
@@ -86,7 +92,8 @@ internal fun EffectRackSection(
         val glide = if (animated) Modifier.animateBounds(lookaheadScope = this, boundsTransform = travel) else Modifier
         Column(modifier = modifier.fillMaxWidth()) {
             RackHeader(
-                title = rack.title,
+                // "Effects" on every host (spec FR-003): the master's screen carries "Master" in its own title.
+                title = EffectsCopy.effects,
                 on = rack.on,
                 onOn = callbacks.onRackOn,
                 canUndo = rack.canUndo,
@@ -94,7 +101,13 @@ internal fun EffectRackSection(
                 onUndo = callbacks.onUndo,
                 onRedo = callbacks.onRedo,
                 showHistory = showHistory,
-                modifier = Modifier.padding(bottom = spacing.sm),
+                // The first frame with the rack drawn (contracts/perf-instrumentation.md): a track's, or the master's.
+                modifier = Modifier.padding(bottom = spacing.sm).traceFirstDraw(
+                    when (rack.target) {
+                        is RackTarget.Track -> PerfSection.TIMELINE_RACK_OPEN
+                        RackTarget.Master -> PerfSection.TIMELINE_MASTER_RACK_OPEN
+                    },
+                ),
             )
             if (rack.effects.isEmpty()) {
                 Text(
@@ -171,6 +184,10 @@ private fun RackCards(
     }
     val leaving = order.filter { id -> present.none { it.id == id } }
     val shown = present.mapTo(ArrayList()) { it.id }
+    // A move: the cards that were here and still are stand in another order. The layout that places them anew is what
+    // `RackController.move` began (contracts/perf-instrumentation.md, `timeline.cardMove`).
+    val moved = remember(rack.target) { booleanArrayOf(false) }
+    if (order.filter { it in shown } != shown.filter { it in order }) moved[0] = true
     for (id in leaving) {
         visible[id]?.targetState = false
         // Where it stood, so it closes in its place.
@@ -178,7 +195,7 @@ private fun RackCards(
     }
     order.clear()
     order.addAll(shown)
-    CardColumns(columns = layout.columns) {
+    CardColumns(columns = layout.columns, moved = moved) {
         for (id in shown) {
             // By the effect, not by its place: a card that moves stays the card it was. The key is the loop's whole
             // body: a `continue` before it puts every pass in a group of its own, and a reordered card is then built
@@ -239,7 +256,9 @@ private fun RackCard(
     Box(
         modifier = (if (leaving) Modifier.clearAndSetSemantics { } else glide)
             .absentAhead(leaving)
-            .bringIntoViewRequester(requester),
+            .bringIntoViewRequester(requester)
+            // The card the picker brought: its first draw ends what `RackController.add` began (`timeline.effectAdd`).
+            .then(if (added) Modifier.traceFirstDraw(PerfSection.TIMELINE_EFFECT_ADD) else Modifier),
     ) {
         AnimatedVisibility(
             visibleState = visible,
@@ -274,29 +293,40 @@ private fun RackCard(
  * The cards side by side in [columns] columns of equal width, filled row by row (the first card in the first column,
  * the second in the second, the third under the first), each column as tight as its own cards allow. Every card is
  * followed by the rack's gap, which a card that is still growing from nothing takes on with its first pixels, so what
- * comes after the cards never jumps.
+ * comes after the cards never jumps. [moved] is raised by the composition that reordered the cards: the measure that
+ * follows it, which settles where each card will stand, is the `timeline.cardMove` section, and lowers it again.
  */
 @Composable
-private fun CardColumns(columns: Int, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+private fun CardColumns(columns: Int, moved: BooleanArray, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val gap = TembraTheme.spacing.sm
     Layout(content = content, modifier = modifier) { measurables, constraints ->
         val count = columns.coerceAtLeast(1)
         val between = gap.roundToPx()
-        val width = when {
-            constraints.hasBoundedWidth -> constraints.maxWidth
-            else -> (measurables.maxOfOrNull { it.maxIntrinsicWidth(Constraints.Infinity) } ?: 0) * count + between * (count - 1)
+        if (moved[0]) {
+            moved[0] = false
+            PerfTrace.section(PerfSection.TIMELINE_CARD_MOVE) { arrange(measurables, constraints, count, between) }
+        } else {
+            arrange(measurables, constraints, count, between)
         }
-        val cell = ((width - between * (count - 1)) / count).coerceAtLeast(0)
-        val placeables = measurables.map { it.measure(Constraints.fixedWidth(cell)) }
-        val tops = IntArray(placeables.size)
-        val heights = IntArray(count)
-        placeables.forEachIndexed { place, placeable ->
-            val column = place % count
-            tops[place] = heights[column]
-            heights[column] += placeable.height + minOf(between, placeable.height)
-        }
-        layout(width, heights.max()) {
-            placeables.forEachIndexed { place, placeable -> placeable.placeRelative((place % count) * (cell + between), tops[place]) }
-        }
+    }
+}
+
+/** Measures the cards at the width of one of [count] columns [between] apart and stacks each column from its top. */
+private fun MeasureScope.arrange(measurables: List<Measurable>, constraints: Constraints, count: Int, between: Int): MeasureResult {
+    val width = when {
+        constraints.hasBoundedWidth -> constraints.maxWidth
+        else -> (measurables.maxOfOrNull { it.maxIntrinsicWidth(Constraints.Infinity) } ?: 0) * count + between * (count - 1)
+    }
+    val cell = ((width - between * (count - 1)) / count).coerceAtLeast(0)
+    val placeables = measurables.map { it.measure(Constraints.fixedWidth(cell)) }
+    val tops = IntArray(placeables.size)
+    val heights = IntArray(count)
+    placeables.forEachIndexed { place, placeable ->
+        val column = place % count
+        tops[place] = heights[column]
+        heights[column] += placeable.height + minOf(between, placeable.height)
+    }
+    return layout(width, heights.max()) {
+        placeables.forEachIndexed { place, placeable -> placeable.placeRelative((place % count) * (cell + between), tops[place]) }
     }
 }

@@ -13,6 +13,7 @@ import audio.tembra.ui.drop.ProjectFromAudio
 import audio.tembra.ui.session.DialogRequest
 import audio.tembra.ui.session.PlaybackGuard
 import audio.tembra.ui.session.SessionActivity
+import audio.tembra.ui.tracksettings.SettingsSection
 import audio.tembra.ui.tracksettings.TrackSettingsKey
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
@@ -88,11 +89,14 @@ class ShellViewModel(
         return true
     }
 
-    /** Opens [trackId]'s settings above the Timeline (compact windows); ignored elsewhere. */
-    fun openTrackSettings(trackId: TrackId) {
+    /**
+     * Opens [trackId]'s settings above the Timeline (compact windows), through the door [section] names (feature 013,
+     * spec FR-058): at their top, or with the "Effects" section in view; ignored elsewhere.
+     */
+    fun openTrackSettings(trackId: TrackId, section: SettingsSection = SettingsSection.Top) {
         val state = _uiState.value
         if (state.selected != Destination.Timeline) return
-        _uiState.value = state.copy(trackSettings = TrackSettingsKey(trackId))
+        _uiState.value = state.copy(trackSettings = TrackSettingsKey(trackId, section))
     }
 
     fun closeTrackSettings() {
