@@ -3,6 +3,8 @@ package audio.tembra.ui.tracksettings
 import audio.tembra.core.project.GainDb
 import audio.tembra.core.project.InstrumentLabel
 import audio.tembra.core.project.Pan
+import audio.tembra.ui.effects.RackCallbacks
+import audio.tembra.ui.effects.RackLayout
 
 /** The form's intents as plain functions (Constitution II); [None] for previews and tests. */
 data class TrackSettingsCallbacks(
@@ -18,6 +20,13 @@ data class TrackSettingsCallbacks(
     // Feature 012 (spec FR-007): the pan slider's steps and its release, one undo step (FR-005).
     val onPan: (Pan) -> Unit = {},
     val onPanSettled: () -> Unit = {},
+    // Feature 013 (spec FR-002): the "Effects" section's intents, and what the form's host tells the rack.
+    /** The sixteen intents of the track's rack. */
+    val rack: RackCallbacks = RackCallbacks.None,
+    /** The section's layout, told when it is first known and whenever it changes: it decides how many cards stay open (spec FR-017). */
+    val onRackLayout: (RackLayout) -> Unit = {},
+    /** The settings screen's scroll offset in pixels once a scroll has come to rest, kept for the rack (spec FR-007). */
+    val onRackScroll: (Int) -> Unit = {},
 ) {
     companion object {
         val None = TrackSettingsCallbacks(
