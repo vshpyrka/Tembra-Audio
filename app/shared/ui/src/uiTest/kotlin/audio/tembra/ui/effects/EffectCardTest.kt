@@ -245,6 +245,26 @@ class EffectCardTest {
         assertEquals(0, count("stepSettled"))
     }
 
+    /** Spec FR-006: a knob whose card collapses under the finger ends its gesture as a release, the value kept, and is let go. */
+    @Test
+    fun aKnobHeldWhileItsCardCollapsesSettlesAndIsLetGo() = runComposeUiTest {
+        val open = RackFixtures.effect(0, EffectType.Distortion)
+        setCard(open)
+        onNodeWithTag(EffectsTestTags.knob(0, "mix")).performTouchInput {
+            down(center)
+            moveBy(Offset(0f, slopPx + travelPx(0.3f)))
+        }
+        assertNear(0.7f, (recorder.adjusted.last().second as DistortionSettings).mix, "Mix turned down by three tenths")
+        assertEquals(0, count("settled"))
+        val adjustments = count("adjust(e0)")
+        shown.value = open.copy(open = false)
+        waitForIdle()
+        onNodeWithTag(EffectsTestTags.knob(0, "mix")).assertDoesNotExist()
+        assertEquals(1, count("settled"), "the knob that left under the finger did not end its gesture: ${recorder.calls}")
+        assertEquals(1, count("held(false)"), "the card did not say its knob was let go: ${recorder.calls}")
+        assertEquals(adjustments, count("adjust(e0)"), "leaving changed the value")
+    }
+
     /** Spec FR-014, FR-019: a key step is 1 %, one semitone or 0.5 dB, a page 6 dB, and a run of steps closes by the rack's own clock. */
     @Test
     fun aKnobsKeyStepsAreTheSettingsOwnAndEndWithTheRacksStepSettle() = runComposeUiTest {
