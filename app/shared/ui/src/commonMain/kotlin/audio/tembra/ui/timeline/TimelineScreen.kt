@@ -35,6 +35,7 @@ fun TimelineScreen(
     onOpenTrackSettings: (TrackId, SettingsSection) -> Unit = { _, _ -> },
     nestedTrackSettings: TrackId? = null,
     onCloseTrackSettings: () -> Unit = {},
+    onOpenMasterEffects: () -> Unit = {},
 ) {
     DisposableEffect(viewModel) {
         viewModel.screenVisible(true)
@@ -60,10 +61,12 @@ fun TimelineScreen(
     }
     // The doors that lead to a screen above the Timeline (feature 013): each request is handed to the shell once.
     val openTrackSettings by rememberUpdatedState(onOpenTrackSettings)
+    val openMasterEffects by rememberUpdatedState(onOpenMasterEffects)
     LaunchedEffect(viewModel) {
         viewModel.nestedRequests.collect { request ->
             when (request) {
                 is NestedScreenRequest.TrackSettings -> openTrackSettings(request.trackId, request.section)
+                NestedScreenRequest.MasterEffects -> openMasterEffects()
             }
         }
     }
@@ -163,6 +166,7 @@ fun TimelineScreen(
                 // Effects (feature 013): the door to a track's rack and the inline row's messages.
                 onTrackEffects = viewModel::openTrackEffects,
                 onRackMessage = viewModel::rackMessage,
+                onMasterEffects = viewModel::openMasterEffects,
             )
         }
         TimelineScreenContent(

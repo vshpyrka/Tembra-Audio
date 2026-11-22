@@ -28,6 +28,8 @@ import audio.tembra.core.project.GridSize
 import audio.tembra.core.project.Pan
 import audio.tembra.core.project.PlaybackState
 import audio.tembra.core.project.RenameTrack
+import audio.tembra.core.project.SetEffectOn
+import audio.tembra.core.project.SetRackOn
 import audio.tembra.data.metronome.FakeMetronomePreferences
 import audio.tembra.data.projects.DemoProject
 import audio.tembra.data.projects.DemoProjectIds
@@ -1631,6 +1633,39 @@ class TimelineViewModelTest {
         val state = ui()
         assertEquals(listOf(0, 2, 0, 0), state.tracks.map { it.effectCount })
         assertEquals(listOf(0, 2, 0, 0), state.mixer.strips.map { it.effectCount })
+    }
+
+    /** Spec FR-059 (T106, T111): the master strip carries how many effects the master's rack holds and whether any of them sounds. */
+    @Test
+    fun theMasterStripCarriesTheMastersRackCounts() = test {
+        openDemo()
+        assertEquals(0, ui().mixer.master.effects)
+        assertFalse(ui().mixer.master.effectsSounding)
+        val compressor = AddEffect(RackTarget.Master, EffectType.Compressor)
+        session.edit(compressor)
+        session.edit(AddEffect(RackTarget.Master, EffectType.ParametricEq))
+        assertEquals(2, ui().mixer.master.effects)
+        assertTrue(ui().mixer.master.effectsSounding)
+        session.edit(SetRackOn(RackTarget.Master, false))
+        assertEquals(2, ui().mixer.master.effects, "the count stays while the rack is off")
+        assertFalse(ui().mixer.master.effectsSounding, "nothing sounds while the rack is off")
+        session.edit(SetRackOn(RackTarget.Master, true))
+        session.edit(SetEffectOn(RackTarget.Master, compressor.id, false))
+        assertTrue(ui().mixer.master.effectsSounding, "the equaliser still sounds")
+        assertEquals(80, ui().mixer.master.percent, "the volume is the strip's as before")
+    }
+
+    /** Spec FR-004, FR-059, FR-060 (T111): "FX" asks the shell for the master effects screen and leaves the mixer sheet as it is. */
+    @Test
+    fun openMasterEffectsAsksTheShellAndLeavesTheMixerOpen() = test {
+        val asked = collectRequests()
+        openDemo()
+        viewModel.toggleMixer()
+        viewModel.openMasterEffects()
+        runCurrent()
+        assertEquals(listOf<NestedScreenRequest>(NestedScreenRequest.MasterEffects), asked)
+        assertTrue(ui().mixer.open, "Back finds the mixer open as it was")
+        assertTrue(engine.metering)
     }
 
     /** Research R22 (T117): a message of the inline row's rack is shown by the Timeline's own host, a removal with its Undo. */

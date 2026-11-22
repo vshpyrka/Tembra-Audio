@@ -4,6 +4,7 @@ import audio.tembra.data.projects.PickedFile
 import audio.tembra.ui.navigation.Destination
 import audio.tembra.ui.navigation.ShellViewModel
 import audio.tembra.ui.session.FakePlaybackGuard
+import audio.tembra.ui.platform.FakeWindowCapabilities
 import audio.tembra.ui.session.FakeSessionActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -45,7 +46,7 @@ class OpenedFilesFlowTest {
     /** Stopped, the shell shows Projects; playing, it stays on the Timeline (leaving it would ask first). */
     private fun start(playing: Boolean) {
         guard = FakePlaybackGuard(isPlaying = playing)
-        shell = ShellViewModel(guard, FakeSessionActivity(), opened, projects)
+        shell = ShellViewModel(guard, FakeSessionActivity(), opened, projects, FakeWindowCapabilities())
         if (!playing) shell.select(Destination.Projects)
     }
 

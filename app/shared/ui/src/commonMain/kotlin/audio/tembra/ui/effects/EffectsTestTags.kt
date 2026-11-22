@@ -28,6 +28,9 @@ object EffectsTestTags {
     const val MASTER_SCREEN = PerfAnchors.MASTER_EFFECTS_ROOT
     const val MASTER_CLOSE = PerfAnchors.MASTER_EFFECTS_CLOSE
 
+    /** The master effects screen's title, "Master": a plain tag, as `trackSettings.title` is, and no journey's anchor. */
+    const val MASTER_TITLE = "masterEffects.title"
+
     // The rows of a card's menu: the `entry` of [menuEntry] (spec FR-012).
     const val ENTRY_PRESETS = "presets"
     const val ENTRY_MOVE_UP = "moveUp"

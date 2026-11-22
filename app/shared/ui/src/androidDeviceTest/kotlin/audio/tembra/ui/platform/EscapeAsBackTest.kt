@@ -42,7 +42,7 @@ class EscapeAsBackTest {
             // The real destinations compose their ViewModels from the graph; the shell test factory stands in for it.
             val factory = remember { TestViewModelFactory() }
             CompositionLocalProvider(LocalMetroViewModelFactory provides factory) {
-                TembraTheme { NavigationShell(viewModel = ShellViewModel(FakePlaybackGuard(), FakeSessionActivity(), NoOpenedFiles, FakeProjectFromAudio()), layoutMode = LayoutMode.Rail) }
+                TembraTheme { NavigationShell(viewModel = ShellViewModel(FakePlaybackGuard(), FakeSessionActivity(), NoOpenedFiles, FakeProjectFromAudio(), FakeWindowCapabilities()), layoutMode = LayoutMode.Rail) }
             }
         }
         rule.onNodeWithTag("nav.item.projects").performClick()

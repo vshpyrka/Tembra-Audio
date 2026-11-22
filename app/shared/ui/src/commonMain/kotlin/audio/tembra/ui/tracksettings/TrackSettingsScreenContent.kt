@@ -22,7 +22,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,6 +35,7 @@ import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import audio.tembra.ui.designsystem.verticalScrollWithScrollbar
 import audio.tembra.ui.effects.RackLayout
+import audio.tembra.ui.effects.ScrollAtRestEffect
 import audio.tembra.ui.session.EffectTelemetry
 import audio.tembra.ui.session.TransportTelemetry
 import audio.tembra.ui.theme.TembraIcon
@@ -43,9 +43,6 @@ import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.transport.TransportBar
 import audio.tembra.ui.transport.TransportButton
 import audio.tembra.ui.transport.TransportCallbacks
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.drop
 
 /**
  * The nested track-settings entry on compact windows (contracts/timeline-screen.md): a header with the back control
@@ -84,14 +81,7 @@ internal fun TrackSettingsScreenContent(
         val viewportHeight = (maxHeight - spacing.toolbarHeight - spacing.transportHeightCompact).coerceAtLeast(0.dp)
         val onRackLayout by rememberUpdatedState(callbacks.onRackLayout)
         LaunchedEffect(rackLayout) { onRackLayout(rackLayout) }
-        val onRackScroll by rememberUpdatedState(callbacks.onRackScroll)
-        LaunchedEffect(scrollState) {
-            // Every way the form moves (a drag, a fling, the wheel, the scrollbar, a key) ends here; told once it rests.
-            snapshotFlow { scrollState.value }.drop(1).collectLatest { offset ->
-                delay(SCROLL_REST_MILLIS)
-                onRackScroll(offset)
-            }
-        }
+        ScrollAtRestEffect(scrollState, callbacks.onRackScroll)
         // Where the form's viewport and the section stand, written at placement and read by the request below.
         val viewport = remember { Ref<LayoutCoordinates>() }
         val section = remember { Ref<LayoutCoordinates>() }
@@ -149,9 +139,6 @@ private fun sectionTop(viewport: Ref<LayoutCoordinates>, section: Ref<LayoutCoor
     val inner = section.value?.takeIf { it.isAttached } ?: return null
     return outer.localPositionOf(inner, Offset.Zero).y
 }
-
-/** How long the form stands still before its offset is kept for the rack. */
-private const val SCROLL_REST_MILLIS = 150L
 
 /** The frames a request waits for the section to be placed before it gives up. */
 private const val SECTION_FRAMES = 3

@@ -7,9 +7,12 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Rect
 import audio.tembra.ui.platform.WindowCapabilities
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 
 /**
  * A second window of the app on Android (feature 012, spec FR-021a, research R10): offered where the device manages
@@ -25,6 +28,30 @@ class AndroidWindowCapabilities(private val context: Context) : WindowCapabiliti
     override val mixerWindowOpen: StateFlow<Boolean> = _mixerWindowOpen.asStateFlow()
 
     private var window: Activity? = null
+
+    // A buffered channel: each request is handed to the shell once, and one that arrives before the shell collects waits.
+    private val requests = Channel<Unit>(Channel.BUFFERED)
+    override val masterEffectsRequests: Flow<Unit> = requests.receiveAsFlow()
+
+    /**
+     * The mixer window's "FX" (feature 013, spec FR-059): the main window is its task's one activity (`singleTask`), so
+     * the intent brings that task to the front and reaches [MainActivity], which hands it to [deliver].
+     */
+    override fun openMasterEffects() {
+        if (!multipleWindows) return
+        val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(EXTRA_MASTER_EFFECTS, true)
+        context.startActivity(intent)
+    }
+
+    /**
+     * True when [intent] asked for the master effects screen and the request was queued for the shell. The extra is
+     * taken off the intent, which the activity keeps: a recreated activity must not find the request a second time.
+     */
+    fun deliver(intent: Intent): Boolean {
+        if (!intent.getBooleanExtra(EXTRA_MASTER_EFFECTS, false)) return false
+        intent.removeExtra(EXTRA_MASTER_EFFECTS)
+        return requests.trySend(Unit).isSuccess
+    }
 
     override fun openMixerWindow() {
         if (!multipleWindows) return
@@ -68,5 +95,8 @@ class AndroidWindowCapabilities(private val context: Context) : WindowCapabiliti
     private companion object {
         const val WINDOW_WIDTH_DP = 720
         const val WINDOW_HEIGHT_DP = 480
+
+        /** The intent extra that carries the mixer window's request to the main window. */
+        const val EXTRA_MASTER_EFFECTS = "audio.tembra.android.masterEffects"
     }
 }

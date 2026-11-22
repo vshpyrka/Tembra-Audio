@@ -10,4 +10,7 @@ import audio.tembra.ui.tracksettings.SettingsSection
 sealed interface NestedScreenRequest {
     /** [trackId]'s settings as a screen, under 840 dp: at their top for "Track settings", at the rack for "Effects" and the key "E". */
     data class TrackSettings(val trackId: TrackId, val section: SettingsSection) : NestedScreenRequest
+
+    /** The master effects screen, at every window width: the "FX" button of the mixer's master strip. */
+    data object MasterEffects : NestedScreenRequest
 }
