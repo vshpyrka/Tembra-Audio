@@ -58,8 +58,8 @@ import kotlin.test.assertTrue
  * The plot's pixels are read from its own capture, at places given in the plot's unit square (`x` from the left, `y`
  * from the bottom), which lies inside the box as `PlotDefaults` says. They are read against opaque stand-ins for the
  * plot's tokens, as the level meter's tests read theirs: the curve's `lavenderPrimary` is pure green, the reference
- * lines' `outline` pure red, the grid's two tints blue and the ground black, so that a pixel tells which stroke covers
- * how much of it whatever the density.
+ * lines' `outline` pure red, the grid's two tints a faint blue, the live readings' `meter_body` pure blue and the ground
+ * black, so that a pixel tells which stroke covers how much of it whatever the density.
  */
 @OptIn(ExperimentalTestApi::class)
 abstract class PlotTest(initial: EffectSettings, effectName: String) {
@@ -208,7 +208,10 @@ abstract class PlotTest(initial: EffectSettings, effectName: String) {
     /** How much of a pixel a reference line's colour covers. */
     protected fun Color.reference(): Float = (red - max(green, blue)).coerceAtLeast(0f)
 
-    /** How much of a pixel a grid line's tint covers: 0.12 for a line, 0.2 for the line the picture stands on. */
+    /**
+     * How much of a pixel a grid line's tint covers: 0.12 for a line, 0.2 for the line the picture stands on. The
+     * live readings' colour is the same blue at full strength: the marker on a compressor's curve and its meter's bar.
+     */
     protected fun Color.grid(): Float = (blue - max(red, green)).coerceAtLeast(0f)
 
     /** The most [share] finds in a pixel within [reach] pixels of [at]; nothing beyond the image. */
@@ -445,11 +448,13 @@ abstract class PlotTest(initial: EffectSettings, effectName: String) {
         val CURVE = Color(0xFF00FF00)
         val REFERENCE = Color(0xFFFF0000)
         val GROUND = Color(0xFF000000)
+        val READING = Color(0xFF0000FF)
         val PlotColors = DawColors.Default.copy(
             canvasLevel0 = GROUND,
             lavenderPrimary = CURVE,
             gridOverlayFaint = Color(0x1F0000FF),
             gridOverlay = Color(0x330000FF),
+            meterBody = READING,
         )
 
         /** The share of a pixel the curve's two-dp stroke covers where it passes, and a one-dp line's wherever its pixels fall. */
