@@ -50,6 +50,10 @@ object EffectsTestTags {
     fun cardMenu(index: Int): String = PerfAnchors.effectsCardMenu(index)
     fun menuEntry(index: Int, entry: String): String = PerfAnchors.effectsCardMenuEntry(index, entry)
 
+    /** The list "Presets" opens in the menu's place, and its row of the type's preset [preset], from 0 ("Default"). */
+    fun cardPresets(index: Int): String = cardPreset(index, 0).substringBeforeLast('.')
+    fun cardPreset(index: Int, preset: Int): String = PerfAnchors.effectsCardPreset(index, preset)
+
     fun plot(index: Int): String = PerfAnchors.effectsPlot(index)
     fun handle(index: Int, handle: String): String = PerfAnchors.effectsHandle(index, handle)
     fun knob(index: Int, setting: String): String = PerfAnchors.effectsKnob(index, setting)
