@@ -121,6 +121,8 @@ data class TimelineCallbacks(
     val onTrackEffects: (TrackId) -> Unit = {},
     /** A message of the inline settings' rack, for the Timeline's own snackbar (research R22). */
     val onRackMessage: (RackMessage) -> Unit = {},
+    /** The master strip's "FX" button: the master effects screen (spec FR-059). */
+    val onMasterEffects: () -> Unit = {},
 ) {
     companion object {
         val None = TimelineCallbacks(

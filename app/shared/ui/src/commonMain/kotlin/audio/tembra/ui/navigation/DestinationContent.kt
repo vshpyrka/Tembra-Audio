@@ -16,11 +16,12 @@ fun DestinationContent(
     onOpenTrackSettings: (TrackId, SettingsSection) -> Unit = { _, _ -> },
     nestedTrackSettings: TrackId? = null,
     onCloseTrackSettings: () -> Unit = {},
+    onOpenMasterEffects: () -> Unit = {},
     onSelectDestination: (Destination) -> Unit = {},
     onShowShortcuts: () -> Unit = {},
 ) {
     when (destination) {
-        Destination.Timeline -> TimelineScreen(onOpenTrackSettings = onOpenTrackSettings, nestedTrackSettings = nestedTrackSettings, onCloseTrackSettings = onCloseTrackSettings)
+        Destination.Timeline -> TimelineScreen(onOpenTrackSettings = onOpenTrackSettings, nestedTrackSettings = nestedTrackSettings, onCloseTrackSettings = onCloseTrackSettings, onOpenMasterEffects = onOpenMasterEffects)
         Destination.Tuner -> TunerScreen()
         Destination.Metronome -> MetronomeScreen()
         Destination.Projects -> ProjectsScreen(onOpenTimeline = { onSelectDestination(Destination.Timeline) })

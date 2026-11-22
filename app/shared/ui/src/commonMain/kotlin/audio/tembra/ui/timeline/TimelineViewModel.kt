@@ -432,6 +432,14 @@ class TimelineViewModel(
         }
     }
 
+    /**
+     * The "FX" button of the mixer's master strip (feature 013, spec FR-004, FR-059): asks the shell for the master
+     * effects screen, at every window width. The mixer sheet stays as it is, so Back finds it open (FR-060).
+     */
+    fun openMasterEffects() {
+        nested.trySend(NestedScreenRequest.MasterEffects)
+    }
+
     /** The lanes box was last measured under the expanded layout: a track's settings open inline (spec FR-041). */
     private val inlineSettings: Boolean get() = lanes.value.layout.inlineSettings
 
@@ -841,7 +849,7 @@ class TimelineViewModel(
             form = StripForm.of(mixerHeight, anchors.heightOf(mixerHeight).value),
             anchors = anchors,
             strips = StripUi.forProject(project, armedTrack),
-            master = MasterUi(project.masterVolume.value),
+            master = MasterUi.of(project),
             selectedIndex = selection.trackIdOrNull?.let { id -> tracks.indexOfFirst { it.id == id }.takeIf { it >= 0 } },
             canReorder = !takeRunning,
             windowAvailable = windowCapabilities.multipleWindows,

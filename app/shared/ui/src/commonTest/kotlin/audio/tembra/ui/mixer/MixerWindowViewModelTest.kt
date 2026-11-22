@@ -1,7 +1,11 @@
 package audio.tembra.ui.mixer
 
+import audio.tembra.core.effects.EffectType
+import audio.tembra.core.effects.RackTarget
+import audio.tembra.core.project.AddEffect
 import audio.tembra.core.project.GainDb
 import audio.tembra.core.project.ProjectId
+import audio.tembra.core.project.SetRackOn
 import audio.tembra.data.metronome.FakeMetronomePreferences
 import audio.tembra.data.projects.DemoProject
 import audio.tembra.data.projects.DemoProjectIds
@@ -12,6 +16,7 @@ import audio.tembra.engine.FakeAudioEngine
 import audio.tembra.ui.platform.FakeAudioRouteMonitor
 import audio.tembra.ui.platform.FakeBackgroundPlaybackHost
 import audio.tembra.ui.platform.FakeMicrophonePermission
+import audio.tembra.ui.platform.FakeWindowCapabilities
 import audio.tembra.ui.platform.MicrophonePermissionStatus
 import audio.tembra.ui.session.AppStartup
 import audio.tembra.ui.session.ProjectSession
@@ -49,6 +54,7 @@ class MixerWindowViewModelTest {
     private val overview = WaveformOverview(channels = 1, frames = 512, completedBaseBuckets = 2, levels = emptyList())
     private val engine = FakeAudioEngine()
     private val repository = FakeProjectRepository(initial = listOf(demo))
+    private val capabilities = FakeWindowCapabilities(multipleWindows = true)
     private val session = ProjectSession(
         repository = repository,
         audio = engine,
@@ -88,7 +94,7 @@ class MixerWindowViewModelTest {
         runCurrent()
         AppStartup(session, repository, scope).start()
         advanceUntilIdle()
-        val viewModel = MixerWindowViewModel(session)
+        val viewModel = MixerWindowViewModel(session, capabilities)
         runCurrent()
         return viewModel
     }
@@ -129,5 +135,26 @@ class MixerWindowViewModelTest {
         runCurrent()
         assertFalse(viewModel.uiState.value.open)
         assertTrue(viewModel.uiState.value.strips.isEmpty())
+    }
+
+    /**
+     * Feature 013 (spec FR-059; T111, T125): the window's master strip shows the master's rack as the sheet's does, and
+     * its "FX" asks the platform to bring the main window forward on the master effects screen.
+     */
+    @Test
+    fun theMasterStripCarriesTheRacksCountsAndFxAsksTheCapabilities() = test {
+        val viewModel = openDemo()
+        assertEquals(0, viewModel.uiState.value.master.effects)
+        assertFalse(viewModel.uiState.value.master.effectsSounding)
+        session.edit(AddEffect(RackTarget.Master, EffectType.Compressor))
+        runCurrent()
+        assertEquals(1, viewModel.uiState.value.master.effects)
+        assertTrue(viewModel.uiState.value.master.effectsSounding)
+        session.edit(SetRackOn(RackTarget.Master, false))
+        runCurrent()
+        assertEquals(1, viewModel.uiState.value.master.effects, "the count stays while the rack is off")
+        assertFalse(viewModel.uiState.value.master.effectsSounding, "nothing sounds while the rack is off")
+        viewModel.openMasterEffects()
+        assertEquals(1, capabilities.masterEffectsOpens)
     }
 }
