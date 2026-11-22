@@ -26,12 +26,11 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LookaheadScope
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -39,6 +38,7 @@ import audio.tembra.core.effects.EffectId
 import audio.tembra.core.effects.RackTarget
 import audio.tembra.ui.session.EffectTelemetry
 import audio.tembra.ui.theme.TembraTheme
+import kotlinx.coroutines.flow.first
 
 /**
  * A rack as the user meets it (feature 013, contracts/effects-ui.md "EffectRackSection", "Layout rules"; spec FR-002,
@@ -205,7 +205,7 @@ private fun RackCards(
 /**
  * One card in its place. It grows in and closes by [visible]; while it is [leaving] it takes no room in the layout
  * aimed at, travels nowhere and is nothing to a screen reader or a test. The card the picker has just added asks its
- * host to bring all of it into view: the size it will have, which the pass that looks ahead has measured.
+ * host to bring it into view once it has grown to its size.
  */
 @Composable
 private fun RackCard(
@@ -225,15 +225,14 @@ private fun RackCard(
     val requester = remember { BringIntoViewRequester() }
     // True for the card that enters while the picker's choice waits for it; the cards already here never ask.
     val added = remember { picked[0] }
-    // The card's whole width and height in pixels, as the pass that looks ahead measured them; zero until it has.
-    val whole = remember { IntArray(2) }
     if (added) {
         LaunchedEffect(requester) {
             picked[0] = false
+            // Once the card has grown to its size: a host scrolls no farther than its content reaches at that moment.
+            snapshotFlow { visible.isIdle && visible.currentState }.first { it }
             // A frame, so the card is measured where it stands before its host is asked to scroll to it.
             withFrameNanos { }
-            val target = if (whole[0] > 0 && whole[1] > 0) Rect(0f, 0f, whole[0].toFloat(), whole[1].toFloat()) else null
-            requester.bringIntoView(target)
+            requester.bringIntoView()
         }
     }
     // The slot travels; the card inside it grows in and closes.
@@ -263,14 +262,7 @@ private fun RackCard(
                 layout = layout,
                 tempo = rack.tempo,
                 signature = rack.signature,
-                modifier = Modifier.fillMaxWidth().layout { measurable, constraints ->
-                    val placeable = measurable.measure(constraints)
-                    if (isLookingAhead) {
-                        whole[0] = placeable.width
-                        whole[1] = placeable.height
-                    }
-                    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
-                },
+                modifier = Modifier.fillMaxWidth(),
                 owner = rack.owner,
                 viewportHeight = viewportHeight,
             )

@@ -215,6 +215,26 @@ class EffectRackSectionTest {
         )
     }
 
+    /** Spec FR-011, FR-045: with motion the card grows in, and the screen scrolls to where the whole of it will stand. */
+    @Test
+    fun anAddedCardThatGrowsInIsBroughtIntoViewWhole() = runComposeUiTest {
+        val adding = recorder.callbacks.copy(
+            onAdd = { type -> shown.value = RackFixtures.rack(shown.value.effects + RackFixtures.effect(shown.value.effects.size, type, open = true)) },
+        )
+        setSection(RackFixtures.rackOf(EffectType.Distortion, EffectType.ParametricEq, EffectType.Compressor, open = null), viewport = 420.dp, callbacks = adding, reduceMotion = false)
+        onNodeWithTag(EffectsTestTags.ADD).performClick()
+        onNodeWithTag(EffectsTestTags.picker("delay")).performClick()
+        waitForIdle()
+        assertTrue(scroll.value > 0, "the screen did not scroll to the added card")
+        val viewport = onNodeWithTag(HOST).getUnclippedBoundsInRoot()
+        val card = onNodeWithTag(EffectsTestTags.card(3)).getUnclippedBoundsInRoot()
+        assertTrue(card.bottom - card.top > 200.dp, "the added card did not grow to its size: ${card.bottom - card.top}")
+        assertTrue(
+            card.top >= viewport.top - 0.5.dp && card.bottom <= viewport.bottom + 0.5.dp,
+            "the added card (${card.top} to ${card.bottom}) is not inside the viewport (${viewport.top} to ${viewport.bottom})",
+        )
+    }
+
     /** A card that was in the rack when the section appeared is not brought into view: only what the user adds here. */
     @Test
     fun aRackThatArrivesAfterTheSectionDoesNotScrollTheScreen() = runComposeUiTest {
