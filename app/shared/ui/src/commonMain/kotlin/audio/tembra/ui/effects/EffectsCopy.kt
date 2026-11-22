@@ -1,5 +1,17 @@
 package audio.tembra.ui.effects
 
+import audio.tembra.core.effects.EffectType
+import audio.tembra.core.effects.RackTarget
+import audio.tembra.core.project.Project
+import audio.tembra.core.project.ProjectChange
+import audio.tembra.core.project.ProjectField
+import audio.tembra.core.project.TrackField
+import audio.tembra.core.project.findTrack
+import audio.tembra.ui.projects.ProjectsCopy
+import audio.tembra.ui.timeline.TimelineCopy
+import audio.tembra.ui.tracksettings.TrackSettingsCopy
+import audio.tembra.ui.transport.TransportCopy
+
 /**
  * The effects' user-facing strings (feature 013, contracts/effects-ui.md "Copy"), kept as data so tests assert the exact
  * text. The values' readouts ("3.2 kHz", "+4.2dB", "4:1") are the core settings' (spec FR-019) and the presets' names
@@ -43,6 +55,107 @@ object EffectsCopy {
     fun undone(step: String): String = "Undone: $step"
     fun redone(step: String): String = "Redone: $step"
 
+    /**
+     * What an undone or redone step changed, in the words of its message (spec FR-015): an effect's setting with its
+     * rack ("Drive, Track 1"; "Drive, Master"), an effect that was added, removed, moved or switched by its name with
+     * its rack ("Reverb, Track 1"), a rack's switch as "All effects, Track 1", and a step of the Timeline named plainly
+     * ("Clips", "Tracks", "Gain, Track 1", "Tempo"). The words say what the step concerned, not which way it went, so
+     * they read the same after "Undone:" and after "Redone:". [project] gives the tracks their names.
+     */
+    fun step(change: ProjectChange, project: Project?): String = when (change) {
+        is ProjectChange.EffectAdded -> placed(name(change.type), change.target, project)
+        is ProjectChange.EffectRemoved -> placed(name(change.type), change.target, project)
+        is ProjectChange.EffectMoved -> placed(name(change.type), change.target, project)
+        is ProjectChange.EffectSwitched -> placed(name(change.type), change.target, project)
+        is ProjectChange.RackSwitched -> placed(allEffects, change.target, project)
+        is ProjectChange.EffectSettingChanged -> placed(setting(change.type, change.setting), change.target, project)
+        ProjectChange.ClipsChanged -> clips
+        ProjectChange.TracksChanged -> tracks
+        is ProjectChange.TrackChanged -> placed(trackField(change.field), RackTarget.Track(change.id), project)
+        is ProjectChange.ProjectFieldChanged -> projectField(change.field)
+    }
+
+    /** What the snackbar of [message] reads; [RackMessage.Removed] is shown with the [undo] action. */
+    fun message(message: RackMessage, project: Project?): String = when (message) {
+        is RackMessage.Removed -> removed(message.name)
+        is RackMessage.Undone -> undone(step(message.change, project))
+        is RackMessage.Redone -> redone(step(message.change, project))
+        RackMessage.Overloaded -> overload
+    }
+
+    /** "Drive, Track 1": [what] changed, and whose rack or which track it is. */
+    private fun placed(what: String, target: RackTarget, project: Project?): String = "$what, ${name(target, project)}"
+
+    /**
+     * The word for the setting `ProjectChange.EffectSettingChanged` names by its wire key (`EffectType.parameters`): the
+     * knob's name where the setting has a knob, the chip's or the band row's otherwise. A delay's two times are both
+     * "Time". A key this version does not know reads as the effect itself.
+     */
+    private fun setting(type: EffectType, key: String): String = when (key) {
+        "character" -> character
+        "drive" -> drive
+        "tone" -> tone
+        "mix" -> mix
+        "output" -> output
+        "on" -> band
+        "type" -> bandType
+        "frequency" -> frequency
+        "gain" -> gain
+        "width" -> width
+        "slope" -> slope
+        "bands" -> bands
+        "threshold" -> threshold
+        "ratio" -> ratio
+        "attack" -> attack
+        "release" -> release
+        "knee" -> knee
+        "makeup" -> makeUp
+        "decay" -> decay
+        "preDelay" -> preDelay
+        "damping" -> damping
+        "sync" -> sync
+        "timeMs", "note" -> time
+        "feedback" -> feedback
+        "pingPong" -> pingPong
+        else -> name(type)
+    }
+
+    /** A track's own field as its form labels it. */
+    private fun trackField(field: TrackField): String = when (field) {
+        TrackField.Name -> TrackSettingsCopy.name
+        TrackField.Label -> TrackSettingsCopy.label
+        TrackField.Color -> colour
+        TrackField.Gain -> TrackSettingsCopy.gain
+        TrackField.Muted -> TrackSettingsCopy.mute
+        TrackField.Soloed -> TrackSettingsCopy.solo
+        TrackField.Pan -> TrackSettingsCopy.pan
+    }
+
+    /** One of the project's own fields as the screen that edits it labels it. */
+    private fun projectField(field: ProjectField): String = when (field) {
+        ProjectField.Tempo -> TimelineCopy.tempo
+        ProjectField.TimeSignature -> timeSignature
+        ProjectField.MasterVolume -> TransportCopy.masterVolume
+        ProjectField.Name -> projectName
+        ProjectField.Description -> ProjectsCopy.description
+        ProjectField.Key -> ProjectsCopy.key
+        ProjectField.CountIn -> TimelineCopy.countIn
+        ProjectField.Metronome -> metronome
+    }
+
+    // Words only the message of an undone or redone step uses: the settings without a knob, and the Timeline's steps.
+    private const val character = "Character"
+    private const val band = "Band"
+    private const val bandType = "Band type"
+    private const val slope = "Slope"
+    private const val bands = "Bands"
+    private const val clips = "Clips"
+    private const val tracks = "Tracks"
+    private const val colour = "Colour"
+    private const val timeSignature = "Time signature"
+    private const val projectName = "Project name"
+    private const val metronome = "Metronome"
+
     /** The card of an effect whose type this version does not know (spec FR-038). */
     const val unavailableEffect = "Unavailable effect"
 
@@ -60,6 +173,27 @@ object EffectsCopy {
     const val reverbLine = "Puts the sound in a room"
     const val delay = "Delay"
     const val delayLine = "Repeats the sound as echoes"
+
+    /** An effect's name on its card and in every message; [unavailableEffect] for a type this version does not know (spec FR-038). */
+    fun name(type: EffectType?): String = when (type) {
+        EffectType.Distortion -> distortion
+        EffectType.ParametricEq -> parametricEq
+        EffectType.Compressor -> compressor
+        EffectType.Reverb -> reverb
+        EffectType.Delay -> delay
+        null -> unavailableEffect
+    }
+
+    /**
+     * Whose rack [target] is, in words (spec FR-015, FR-066): the track's name in [project], or [master]. A track the
+     * project does not hold, or no project, reads as plain "Track".
+     */
+    fun name(target: RackTarget, project: Project?): String = when (target) {
+        is RackTarget.Track -> project?.findTrack(target.id)?.name ?: track
+        RackTarget.Master -> master
+    }
+
+    private const val track = "Track"
 
     // The settings' names under their knobs, in the DSP contract's order per effect (spec FR-021, FR-024, FR-028,
     // FR-031, FR-034); Mix and Damping are shared.

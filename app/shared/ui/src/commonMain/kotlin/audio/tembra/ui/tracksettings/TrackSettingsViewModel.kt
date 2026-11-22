@@ -2,85 +2,135 @@ package audio.tembra.ui.tracksettings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import audio.tembra.core.project.Beats
+import audio.tembra.core.effects.EffectId
+import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.project.DeleteTrack
 import audio.tembra.core.project.GainDb
 import audio.tembra.core.project.InstrumentLabel
-import audio.tembra.core.project.Percent
-import audio.tembra.core.project.PlaybackState
 import audio.tembra.core.project.ProjectNames
 import audio.tembra.core.project.RenameTrack
 import audio.tembra.core.project.Pan
 import audio.tembra.core.project.SetGain
 import audio.tembra.core.project.SetPan
 import audio.tembra.core.project.SetLabel
-import audio.tembra.core.project.SetMasterVolume
 import audio.tembra.core.project.SetMuted
 import audio.tembra.core.project.SetSoloed
 import audio.tembra.core.project.TrackId
 import audio.tembra.core.project.findTrack
-import audio.tembra.core.project.lengthSeconds
-import audio.tembra.core.project.tempoMap
-import audio.tembra.engine.TransportSnapshot
+import audio.tembra.ui.effects.EffectUi
+import audio.tembra.ui.effects.EffectsCopy
+import audio.tembra.ui.effects.NestedTransport
+import audio.tembra.ui.effects.RackCallbacks
+import audio.tembra.ui.effects.RackController
+import audio.tembra.ui.effects.RackLayout
+import audio.tembra.ui.effects.RackMessage
+import audio.tembra.ui.effects.RackUi
+import audio.tembra.ui.effects.RackViewStore
+import audio.tembra.ui.session.EffectTelemetry
 import audio.tembra.ui.session.ProjectSession
 import audio.tembra.ui.session.SessionState
 import audio.tembra.ui.session.TransportTelemetry
-import audio.tembra.core.recording.RecordingState
-import audio.tembra.ui.transport.RecordButtonState
 import audio.tembra.ui.transport.TransportUiState
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
-import kotlinx.coroutines.CoroutineName
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 
 /**
  * The track-settings form's state holder (spec FR-041, FR-042; contracts/timeline-screen.md), shared by the nested
  * screen and the expanded layout's inline row, each in its own ViewModel store: [open] names the track, every field
  * change is one session edit, the name commits on focus loss (an empty name falls back to "Track N"), and the draft
  * travels through `ProjectSession.settingsDraft` when the window crosses 840 dp. The nested screen's transport bar
- * mirrors the session like the Timeline's. One `pollPosition` launch while visible.
+ * mirrors the session like the Timeline's, through the [NestedTransport] it shares with the master effects screen
+ * (feature 013), whose `pollPosition` is the one launch while visible.
  */
 @Inject
 @ContributesIntoMap(AppScope::class)
 @ViewModelKey
-class TrackSettingsViewModel(private val session: ProjectSession) : ViewModel() {
+class TrackSettingsViewModel(private val session: ProjectSession, store: RackViewStore) : ViewModel() {
 
     private val view = MutableStateFlow(TrackSettingsViewState())
+    private val transport = NestedTransport(session, viewModelScope)
 
-    val uiState: StateFlow<TrackSettingsUiState> = combine(session.state, view, ::mapState)
-        .stateIn(viewModelScope, SharingStarted.Eagerly, mapState(session.state.value, view.value))
+    /** The track's rack (feature 013): pointed at the track by [open], its cards' state in the store that outlives this ViewModel. */
+    private val rack = RackController(session, store, viewModelScope)
 
-    val telemetry: TransportTelemetry get() = session.transportTelemetry
+    val uiState: StateFlow<TrackSettingsUiState> = combine(session.state, view, transport.state, rack.ui, ::mapState)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, mapState(session.state.value, view.value, transport.current, rack.current))
 
-    private val snapshot = TransportSnapshot()
-    private var pollJob: Job? = null
+    val telemetry: TransportTelemetry get() = transport.telemetry
 
-    /** Shows [trackId]'s fields; a draft left by the other form of the same track is taken over (spec FR-042). */
-    fun open(trackId: TrackId) {
+    /** Draw-phase handle on the effects' readings (feature 013): a compressor card's meter and marker read it once per frame. */
+    val effectTelemetry: EffectTelemetry get() = session.effectTelemetry
+
+    /** The rack's sixteen intents, built once: the `rack` of the form's [TrackSettingsCallbacks]. */
+    val rackCallbacks: RackCallbacks get() = rack.callbacks
+
+    /**
+     * One-shot messages for the snackbar of the form's host, to its one collector (feature 013, research R22): the
+     * removal of an effect with its undo, a step undone or redone here that is not this track's rack's, and the
+     * overload notice, which the host answers with [overloadNoticeShown]. [messageText] gives each its words.
+     */
+    val messages: Flow<RackMessage> get() = rack.messages
+
+    /** The host showed [RackMessage.Overloaded]: no other screen shows it again for this project (spec FR-056). */
+    fun overloadNoticeShown() = rack.overloadNoticeShown()
+
+    /** What the snackbar of [message] reads, the tracks named as the open project names them: "Undone: Drive, Track 1". */
+    fun messageText(message: RackMessage): String = EffectsCopy.message(message, session.state.value.project)
+
+    /**
+     * Shows [trackId]'s fields and points the rack at that track; a draft left by the other form of the same track is
+     * taken over (spec FR-042). Opened with [SettingsSection.Effects], the "Effects" section is asked into view: each
+     * such call is one new request ([TrackSettingsUiState.showSection], spec FR-058).
+     */
+    fun open(trackId: TrackId, section: SettingsSection = SettingsSection.Top) {
         val carried = session.settingsDraft.value?.takeIf { it.trackId == trackId }
-        view.update { TrackSettingsViewState(trackId = trackId, nameDraft = carried?.name) }
+        rack.point(RackTarget.Track(trackId))
+        view.update {
+            TrackSettingsViewState(
+                trackId = trackId,
+                nameDraft = carried?.name,
+                showSection = when (section) {
+                    SettingsSection.Top -> it.showSection
+                    SettingsSection.Effects -> it.showSection + 1
+                },
+            )
+        }
     }
 
     fun screenVisible(visible: Boolean) {
-        if (visible) {
-            if (pollJob == null) pollJob = viewModelScope.launch(CoroutineName("pollPosition")) { pollPosition() }
-        } else {
-            pollJob?.cancel()
-            pollJob = null
+        transport.shown(visible)
+        if (!visible) {
             commitName()
+            rack.hidden()
             session.closeEditGroup()
         }
     }
+
+    // --- The rack's host (feature 013) -------------------------------------------------------------------------------
+
+    /** The section's layout, told by the form's host when it is first known and whenever it changes (spec FR-017). */
+    fun rackLayout(layout: RackLayout) = rack.layout(layout)
+
+    /** How far the settings screen was last scrolled for this track's rack, in pixels: where a screen shown without a door starts (spec FR-007). */
+    val rackScroll: Int get() = rack.scroll
+
+    /** The settings screen came to rest [offset] pixels down. */
+    fun rackScrolled(offset: Int) = rack.scrolled(offset)
+
+    /** A compressor's card entered composition: it takes a reading slot, which its [EffectUi.watchSlot] then carries. */
+    fun watchEffect(id: EffectId) = rack.watch(id)
+
+    /** That card left composition: the slot is given back. */
+    fun unwatchEffect(id: EffectId) = rack.unwatch(id)
 
     // --- Fields ------------------------------------------------------------------------------------------------------
 
@@ -138,49 +188,36 @@ class TrackSettingsViewModel(private val session: ProjectSession) : ViewModel() 
 
     // --- Transport (the nested screen's bar) -----------------------------------------------------------------------
 
-    fun playPause() = if (session.isPlaying) session.pause() else session.play()
+    fun playPause() = transport.playPause()
 
-    fun skipToStart() = session.skipToStart()
+    fun skipToStart() = transport.skipToStart()
 
-    fun record() = session.record()
+    fun record() = transport.record()
 
-    fun stepBar(delta: Int) = session.stepBar(delta)
+    fun stepBar(delta: Int) = transport.stepBar(delta)
 
-    fun setMasterVolume(percent: Int) {
-        session.edit(SetMasterVolume(Percent.clamped(percent)))
-    }
+    fun setMasterVolume(percent: Int) = transport.setMasterVolume(percent)
 
-    fun toggleMetronome() = session.setMetronome(!session.state.value.metronomeOn)
+    fun toggleMetronome() = transport.toggleMetronome()
 
     // --- Mapping -----------------------------------------------------------------------------------------------------
 
-    private fun mapState(state: SessionState, view: TrackSettingsViewState): TrackSettingsUiState {
+    private fun mapState(state: SessionState, view: TrackSettingsViewState, transport: TransportUiState, rack: RackUi?): TrackSettingsUiState {
         val project = state.project
         val track = view.trackId?.let { project?.findTrack(it) }
-        val playing = state.isPlaying
-        val positionSeconds = when (val playback = state.playback) {
-            is PlaybackState.Stopped -> project?.tempoMap?.beatsToSeconds(playback.positionBeats) ?: 0.0
-            is PlaybackState.Starting -> project?.tempoMap?.beatsToSeconds(playback.positionBeats) ?: 0.0
-            PlaybackState.Playing, PlaybackState.Pausing -> view.positionSeconds
-        }
-        val transport = TransportUiState(
-            playback = state.playback,
-            positionSeconds = if (playing) view.positionSeconds else positionSeconds,
-            lengthSeconds = project?.lengthSeconds ?: 0.0,
-            masterVolume = project?.masterVolume?.value ?: TransportUiState().masterVolume,
-            metronomeOn = state.metronomeOn,
-            hasProject = project != null,
-            record = when (state.recording.phase) {
-                is RecordingState.PreRoll -> RecordButtonState.CountIn
-                is RecordingState.Recording, is RecordingState.Finalising -> RecordButtonState.Recording
-                else -> RecordButtonState.Idle
-            },
-            countInBeatsLeft = (state.recording.phase as? RecordingState.PreRoll)?.beatsLeft ?: -1,
-            seekEnabled = !state.recording.takeRunning,
+        val historyOpen = !state.recording.takeRunning
+        val base = TrackSettingsUiState(
+            trackId = view.trackId,
+            transport = transport,
+            canUndo = state.canUndo && historyOpen,
+            canRedo = state.canRedo && historyOpen,
+            showSection = view.showSection,
         )
-        if (track == null) return TrackSettingsUiState(trackId = view.trackId, closed = view.trackId != null && project != null, transport = transport)
-        return TrackSettingsUiState(
-            trackId = track.id,
+        // The rack and the track shown change in two steps when another track opens: a rack of another track is never
+        // paired with this track's fields, the track's empty rack (the state's default) stands in until its own arrives.
+        val shown = if (rack != null && rack.target == base.rack?.target) base.copy(rack = rack) else base
+        if (track == null) return shown.copy(closed = view.trackId != null && project != null)
+        return shown.copy(
             name = track.name,
             label = track.label,
             colorIndex = track.colorIndex,
@@ -190,27 +227,11 @@ class TrackSettingsViewModel(private val session: ProjectSession) : ViewModel() 
             soloed = track.soloed,
             nameDraft = view.nameDraft,
             confirmDelete = view.confirmDelete,
-            closed = false,
-            transport = transport,
         )
     }
 
     private inline fun track(action: (TrackId) -> Unit) {
         val id = view.value.trackId ?: return
         action(id)
-    }
-
-    private suspend fun pollPosition() {
-        while (true) {
-            if (session.isPlaying) {
-                session.readTransport(snapshot)
-                view.update { it.copy(positionSeconds = snapshot.audiblePositionSeconds, positionBeats = Beats(snapshot.positionBeats)) }
-            }
-            delay(POLL_MILLIS)
-        }
-    }
-
-    private companion object {
-        const val POLL_MILLIS = 100L
     }
 }

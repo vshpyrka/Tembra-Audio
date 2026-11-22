@@ -5,6 +5,19 @@ import audio.tembra.ui.platform.MicrophonePermissionStatus
 import audio.tembra.ui.platform.FakeMicrophonePermission
 import audio.tembra.ui.platform.FakeAudioRouteMonitor
 import audio.tembra.data.timeline.FakeTimelinePreferences
+import androidx.compose.ui.unit.dp
+import audio.tembra.core.effects.DistortionSettings
+import audio.tembra.core.effects.EffectType
+import audio.tembra.core.effects.RackTarget
+import audio.tembra.core.project.AddEffect
+import audio.tembra.core.project.rack
+import audio.tembra.engine.perf.AudioHealth
+import audio.tembra.ui.effects.EffectUi
+import audio.tembra.ui.effects.EffectsCopy
+import audio.tembra.ui.effects.RackLayout
+import audio.tembra.ui.effects.RackMessage
+import audio.tembra.ui.effects.RackUi
+import audio.tembra.ui.effects.RackViewStore
 import audio.tembra.core.project.GainDb
 import audio.tembra.core.project.InstrumentLabel
 import audio.tembra.core.project.Pan
@@ -39,10 +52,17 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** The track-settings form over the session and the fakes (spec FR-020, FR-023 to FR-025, FR-041, FR-042; T091). */
+/**
+ * The track-settings form over the session and the fakes (spec FR-020, FR-023 to FR-025, FR-041, FR-042; T091), and
+ * since feature 013 the track's rack in its state, the history flags, the section asked into view and what the host
+ * tells the rack (013 T081).
+ */
 @OptIn(ExperimentalCoroutinesApi::class)
 class TrackSettingsViewModelTest {
 
@@ -76,12 +96,16 @@ class TrackSettingsViewModelTest {
         overviewReader = { overview },
         ioDispatcher = dispatcher,
     )
+    private val store = RackViewStore()
+    private val bassTrack = demo.tracks[1].id
+    private val drumsRack = RackTarget.Track(drumsTrack)
+    private val bassRack = RackTarget.Track(bassTrack)
     private lateinit var viewModel: TrackSettingsViewModel
 
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(dispatcher)
-        viewModel = TrackSettingsViewModel(session)
+        viewModel = TrackSettingsViewModel(session, store)
     }
 
     @AfterTest
@@ -182,7 +206,7 @@ class TrackSettingsViewModelTest {
         openDrums()
         viewModel.editName("Ki")
         assertEquals("Ki", session.settingsDraft.value?.name)
-        val other = TrackSettingsViewModel(session)
+        val other = TrackSettingsViewModel(session, store)
         other.open(drumsTrack)
         runCurrent()
         assertEquals("Ki", other.uiState.value.nameField, "the inline form takes over the typed name")
@@ -262,5 +286,278 @@ class TrackSettingsViewModelTest {
         assertEquals(40, ui().transport.masterVolume)
         viewModel.toggleMetronome()
         assertTrue(ui().transport.metronomeOn)
+    }
+
+    // --- The rack (feature 013, contracts/effects-session.md "State holders"; T081) ------------------------------------
+
+    private fun TestScope.rack(): RackUi = assertNotNull(ui().rack, "an open track has a rack")
+
+    private fun chain(target: RackTarget = drumsRack) = assertNotNull(session.state.value.project?.rack(target)).chain
+
+    @Test
+    fun noTrackNoRack() = test {
+        assertNull(ui().rack)
+        assertNull(TrackSettingsUiState().rack)
+        assertEquals(RackUi(drumsRack), TrackSettingsUiState(trackId = drumsTrack).rack, "a state built for a track starts with that track's empty rack")
+    }
+
+    @Test
+    fun theRackFollowsTheProject() = test {
+        openDrums()
+        assertEquals(drumsRack, rack().target)
+        assertEquals("Effects", rack().title)
+        assertEquals("Drums", rack().owner)
+        assertEquals(emptyList(), rack().effects)
+
+        session.edit(AddEffect(drumsRack, EffectType.Distortion))
+        assertEquals(listOf("Distortion"), rack().effects.map { it.name })
+        assertFalse(rack().effects.single().open, "an effect that arrives from elsewhere is collapsed")
+
+        viewModel.rackCallbacks.onAdd(EffectType.Delay)
+        assertEquals(listOf("Distortion", "Delay"), rack().effects.map { it.name })
+        assertTrue(rack().effects[1].open)
+        assertEquals(listOf<EffectType?>(EffectType.Distortion, EffectType.Delay), chain().map { it.type })
+
+        session.undo()
+        assertEquals(listOf("Distortion"), rack().effects.map { it.name })
+    }
+
+    @Test
+    fun theHistoryFlagsAreTheSessionsAndTheRacks() = test {
+        openDrums()
+        assertFalse(ui().canUndo)
+        assertFalse(ui().canRedo)
+
+        viewModel.rackCallbacks.onAdd(EffectType.Reverb)
+        assertTrue(ui().canUndo)
+        assertFalse(ui().canRedo)
+        assertTrue(rack().canUndo)
+
+        viewModel.rackCallbacks.onUndo()
+        assertFalse(ui().canUndo)
+        assertTrue(ui().canRedo)
+        assertTrue(rack().canRedo)
+        assertEquals(emptyList(), chain())
+    }
+
+    @Test
+    fun theHistoryIsClosedWhileATakeRuns() = recordingTest {
+        openDrums()
+        viewModel.rackCallbacks.onAdd(EffectType.Reverb)
+        viewModel.rackCallbacks.onAdd(EffectType.Delay)
+        viewModel.rackCallbacks.onUndo()
+        assertTrue(ui().canUndo)
+        assertTrue(ui().canRedo)
+
+        session.arm(drumsTrack)
+        runCurrent()
+        viewModel.record()
+        runCurrent()
+        advanceTimeBy(101)
+        assertTrue(session.state.value.recording.takeRunning)
+        assertFalse(ui().canUndo)
+        assertFalse(ui().canRedo)
+        viewModel.rackCallbacks.onUndo()
+        viewModel.rackCallbacks.onRedo()
+        assertEquals(1, chain().size)
+    }
+
+    @Test
+    fun aKnobGestureIsOneUndoStep() = test {
+        openDrums()
+        viewModel.rackCallbacks.onAdd(EffectType.Distortion)
+        val id = chain().single().id
+        val callbacks = viewModel.rackCallbacks
+
+        callbacks.onHeld(true)
+        callbacks.onAdjust(id, DistortionSettings(drive = 0.4f))
+        callbacks.onAdjust(id, DistortionSettings(drive = 0.5f))
+        callbacks.onAdjust(id, DistortionSettings(drive = 0.6f))
+        assertTrue(rack().effects.single().held)
+        callbacks.onSettled()
+        callbacks.onHeld(false)
+        assertEquals(DistortionSettings(drive = 0.6f), rack().effects.single().settings)
+        assertEquals("Custom", rack().effects.single().caption)
+        assertFalse(rack().effects.single().held)
+
+        callbacks.onUndo()
+        assertEquals(DistortionSettings(), rack().effects.single().settings)
+        callbacks.onUndo()
+        assertEquals(emptyList(), rack().effects)
+    }
+
+    @Test
+    fun openRePointsTheRackAtTheOtherTrack() = test {
+        openDrums()
+        viewModel.rackCallbacks.onAdd(EffectType.Distortion)
+
+        viewModel.open(bassTrack)
+        assertEquals(bassTrack, ui().trackId)
+        assertEquals(bassRack, rack().target)
+        assertEquals("Bass", rack().owner)
+        assertEquals(emptyList(), rack().effects)
+
+        viewModel.rackCallbacks.onAdd(EffectType.Compressor)
+        assertEquals(listOf<EffectType?>(EffectType.Compressor), chain(bassRack).map { it.type })
+        assertEquals(listOf<EffectType?>(EffectType.Distortion), chain(drumsRack).map { it.type })
+
+        viewModel.open(drumsTrack)
+        assertEquals(listOf("Distortion"), rack().effects.map { it.name })
+        assertTrue(rack().effects.single().open, "the cards are as they were left")
+    }
+
+    @Test
+    fun openedThroughTheEffectsDoorTheSectionIsAskedIntoViewOncePerOpening() = test {
+        openDrums()
+        assertEquals(0, ui().showSection, "the settings' own door asks for nothing")
+
+        viewModel.open(drumsTrack, SettingsSection.Effects)
+        val first = ui().showSection
+        assertNotEquals(0, first)
+
+        viewModel.open(drumsTrack)
+        assertEquals(first, ui().showSection, "the top door leaves the last request as it is")
+
+        viewModel.open(bassTrack, SettingsSection.Effects)
+        assertNotEquals(first, ui().showSection)
+        assertNotEquals(0, ui().showSection)
+    }
+
+    @Test
+    fun theKeyOpensAtTheTopUnlessItNamesTheEffects() {
+        assertEquals(SettingsSection.Top, TrackSettingsKey(drumsTrack).section)
+        assertEquals(TrackSettingsKey(drumsTrack), TrackSettingsKey(drumsTrack, SettingsSection.Top))
+        assertNotEquals(TrackSettingsKey(drumsTrack), TrackSettingsKey(drumsTrack, SettingsSection.Effects))
+    }
+
+    @Test
+    fun theHostsLayoutDecidesHowManyCardsStayOpen() = test {
+        openDrums()
+        viewModel.rackLayout(RackLayout.from(width = 360.dp, height = 800.dp))
+        viewModel.rackCallbacks.onAdd(EffectType.Distortion)
+        viewModel.rackCallbacks.onAdd(EffectType.Delay)
+        assertEquals(listOf(false, true), rack().effects.map { it.open })
+
+        viewModel.open(bassTrack)
+        viewModel.rackCallbacks.onAdd(EffectType.Reverb)
+        viewModel.rackCallbacks.onAdd(EffectType.Compressor)
+        assertEquals(listOf(false, true), rack().effects.map { it.open }, "the layout stays with the host when it opens another track")
+    }
+
+    @Test
+    fun theScreensScrollOffsetIsKeptPerRackAndReachesTheOtherForm() = test {
+        openDrums()
+        assertEquals(0, viewModel.rackScroll)
+        viewModel.rackScrolled(240)
+        assertEquals(240, viewModel.rackScroll)
+
+        val other = TrackSettingsViewModel(session, store)
+        other.open(drumsTrack)
+        assertEquals(240, other.rackScroll, "the hand-off between the two forms keeps it")
+        other.open(bassTrack)
+        assertEquals(0, other.rackScroll)
+    }
+
+    @Test
+    fun aCompressorsCardTakesAndGivesBackItsReadingSlotThroughTheViewModel() = test {
+        openDrums()
+        viewModel.rackCallbacks.onAdd(EffectType.Compressor)
+        val id = chain().single().id
+        assertEquals(EffectUi.NO_WATCH, rack().effects.single().watchSlot)
+
+        viewModel.watchEffect(id)
+        assertEquals(0, rack().effects.single().watchSlot)
+        viewModel.unwatchEffect(id)
+        assertEquals(EffectUi.NO_WATCH, rack().effects.single().watchSlot)
+        assertEquals("watchEffect(0,0)", engine.calls.last())
+    }
+
+    @Test
+    fun leavingTheScreenEndsTheRacksOpenStepAndItsRequestToShowACard() = test {
+        openDrums()
+        viewModel.rackCallbacks.onAdd(EffectType.Distortion)
+        val id = chain().single().id
+        assertNotEquals(0, rack().effects.single().reveal)
+        viewModel.rackCallbacks.onAdjust(id, DistortionSettings(drive = 0.5f))
+        viewModel.rackCallbacks.onStepSettled()
+
+        viewModel.screenVisible(false)
+        assertEquals(0, rack().effects.single().reveal)
+        viewModel.rackCallbacks.onAdjust(id, DistortionSettings(drive = 0.6f))
+        session.undo()
+        assertEquals(DistortionSettings(drive = 0.5f), rack().effects.single().settings, "the run ended with the screen")
+    }
+
+    // --- Messages (feature 013, research R22; T117, T124) --------------------------------------------------------------
+
+    /** Every message the ViewModel hands the screen from here on, in order. */
+    private fun TestScope.messages(): List<RackMessage> {
+        val seen = mutableListOf<RackMessage>()
+        backgroundScope.launch { viewModel.messages.collect { seen += it } }
+        runCurrent()
+        return seen
+    }
+
+    @Test
+    fun removingAnEffectTellsTheScreenWithAnUndo() = test {
+        openDrums()
+        val seen = messages()
+        viewModel.rackCallbacks.onAdd(EffectType.Distortion)
+        viewModel.rackCallbacks.onRemove(chain().single().id)
+        runCurrent()
+
+        val removed = assertIs<RackMessage.Removed>(seen.single())
+        assertEquals("Distortion removed", viewModel.messageText(removed))
+        removed.undo()
+        runCurrent()
+        assertEquals(listOf<EffectType?>(EffectType.Distortion), chain().map { it.type })
+        assertEquals(1, seen.size)
+    }
+
+    @Test
+    fun aStepThatIsNotTheRacksIsNamedWhenUndoneOrRedoneOnTheScreen() = test {
+        openDrums()
+        val seen = messages()
+        viewModel.setGain(GainDb(-6f))
+        viewModel.rackCallbacks.onAdd(EffectType.Delay)
+
+        viewModel.rackCallbacks.onUndo()
+        runCurrent()
+        assertEquals(emptyList(), seen, "the rack's own step is on show")
+
+        viewModel.rackCallbacks.onUndo()
+        runCurrent()
+        assertEquals("Undone: Gain, Drums", viewModel.messageText(seen.single()))
+
+        viewModel.rackCallbacks.onRedo()
+        runCurrent()
+        assertEquals("Redone: Gain, Drums", viewModel.messageText(seen.last()))
+        assertEquals(2, seen.size)
+    }
+
+    @Test
+    fun theOverloadNoticeReachesTheScreenInFrontAndIsShownOnce() = test {
+        openDrums()
+        val seen = messages()
+        viewModel.rackCallbacks.onAdd(EffectType.Reverb)
+        fun health(underRuns: Int) = AudioHealth(callbacks = 1, lastMicros = 0, maxMicros = 0, overBudget = 0, xruns = underRuns, realtime = true)
+        session.audioHealthRead(health(0))
+        session.audioHealthRead(health(3))
+        runCurrent()
+
+        assertEquals(listOf<RackMessage>(RackMessage.Overloaded), seen)
+        assertEquals(EffectsCopy.overload, viewModel.messageText(seen.single()))
+        viewModel.overloadNoticeShown()
+        runCurrent()
+        assertFalse(session.state.value.effectsOverloaded)
+        assertEquals(1, seen.size)
+    }
+
+    @Test
+    fun aTrackThatIsGoneLeavesAnEmptyRackBehindTheClosedForm() = test {
+        openDrums(TrackId("gone"))
+        assertTrue(ui().closed)
+        assertEquals(RackTarget.Track(TrackId("gone")), rack().target)
+        assertEquals(emptyList(), rack().effects)
     }
 }

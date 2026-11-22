@@ -40,6 +40,17 @@ data class EffectUi(
     val presets: ImmutableList<String> = persistentListOf(),
     /** The preset whose values [settings] hold, which the menu checks; null when they are custom (spec FR-062). */
     val preset: String? = null,
+    /**
+     * A request to bring this card into view (spec FR-011): 0 when there is none, otherwise a value no earlier request
+     * of the rack had, set when "Add effect" added this card. A host keys its effect on it, so the card is scrolled to
+     * once per request; the request ends when the host leaves, so a screen shown again is not scrolled a second time.
+     */
+    val reveal: Int = 0,
+    /**
+     * True while a knob or a handle of this card is held and has changed it: the plot then follows the settings without
+     * a glide (data-model.md §9 "Glide"). False again once every held control of the rack is let go.
+     */
+    val held: Boolean = false,
 ) {
     companion object {
         /** [watchSlot] of a card that reads nothing from the engine: not an open compressor's, or a ninth watcher's. */

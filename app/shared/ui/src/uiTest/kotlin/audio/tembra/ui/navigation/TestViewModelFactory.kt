@@ -9,6 +9,8 @@ import audio.tembra.data.metronome.FakeMetronomePreferences
 import audio.tembra.data.projects.FakeProjectRepository
 import audio.tembra.data.timeline.FakeTimelinePreferences
 import audio.tembra.engine.FakeAudioEngine
+import audio.tembra.ui.effects.MasterEffectsViewModel
+import audio.tembra.ui.effects.RackViewStore
 import audio.tembra.ui.platform.FakeAudioFilePicker
 import audio.tembra.ui.platform.FakeWindowCapabilities
 import audio.tembra.ui.platform.FakeWindowControls
@@ -37,6 +39,9 @@ class TestViewModelFactory : MetroViewModelFactory() {
     private val timelinePreferences = FakeTimelinePreferences()
     private val repository = FakeProjectRepository()
     private val holder = LibraryViewStateHolder()
+
+    /** The racks' view state (feature 013): one for the factory's life, as the graph's is for the app's. */
+    private val rackStore = RackViewStore()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val session = ProjectSession(
         repository = repository,
@@ -66,7 +71,8 @@ class TestViewModelFactory : MetroViewModelFactory() {
     override val viewModelProviders: Map<KClass<out ViewModel>, () -> ViewModel>
         get() = mapOf(
             TimelineViewModel::class to { TimelineViewModel(session, FakeAudioFilePicker(), preferences, timelinePreferences, FakeWindowControls(), FakeWindowCapabilities()) },
-            TrackSettingsViewModel::class to { TrackSettingsViewModel(session) },
+            TrackSettingsViewModel::class to { TrackSettingsViewModel(session, rackStore) },
+            MasterEffectsViewModel::class to { MasterEffectsViewModel(session, rackStore) },
             ProjectsViewModel::class to { ProjectsViewModel(repository, session, holder) },
         )
 
