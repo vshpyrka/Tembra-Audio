@@ -9,8 +9,10 @@ import audio.tembra.core.project.Beats
 import audio.tembra.core.project.PlaybackState
 import audio.tembra.core.project.rack
 import audio.tembra.core.recording.MonitorState
+import audio.tembra.engine.perf.AudioHealth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -23,6 +25,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -187,6 +190,54 @@ class MasterEffectsViewModelTest {
         assertEquals(drumsTrack, session.state.value.recording.armedTrack)
         assertEquals(MonitorState.On, session.state.value.recording.monitor)
         bed.close()
+    }
+
+    /** Every message the ViewModel hands the screen from here on, in order. */
+    private fun TestScope.messages(): List<RackMessage> {
+        val seen = mutableListOf<RackMessage>()
+        backgroundScope.launch { viewModel.messages.collect { seen += it } }
+        runCurrent()
+        return seen
+    }
+
+    @Test
+    fun theScreensMessagesAreTheRemovalWithItsUndoAndTheStepsThatAreNotTheMasters() = test {
+        val seen = messages()
+        viewModel.rackCallbacks.onAdd(EffectType.Reverb)
+        viewModel.rackCallbacks.onRemove(chain().single().id)
+        runCurrent()
+        val removed = assertIs<RackMessage.Removed>(seen.single())
+        assertEquals("Reverb removed", viewModel.messageText(removed))
+        removed.undo()
+        runCurrent()
+        assertEquals(1, chain().size)
+        assertEquals(1, seen.size, "the master's own steps are on show")
+
+        session.edit(AddEffect(RackTarget.Track(drumsTrack), EffectType.Delay))
+        viewModel.rackCallbacks.onUndo()
+        runCurrent()
+        assertEquals("Undone: Delay, Drums", viewModel.messageText(seen.last()))
+        viewModel.rackCallbacks.onRedo()
+        runCurrent()
+        assertEquals("Redone: Delay, Drums", viewModel.messageText(seen.last()))
+        assertEquals(3, seen.size)
+    }
+
+    @Test
+    fun theOverloadNoticeReachesTheScreenInFrontAndIsShownOnce() = test {
+        val seen = messages()
+        viewModel.rackCallbacks.onAdd(EffectType.Compressor)
+        fun health(underRuns: Int) = AudioHealth(callbacks = 1, lastMicros = 0, maxMicros = 0, overBudget = 0, xruns = underRuns, realtime = true)
+        session.audioHealthRead(health(0))
+        session.audioHealthRead(health(3))
+        runCurrent()
+
+        assertEquals(listOf<RackMessage>(RackMessage.Overloaded), seen)
+        assertEquals(EffectsCopy.overload, viewModel.messageText(seen.single()))
+        viewModel.overloadNoticeShown()
+        runCurrent()
+        assertFalse(session.state.value.effectsOverloaded)
+        assertEquals(1, seen.size)
     }
 
     @Test

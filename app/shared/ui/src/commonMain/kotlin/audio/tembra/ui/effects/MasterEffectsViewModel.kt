@@ -12,6 +12,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -46,6 +47,19 @@ class MasterEffectsViewModel(private val session: ProjectSession, store: RackVie
 
     /** The rack's sixteen intents, built once. */
     val rackCallbacks: RackCallbacks get() = rack.callbacks
+
+    /**
+     * One-shot messages for the screen's snackbar, to its one collector (research R22): the removal of an effect with
+     * its undo, a step undone or redone here that is not the master's rack's, and the overload notice, which the
+     * screen answers with [overloadNoticeShown]. [messageText] gives each its words.
+     */
+    val messages: Flow<RackMessage> get() = rack.messages
+
+    /** The screen showed [RackMessage.Overloaded]: no other screen shows it again for this project (spec FR-056). */
+    fun overloadNoticeShown() = rack.overloadNoticeShown()
+
+    /** What the snackbar of [message] reads, the tracks named as the open project names them: "Undone: Drive, Track 1". */
+    fun messageText(message: RackMessage): String = EffectsCopy.message(message, session.state.value.project)
 
     /** The screen is shown or left: the position mirror runs while it is shown; leaving ends the rack's open undo step, never playback. */
     fun screenVisible(visible: Boolean) {
