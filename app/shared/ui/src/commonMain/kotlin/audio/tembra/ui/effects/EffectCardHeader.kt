@@ -85,7 +85,7 @@ internal fun EffectCardHeader(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = RowHeight)
+            .heightIn(min = EffectCardDefaults.RowHeight)
             .testTag(tag)
             // One node for screen readers also where the row is no button: the unknown effect's name is its heading.
             .semantics(mergeDescendants = true) {
@@ -122,7 +122,7 @@ internal fun EffectCardHeader(
             if (!effect.open) {
                 EffectMiniature(
                     effect = effect,
-                    modifier = Modifier.padding(start = spacing.sm, end = spacing.xs).size(MiniatureWidth, MiniatureHeight),
+                    modifier = Modifier.padding(start = spacing.sm, end = spacing.xs).size(EffectCardDefaults.MiniatureWidth, EffectCardDefaults.MiniatureHeight),
                     tempo = tempo,
                     signature = signature,
                 )
@@ -158,10 +158,4 @@ internal fun EffectCardHeader(
 /** What follows the effect's name in the name of its menu button: "Reverb menu". */
 private const val MENU = "menu"
 
-/** A collapsed card is this row (contracts/effects-ui.md "Layout rules"). */
-private val RowHeight = 56.dp
 private val GlyphSize = 24.dp
-
-/** The small picture of the curve in a collapsed row (contracts/effects-ui.md "EffectMiniature"). */
-private val MiniatureWidth = 72.dp
-private val MiniatureHeight = 24.dp
