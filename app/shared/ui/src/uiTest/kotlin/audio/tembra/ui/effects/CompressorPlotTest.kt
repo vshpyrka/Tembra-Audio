@@ -1,12 +1,26 @@
 package audio.tembra.ui.effects
 
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runComposeUiTest
 import audio.tembra.core.effects.CompressorSettings
+import audio.tembra.core.effects.EffectSettings
 import audio.tembra.core.effects.plot.CompressorPlot
 import kotlin.math.abs
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
@@ -65,6 +79,184 @@ class CompressorPlotTest : PlotTest(CompressorSettings(), EffectsCopy.compressor
         assertNoCurveAt(0.85f, 1.05f, image, "above the plot")
     }
 
+    private fun compressor(settings: EffectSettings): CompressorSettings = settings as CompressorSettings
+
+    /** Spec FR-029: a handle on the curve at the threshold sets Threshold when dragged sideways, and nothing else. */
+    @Test
+    fun draggingTheThresholdHandleSidewaysSetsThreshold() = runComposeUiTest {
+        setPlot()
+        val default = CompressorSettings()
+        // A fifth of the plot to the left is 12 dB; how far up the finger wanders does not count.
+        dragHandle(CompressorPlot.THRESHOLD, -0.2f, 0.2f, held = true)
+        val lowered = compressor(adjusted.last())
+        assertNear(-30f, lowered.thresholdDb, 0.5f, "Threshold a fifth of the plot to the left")
+        assertEquals(default.copy(thresholdDb = lowered.thresholdDb), lowered, "the drag changed more than Threshold")
+        assertEquals(0, settled, "the drag settled while the finger was down")
+        assertEquals(listOf(true), heldCalls)
+        letGo(CompressorPlot.THRESHOLD)
+        assertEquals(1, settled, "one drag settles once")
+        assertEquals(listOf(true, false), heldCalls)
+        // The handle rides the curve: it stands where the new threshold is.
+        val node = handle(CompressorPlot.THRESHOLD).getBoundsInRoot()
+        val plot = plot().getBoundsInRoot()
+        val expected = plot.left + SPACING.lg + (plot.right - plot.left - SPACING.lg * 2 - meterColumn) * ((lowered.thresholdDb + 60f) / 60f)
+        assertTrue(abs(((node.left + node.right) / 2 - expected).value) <= 1f, "the threshold handle does not stand at the threshold")
+    }
+
+    /** Spec FR-029: a handle at the curve's right end sets Ratio when dragged up and down, and nothing else. */
+    @Test
+    fun draggingTheRatioHandleUpAndDownSetsRatio() = runComposeUiTest {
+        setPlot()
+        val default = CompressorSettings()
+        // The right end leaves at −13.5 dB by default; a tenth of the plot higher it leaves at −7.5 dB, which 18 dB over the threshold reach at 12:7.
+        dragHandle(CompressorPlot.RATIO, 0.1f, 0.1f)
+        val gentler = compressor(adjusted.last())
+        assertNear(18f / 10.5f, gentler.ratio, 0.08f, "Ratio with the curve's end a tenth of the plot higher")
+        assertEquals(default.copy(ratio = gentler.ratio), gentler, "the drag changed more than Ratio")
+        assertEquals(1, settled)
+        dragHandle(CompressorPlot.RATIO, 0f, -0.9f)
+        assertNear(20f, compressor(adjusted.last()).ratio, 1e-3f, "Ratio with the curve's end as low as it goes")
+    }
+
+    /** Spec FR-029: the ratio handle is offered while Threshold is at most −3 dB; nearer 0 dB the knob is the control. */
+    @Test
+    fun theRatioHandleIsAbsentAboveAThresholdOfMinusThreeDecibels() = runComposeUiTest {
+        setPlot()
+        handle(CompressorPlot.THRESHOLD).assertExists()
+        handle(CompressorPlot.RATIO).assertExists()
+        runOnUiThread { show(CompressorSettings(thresholdDb = -2.5f)) }
+        waitForIdle()
+        handle(CompressorPlot.THRESHOLD).assertExists()
+        handle(CompressorPlot.RATIO).assertDoesNotExist()
+        runOnUiThread { show(CompressorSettings(thresholdDb = -3f)) }
+        waitForIdle()
+        handle(CompressorPlot.RATIO).assertExists()
+        // The threshold dragged to the right edge takes the ratio handle away under way and still settles once.
+        dragHandle(CompressorPlot.THRESHOLD, 0.2f, 0f, held = true)
+        assertNear(0f, compressor(adjusted.last()).thresholdDb, 1e-3f, "Threshold at the plot's right edge")
+        handle(CompressorPlot.RATIO).assertDoesNotExist()
+        letGo(CompressorPlot.THRESHOLD)
+        assertEquals(1, settled)
+        assertEquals(listOf(true, false), heldCalls)
+    }
+
+    /** Spec FR-020: a drag that starts on the empty part of the plot scrolls the rack and changes nothing. */
+    @Test
+    fun aDragBesideTheHandlesScrollsTheRackAndChangesNothing() = runComposeUiTest {
+        setPlot()
+        dragEmptyPlot(0.25f, 0.4f)
+        assertTrue(scroll.value > 0, "a drag on the empty plot did not scroll the rack")
+        assertEquals(emptyList(), adjusted)
+        assertEquals(0, settled)
+        val scrolled = scroll.value
+        dragHandle(CompressorPlot.RATIO, 0f, 0.15f)
+        assertEquals(scrolled, scroll.value, "the rack scrolled under a held handle")
+    }
+
+    /** Spec FR-020: a double tap on a handle returns its setting to its default. */
+    @Test
+    fun aDoubleTapReturnsAHandlesSettingToItsDefault() = runComposeUiTest {
+        val set = CompressorSettings(thresholdDb = -30f, ratio = 8f, kneeDb = 12f)
+        show(set)
+        setPlot()
+        handle(CompressorPlot.THRESHOLD).performTouchInput { doubleClick() }
+        waitForIdle()
+        assertEquals(listOf<EffectSettings>(set.copy(thresholdDb = -18f)), chosen)
+        handle(CompressorPlot.RATIO).performTouchInput { doubleClick() }
+        waitForIdle()
+        assertEquals(set.copy(thresholdDb = -18f, ratio = 4f), chosen.last())
+        assertEquals(emptyList(), adjusted)
+        assertEquals(0, settled)
+    }
+
+    /** Spec FR-046, FR-066: a held or focused handle shows its value beside it; each is named by its owner, its effect and its setting. */
+    @Test
+    fun theHandlesAreNamedAndShowTheirValues() = runComposeUiTest {
+        setPlot()
+        handle(CompressorPlot.THRESHOLD)
+            .assertContentDescriptionEquals("Track 1, Compressor, Threshold")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "−18.0dB"))
+        handle(CompressorPlot.RATIO)
+            .assertContentDescriptionEquals("Track 1, Compressor, Ratio")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "4:1"))
+        assertNear(0.7f, handle(CompressorPlot.THRESHOLD).fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current, 0.002f, "the threshold as its handle's progress")
+        readoutOf(CompressorPlot.THRESHOLD).assertDoesNotExist()
+        handle(CompressorPlot.THRESHOLD).performTouchInput { down(center) }
+        waitForIdle()
+        readoutOf(CompressorPlot.THRESHOLD).assertTextEquals("−18.0dB")
+        handle(CompressorPlot.THRESHOLD).performTouchInput { up() }
+        waitForIdle()
+        readoutOf(CompressorPlot.THRESHOLD).assertDoesNotExist()
+        handle(CompressorPlot.RATIO).requestFocus()
+        waitForIdle()
+        readoutOf(CompressorPlot.RATIO).assertTextEquals("4:1")
+    }
+
+    /** Spec FR-019, FR-065: the threshold steps sideways by half a decibel and pages by six; the ratio steps up and down. */
+    @Test
+    fun theKeysStepPageAndReturnTheHandles() = runComposeUiTest {
+        setPlot()
+        handle(CompressorPlot.THRESHOLD).requestFocus()
+        handle(CompressorPlot.THRESHOLD).performKeyInput { pressKey(Key.DirectionRight) }
+        assertEquals(-17.5f, compressor(adjusted.last()).thresholdDb, "Threshold after Right")
+        handle(CompressorPlot.THRESHOLD).performKeyInput { pressKey(Key.DirectionLeft) }
+        assertEquals(-18f, compressor(adjusted.last()).thresholdDb, "Threshold after Left")
+        handle(CompressorPlot.THRESHOLD).performKeyInput { pressKey(Key.PageUp) }
+        assertEquals(-12f, compressor(adjusted.last()).thresholdDb, "Threshold after Page Up")
+        handle(CompressorPlot.THRESHOLD).performKeyInput { pressKey(Key.MoveHome) }
+        waitForIdle()
+        assertEquals(listOf<EffectSettings>(CompressorSettings()), chosen, "Home returns Threshold to its default")
+        handle(CompressorPlot.RATIO).requestFocus()
+        // The curve's end falls as the ratio rises: a step up is less ratio, a hundredth of its travel.
+        handle(CompressorPlot.RATIO).performKeyInput { pressKey(Key.DirectionUp) }
+        assertEquals(CompressorSettings.Ratio.step(4f, -1), compressor(adjusted.last()).ratio, "Ratio after Up")
+        assertTrue(compressor(adjusted.last()).ratio < 4f)
+        assertEquals(4, stepSettled, "every step ends as a step")
+        assertEquals(0, settled)
+    }
+
+    /** Spec FR-044: a jump of the settings (a preset, a reset, undo) glides from the shape on screen. */
+    @Test
+    fun aJumpOfTheSettingsGlides() = runComposeUiTest {
+        setPlot()
+        assertGlidesTo(Deeper, 0.85f)
+    }
+
+    /** Spec FR-048: under reduce motion the new shape is shown at once. */
+    @Test
+    fun underReduceMotionAJumpIsShownAtOnce() = runComposeUiTest {
+        setPlot(reduceMotion = true)
+        assertShowsAtOnce(Deeper, 0.85f)
+    }
+
+    /** Spec FR-043: while a knob of the card is held the curve follows it in the same frame. */
+    @Test
+    fun whileAControlOfTheCardIsHeldThePlotFollowsAtOnce() = runComposeUiTest {
+        setPlot()
+        cardHeld = true
+        assertShowsAtOnce(Deeper, 0.85f)
+    }
+
+    /** Spec FR-045: an opening card draws its curve in from the diagonal. */
+    @Test
+    fun anOpeningCardDrawsItsCurveInFromTheDiagonal() = runComposeUiTest {
+        show(Deeper)
+        assertDrawsIn(0.85f)
+    }
+
+    /** Spec FR-046: under a hovering pointer the plot shows the level in and the level out at the pointer. */
+    @Test
+    fun underAHoveringPointerThePlotShowsTheValuesThere() = runComposeUiTest {
+        setPlot()
+        val place = placeOf(0.4f, 0.75f)
+        plot().performMouseInput { moveTo(place) }
+        waitForIdle()
+        hoverReadout().assertTextEquals("In −36.0dB · Out −15.0dB")
+        plot().performMouseInput { exit() }
+        waitForIdle()
+        hoverReadout().assertDoesNotExist()
+    }
+
     /** Spec FR-017: the collapsed card's small picture is the same curve. */
     @Test
     fun theMiniatureDrawsTheSameCurveSmall() = runComposeUiTest {
@@ -73,5 +265,10 @@ class CompressorPlotTest : PlotTest(CompressorSettings(), EffectsCopy.compressor
         val image = miniature()
         for (x in listOf(0.1f, 0.4f, 0.95f)) assertTrue(isMiniatureCurveAt(x, height(default, x), image), "no curve in the miniature at $x")
         assertTrue(!isMiniatureCurveAt(0.95f, 0.95f, image), "the miniature's curve is the diagonal")
+    }
+
+    private companion object {
+        /** A jump away from the default: a lower threshold and a steeper ratio. */
+        val Deeper = CompressorSettings(thresholdDb = -36f, ratio = 8f)
     }
 }
