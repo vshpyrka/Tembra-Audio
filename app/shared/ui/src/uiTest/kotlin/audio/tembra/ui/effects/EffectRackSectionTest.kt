@@ -5,7 +5,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -42,7 +42,10 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import audio.tembra.core.effects.DelaySettings
 import audio.tembra.core.effects.DistortionCharacter
 import audio.tembra.core.effects.DistortionSettings
@@ -77,9 +80,15 @@ class EffectRackSectionTest {
 
     private val recorder = RackRecorder()
     private val shown = mutableStateOf(RackFixtures.rackOf())
+    private val form = mutableStateOf(PHONE)
+    private val across = mutableStateOf(SECTION_WIDTH)
     private val scroll = ScrollState(0)
 
-    /** The section [width] wide; inside a scrolling viewport [viewport] tall when one is given, as its hosts place it. */
+    /**
+     * The section [width] wide (the test window may be narrower: the host keeps its width and tests read bounds from
+     * the host's own corner); inside a scrolling viewport [viewport] tall when one is given, as its hosts place it.
+     * [layout] and [width] are held in state, so a test can change the window under the section.
+     */
     private fun ComposeUiTest.setSection(
         rack: RackUi,
         width: Dp = SECTION_WIDTH,
@@ -87,24 +96,41 @@ class EffectRackSectionTest {
         showHistory: Boolean = false,
         layout: RackLayout = PHONE,
         callbacks: RackCallbacks = recorder.callbacks,
+        reduceMotion: Boolean = true,
+        viewportHeight: Dp = Dp.Unspecified,
     ) {
         shown.value = rack
+        form.value = layout
+        across.value = width
         setContent {
             TembraTheme {
-                CompositionLocalProvider(LocalTembraMotion provides TembraMotion(standardEasing = LinearEasing, reduceMotion = true)) {
-                    val host = if (viewport == null) Modifier.width(width) else Modifier.width(width).height(viewport).testTag(VIEWPORT).verticalScroll(scroll)
+                CompositionLocalProvider(LocalTembraMotion provides TembraMotion(standardEasing = LinearEasing, reduceMotion = reduceMotion)) {
+                    val wide = Modifier.requiredWidth(across.value).testTag(HOST)
+                    val host = if (viewport == null) wide else wide.height(viewport).verticalScroll(scroll)
                     Column(host) {
                         EffectRackSection(
                             rack = shown.value,
                             callbacks = callbacks,
                             telemetry = RackFixtures.NoTelemetry,
-                            layout = layout,
+                            layout = form.value,
                             showHistory = showHistory,
+                            viewportHeight = viewportHeight,
                         )
                     }
                 }
             }
         }
+    }
+
+    /** [tag]'s bounds from the host's own top left corner. */
+    private fun ComposeUiTest.boundsOf(tag: String): DpRect {
+        val host = onNodeWithTag(HOST).getUnclippedBoundsInRoot()
+        val bounds = onNodeWithTag(tag).getUnclippedBoundsInRoot()
+        return DpRect(bounds.left - host.left, bounds.top - host.top, bounds.right - host.left, bounds.bottom - host.top)
+    }
+
+    private fun assertNearDp(expected: Dp, actual: Dp, what: String, tolerance: Dp = 1.dp) {
+        assertTrue(abs((expected - actual).value) <= tolerance.value, "$what: $actual is not $expected")
     }
 
     /** The tags of the knobs of card [index] as they read on screen: top to bottom, then left to right. */
@@ -181,7 +207,7 @@ class EffectRackSectionTest {
         assertEquals(listOf("add(reverb)"), recorder.calls)
         onNodeWithTag(EffectsTestTags.knob(3, "decay")).assertExists()
         assertTrue(scroll.value > 0, "the screen did not scroll to the added card")
-        val viewport = onNodeWithTag(VIEWPORT).getUnclippedBoundsInRoot()
+        val viewport = onNodeWithTag(HOST).getUnclippedBoundsInRoot()
         val card = onNodeWithTag(EffectsTestTags.card(3)).getUnclippedBoundsInRoot()
         assertTrue(
             card.top >= viewport.top - 0.5.dp && card.bottom <= viewport.bottom + 0.5.dp,
@@ -478,11 +504,206 @@ class EffectRackSectionTest {
         assertEquals(raised.withBand(0) { it.copy(on = false) }, recorder.chosen.single().second)
     }
 
+    /** Spec FR-045, US4 scenario 1 (T114, T116): a moved card travels between its two places over the standard time. */
+    @Test
+    fun aMovedCardIsBetweenItsTwoPlacesAtHalfTime() = runComposeUiTest {
+        val before = RackFixtures.rackOf(EffectType.Distortion, EffectType.Reverb, open = null)
+        setSection(before, reduceMotion = false)
+        val first = boundsOf(EffectsTestTags.card(0)).top
+        val second = boundsOf(EffectsTestTags.card(1)).top
+        mainClock.autoAdvance = false
+        // "Move up" on the reverb: the rack's owner answers with the two in the other order, each effect keeping its identity.
+        shown.value = RackFixtures.rack(listOf(before.effects[1], before.effects[0]))
+        mainClock.advanceTimeBy(DURATION_MILLIS / 2)
+        onNodeWithTag(EffectsTestTags.cardHeader(0)).assert(hasText(EffectsCopy.reverb))
+        val rising = boundsOf(EffectsTestTags.card(0)).top
+        val falling = boundsOf(EffectsTestTags.card(1)).top
+        assertTrue(rising > first + 8.dp && rising < second - 8.dp, "at half time the card moving up is at $rising, between $first and $second")
+        assertTrue(falling > first + 8.dp && falling < second - 8.dp, "at half time the card moving down is at $falling, between $first and $second")
+        mainClock.advanceTimeBy(DURATION_MILLIS)
+        assertNearDp(first, boundsOf(EffectsTestTags.card(0)).top, "the moved card's place")
+        assertNearDp(second, boundsOf(EffectsTestTags.card(1)).top, "the other card's place")
+    }
+
+    /** Spec FR-045 (T116): the cards under a card that closes travel up while it closes, not after it has. */
+    @Test
+    fun theCardsUnderAClosingCardTravelWhileItCloses() = runComposeUiTest {
+        val open = RackFixtures.rackOf(EffectType.Reverb, EffectType.Distortion, open = 0)
+        setSection(open, reduceMotion = false)
+        val under = boundsOf(EffectsTestTags.card(1)).top
+        val closed = boundsOf(EffectsTestTags.card(0)).top + ROW_HEIGHT + GAP
+        assertTrue(under > closed + 100.dp, "the open card is only ${under - closed} taller than its row")
+        mainClock.autoAdvance = false
+        shown.value = RackFixtures.rackOf(EffectType.Reverb, EffectType.Distortion, open = null)
+        mainClock.advanceTimeBy(DURATION_MILLIS / 2)
+        val travelling = boundsOf(EffectsTestTags.card(1)).top
+        assertTrue(travelling < under - 8.dp && travelling > closed + 8.dp, "at half time the card under the closing one is at $travelling, between $under and $closed")
+        mainClock.advanceTimeBy(DURATION_MILLIS * 2)
+        assertNearDp(closed, boundsOf(EffectsTestTags.card(1)).top, "the card under the closed one")
+        onNodeWithTag(EffectsTestTags.card(0)).assertHeightIsEqualTo(ROW_HEIGHT)
+    }
+
+    /** Spec FR-048 (T114, T116): under reduce motion the moved card is in its place at once. */
+    @Test
+    fun underReduceMotionAMovedCardIsInItsPlaceAtOnce() = runComposeUiTest {
+        val before = RackFixtures.rackOf(EffectType.Distortion, EffectType.Reverb, open = null)
+        setSection(before, reduceMotion = true)
+        val first = boundsOf(EffectsTestTags.card(0)).top
+        val second = boundsOf(EffectsTestTags.card(1)).top
+        mainClock.autoAdvance = false
+        shown.value = RackFixtures.rack(listOf(before.effects[1], before.effects[0]))
+        repeat(2) { mainClock.advanceTimeByFrame() }
+        onNodeWithTag(EffectsTestTags.cardHeader(0)).assert(hasText(EffectsCopy.reverb))
+        assertNearDp(first, boundsOf(EffectsTestTags.card(0)).top, "the moved card's place")
+        assertNearDp(second, boundsOf(EffectsTestTags.card(1)).top, "the other card's place")
+    }
+
+    /** Spec FR-045 (T116): an added card grows into the rack and a removed one leaves it, the rest making room in the same time. */
+    @Test
+    fun anAddedCardEntersAndARemovedCardLeavesOverTheStandardTime() = runComposeUiTest {
+        val before = RackFixtures.rackOf(EffectType.Distortion, EffectType.Reverb, open = null)
+        val adding = recorder.callbacks.copy(
+            onAdd = { type -> shown.value = RackFixtures.rack(shown.value.effects + RackFixtures.effect(shown.value.effects.size, type, open = false)) },
+        )
+        setSection(before, reduceMotion = false, callbacks = adding)
+        val buttonWithTwo = boundsOf(EffectsTestTags.ADD).top
+        onNodeWithTag(EffectsTestTags.ADD).performClick()
+        waitForIdle()
+        mainClock.autoAdvance = false
+        onNodeWithTag(EffectsTestTags.picker("delay")).performClick()
+        mainClock.advanceTimeBy(DURATION_MILLIS / 2)
+        val buttonWithThree = buttonWithTwo + ROW_HEIGHT + GAP
+        val entering = boundsOf(EffectsTestTags.ADD).top
+        assertTrue(entering > buttonWithTwo + 8.dp && entering < buttonWithThree - 8.dp, "at half time \"Add effect\" is at $entering, between $buttonWithTwo and $buttonWithThree")
+        mainClock.advanceTimeBy(DURATION_MILLIS * 2)
+        assertNearDp(buttonWithThree, boundsOf(EffectsTestTags.ADD).top, "\"Add effect\" under three cards")
+        onNodeWithTag(EffectsTestTags.card(2)).assertHeightIsEqualTo(ROW_HEIGHT)
+        // "Remove" on the first card: the two that stay take the first two places.
+        shown.value = RackFixtures.rack(shown.value.effects.drop(1))
+        mainClock.advanceTimeBy(DURATION_MILLIS / 2)
+        val leaving = boundsOf(EffectsTestTags.ADD).top
+        assertTrue(leaving > buttonWithTwo + 8.dp && leaving < buttonWithThree - 8.dp, "at half time \"Add effect\" is at $leaving, between $buttonWithThree and $buttonWithTwo")
+        onNodeWithTag(EffectsTestTags.cardHeader(0)).assert(hasText(EffectsCopy.reverb))
+        mainClock.advanceTimeBy(DURATION_MILLIS * 2)
+        assertNearDp(buttonWithTwo, boundsOf(EffectsTestTags.ADD).top, "\"Add effect\" under two cards")
+        onNodeWithTag(EffectsTestTags.card(2)).assertDoesNotExist()
+        assertNearDp(0.dp, boundsOf(EffectsTestTags.card(0)).top - boundsOf(EffectsTestTags.SECTION).bottom - GAP, "the first card under the header")
+    }
+
+    /** Spec FR-048 (T116): under reduce motion a removed card is gone at once. */
+    @Test
+    fun underReduceMotionARemovedCardIsGoneAtOnce() = runComposeUiTest {
+        val before = RackFixtures.rackOf(EffectType.Distortion, EffectType.Reverb, EffectType.Delay, open = null)
+        setSection(before, reduceMotion = true)
+        val buttonWithThree = boundsOf(EffectsTestTags.ADD).top
+        mainClock.autoAdvance = false
+        shown.value = RackFixtures.rack(before.effects.drop(1))
+        repeat(2) { mainClock.advanceTimeByFrame() }
+        assertNearDp(buttonWithThree - ROW_HEIGHT - GAP, boundsOf(EffectsTestTags.ADD).top, "\"Add effect\" under two cards")
+        onNodeWithTag(EffectsTestTags.card(2)).assertDoesNotExist()
+    }
+
+    /** Spec FR-063, US9 scenario 3 (T139): from 840 dp of the rack's own width the cards stand in two columns, several open. */
+    @Test
+    fun at840DpTheCardsStandInTwoColumnsWithSeveralOpen() = runComposeUiTest {
+        val effects = listOf(EffectType.Distortion, EffectType.ParametricEq, EffectType.Compressor, EffectType.Reverb).mapIndexed { place, type -> RackFixtures.effect(place, type, open = true) }
+        // In a scrolling host, as every host is: four open cards are taller than the test window.
+        setSection(RackFixtures.rack(effects), width = 840.dp, viewport = 700.dp, layout = TABLET)
+        assertEquals(2, TABLET.columns)
+        val cards = (0..3).map { boundsOf(EffectsTestTags.card(it)) }
+        val column = (840.dp - GAP) / 2
+        for (card in cards) assertNearDp(column, card.width, "a card's width in two columns")
+        assertNearDp(0.dp, cards[0].left, "the first card's left edge")
+        assertNearDp(column + GAP, cards[1].left, "the second card's left edge")
+        assertNearDp(cards[0].top, cards[1].top, "the second card beside the first")
+        assertNearDp(cards[0].left, cards[2].left, "the third card under the first")
+        assertNearDp(cards[0].bottom + GAP, cards[2].top, "the third card's top")
+        assertNearDp(cards[1].left, cards[3].left, "the fourth card under the second")
+        assertNearDp(cards[1].bottom + GAP, cards[3].top, "the fourth card's top")
+        // Every card is open at once: each has its knobs.
+        for ((place, setting) in listOf("drive", "frequency", "threshold", "decay").withIndex()) onNodeWithTag(EffectsTestTags.knob(place, setting)).assertExists()
+        val button = boundsOf(EffectsTestTags.ADD)
+        assertNearDp(840.dp, button.width, "\"Add effect\" across both columns")
+        assertTrue(button.top >= maxOf(cards[2].bottom, cards[3].bottom), "\"Add effect\" is not under the cards")
+        // In two columns the equaliser's rows still stand in one: the card is narrower than 480 dp.
+        assertNearDp(boundsOf(EffectsTestTags.band(1, 0)).left, boundsOf(EffectsTestTags.band(1, 1)).left, "the equaliser's rows")
+    }
+
+    /** Spec FR-063, US9 scenario 2 (T139): in a window shorter than 480 dp the plot is beside the knobs, both within the viewport. */
+    @Test
+    fun inAShortWindowTheOpenCardsPlotIsBesideItsKnobsAndBothFit() = runComposeUiTest {
+        // 360 dp of window less the screen's 56 dp header and the 64 dp transport bar.
+        val viewport = 240.dp
+        setSection(RackFixtures.rackOf(EffectType.Compressor), width = 700.dp, layout = SIDEWAYS, viewportHeight = viewport)
+        assertTrue(SIDEWAYS.plotBeside && SIDEWAYS.singleOpen)
+        val card = boundsOf(EffectsTestTags.card(0))
+        val header = boundsOf(EffectsTestTags.cardHeader(0))
+        assertNearDp(700.dp, card.width, "the card's width")
+        assertNearDp(viewport, card.height, "the open card fills the viewport and no more")
+        assertTrue(card.bottom - header.bottom >= 120.dp, "the plot's place is ${card.bottom - header.bottom} tall")
+        for (setting in listOf("threshold", "ratio", "attack", "release", "knee", "makeup")) {
+            val knob = boundsOf(EffectsTestTags.knob(0, setting))
+            assertTrue(knob.left >= card.left + card.width / 2 - 1.dp, "$setting stands at ${knob.left}, not in the half beside the plot")
+            assertTrue(knob.top >= header.bottom && knob.bottom <= card.bottom, "$setting (${knob.top} to ${knob.bottom}) is outside the card's body (${header.bottom} to ${card.bottom})")
+        }
+        // An equaliser has more controls than the height: its card is as tall, and they scroll beside the plot.
+        shown.value = RackFixtures.rack(listOf(RackFixtures.effect(0, EffectType.ParametricEq, selectedBand = 1)))
+        waitForIdle()
+        assertNearDp(viewport, boundsOf(EffectsTestTags.card(0)).height, "the equaliser's card")
+        assertTrue(boundsOf(EffectsTestTags.band(0, 0)).left >= card.left + card.width / 2 - 1.dp, "the equaliser's rows are not beside the plot")
+        onNodeWithTag(EffectsTestTags.knob(0, "gain")).performSemanticsAction(SemanticsActions.SetProgress) { it(0.75f) }
+        assertNear(9f, (recorder.adjusted.single().second as EqSettings).bands[1].gainDb, "the gain set beside the plot")
+    }
+
+    /** A host that gives no height: the plot beside the knobs keeps the height it has above them. */
+    @Test
+    fun withoutAViewportTheBodyBesideIsAsTallAsThePlotAboveWouldBe() = runComposeUiTest {
+        setSection(RackFixtures.rackOf(EffectType.Reverb), width = 700.dp, layout = SIDEWAYS)
+        val card = boundsOf(EffectsTestTags.card(0))
+        assertNearDp(ROW_HEIGHT + 160.dp, card.height, "the card's height")
+        assertTrue(boundsOf(EffectsTestTags.knob(0, "decay")).left >= card.width / 2 - 1.dp, "the knobs are not beside the plot")
+    }
+
+    /** Spec FR-063, US9 scenario 7 (T139): a change of the window keeps the cards open as the state says, and reports nothing. */
+    @Test
+    fun aChangeOfLayoutKeepsTheOpenCardsAsTheStateSays() = runComposeUiTest {
+        val effects = listOf(
+            RackFixtures.effect(0, EffectType.Distortion, open = true),
+            RackFixtures.effect(1, EffectType.Compressor, open = false),
+            RackFixtures.effect(2, EffectType.Reverb, open = true),
+        )
+        setSection(RackFixtures.rack(effects), width = 840.dp, layout = TABLET)
+        assertNearDp(boundsOf(EffectsTestTags.card(0)).top, boundsOf(EffectsTestTags.card(1)).top, "two columns before the change")
+        // The window narrows to a phone's: one column.
+        form.value = PHONE
+        across.value = SECTION_WIDTH
+        waitForIdle()
+        onNodeWithTag(EffectsTestTags.knob(0, "drive")).assertExists()
+        onNodeWithTag(EffectsTestTags.knob(2, "decay")).assertExists()
+        onNodeWithTag(EffectsTestTags.card(1)).assertHeightIsEqualTo(ROW_HEIGHT)
+        val cards = (0..2).map { boundsOf(EffectsTestTags.card(it)) }
+        for (card in cards) assertNearDp(SECTION_WIDTH, card.width, "a card's width in one column")
+        assertNearDp(cards[0].bottom + GAP, cards[1].top, "the second card under the first")
+        assertNearDp(cards[1].bottom + GAP, cards[2].top, "the third card under the second")
+        // And back, to a short wide window: the open cards are still the state's.
+        form.value = SIDEWAYS
+        across.value = 700.dp
+        waitForIdle()
+        onNodeWithTag(EffectsTestTags.knob(0, "drive")).assertExists()
+        onNodeWithTag(EffectsTestTags.knob(2, "decay")).assertExists()
+        onNodeWithTag(EffectsTestTags.knob(1, "threshold")).assertDoesNotExist()
+        assertEquals(emptyList(), recorder.calls, "a change of layout reported something")
+    }
+
     private companion object {
         /** A 360 dp window less the settings form's 16 dp margins. */
         val SECTION_WIDTH = 328.dp
         val ROW_HEIGHT = 56.dp
         val PHONE = RackLayout.from(360.dp, 800.dp)
-        const val VIEWPORT = "test.viewport"
+        val TABLET = RackLayout.from(840.dp, 800.dp)
+        val SIDEWAYS = RackLayout.from(700.dp, 360.dp)
+        val GAP = 8.dp
+        const val HOST = "test.host"
+        const val DURATION_MILLIS = 300L
     }
 }

@@ -12,15 +12,20 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.isSpecified
 import audio.tembra.core.effects.EqSettings
 import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.metronome.TimeSignature
@@ -28,16 +33,22 @@ import audio.tembra.core.project.MoveDirection
 import audio.tembra.ui.designsystem.TembraCard
 import audio.tembra.ui.designsystem.onSecondaryClick
 import audio.tembra.ui.designsystem.pointerMenuItem
+import audio.tembra.ui.designsystem.verticalScrollWithScrollbar
 import audio.tembra.ui.session.EffectTelemetry
 import audio.tembra.ui.theme.TembraTheme
 
 /**
  * One effect of a rack as a card (feature 013, contracts/effects-ui.md "EffectCard"; spec FR-012, FR-013, FR-016,
- * FR-017, FR-043, FR-045, FR-048, FR-064, FR-065): the header row always, and while the card is open its body: the
- * plot as wide as the card, an equaliser's band rows, the chips and the knobs. The body opens and closes over the
- * motion token's time and leaves composition when it has closed, so a collapsed card holds no plot and no knob; under
- * reduce motion it is there or gone at once. A card whose effect does not sound draws dimmed, its controls as live as
- * before.
+ * FR-017, FR-043, FR-045, FR-048, FR-063 to FR-065): the header row always, and while the card is open its body: the
+ * plot, an equaliser's band rows, the chips and the knobs. The body opens and closes over the motion token's time and
+ * leaves composition when it has closed, so a collapsed card holds no plot and no knob; under reduce motion it is
+ * there or gone at once. A card whose effect does not sound draws dimmed, its controls as live as before.
+ *
+ * The body has two forms, chosen by [layout]. The plot above the controls: as wide as the card and 160 dp tall, the
+ * controls under it as tall as they need. The plot beside the controls ([RackLayout.plotBeside], a window shorter than
+ * 480 dp): each takes half the card's width, and the body is as tall as leaves the whole card, header and body,
+ * inside [viewportHeight], the height of the host's viewport, though never under the plot's 120 dp; controls that
+ * need more scroll beside the plot. A host that names no height gets a body of 160 dp.
  *
  * The card is one focus group. It keeps count of its knobs that a pointer holds: the plot asks it whether one is held
  * before it glides (spec FR-043, FR-044), and the rack is told when the first is pressed and the last let go. The
@@ -59,11 +70,12 @@ internal fun EffectCard(
     signature: TimeSignature,
     modifier: Modifier = Modifier,
     owner: String = "",
+    viewportHeight: Dp = Dp.Unspecified,
 ) {
     val motion = TembraTheme.motion
     // Read in the layer block only: a switch dims the card without recomposing it.
     val dim = animateFloatAsState(
-        targetValue = if (effect.sounds) 1f else DIMMED_ALPHA,
+        targetValue = if (effect.sounds) 1f else EffectCardDefaults.DimmedAlpha,
         animationSpec = tween(motion.effectiveDuration, easing = motion.standardEasing),
         label = "effectCardDim",
     )
@@ -80,6 +92,7 @@ internal fun EffectCard(
     }
     val menu = rememberEffectMenuState()
     val density = LocalDensity.current
+    val open = effect.open && effect.type != null
     TembraCard(
         modifier = modifier
             .focusGroup()
@@ -106,7 +119,9 @@ internal fun EffectCard(
                 menu = menu,
             )
             AnimatedVisibility(
-                visible = effect.open && effect.type != null,
+                visible = open,
+                // A closing body takes no room in the layout that is aimed at: the cards under it start for their places with it.
+                modifier = Modifier.absentAhead(!open),
                 enter = if (motion.reduceMotion) {
                     EnterTransition.None
                 } else {
@@ -126,6 +141,7 @@ internal fun EffectCard(
                     owner = owner,
                     tempo = tempo,
                     signature = signature,
+                    viewportHeight = viewportHeight,
                     held = held,
                     onHeld = onHeld,
                 )
@@ -134,7 +150,22 @@ internal fun EffectCard(
     }
 }
 
-/** What an open card shows under its header: the plot above the controls. */
+/**
+ * Inside a `LookaheadScope`, reports no height in the pass that measures the layout aimed at while [absent]: what is
+ * on its way out (a closing body, a card leaving its rack) still draws and shrinks, and what stands under it moves to
+ * where it will stand in the same time instead of waiting for the room. Outside such a scope, and while not [absent],
+ * it changes nothing.
+ */
+internal fun Modifier.absentAhead(absent: Boolean): Modifier = if (!absent) {
+    this
+} else {
+    layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints)
+        layout(placeable.width, if (isLookingAhead) 0 else placeable.height) { placeable.place(0, 0) }
+    }
+}
+
+/** What an open card shows under its header: the plot above its controls, or beside them in a short window. */
 @Composable
 private fun EffectCardBody(
     effect: EffectUi,
@@ -144,30 +175,63 @@ private fun EffectCardBody(
     owner: String,
     tempo: Tempo,
     signature: TimeSignature,
+    viewportHeight: Dp,
     held: () -> Boolean,
     onHeld: (Boolean) -> Unit,
 ) {
     val spacing = TembraTheme.spacing
-    Column(modifier = Modifier.fillMaxWidth().padding(bottom = spacing.md), verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
-        EffectPlot(
-            effect = effect,
-            callbacks = callbacks,
-            telemetry = telemetry,
-            modifier = Modifier.fillMaxWidth().height(PlotHeight),
-            owner = owner,
-            tempo = tempo,
-            signature = signature,
-            held = held,
-        )
-        EffectControls(
-            effect = effect,
-            callbacks = callbacks,
-            owner = owner,
-            tempo = tempo,
-            signature = signature,
-            onHeld = onHeld,
-            modifier = Modifier.padding(horizontal = spacing.md),
-        )
+    if (layout.plotBeside) {
+        val height = when {
+            viewportHeight.isSpecified -> (viewportHeight - EffectCardDefaults.RowHeight).coerceAtLeast(EffectCardDefaults.PlotMinHeight)
+            else -> EffectCardDefaults.PlotHeight
+        }
+        Row(modifier = Modifier.fillMaxWidth().height(height)) {
+            EffectPlot(
+                effect = effect,
+                callbacks = callbacks,
+                telemetry = telemetry,
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                owner = owner,
+                tempo = tempo,
+                signature = signature,
+                held = held,
+            )
+            EffectControls(
+                effect = effect,
+                callbacks = callbacks,
+                owner = owner,
+                tempo = tempo,
+                signature = signature,
+                onHeld = onHeld,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .verticalScrollWithScrollbar(rememberScrollState())
+                    .padding(horizontal = spacing.md, vertical = spacing.sm),
+            )
+        }
+    } else {
+        Column(modifier = Modifier.fillMaxWidth().padding(bottom = spacing.md), verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
+            EffectPlot(
+                effect = effect,
+                callbacks = callbacks,
+                telemetry = telemetry,
+                modifier = Modifier.fillMaxWidth().height(EffectCardDefaults.PlotHeight),
+                owner = owner,
+                tempo = tempo,
+                signature = signature,
+                held = held,
+            )
+            EffectControls(
+                effect = effect,
+                callbacks = callbacks,
+                owner = owner,
+                tempo = tempo,
+                signature = signature,
+                onHeld = onHeld,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.md),
+            )
+        }
     }
 }
 
@@ -183,7 +247,7 @@ private fun EffectControls(
     modifier: Modifier = Modifier,
 ) {
     val settings = effect.settings
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(TembraTheme.spacing.sm)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(TembraTheme.spacing.sm)) {
         if (settings is EqSettings) {
             EqBandRows(
                 bands = settings.bands,
@@ -197,9 +261,3 @@ private fun EffectControls(
         EffectKnobs(effect = effect, callbacks = callbacks, tempo = tempo, signature = signature, owner = owner, onHeld = onHeld)
     }
 }
-
-/** An open card's plot above its knobs (contracts/effects-ui.md "Layout rules": at least 120 dp, 160 dp where the height allows). */
-private val PlotHeight = 160.dp
-
-/** A card that does not sound, as feature 012 dims a strip that is not heard. */
-private const val DIMMED_ALPHA = 0.4f
