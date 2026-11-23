@@ -389,11 +389,11 @@ FR-039 to FR-042).
 
 ### Tests for User Story 7 (write first, watch them fail)
 
-- [ ] T133 [P] [US7] Extend `UI_TEST/devtools/DeveloperViewRequestTest.kt` (`"curve-gallery"` parses to `CurveGallery`) and `UI_UITEST/AppContentTest.kt` (the gallery is shown when requested); add `UI_UITEST/devtools/CurveGalleryTest.kt` (dragging a point moves the curve through it and keeps the joins smooth; dragging a handle changes only the bend near it; a touch within 22 dp marks the nearest point with its distance and a farther one marks nothing; the straight pieces follow the tolerance slider; the glide slider between a sharp corner and a rounded one equals each shape at its end; the five effect shapes follow their sliders; tag `devtools.curveGallery`)
+- [X] T133 [P] [US7] Extend `UI_TEST/devtools/DeveloperViewRequestTest.kt` (`"curve-gallery"` parses to `CurveGallery`) and `UI_UITEST/AppContentTest.kt` (the gallery is shown when requested); add `UI_UITEST/devtools/CurveGalleryTest.kt` (dragging a point moves the curve through it and keeps the joins smooth; dragging a handle changes only the bend near it; a touch within 22 dp marks the nearest point with its distance and a farther one marks nothing; the straight pieces follow the tolerance slider; the glide slider between a sharp corner and a rounded one equals each shape at its end; the five effect shapes follow their sliders; tag `devtools.curveGallery`)
 
 ### Implementation for User Story 7
 
-- [ ] T134 [US7] `UI/devtools/DeveloperView.kt` (`CurveGallery("curve-gallery")`), `UI/devtools/DeveloperViewScreen.kt` (the branch) and `UI/devtools/CurveGallery.kt` (the three panels of contracts/curve-toolkit.md §C, built only on `core.curve`, `core.effects.plot` and `ui.curve`, with no session and no engine) (T133 green)
+- [X] T134 [US7] `UI/devtools/DeveloperView.kt` (`CurveGallery("curve-gallery")`), `UI/devtools/DeveloperViewScreen.kt` (the branch) and `UI/devtools/CurveGallery.kt` (the three panels of contracts/curve-toolkit.md §C, built only on `core.curve`, `core.effects.plot` and `ui.curve`, with no session and no engine) (T133 green)
 - [ ] T135 [US7] Run the three lanes through `gradle-run`; quickstart §10 by hand on the Pixel 6 Pro (`--es tembra.developer.view curve-gallery`) and the simulator (`--tembra-developer-view=curve-gallery`); a release build ignores the argument; capture `curve-gallery.png` on both; skill review of `UI/devtools/CurveGallery.kt` into `EVID/skill-review.md`; confirm with a search that no curve, handle or reference line of the feature is drawn outside `ui.curve` (SC-009) and record the result
 
 **Checkpoint**: the toolkit is proven apart from the effects.
