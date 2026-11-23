@@ -38,6 +38,9 @@ import audio.tembra.ui.effects.RackLayout
 import audio.tembra.ui.effects.ScrollAtRestEffect
 import audio.tembra.ui.session.EffectTelemetry
 import audio.tembra.ui.session.TransportTelemetry
+import audio.tembra.ui.shortcuts.NestedTimelineAvailability
+import audio.tembra.ui.shortcuts.NestedTimelineShortcuts
+import audio.tembra.ui.shortcuts.nestedTimelineKeyHandling
 import audio.tembra.ui.theme.TembraIcon
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.transport.TransportBar
@@ -59,7 +62,8 @@ import audio.tembra.ui.transport.TransportCallbacks
  * - where the form comes to rest is told through [TrackSettingsCallbacks.onRackScroll]; [scrollState] is the wiring's,
  *   which starts a screen shown without a door where its rack was left;
  * - the rack's messages are shown by [snackbarHostState], above the transport bar; Undo and Redo stand in the
- *   section's header, because Timeline's toolbar is not on show here.
+ *   section's header, because Timeline's toolbar is not on show here, and the root answers the Timeline's chords for
+ *   undo, redo, play and go-to-start (spec FR-015).
  */
 @Composable
 internal fun TrackSettingsScreenContent(
@@ -75,7 +79,20 @@ internal fun TrackSettingsScreenContent(
 ) {
     val spacing = TembraTheme.spacing
     val daw = TembraTheme.daw
-    BoxWithConstraints(modifier = modifier.fillMaxSize().background(daw.canvasLevel0).testTag(TrackSettingsTestTags.ROOT)) {
+    // Undo, redo, play and go-to-start work here as on the Timeline, whose own keys are out of composition (FR-015).
+    val shown by rememberUpdatedState(state)
+    val transport by rememberUpdatedState(transportCallbacks)
+    val rack by rememberUpdatedState(callbacks.rack)
+    val keys = remember {
+        NestedTimelineShortcuts(
+            state = { NestedTimelineAvailability(canUndo = shown.canUndo, canRedo = shown.canRedo, seekEnabled = shown.transport.seekEnabled) },
+            onPlayPause = { transport.onPlayPause() },
+            onSkipToStart = { transport.onSkipToStart() },
+            onUndo = { rack.onUndo() },
+            onRedo = { rack.onRedo() },
+        )
+    }
+    BoxWithConstraints(modifier = modifier.fillMaxSize().background(daw.canvasLevel0).testTag(TrackSettingsTestTags.ROOT).nestedTimelineKeyHandling(keys)) {
         val rackLayout = RackLayout.from(maxWidth, maxHeight)
         // What the form scrolls in: the screen between its header row and the transport bar.
         val viewportHeight = (maxHeight - spacing.toolbarHeight - spacing.transportHeightCompact).coerceAtLeast(0.dp)
