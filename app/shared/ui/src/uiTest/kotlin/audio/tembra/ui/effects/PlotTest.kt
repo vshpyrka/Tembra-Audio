@@ -116,7 +116,7 @@ abstract class PlotTest(initial: EffectSettings, effectName: String) {
 
     /** The theme with the stand-ins for the plot's tokens and the test's motion. */
     @Composable
-    private fun Themed(reduceMotion: Boolean, content: @Composable () -> Unit) {
+    protected fun Themed(reduceMotion: Boolean, content: @Composable () -> Unit) {
         TembraTheme {
             MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(outline = REFERENCE)) {
                 CompositionLocalProvider(
