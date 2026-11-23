@@ -416,7 +416,13 @@ the icon set; confirm the shell code contains no literal colour, size or font va
   for (Home, Timeline, Tuner, Metronome, Profile) plus Projects as a placeholder, added in the
   clarification session. Effects and Pads remain primary destinations and are added to the
   navigation when their features land; Remote follows with collaboration. On 2026-10-17 the
-  owner removed Home, which leaves five destinations.
+  owner removed Home, which leaves five destinations. **Superseded for Effects on 2026-11-11**
+  (constitution v1.3.6, the owner's decision in feature 013's clarification session; noted here
+  on 2026-11-23): Effects is not a destination and does not join the navigation. A track's
+  effects are part of that track's settings and the master's open on a screen reached from the
+  mixer's master strip (feature 013, its FR-001). The requirements of this spec already list
+  the navigation without Effects (FR-002) and are unchanged; the assumption still holds for
+  Pads.
 - **Order of items.** The user's list was not presented as an order. The chosen order is Home,
   Timeline, Tuner, Metronome, Projects, Profile: Home first as the start, the musical tools
   together as in the design, Projects after them as in every design bar and rail, and the
