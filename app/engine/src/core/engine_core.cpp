@@ -370,12 +370,18 @@ bool EngineCore::readAudioHealth(tembra_audio_health& out) {
         health_.setMixCounters(0);
     }
     // Feature 010: the capture counters, off the callback; the source outlives the arm so a stopped take still reports.
+    // The command mutex guards the source, and it is tried, never waited for (feature 013): the app reads the health
+    // on its main thread once a second in every build (the session's overload watch), and a read that falls while a
+    // command holds the mutex (record-stop's drain, play's prime, an open or a close of the transport) keeps the
+    // capture counters of the reading before instead of stalling that thread.
     {
-        std::lock_guard<std::mutex> lock(commands_);
-        if (capture_ && state() == TEMBRA_AUDIO_TRANSPORT) {
-            health_.setCaptureCounters(capture_->inputOverruns(), capture_->recordBacklogMax(), device != nullptr ? device->inputXruns() : 0u);
-        } else {
-            health_.setCaptureCounters(0, 0, 0);
+        std::unique_lock<std::mutex> lock(commands_, std::try_to_lock);
+        if (lock.owns_lock()) {
+            if (capture_ && state() == TEMBRA_AUDIO_TRANSPORT) {
+                health_.setCaptureCounters(capture_->inputOverruns(), capture_->recordBacklogMax(), device != nullptr ? device->inputXruns() : 0u);
+            } else {
+                health_.setCaptureCounters(0, 0, 0);
+            }
         }
     }
     return health_.read(out);
