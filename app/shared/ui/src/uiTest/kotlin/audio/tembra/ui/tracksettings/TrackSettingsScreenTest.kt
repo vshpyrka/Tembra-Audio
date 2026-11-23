@@ -47,11 +47,13 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import audio.tembra.core.effects.EffectType
 import audio.tembra.core.effects.RackTarget
+import audio.tembra.core.project.AddEffect
 import audio.tembra.core.project.GainDb
 import audio.tembra.core.project.InstrumentLabel
 import audio.tembra.core.project.Pan
 import audio.tembra.core.project.ProjectChange
 import audio.tembra.core.project.TrackId
+import audio.tembra.core.project.rack
 import audio.tembra.ui.designsystem.enterKeyboardMode
 import audio.tembra.ui.effects.EffectsCopy
 import audio.tembra.ui.effects.EffectsTestTags
@@ -75,6 +77,7 @@ import dev.zacsweers.metrox.viewmodel.LocalMetroViewModelFactory
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -440,6 +443,105 @@ class TrackSettingsScreenTest {
         setScreen()
         onNodeWithTag(TrackSettingsTestTags.CLOSE).assertContentDescriptionEquals("Back").performClick()
         assertEquals(listOf("back"), intents())
+    }
+
+    // --- The wiring's own collector (the review's 3-7) -------------------------------------------------------------------
+
+    /** The track whose wired screen is on show: [setWired] names it once the demo project holds the track's effects. */
+    private var wiredTrack by mutableStateOf<TrackId?>(null)
+
+    /**
+     * The real screen over its real ViewModel and [factory]'s session, for the demo's first track, whose rack holds one
+     * effect of each of [types], their cards collapsed: what the screen's own collector does with the ViewModel's
+     * messages. Returns the track's id.
+     */
+    private fun ComposeUiTest.setWired(factory: TestViewModelFactory, vararg types: EffectType): TrackId {
+        mainClock.autoAdvance = true
+        setContent {
+            LaunchedEffect(factory) { factory.openDemo() }
+            CompositionLocalProvider(LocalMetroViewModelFactory provides factory) {
+                TembraTheme {
+                    val id = wiredTrack
+                    if (id != null) {
+                        val owner = remember { Owner() }
+                        CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
+                            Box(Modifier.requiredSize(360.dp, 640.dp)) { TrackSettingsScreen(trackId = id, onBack = {}) }
+                        }
+                    }
+                }
+            }
+        }
+        waitUntil(timeoutMillis = 5_000) { factory.project != null }
+        val id = factory.project!!.tracks.first().id
+        runOnUiThread { for (type in types) factory.edit(AddEffect(RackTarget.Track(id), type)) }
+        wiredTrack = id
+        waitForIdle()
+        return id
+    }
+
+    private fun TestViewModelFactory.effectsOf(track: TrackId): List<EffectType?> = project?.rack(RackTarget.Track(track))?.chain.orEmpty().map { it.type }
+
+    private fun ComposeUiTest.removeThroughTheMenu(card: Int) {
+        onNodeWithTag(EffectsTestTags.cardMenu(card)).performScrollTo().performClick()
+        onNodeWithTag(EffectsTestTags.menuEntry(card, EffectsTestTags.ENTRY_REMOVE)).performClick()
+        waitForIdle()
+    }
+
+    /** Spec FR-012: "Remove" in a card's menu is answered by the screen's snackbar, and its Undo brings the effect back. */
+    @Test
+    fun theWiringAnswersARemovalWithItsMessageWhoseUndoBringsTheEffectBack() = runComposeUiTest {
+        val factory = TestViewModelFactory()
+        val track = setWired(factory, EffectType.Distortion, EffectType.Delay)
+        removeThroughTheMenu(card = 0)
+        assertEquals(listOf<EffectType?>(EffectType.Delay), factory.effectsOf(track))
+        onNodeWithText("Distortion removed").assertExists()
+        onNodeWithText("Undo").performClick()
+        waitForIdle()
+        assertEquals(listOf<EffectType?>(EffectType.Distortion, EffectType.Delay), factory.effectsOf(track), "Undo did not bring the effect back")
+        onNodeWithText("Distortion removed").assertDoesNotExist()
+    }
+
+    /** Spec FR-015: a step that is not this track's rack's, undone with the section's Undo, is named in the screen's snackbar. */
+    @Test
+    fun theWiringNamesAnUndoneStepThatIsNotThisRacks() = runComposeUiTest {
+        val factory = TestViewModelFactory()
+        val track = setWired(factory, EffectType.Distortion)
+        runOnUiThread { factory.edit(AddEffect(RackTarget.Master, EffectType.Reverb)) }
+        waitForIdle()
+        onNodeWithTag(EffectsTestTags.UNDO).performScrollTo().performClick()
+        waitForIdle()
+        assertEquals(0, factory.project?.rack(RackTarget.Master)?.chain?.size, "the section's Undo did not take the master's step back")
+        onNodeWithText("Undone: Reverb, Master").assertExists()
+        // The track's own step, undone next, is on show and is not named.
+        onNodeWithTag(EffectsTestTags.UNDO).performClick()
+        waitForIdle()
+        assertEquals(emptyList(), factory.effectsOf(track))
+        onNodeWithText("Undone: Distortion, ${factory.project?.tracks?.first()?.name}").assertDoesNotExist()
+    }
+
+    /** Spec FR-056: the overload notice is shown by the screen in front, once, and reported as shown so that no other screen shows it again. */
+    @Test
+    fun theWiringShowsTheOverloadNoticeOnceAndReportsIt() = runComposeUiTest {
+        val factory = TestViewModelFactory()
+        setWired(factory, EffectType.Distortion)
+        // Three under-runs between two readings raise the notice once the screen's transport is open.
+        var underRuns = 0
+        waitUntil(timeoutMillis = 5_000) {
+            runOnUiThread { factory.audioHealth(underRuns) }
+            underRuns += 3
+            onAllNodesWithText(OVERLOAD).fetchSemanticsNodes().isNotEmpty()
+        }
+        waitForIdle()
+        onAllNodesWithText(OVERLOAD).assertCountEquals(1)
+        assertFalse(factory.overloaded, "the screen did not report that it showed the notice")
+        // The sound keeps breaking up: the project had its notice.
+        repeat(3) {
+            runOnUiThread { factory.audioHealth(underRuns) }
+            underRuns += 3
+            waitForIdle()
+        }
+        assertFalse(factory.overloaded, "the notice was raised a second time for the same project")
+        onAllNodesWithText(OVERLOAD).assertCountEquals(1)
     }
 
     private companion object {
