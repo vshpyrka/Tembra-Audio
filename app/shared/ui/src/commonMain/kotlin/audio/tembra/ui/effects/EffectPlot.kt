@@ -200,8 +200,8 @@ internal fun EffectPlot(
 /**
  * One handle of the plot: the toolkit's handle at its point of the frame on screen, wired to the plot's state. While a
  * finger is on it the card is held, and a press on an equaliser's node ([selectsBand]) makes its band the selected one;
- * a [selected] node that is not held or focused, which would show the handle's own readout, shows the same readout
- * beside it (spec FR-026).
+ * a [selected] node that is not held or focused, which would show the handle's own readout, shows the same readout by
+ * it (spec FR-026). Either readout keeps clear of the plot's other handles (spec SC-010).
  */
 @Composable
 private fun PlotHandleItem(
@@ -236,6 +236,8 @@ private fun PlotHandleItem(
         onDispose { state.letGo(index) }
     }
     val second = handle.vertical?.takeIf { handle.horizontal != null }
+    // The plot's other handles, which this one's readout keeps clear of (spec SC-010).
+    val others = remember(state, index) { state.handlesBut(index) }
     CurveHandle(
         position = { state.pointAt(index) },
         transform = state.canvas.transform,
@@ -252,6 +254,7 @@ private fun PlotHandleItem(
         limit = handle.limit,
         onStepped = { state.stepped() },
         words = words,
+        others = others,
         raiseLabel = remember(second) { second?.let { EffectsCopy.raise(it.name) } },
         lowerLabel = remember(second) { second?.let { EffectsCopy.lower(it.name) } },
         number = number,
@@ -271,6 +274,7 @@ private fun PlotHandleItem(
                 anchor = { state.pixelAt(index) },
                 transform = state.canvas.transform,
                 reach = spacing.touchTargetMin / 2 + spacing.xs,
+                others = others,
                 testTag = remember(testTag) { "$testTag.readout" },
             )
         }
@@ -312,6 +316,9 @@ private fun BoxScope.PlotLevelMarker(state: PlotState, slot: Int, telemetry: Eff
     )
 }
 
+/** No handle's place among a plot's handles: what a pointer's readout leaves out of the handles it keeps clear of. */
+private const val NO_HANDLE = -1
+
 /** Only the compressor has live readings to show: the gain-reduction meter stands in its plot (spec FR-030). */
 private fun hasMeter(type: EffectType): Boolean = when (type) {
     EffectType.Compressor -> true
@@ -322,5 +329,13 @@ private fun hasMeter(type: EffectType): Boolean = when (type) {
 @Composable
 private fun PlotHoverReadout(state: PlotState, settings: EffectSettings, handleReach: Float, testTag: String) {
     val text = state.hoverText(settings, handleReach) ?: return
-    PlotReadout(text = text, anchor = { state.hover }, transform = state.canvas.transform, reach = TembraTheme.spacing.md, testTag = testTag)
+    PlotReadout(
+        text = text,
+        anchor = { state.hover },
+        transform = state.canvas.transform,
+        reach = TembraTheme.spacing.md,
+        // A pointer's readout keeps clear of every handle of the plot.
+        others = remember(state) { state.handlesBut(NO_HANDLE) },
+        testTag = testTag,
+    )
 }

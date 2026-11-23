@@ -273,18 +273,42 @@ class EffectsLargeFontTest {
         for (place in EffectPresets.of(EffectType.ParametricEq).indices) assertWhole(EffectsTestTags.cardPreset(0, place), emptyList(), "the preset's row $place")
     }
 
-    /** Spec FR-026, FR-046 at the largest font: the selected band's readout and a focused node's stay inside the plot. */
-    @Test
-    fun atTheLargestFontAReadoutOnThePlotStaysInsideIt() = runComposeUiTest {
-        setScreen(rack(effect(EffectType.ParametricEq)), LARGEST)
+    /**
+     * Spec SC-010, FR-026, FR-046 on the settings screen at 360 dp and [fontScale] times the font size: with a default
+     * equaliser, whose four nodes stand level, and each band selected in turn, the selected band's readout stays inside
+     * the plot and lies over no other band's node. (On the screenshots of 2026-11-23 it stood beside node 1 over node 2,
+     * and at the largest font over nodes 2 and 3.)
+     */
+    private fun ComposeUiTest.assertTheSelectedBandsReadoutCoversNoOtherNode(fontScale: Float) {
+        setScreen(rack(RackFixtures.effect(0, EffectType.ParametricEq)), fontScale)
         val slack = with(density) { 0.75.dp.toPx() }
-        for (band in 0 until EqSettings.BANDS) {
-            shown.value = rack(effect(EffectType.ParametricEq).copy(selectedBand = band))
+        val nodes = (0 until EqSettings.BANDS).map { EffectsTestTags.handle(0, EqPlot.nodeId(it)) }
+        for (band in nodes.indices) {
+            shown.value = rack(RackFixtures.effect(0, EffectType.ParametricEq, selectedBand = band))
             waitForIdle()
             val plot = node(EffectsTestTags.plot(0)).place()
-            val readout = node(EffectsTestTags.handle(0, EqPlot.nodeId(band)) + ".readout").place()
+            val readout = node(nodes[band] + ".readout").place()
             assertTrue(plot.holds(readout, slack), "the readout of band ${band + 1} at $readout leaves the plot at $plot")
+            for (other in nodes - nodes[band]) {
+                assertTrue(!node(other).place().covers(readout, slack), "with band ${band + 1} selected its readout at $readout lies over $other at ${node(other).place()}")
+            }
         }
+        // A cut's readout is the longest: it stays inside the plot too.
+        shown.value = rack(effect(EffectType.ParametricEq))
+        waitForIdle()
+        val cut = node(nodes[0] + ".readout").place()
+        assertTrue(node(EffectsTestTags.plot(0)).place().holds(cut, slack), "the cut's readout at $cut leaves the plot")
+        for (other in nodes.drop(1)) assertTrue(!node(other).place().covers(cut, slack), "the cut's readout at $cut lies over $other at ${node(other).place()}")
+    }
+
+    @Test
+    fun at360DpTheSelectedBandsReadoutCoversNoOtherNode() = runComposeUiTest {
+        assertTheSelectedBandsReadoutCoversNoOtherNode(fontScale = 1f)
+    }
+
+    @Test
+    fun atTheLargestFontTheSelectedBandsReadoutCoversNoOtherNode() = runComposeUiTest {
+        assertTheSelectedBandsReadoutCoversNoOtherNode(fontScale = LARGEST)
     }
 
     private companion object {

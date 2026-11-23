@@ -129,6 +129,11 @@ tint's alpha, a held handle the `clipGlow`, readouts `tabularParam` on `surfaceL
 `repeat`, `power_settings_new` (listed in `IconAssetsTest`). `DESIGN.md` gains an "Effects"
 component entry and the Stitch project the states of quickstart §13.
 
+Where a readout stands (amended 2026-11-23 in Phase 11; SC-010): above its handle, or under
+it, or to its right, or to its left, the first of these that lies inside the plot and over
+no other handle's 44 dp box, held inside the plot's width; where every place covers a handle,
+the one that covers least. A readout takes no pointer: a handle under one is still touched.
+
 ## Tests (first)
 
 - `uiTest`, `designsystem`: `KnobTest` (drag, double tap with the animated return and the
