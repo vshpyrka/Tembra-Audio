@@ -17,12 +17,14 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -38,7 +40,10 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import audio.tembra.core.effects.EffectType
 import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.project.AddEffect
+import audio.tembra.core.project.GainDb
 import audio.tembra.core.project.ProjectChange
+import audio.tembra.core.project.SetGain
+import audio.tembra.core.project.rack
 import audio.tembra.ui.designsystem.enterKeyboardMode
 import audio.tembra.ui.navigation.TestViewModelFactory
 import audio.tembra.ui.perf.PerfAnchors
@@ -47,12 +52,14 @@ import audio.tembra.ui.shortcuts.PrimaryModifier
 import audio.tembra.ui.shortcuts.ShortcutPlatform
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.ScriptedTransportTelemetry
+import audio.tembra.ui.tracksettings.TrackSettingsCopy
 import audio.tembra.ui.transport.TransportCallbacks
 import audio.tembra.ui.transport.TransportUiState
 import dev.zacsweers.metrox.viewmodel.LocalMetroViewModelFactory
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -296,6 +303,101 @@ class MasterEffectsScreenTest {
         waitForIdle()
         val again = onNodeWithTag(EffectsTestTags.SECTION).getUnclippedBoundsInRoot().top
         assertTrue(abs((again - scrolled).value) <= 1f, "the screen opened again at $again, not at $scrolled where it was left")
+    }
+
+    // --- The wiring's own collector (the review's 3-7) -------------------------------------------------------------------
+
+    /** Whether the wired screen is on show: [setWired] raises it once the demo project holds the master's effects. */
+    private var wired by mutableStateOf(false)
+
+    /**
+     * The real screen over its real ViewModel and [factory]'s session, the master's rack holding one effect of each of
+     * [types], their cards collapsed: what the screen's own collector does with the ViewModel's messages.
+     */
+    private fun ComposeUiTest.setWired(factory: TestViewModelFactory, vararg types: EffectType) {
+        setContent {
+            LaunchedEffect(factory) { factory.openDemo() }
+            CompositionLocalProvider(LocalMetroViewModelFactory provides factory) {
+                TembraTheme {
+                    if (wired) {
+                        val owner = remember { Owner() }
+                        CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
+                            Box(Modifier.requiredSize(360.dp, 640.dp)) { MasterEffectsScreen(onBack = {}) }
+                        }
+                    }
+                }
+            }
+        }
+        waitUntil(timeoutMillis = 5_000) { factory.project != null }
+        runOnUiThread { for (type in types) factory.edit(AddEffect(RackTarget.Master, type)) }
+        wired = true
+        waitForIdle()
+    }
+
+    private fun TestViewModelFactory.mastersEffects(): List<EffectType?> = project?.rack(RackTarget.Master)?.chain.orEmpty().map { it.type }
+
+    private fun ComposeUiTest.removeThroughTheMenu(card: Int) {
+        onNodeWithTag(EffectsTestTags.cardMenu(card)).performClick()
+        onNodeWithTag(EffectsTestTags.menuEntry(card, EffectsTestTags.ENTRY_REMOVE)).performClick()
+        waitForIdle()
+    }
+
+    /** Spec FR-012: "Remove" in a card's menu is answered by the screen's snackbar, and its Undo brings the effect back. */
+    @Test
+    fun theWiringAnswersARemovalWithItsMessageWhoseUndoBringsTheEffectBack() = runComposeUiTest {
+        val factory = TestViewModelFactory()
+        setWired(factory, EffectType.Reverb, EffectType.Delay)
+        removeThroughTheMenu(card = 0)
+        assertEquals(listOf<EffectType?>(EffectType.Delay), factory.mastersEffects())
+        onNodeWithText("Reverb removed").assertExists()
+        onNodeWithText("Undo").performClick()
+        waitForIdle()
+        assertEquals(listOf<EffectType?>(EffectType.Reverb, EffectType.Delay), factory.mastersEffects(), "Undo did not bring the effect back")
+        onNodeWithText("Reverb removed").assertDoesNotExist()
+    }
+
+    /** Spec FR-015: a step that is not the master's rack's, undone with the section's Undo, is named in the screen's snackbar. */
+    @Test
+    fun theWiringNamesAnUndoneStepThatIsNotTheMastersRacks() = runComposeUiTest {
+        val factory = TestViewModelFactory()
+        setWired(factory, EffectType.Reverb)
+        val drums = factory.project!!.tracks.first()
+        runOnUiThread { factory.edit(SetGain(drums.id, GainDb(-6f))) }
+        waitForIdle()
+        onNodeWithTag(EffectsTestTags.UNDO).performClick()
+        waitForIdle()
+        assertEquals(drums.gainDb, factory.project?.tracks?.first()?.gainDb, "the section's Undo did not take the fader's step back")
+        onNodeWithText("Undone: ${TrackSettingsCopy.gain}, ${drums.name}").assertExists()
+        // The master's own step, undone next, is on show and is not named.
+        onNodeWithTag(EffectsTestTags.UNDO).performClick()
+        waitForIdle()
+        assertEquals(emptyList(), factory.mastersEffects())
+        onNodeWithText("Undone: Reverb, Master").assertDoesNotExist()
+    }
+
+    /** Spec FR-056: the overload notice is shown by the screen in front, once, and reported as shown so that no other screen shows it again. */
+    @Test
+    fun theWiringShowsTheOverloadNoticeOnceAndReportsIt() = runComposeUiTest {
+        val factory = TestViewModelFactory()
+        setWired(factory, EffectType.Reverb)
+        // Three under-runs between two readings raise the notice once the screen's transport is open.
+        var underRuns = 0
+        waitUntil(timeoutMillis = 5_000) {
+            runOnUiThread { factory.audioHealth(underRuns) }
+            underRuns += 3
+            onAllNodesWithText(EffectsCopy.overload).fetchSemanticsNodes().isNotEmpty()
+        }
+        waitForIdle()
+        onAllNodesWithText(EffectsCopy.overload).assertCountEquals(1)
+        assertFalse(factory.overloaded, "the screen did not report that it showed the notice")
+        // The sound keeps breaking up: the project had its notice.
+        repeat(3) {
+            runOnUiThread { factory.audioHealth(underRuns) }
+            underRuns += 3
+            waitForIdle()
+        }
+        assertFalse(factory.overloaded, "the notice was raised a second time for the same project")
+        onAllNodesWithText(EffectsCopy.overload).assertCountEquals(1)
     }
 
     private companion object {
