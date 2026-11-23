@@ -102,6 +102,9 @@ class PlotFrame {
     private var rowYs = FloatArray(0)
     private var eqSections: Array<Biquad>? = null
 
+    /** The points the main curve has been given room for by [reserve]; 0 for a curve that grows as it is drawn. */
+    private var curveRoom = 0
+
     /** The horizontal position of point [index]. */
     fun pointX(index: Int): Float = points[index * POINT_SIZE]
 
@@ -138,6 +141,7 @@ class PlotFrame {
     /** Makes this frame a copy of [other]: its curves, every number of its arrays, also behind the counts, and the counts. */
     fun set(other: PlotFrame) {
         if (other === this) return
+        reserve(other.curveRoom)
         for (index in curves.indices) curves[index].set(other.curves[index])
         other.points.copyInto(points)
         other.bars.copyInto(bars)
@@ -180,6 +184,22 @@ class PlotFrame {
     internal fun rowY(size: Int): FloatArray {
         if (rowYs.size < size) rowYs = FloatArray(size)
         return rowYs
+    }
+
+    /**
+     * Makes room, once, for a main curve drawn through as many as [points] points, so that a plot whose number of
+     * points changes with its settings never has to grow the frame while it is dragged. The main curve is emptied;
+     * a frame that has the room already is left as it is. A frame that copies one with such room ([set]) takes the
+     * same room first, so copying allocates nothing either once it has been done.
+     */
+    internal fun reserve(points: Int) {
+        if (curveRoom >= points) return
+        curveRoom = points
+        val curve = curves[0]
+        curve.moveTo(0f, 0f)
+        repeat(points - 1) { curve.cubicTo(0f, 0f, 0f, 0f, 0f, 0f) }
+        curve.work(points)
+        curve.reset()
     }
 
     /** The sections of an equaliser being drawn: scratch that lives with the frame, made when first asked for. */
