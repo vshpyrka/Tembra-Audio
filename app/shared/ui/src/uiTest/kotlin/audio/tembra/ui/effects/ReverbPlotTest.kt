@@ -2,18 +2,21 @@ package audio.tembra.ui.effects
 
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.unit.Dp
 import audio.tembra.core.effects.EffectPresets
 import audio.tembra.core.effects.EffectSettings
 import audio.tembra.core.effects.EffectType
@@ -132,7 +135,7 @@ class ReverbPlotTest : PlotTest(Wide, EffectsCopy.reverb) {
         letGo(ReverbPlot.DECAY)
         assertEquals(1, settled)
         assertEquals(listOf(true, false), heldCalls)
-        // The marker, at the top of the plot at 100 ms.
+        // The marker at 100 ms, by its handle: at the foot of its line while the ring starts as high as 80 %.
         dragHandle(ReverbPlot.PRE_DELAY, 0.03f, -0.3f)
         val later = reverb(adjusted.last())
         assertNear(PlotAxis.timeAt(across(0.1f) + 0.03f) * 1000f, later.preDelayMs, 8f, "Pre-delay with the marker further right")
@@ -143,6 +146,52 @@ class ReverbPlotTest : PlotTest(Wide, EffectsCopy.reverb) {
         assertNear(0.5f, drier.mix, 0.02f, "Mix with the ring's start three tenths of the plot lower")
         assertEquals(later.copy(mix = drier.mix), drier, "the drag changed more than Mix")
         assertEquals(3, settled, "each drag settles once")
+    }
+
+    /**
+     * The marker's handle and the ring's start share the marker's line. At every Mix, in a plot [height] tall, the two
+     * stand on that line far enough apart that neither's centre lies in the other's touch box, and a finger that comes
+     * down on the centre of either drags that one and changes its setting alone.
+     */
+    private fun ComposeUiTest.assertTheMarkersHandleAndTheRingsStartAreEachTakenHoldOf(height: Dp?) {
+        show(Wide.copy(mix = 0.25f))
+        setPlot(reduceMotion = true, height = height)
+        for (mix in listOf(0f, 0.25f, 0.5f, 0.6f, 0.85f, 1f)) {
+            val from = Wide.copy(mix = mix)
+            runOnUiThread { show(from) }
+            waitForIdle()
+            val marker = handle(ReverbPlot.PRE_DELAY).getUnclippedBoundsInRoot()
+            val start = handle(ReverbPlot.MIX).getUnclippedBoundsInRoot()
+            assertTrue(abs((marker.left - start.left).value) <= 1f, "at Mix $mix the two handles do not stand on the marker's line: $marker and $start")
+            val apart = abs((marker.top - start.top).value)
+            assertTrue(apart >= 22f + 1f, "at Mix $mix the two handles' centres are $apart dp apart: one lies in the other's 44 dp box")
+            adjusted.clear()
+            dragHandle(ReverbPlot.PRE_DELAY, 0.03f, 0f)
+            val later = reverb(adjusted.last())
+            assertTrue(later.preDelayMs > from.preDelayMs + 10f, "at Mix $mix a drag from the marker's handle left Pre-delay at ${later.preDelayMs} ms")
+            assertEquals(from.copy(preDelayMs = later.preDelayMs), later, "at Mix $mix a drag from the marker's handle changed more than Pre-delay")
+            runOnUiThread { show(from) }
+            waitForIdle()
+            adjusted.clear()
+            // Towards the middle of the plot, a tenth of its height.
+            val way = if (mix > 0.5f) -0.1f else 0.1f
+            dragHandle(ReverbPlot.MIX, 0f, way)
+            val moved = reverb(adjusted.last())
+            assertNear(mix + way, moved.mix, 0.03f, "at Mix $mix, Mix after a drag from the ring's start")
+            assertEquals(from.copy(mix = moved.mix), moved, "at Mix $mix a drag from the ring's start changed more than Mix")
+        }
+    }
+
+    /** Found by T096: above about 83 % Mix the ring's start lay over the marker's handle at the plot's top and took its touch; at 100 % nothing of it was left. */
+    @Test
+    fun atEveryMixTheMarkersHandleAndTheRingsStartAreEachTakenHoldOf() = runComposeUiTest {
+        assertTheMarkersHandleAndTheRingsStartAreEachTakenHoldOf(height = null)
+    }
+
+    /** The same in the least plot a card gives, 120 dp, where the unit square is 80 dp tall. */
+    @Test
+    fun inTheLeastPlotTheMarkersHandleAndTheRingsStartAreEachTakenHoldOf() = runComposeUiTest {
+        assertTheMarkersHandleAndTheRingsStartAreEachTakenHoldOf(height = PlotDefaults.MinHeight)
     }
 
     /** Spec FR-020: a drag that starts on the empty part of the plot scrolls the rack and changes nothing. */
