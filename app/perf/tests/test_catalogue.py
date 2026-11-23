@@ -25,6 +25,7 @@ ANDROID_KEYS = {
     "audio.avg_us", "audio.starvation", "audio.clips_active",
     "audio.input_overruns", "audio.record_backlog", "audio.take_alignment_ms", "audio.monitor_delay_ms",
     "audio.master_clips", "audio.meter_frames_dropped",
+    "audio.broken_output", "audio.overload_notices",
 }
 
 IOS_KEYS = {
@@ -39,6 +40,7 @@ IOS_KEYS = {
     "audio.avg_us", "audio.starvation", "audio.clips_active",
     "audio.input_overruns", "audio.record_backlog", "audio.take_alignment_ms", "audio.monitor_delay_ms",
     "audio.master_clips", "audio.meter_frames_dropped",
+    "audio.broken_output", "audio.overload_notices",
     "audio.ioproc_p99_us",
 }
 
@@ -150,7 +152,7 @@ def test_recording_counters_gates_and_journeys():
     """Feature 010: input overruns flag any increase, the backlog has a 2048-frame floor, the rest a 2 ms floor."""
     for platform in ("android", "ios"):
         overruns = CATALOGUE[(platform, "audio.input_overruns")]
-        assert overruns.gate_limit_abs == 1.0 and overruns.screening_abs == 1.0 and overruns.journeys == ("stress",)
+        assert overruns.gate_limit_abs == 1.0 and overruns.screening_abs == 1.0 and "stress" in overruns.journeys
         backlog = CATALOGUE[(platform, "audio.record_backlog")]
         assert backlog.gate_limit_pct == 50 and backlog.floor_abs == 2048.0 and backlog.unit == "frames"
         for key in ("audio.take_alignment_ms", "audio.monitor_delay_ms"):
@@ -164,13 +166,82 @@ def test_mixer_counters_gates_and_journeys():
     """Feature 012: master clips flag any increase; dropped meter frames have a 20 % gate over a floor of 2; the mixer journey is measured."""
     for platform in ("android", "ios"):
         clips = CATALOGUE[(platform, "audio.master_clips")]
-        assert clips.gate_limit_abs == 1.0 and clips.screening_abs == 1.0 and clips.journeys == ("stress",)
+        assert clips.gate_limit_abs == 1.0 and clips.screening_abs == 1.0 and "stress" in clips.journeys
         dropped = CATALOGUE[(platform, "audio.meter_frames_dropped")]
         assert dropped.gate_limit_pct == 20 and dropped.floor_abs == 2.0 and dropped.unit == "count"
     assert "mixer" in CATALOGUE[("android", "frames.p50_ms")].journeys
     assert "mixer" in CATALOGUE[("ios", "journey.duration_ms")].journeys
 
 
+def test_effects_counters_gates_and_journeys():
+    """Feature 013 (contracts/perf-instrumentation.md): broken output flags any value above zero; overload notices are
+    informational and flag any increase; the audio counters belong to both phases of the effects journey and to stress."""
+    from tracepulse.catalogue import AUDIO_JOURNEYS, JOURNEY_PHASES, JOURNEYS_MEASURED, with_phases
+    from tracepulse.gate import decide
+    assert AUDIO_JOURNEYS == ("stress", "effects", "effects-load")
+    for platform in ("android", "ios"):
+        broken = CATALOGUE[(platform, "audio.broken_output")]
+        assert broken.gate_limit_abs == 0.0 and broken.gate_limit_pct is None and broken.unit == "count"
+        assert broken.screening_abs == 1.0 and broken.comparable is True
+        # From five clean rounds at zero, one replaced block in the round's median is above the limit; zero is not.
+        assert decide([0.0] * 5, 1.0, broken.gate_limit_pct, broken.gate_limit_abs, [])["state"] == "above_limit"
+        assert decide([0.0] * 5, 0.0, broken.gate_limit_pct, broken.gate_limit_abs, [])["state"] == "within_limit"
+        notices = CATALOGUE[(platform, "audio.overload_notices")]
+        assert notices.gate_limit_abs == 1.0 and notices.screening_abs == 1.0 and notices.unit == "count"
+        for key in ("audio.xruns", "audio.starvation", "audio.master_clips", "audio.max_callback_us", "audio.avg_us",
+                    "audio.broken_output", "audio.overload_notices"):
+            assert CATALOGUE[(platform, key)].journeys == AUDIO_JOURNEYS, key
+    assert CATALOGUE[("ios", "audio.ioproc_p99_us")].journeys == ("stress",), "the HAL trace pass drives the stress journey only"
+    # The journey and its load phase are measured: every journey-wide family names both.
+    assert JOURNEY_PHASES == {"effects": ("effects-load",)}
+    for name in ("effects", "effects-load"):
+        assert name in JOURNEYS_MEASURED
+        assert name in CATALOGUE[("android", "frames.p50_ms")].journeys
+        assert name in CATALOGUE[("ios", "journey.duration_ms")].journeys
+        assert name in lookup("android", "section.timeline.curveDrag.sum_ms").journeys
+    assert with_phases(["startup", "effects", "stress"]) == ["startup", "effects", "effects-load", "stress"]
+    assert with_phases(["mixer"]) == ["mixer"]
+
+
+def test_the_effects_sections_resolve_in_the_existing_families():
+    # Feature 013 adds no family (research R23): seven timeline sections, and the setting apply and the rack's process
+    # time in the engine family.
+    for platform in ("android", "ios"):
+        for name in ("timeline.rackOpen", "timeline.masterRackOpen", "timeline.effectAdd", "timeline.curveDrag",
+                     "timeline.knobDrag", "timeline.curveGlide", "timeline.cardMove", "engine.settingApply", "engine.rackProcess"):
+            section = lookup(platform, f"section.{name}.sum_ms")
+            assert section.family == "section" and section.gate_limit_pct == 20 and section.floor_abs == 1.0, name
+    names = {line.split()[2] for line in ENGINE_CATALOGUE.read_text().splitlines() if line.strip() and not line.startswith("#")}
+    assert {"timeline.rackOpen", "timeline.masterRackOpen", "timeline.effectAdd", "timeline.curveDrag", "timeline.knobDrag",
+            "timeline.curveGlide", "timeline.cardMove", "engine.settingApply", "engine.rackProcess",
+            "audio.brokenOutput", "audio.overloadNotices"} <= names
+
+
 def test_report_orders_the_journeys_in_navigation_order():
     from tracepulse.report import _JOURNEY_ORDER
-    assert sorted(_JOURNEY_ORDER, key=_JOURNEY_ORDER.get) == ["startup", "tuner", "metronome", "timeline", "recording", "mixer", "stress", "windowing"]
+    from tracepulse.overview import JOURNEY_ORDER
+    order = ["startup", "tuner", "metronome", "timeline", "recording", "mixer", "effects", "effects-load", "stress", "windowing"]
+    assert sorted(_JOURNEY_ORDER, key=_JOURNEY_ORDER.get) == order
+    assert JOURNEY_ORDER == order, "the overview's columns follow the same order"
+
+
+def test_every_table_names_the_effects_journey():
+    """Feature 013 ("Adding a journey", app/perf/README.md): the journey in every registration, its phase where a
+    registration is per recorded journey, and nowhere else."""
+    import json
+    from tracepulse import collect_android, collect_ios, config, orchestrate_android, orchestrate_ios
+    assert "effects" in config.DEFAULT_JOURNEYS and "effects-load" not in config.DEFAULT_JOURNEYS
+    assert config.DEFAULT_JOURNEYS.index("effects") < config.DEFAULT_JOURNEYS.index("stress"), "stress stays last"
+    assert orchestrate_android.BENCHMARK_CLASS_OF["effects"] == "EffectsJourneyBenchmark"
+    assert orchestrate_ios.JOURNEY_TEST_CLASSES["effects"] == "EffectsPerfTests"
+    assert collect_android.journey_of("audio.tembra.perf.EffectsJourneyBenchmark") == "effects"
+    assert "effects" in collect_android.COMPARISON_METHODS and "effects-load" not in collect_android.COMPARISON_METHODS
+    assert collect_ios.journey_of_test("TembraPerfTests/EffectsPerfTests/testEffectsJourney()") == ("effects", None)
+    assert collect_ios.journey_of_test("TembraPerfTests/EffectsPerfTests/testEffectsLoadJourney()") == ("effects-load", None)
+    schemas = Path(collect_android.__file__).parent / "schema"
+    record = json.loads((schemas / "round-record.schema.json").read_text())
+    enum = record["properties"]["journeys"]["items"]["properties"]["journey"]["enum"]
+    assert "effects" in enum and "effects-load" in enum
+    comparison = json.loads((schemas / "comparison.schema.json").read_text())
+    assert "effects" in comparison["properties"]["journeys"]["items"]["enum"]
+    assert "effects" in comparison["properties"]["metrics"]["additionalProperties"]["properties"]["journey"]["enum"]

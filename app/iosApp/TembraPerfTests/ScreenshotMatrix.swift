@@ -390,4 +390,148 @@ final class ScreenshotMatrix: XCTestCase {
         openDemo()
         if openMixer() { sleep(1); shot("mixer-largestFont") } else { print("ScreenshotMatrix: mixer-largestFont: the mixer did not open") }
     }
+
+    // MARK: Feature 013 (effects) states
+
+    /// The first track's menu → "Effects": the track's settings at their rack, a screen or (expanded windows) the inline row.
+    @discardableResult
+    private func openTrackEffects() -> Bool {
+        guard tapIfPresent(Anchors.timelineTrackMenuFirst), tapIfPresent(Anchors.timelineTrackEffects) else { return false }
+        let shown = app.anchor(Anchors.effectsSection).waitForExistence(timeout: 5)
+        sleep(1)
+        return shown
+    }
+
+    /// One drag along the left page margin, where no knob, handle or slider takes it: up to show what lies below, down
+    /// to show what lies above. A rack scrolls with its host (the settings screen, the master's screen, the track list).
+    private func scrollRack(up: Bool) {
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: up ? 0.65 : 0.35))
+        let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: up ? 0.35 : 0.65))
+        from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.2)
+    }
+
+    /// Scrolls the rack's host until the element tagged [tag] can be tapped; false when it never shows.
+    private func bringIntoView(_ tag: String) -> Bool {
+        let element = app.anchor(tag)
+        guard element.waitForExistence(timeout: 5) else { print("ScreenshotMatrix: no \(tag)"); return false }
+        for _ in 0..<5 where !element.isHittable { scrollRack(up: true) }
+        for _ in 0..<10 where !element.isHittable { scrollRack(up: false) }
+        return element.isHittable
+    }
+
+    /// "Add effect" → [type], then the new card's plot at [place] (the host brings the card into view once it has grown).
+    @discardableResult
+    private func addEffect(_ type: String, place: Int) -> Bool {
+        guard bringIntoView(Anchors.effectsAdd), tapIfPresent(Anchors.effectsAdd), tapIfPresent(Anchors.effectsPicker(type)) else { return false }
+        let shown = app.anchor(Anchors.effectsPlot(place)).waitForExistence(timeout: 5)
+        sleep(1)
+        return shown
+    }
+
+    /// Removes every effect of the rack on show through each card's menu, so the demo is left as it was: the captures
+    /// relaunch the app, which empties the undo history.
+    private func removeAllEffects() {
+        for _ in 0..<8 where app.anchor(Anchors.effectsCardMenu(0)).waitForExistence(timeout: 2) {
+            guard bringIntoView(Anchors.effectsCardMenu(0)), tapIfPresent(Anchors.effectsCardMenu(0)),
+                  tapIfPresent(Anchors.effectsCardMenuEntry(0, "remove")) else { return }
+            sleep(1)
+        }
+    }
+
+    /// Back from a track's rack: the settings screen's back button or the inline row's collapse control.
+    private func closeTrackEffects() {
+        if bringIntoView(Anchors.timelineSettingsClose) { tapIfPresent(Anchors.timelineSettingsClose) }
+        waitReady()
+    }
+
+    /// The effects states of spec FR-070 (feature 013, quickstart §12): the picker, each of the five effects' open card,
+    /// the rack of five, the inline row on an expanded window, the master strip's "FX" button, the master's screen and
+    /// a rack in landscape. Every effect the captures add is removed again.
+    func testEffectsStates() {
+        let cards = [("distortion", "effects-distortion"), ("eq", "effects-eq"), ("compressor", "effects-compressor"),
+                     ("reverb", "effects-reverb"), ("delay", "effects-delay")]
+        let wanted = cards.map { $0.1 } + ["effects-rack", "effects-picker", "effects-inline", "mixer-fx", "effects-master", "effects-landscape"]
+        guard wanted.contains(where: want) else { return }
+        openDemo()
+        tapIfPresent(Anchors.transportSkipStart, timeout: 2)
+        guard openTrackEffects() else { print("ScreenshotMatrix: the track's effects did not open"); return }
+        if want("effects-picker"), bringIntoView(Anchors.effectsAdd), tapIfPresent(Anchors.effectsAdd) {
+            if app.anchor(Anchors.effectsPicker("distortion")).waitForExistence(timeout: 5) { sleep(1); shot("effects-picker") }
+        }
+        for (place, card) in cards.enumerated() {
+            // The open picker (the state above) is closed by choosing its first row; every other card opens it itself.
+            let added: Bool
+            if app.anchor(Anchors.effectsPicker(card.0)).exists {
+                added = tapIfPresent(Anchors.effectsPicker(card.0)) && app.anchor(Anchors.effectsPlot(place)).waitForExistence(timeout: 5)
+                sleep(1)
+            } else {
+                added = addEffect(card.0, place: place)
+            }
+            if !added { print("ScreenshotMatrix: no \(card.0) card") }
+            if added, want(card.1) { shot(card.1) }
+        }
+        if want("effects-rack") || want("effects-inline") {
+            // From the section's header down: five cards, one open on a compact window, all five on a wide one.
+            _ = bringIntoView(Anchors.effectsRackOn)
+            sleep(1)
+            if want("effects-rack") { shot("effects-rack") }
+            if want("effects-inline") {
+                if app.anchor(Anchors.trackSettingsInline).exists { shot("effects-inline") } else { print("ScreenshotMatrix: effects-inline: this window shows the settings as a screen") }
+            }
+        }
+        closeTrackEffects()
+        if want("mixer-fx") || want("effects-master") {
+            if openMixer() {
+                // The "FX" button stands in the toggles' row: a half sheet that does not show it is raised.
+                if !app.anchor(Anchors.mixerMasterFx).waitForExistence(timeout: 2) { app.anchor(Anchors.mixerHandle).swipeUp(); sleep(1) }
+                if want("mixer-fx"), app.anchor(Anchors.mixerMasterFx).exists { shot("mixer-fx") }
+                if want("effects-master"), tapIfPresent(Anchors.mixerMasterFx), app.anchor(Anchors.masterEffectsRoot).waitForExistence(timeout: 5) {
+                    if addEffect("compressor", place: 0) { shot("effects-master") } else { shot("effects-master-empty") }
+                    removeAllEffects()
+                    tapIfPresent(Anchors.masterEffectsClose)
+                }
+            } else { print("ScreenshotMatrix: the mixer did not open") }
+            dismiss()
+        }
+        if want("effects-landscape") {
+            XCUIDevice.shared.orientation = .landscapeLeft; sleep(2)
+            // Compose keeps the portrait accessibility frames after a rotation, so the app is relaunched in landscape.
+            dismiss()
+            if openTrackEffects() {
+                // A short window shows one card open with its plot beside its knobs: the first card, opened if none is.
+                if !app.anchor(Anchors.effectsPlot(0)).waitForExistence(timeout: 2), bringIntoView(Anchors.effectsCardHeader(0)) {
+                    tapIfPresent(Anchors.effectsCardHeader(0)); sleep(1)
+                }
+                shot("effects-landscape")
+            } else { print("ScreenshotMatrix: the track's effects did not open in landscape") }
+            XCUIDevice.shared.orientation = .portrait; sleep(2)
+            dismiss()
+        }
+        // The demo as it was: the first track's rack emptied again.
+        if openTrackEffects() { removeAllEffects(); closeTrackEffects() }
+    }
+
+    /// A rack with an open card at the largest accessibility text size (launch argument; the app reads the content size category).
+    func testEffectsLargestFont() {
+        guard want("effects-largest-font") else { return }
+        app.terminate()
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch(); app.waitForAnchor(Anchors.startRoot)
+        openDemo()
+        guard openTrackEffects() else { print("ScreenshotMatrix: effects-largest-font: the track's effects did not open"); return }
+        if addEffect("eq", place: 0) { shot("effects-largest-font") } else { print("ScreenshotMatrix: effects-largest-font: no card"); shot("effects-largest-font-nocard") }
+        removeAllEffects()
+        closeTrackEffects()
+    }
+
+    /// The curve toolkit's gallery (contracts/curve-toolkit.md §C, tag `devtools.curveGallery`): a developer view, so a
+    /// Debug build only; a build that does not show it is skipped.
+    func testCurveGallery() {
+        guard want("curve-gallery") else { return }
+        app.terminate()
+        app.launchArguments = ["--tembra-developer-view=curve-gallery"]
+        app.launch()
+        if app.anchor("devtools.curveGallery").waitForExistence(timeout: 10) { sleep(1); shot("curve-gallery") }
+        else { print("ScreenshotMatrix: curve-gallery: this build shows no gallery (a Debug build has it)") }
+    }
 }
