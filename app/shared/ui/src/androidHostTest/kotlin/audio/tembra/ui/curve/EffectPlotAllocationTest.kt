@@ -184,6 +184,50 @@ class EffectPlotAllocationTest {
         }
     }
 
+    /**
+     * An equaliser's curve has more points for some settings than for others (a narrow band is sampled closer beside
+     * its own frequency). A frame takes room for the most there can be on its first fill, and a frame that copies it
+     * takes the same room with its first copy: neither grows again when a larger curve comes.
+     */
+    @Test
+    fun anEqualisersCurveMayGrowWithoutItsFramesGrowing() {
+        var narrowest = EqSettings.Default
+        for (band in 0 until EqSettings.BANDS) {
+            narrowest = narrowest.withBand(band) { it.copy(type = EqBandType.Notch, frequencyHz = 11_000f + 2000f * band, width = 12f) }
+        }
+        val small = PlotFrame().also { EqPlot.fill(EqSettings.Default, it) }
+        val large = PlotFrame().also { EqPlot.fill(narrowest, it) }
+        assertTrue(large.curves[0].segmentCount > small.curves[0].segmentCount + 40)
+        // The code is warmed on frames of its own.
+        val warm = PlotFrame()
+        val warmCopy = PlotFrame()
+        for (index in 0 until WARM_UP) {
+            EqPlot.fill(if (index % 2 == 0) EqSettings.Default else narrowest, warm)
+            warmCopy.set(warm)
+        }
+
+        val filled = PlotFrame()
+        val copied = PlotFrame()
+        EqPlot.fill(EqSettings.Default, filled)
+        copied.set(small)
+        val before = allocatedBytes()
+        EqPlot.fill(narrowest, filled)
+        copied.set(large)
+        val allocated = allocatedBytes() - before - meterCost
+
+        assertTrue(allocated <= METER_SLACK, "a larger curve after a smaller one allocated $allocated bytes")
+        assertTrue(copied.curves[0].segmentCount == large.curves[0].segmentCount)
+    }
+
+    @Test
+    fun fillingAndCopyingEqualisersOfEverySizeAllocatesNothing() {
+        assertAllocatesNothing("EqPlot.fill and PlotFrame.set") {
+            EqPlot.fill(equalisers[it % VARIANTS], frame)
+            copy.set(frame)
+            sum += copy.curveCount
+        }
+    }
+
     private companion object {
         const val CALLS = 10_000
         const val WARM_UP = 20_000

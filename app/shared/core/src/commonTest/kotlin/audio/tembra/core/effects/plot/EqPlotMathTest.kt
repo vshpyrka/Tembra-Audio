@@ -4,12 +4,18 @@ import audio.tembra.core.curve.Curve
 import audio.tembra.core.curve.CurvePoint
 import audio.tembra.core.curve.SegmentKind
 import audio.tembra.core.effects.EffectFixtures
+import audio.tembra.core.effects.EqBand
 import audio.tembra.core.effects.EqBandType
 import audio.tembra.core.effects.EqSettings
 import audio.tembra.core.effects.EqSlope
 import audio.tembra.core.effects.ReverbSettings
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.ln
 import kotlin.math.max
+import kotlin.math.pow
+import kotlin.math.tan
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertSame
@@ -19,6 +25,12 @@ import kotlin.test.assertTrue
  * What the equaliser's plot draws (feature 013, spec FR-025, FR-037, SC-003; contracts/effect-dsp.md "Parametric EQ":
  * Curve, Handles): the level of every sounding band at 241 pitches and at each band's own, drawn through those
  * points, with a node per band.
+ *
+ * The contract samples the level "at 241 frequencies (24 per octave) plus each band's own frequency". Drawn through
+ * those points alone the curve misses spec SC-003's half decibel for narrow bands and for bands near 20 kHz (0.5 dB
+ * for a bell of Q 12, 3.8 dB at 20 kHz, 6.4 dB on a narrow notch's flank), and the spec's criterion outranks the
+ * plan's sampling: the curve keeps those points and is drawn through more of them where a band needs it
+ * ([theDrawnCurveIsTrue]).
  */
 class EqPlotMathTest {
 
@@ -27,6 +39,94 @@ class EqPlotMathTest {
     private fun drawn(settings: EqSettings): Curve {
         EqPlot.fill(settings, frame)
         return frame.curves[0].toCurve()
+    }
+
+    /** Where a level in dB is drawn, held at the plot's bottom and top edges: what is beyond them is not on screen. */
+    private fun onThePlot(db: Float): Float = PlotAxis.decibel(db, PlotAxis.EQ_LOW_DB, PlotAxis.EQ_HIGH_DB).coerceIn(0f, 1f)
+
+    /**
+     * How far, in dB, [curve] is from the level of [settings] at its worst: at 2 000 positions across the plot and,
+     * finer and finer, beside each band's own frequency, both held at the plot's edges.
+     */
+    private fun worstDeviation(settings: EqSettings, curve: Curve): Float {
+        var worst = 0f
+        fun probe(x: Float) {
+            if (x < 0f || x > 1f) return
+            val level = EqPlot.levelDb(settings, PlotAxis.frequencyAt(x))
+            worst = max(worst, abs(curve.yAt(x).coerceIn(0f, 1f) - onThePlot(level)) * (PlotAxis.EQ_HIGH_DB - PlotAxis.EQ_LOW_DB))
+        }
+        for (step in 0..2000) probe(step / 2000f)
+        for (band in settings.bands) {
+            val centre = PlotAxis.frequency(band.frequencyHz)
+            var offset = 3e-6f
+            while (offset < 0.05f) {
+                probe(centre - offset)
+                probe(centre + offset)
+                offset *= 1.3f
+            }
+        }
+        return worst
+    }
+
+    /** The settings the drawn curve is held to the level with: the presets, each type at its extremes at seven pitches from edge to edge, and bands on top of each other. */
+    private fun spread(): List<Pair<String, EqSettings>> = buildList {
+        for (preset in EffectFixtures.eqPresets) add(preset.name to PlotFixtures.eq(preset.values))
+        val flat = EqSettings.Default
+        for (hz in listOf(20f, 27f, 440f, 1000f, 9000f, 17_500f, 20_000f)) {
+            for (width in listOf(12f, 3f, 0.3f)) {
+                add("a bell of +18 dB, Q $width at $hz Hz" to flat.withBand(1) { it.copy(frequencyHz = hz, gainDb = 18f, width = width) })
+                add("a bell of −18 dB, Q $width at $hz Hz" to flat.withBand(1) { it.copy(frequencyHz = hz, gainDb = -18f, width = width) })
+                add("a notch of Q $width at $hz Hz" to flat.withBand(1) { it.copy(type = EqBandType.Notch, frequencyHz = hz, width = width) })
+            }
+            add("a bell of +3 dB, Q 12 at $hz Hz" to flat.withBand(1) { it.copy(frequencyHz = hz, gainDb = 3f, width = 12f) })
+            for (slope in EqSlope.entries) {
+                add("a low cut at $hz Hz, $slope" to flat.withBand(1) { it.copy(type = EqBandType.LowCut, frequencyHz = hz, slope = slope) })
+                add("a high cut at $hz Hz, $slope" to flat.withBand(1) { it.copy(type = EqBandType.HighCut, frequencyHz = hz, slope = slope) })
+            }
+            for (gain in listOf(18f, -18f)) {
+                add("a low shelf of $gain dB at $hz Hz" to flat.withBand(1) { it.copy(type = EqBandType.LowShelf, frequencyHz = hz, gainDb = gain) })
+                add("a high shelf of $gain dB at $hz Hz" to flat.withBand(1) { it.copy(type = EqBandType.HighShelf, frequencyHz = hz, gainDb = gain) })
+            }
+        }
+        fun four(change: (Int, EqBand) -> EqBand): EqSettings {
+            var settings = flat
+            for (band in 0 until EqSettings.BANDS) settings = settings.withBand(band) { change(band, it) }
+            return settings
+        }
+        val apart = listOf(100f, 1000f, 5000f, 16_000f)
+        val close = listOf(980f, 1000f, 1020f, 1045f)
+        add("four bells of +18 dB, Q 12 apart" to four { band, it -> it.copy(type = EqBandType.Bell, frequencyHz = apart[band], gainDb = 18f, width = 12f) })
+        add("four bells of −18 dB, Q 12 apart" to four { band, it -> it.copy(type = EqBandType.Bell, frequencyHz = apart[band], gainDb = -18f, width = 12f) })
+        add("four notches of Q 12 apart" to four { band, it -> it.copy(type = EqBandType.Notch, frequencyHz = apart[band], width = 12f) })
+        add("four bells of +18 dB, Q 12 at one pitch" to four { _, it -> it.copy(type = EqBandType.Bell, frequencyHz = 3000f, gainDb = 18f, width = 12f) })
+        add("four bells of −18 dB, Q 12 at one pitch" to four { _, it -> it.copy(type = EqBandType.Bell, frequencyHz = 3000f, gainDb = -18f, width = 12f) })
+        add("four bells of Q 12 side by side, up and down" to four { band, it -> it.copy(type = EqBandType.Bell, frequencyHz = close[band], gainDb = if (band % 2 == 0) 18f else -18f, width = 12f) })
+        add("four notches of Q 12 side by side" to four { band, it -> it.copy(type = EqBandType.Notch, frequencyHz = close[band], width = 12f) })
+        add("a notch of Q 12 under three bells of +18 dB, Q 12 at one pitch" to four { band, it -> if (band == 0) it.copy(type = EqBandType.Notch, frequencyHz = 3000f, width = 12f) else it.copy(type = EqBandType.Bell, frequencyHz = 3000f, gainDb = 18f, width = 12f) })
+        add("a notch of Q 12 under three bells of +18 dB, Q 0.3 at 18 kHz" to four { band, it -> if (band == 0) it.copy(type = EqBandType.Notch, frequencyHz = 18_000f, width = 12f) else it.copy(type = EqBandType.Bell, frequencyHz = 18_000f, gainDb = 18f, width = 0.3f) })
+        add("four narrow bands at 20 kHz" to four { band, it -> it.copy(type = if (band == 0) EqBandType.Notch else EqBandType.Bell, frequencyHz = 20_000f - 400f * band, gainDb = 18f, width = 12f) })
+        add("four narrow bands at 20 Hz" to four { band, it -> it.copy(type = if (band == 0) EqBandType.Notch else EqBandType.Bell, frequencyHz = 20f + 0.6f * band, gainDb = -18f, width = 12f) })
+        add("both cuts of 24 dB/oct at 20 kHz and two shelves" to four { band, it ->
+            when (band) {
+                0 -> it.copy(type = EqBandType.LowCut, frequencyHz = 20_000f, slope = EqSlope.Db24)
+                1 -> it.copy(type = EqBandType.HighCut, frequencyHz = 20_000f, slope = EqSlope.Db24)
+                2 -> it.copy(type = EqBandType.HighShelf, frequencyHz = 19_000f, gainDb = 18f)
+                else -> it.copy(type = EqBandType.LowShelf, frequencyHz = 19_500f, gainDb = -18f)
+            }
+        })
+        val random = Random(1303)
+        repeat(60) { index ->
+            add("random $index" to four { _, it ->
+                it.copy(
+                    on = random.nextInt(8) != 0,
+                    type = EqBandType.entries[random.nextInt(EqBandType.entries.size)],
+                    frequencyHz = if (random.nextInt(6) == 0) listOf(20f, 20_000f)[random.nextInt(2)] else PlotAxis.frequencyAt(random.nextFloat()),
+                    gainDb = if (random.nextInt(3) == 0) listOf(-18f, 18f)[random.nextInt(2)] else -18f + 36f * random.nextFloat(),
+                    width = if (random.nextInt(3) == 0) 12f else 0.3f * 40f.pow(random.nextFloat()),
+                    slope = EqSlope.entries[random.nextInt(2)],
+                )
+            })
+        }
     }
 
     private fun assertNode(band: Int, hz: Float, db: Float) {
@@ -50,7 +150,6 @@ class EqPlotMathTest {
         val curve = drawn(EqSettings.Default)
 
         val joins = PlotFixtures.joinsOf(curve).map { it.first }
-        assertEquals(EqPlot.GRID_POINTS + EqSettings.BANDS, joins.size)
         assertEquals(241, EqPlot.GRID_POINTS)
         for (segment in 0 until curve.segmentCount) assertEquals(SegmentKind.Cubic, curve.kind(segment))
         for (index in 1 until joins.size) assertTrue(joins[index] > joins[index - 1], "pitch $index lies right of the one before")
@@ -64,6 +163,24 @@ class EqPlotMathTest {
         }
     }
 
+    /**
+     * The filters are shaped evenly over `tan(ω/2)`, not over pitch: towards 20 kHz a shape is squeezed into a fifth
+     * of the width it has lower down. From 8 kHz up the pitches are therefore completed, for every setting, by
+     * pitches 24 to the octave on the filters' own scale.
+     */
+    @Test
+    fun aboveEightKilohertzThePitchesStandAsCloseAsTheFiltersAreSqueezed() {
+        val joins = PlotFixtures.joinsOf(drawn(EqSettings.Default)).map { it.first }
+
+        assertEquals(EqPlot.GRID_POINTS + EqPlot.TOP_POINTS + EqSettings.BANDS, joins.size)
+        val added = joins.filter { x -> (0 until EqPlot.GRID_POINTS).none { abs(it / 240f - x) < 1e-6f } && listOf(100f, 400f, 2500f, 8000f).none { abs(PlotAxis.frequency(it) - x) < 1e-6f } }
+        assertEquals(EqPlot.TOP_POINTS, added.size)
+        assertTrue(added.all { it > PlotAxis.frequency(7990f) && it < 1f }, "the added pitches lie between 8 and 20 kHz")
+        // Evenly spaced on the filters' scale, ln tan(π·f / rate), a twenty-fourth of an octave apart.
+        val scale = added.map { ln(tan(PI * PlotAxis.frequencyAt(it) / EqPlot.RATE)) }
+        for (index in 1 until scale.size) assertEquals(ln(2.0) / 24.0, scale[index] - scale[index - 1], 1e-4, "step $index")
+    }
+
     @Test
     fun aBandOnOneOfThePitchesAddsNoPoint() {
         val settings = EqSettings.Default
@@ -73,7 +190,7 @@ class EqPlotMathTest {
 
         val joins = PlotFixtures.joinsOf(drawn(settings))
 
-        assertEquals(EqPlot.GRID_POINTS + 1, joins.size)
+        assertEquals(EqPlot.GRID_POINTS + EqPlot.TOP_POINTS + 1, joins.size)
         assertEquals(0f, joins.first().first)
         assertEquals(1f, joins.last().first)
     }
@@ -84,8 +201,90 @@ class EqPlotMathTest {
 
         val curve = drawn(settings)
 
-        assertEquals(EqPlot.GRID_POINTS + 3, PlotFixtures.joinsOf(curve).size)
+        assertEquals(EqPlot.GRID_POINTS + EqPlot.TOP_POINTS + 3, PlotFixtures.joinsOf(curve).size)
         assertTrue(curve.isLeftToRight)
+    }
+
+    /** A narrow band is a shape far finer than the pitches' spacing: the level is taken closer and closer beside its own frequency. */
+    @Test
+    fun aNarrowBandIsSampledCloserAndCloserBesideItsOwnFrequency() {
+        val plain = PlotFixtures.joinsOf(drawn(EqSettings.Default.withBand(1) { it.copy(frequencyHz = 1000f) })).map { it.first }
+        val centre = PlotAxis.frequency(1000f)
+
+        for (narrow in listOf(
+            EqSettings.Default.withBand(1) { it.copy(frequencyHz = 1000f, gainDb = 18f, width = 12f) },
+            EqSettings.Default.withBand(1) { it.copy(type = EqBandType.Notch, frequencyHz = 1000f, width = 12f) },
+        )) {
+            val joins = PlotFixtures.joinsOf(drawn(narrow)).map { it.first }
+
+            assertTrue(joins.size > plain.size + 8, "${joins.size} points for a narrow band, ${plain.size} without")
+            assertTrue(joins.containsAll(plain), "every pitch of the plain curve is kept")
+            val beside = joins.filter { it !in plain }
+            assertTrue(beside.all { abs(it - centre) < 5f / 240f }, "the added pitches lie within five steps of the band")
+            // On each side they step away from the band by half as much again each time.
+            val above = beside.filter { it > centre }.map { it - centre }
+            assertTrue(above.size >= 4)
+            for (index in 1 until above.size) assertEquals(1.5f, above[index] / above[index - 1], 0.05f, "step $index above the band")
+            assertEquals(above.size, beside.count { it < centre }, "as many below the band")
+        }
+    }
+
+    @Test
+    fun aWideBandNeedsNoMorePitchesThanThePlainCurve() {
+        val plain = PlotFixtures.joinsOf(drawn(EqSettings.Default)).size
+
+        for (settings in listOf(
+            EqSettings.Default.withBand(1) { it.copy(gainDb = 12f, width = 1f) },
+            EqSettings.Default.withBand(1) { it.copy(type = EqBandType.LowCut, slope = EqSlope.Db24) },
+            EqSettings.Default.withBand(0) { it.copy(gainDb = -9f) }.withBand(3) { it.copy(gainDb = 6f) },
+        )) {
+            assertEquals(plain, PlotFixtures.joinsOf(drawn(settings)).size)
+        }
+    }
+
+    /**
+     * Spec SC-003 and FR-037: the curve on screen is the level, within half a decibel from 20 Hz to 20 kHz at every
+     * setting. Held here to 0.3 dB against [EqPlot.levelDb] for the presets, every type at its narrowest and widest
+     * from edge to edge, bands on top of each other and sixty random equalisers; where the level leaves the plot both
+     * are held at its edge.
+     *
+     * Measured: a single band stays within 0.1 dB (a notch of Q 3 at 17.5 kHz is the worst), four bells of Q 12 and
+     * 18 dB on one pitch within 0.16 dB, and the worst of all, 0.24 dB, is a notch of Q 12 under three full boosts at
+     * 18 kHz, whose flank comes into the plot within a millionth of the plot's width of its own frequency.
+     */
+    @Test
+    fun theDrawnCurveIsTrue() {
+        var worst = 0f
+        var worstOf = ""
+        for ((name, settings) in spread()) {
+            val curve = drawn(settings)
+            assertTrue(curve.isLeftToRight, name)
+            val joins = PlotFixtures.joinsOf(curve)
+            assertTrue(joins.size <= EqPlot.MAX_POINTS, "$name: ${joins.size} points")
+            for (index in 1 until joins.size) assertTrue(joins[index].first > joins[index - 1].first, "$name: point $index lies right of the one before")
+
+            val deviation = worstDeviation(settings, curve)
+            if (deviation > worst) {
+                worst = deviation
+                worstOf = name
+            }
+        }
+        assertTrue(worst <= TRUE_TOLERANCE_DB, "the worst is $worst dB, for $worstOf")
+    }
+
+    @Test
+    fun noEqualiserNeedsMorePointsThanAFrameHasRoomFor() {
+        // Four of the narrowest notches where the pitches are squeezed most, each under the others' reach.
+        var settings = EqSettings.Default
+        for (band in 0 until EqSettings.BANDS) {
+            settings = settings.withBand(band) { it.copy(type = EqBandType.Notch, frequencyHz = 11_000f + 2000f * band, width = 12f) }
+        }
+
+        val joins = PlotFixtures.joinsOf(drawn(settings))
+
+        assertTrue(joins.size <= EqPlot.MAX_POINTS, "${joins.size} points")
+        assertTrue(joins.size > EqPlot.GRID_POINTS + EqPlot.TOP_POINTS + 40)
+        assertTrue(EqPlot.MAX_POINTS < 600, "a frame's curve stays small: ${EqPlot.MAX_POINTS} points")
     }
 
     @Test
@@ -201,15 +400,33 @@ class EqPlotMathTest {
         for (point in 0 until curve.pointCount) assertTrue(curve.y(point) <= 1f + 1e-6f && curve.y(point) >= 0.5f - 1e-6f, "point $point at ${curve.y(point)}")
     }
 
+    /**
+     * A level is drawn no further than 6 dB beyond the plot's edges: what is further is not on screen, and a point a
+     * hundred decibels down would bend the curve beside it.
+     */
     @Test
-    fun aNotchFallsToTheFloorAtItsOwnFrequency() {
+    fun aNotchFallsOutOfThePlotAtItsOwnFrequencyAndIsDrawnNoFurtherThanSixDecibelsBeyondIt() {
         val settings = EqSettings.Default.withBand(1) { it.copy(type = EqBandType.Notch, frequencyHz = 1000f) }
 
         val curve = drawn(settings)
 
-        val floor = PlotAxis.decibel(-120f, PlotAxis.EQ_LOW_DB, PlotAxis.EQ_HIGH_DB)
-        assertEquals(floor, curve.yAt(PlotAxis.frequency(1000f)), 1e-3f)
+        val lowest = PlotAxis.decibel(-24f, PlotAxis.EQ_LOW_DB, PlotAxis.EQ_HIGH_DB)
+        assertEquals(lowest, curve.yAt(PlotAxis.frequency(1000f)), 1e-6f)
+        for (point in 0 until curve.pointCount) assertTrue(curve.y(point) >= lowest - 1e-6f, "point $point at ${curve.y(point)}")
         assertEquals(-120f, EqPlot.levelDb(settings, 1000f), 0f)
+    }
+
+    @Test
+    fun boostsOnTopOfEachOtherAreDrawnNoFurtherThanSixDecibelsAboveThePlot() {
+        var settings = EqSettings.Default
+        for (band in 0 until EqSettings.BANDS) settings = settings.withBand(band) { it.copy(type = EqBandType.Bell, frequencyHz = 1000f, gainDb = 18f, width = 1f) }
+
+        val curve = drawn(settings)
+
+        val highest = PlotAxis.decibel(24f, PlotAxis.EQ_LOW_DB, PlotAxis.EQ_HIGH_DB)
+        assertEquals(highest, curve.yAt(PlotAxis.frequency(1000f)), 1e-6f)
+        for (point in 0 until curve.pointCount) assertTrue(curve.y(point) <= highest + 1e-6f, "point $point at ${curve.y(point)}")
+        assertEquals(72f, EqPlot.levelDb(settings, 1000f), 1e-3f)
     }
 
     @Test
@@ -239,7 +456,7 @@ class EqPlotMathTest {
         assertEquals(0, frame.barCount)
         assertEquals(0, frame.markerCount)
         assertEquals(4, frame.pointCount)
-        assertEquals(EqPlot.GRID_POINTS + EqSettings.BANDS - 1, curve.segmentCount)
+        assertEquals(EqPlot.GRID_POINTS + EqPlot.TOP_POINTS + EqSettings.BANDS - 1, curve.segmentCount)
     }
 
     // --- The nodes (contracts/effect-dsp.md "Handles"; spec FR-019, FR-026, FR-027, FR-046, FR-066) --------------------
@@ -422,5 +639,8 @@ class EqPlotMathTest {
 
         /** Spec SC-003: the drawn curve within 0.5 dB of the measured response. */
         const val DRAWN_TOLERANCE_DB = 0.5
+
+        /** What the drawn curve is held to against the level itself: well inside SC-003's half decibel. */
+        const val TRUE_TOLERANCE_DB = 0.3f
     }
 }
