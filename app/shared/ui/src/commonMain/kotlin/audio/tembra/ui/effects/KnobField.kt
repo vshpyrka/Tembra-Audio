@@ -14,6 +14,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
@@ -32,8 +33,8 @@ import audio.tembra.ui.theme.TembraTheme
  * [onHeld] is told when a pointer goes down on the knob (true) and when the last one leaves it (false), also when the
  * field leaves the screen under the finger: while a knob is held its card's plot follows the settings without a glide
  * (spec FR-043). The knob's own [interactionSource] carries hover and focus only, so the press is watched here, in the
- * pass before the knob's own, and nothing is consumed. Screen readers meet the knob, which names itself and reads its
- * value; the two lines under it repeat that for the eye.
+ * pass before the knob's own, and nothing is consumed. Screen readers meet the knob, which names itself and says its
+ * value in [words]; the two lines under it repeat that for the eye.
  */
 @Composable
 internal fun KnobField(
@@ -48,6 +49,8 @@ internal fun KnobField(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     testTag: String? = null,
+    /** The value as a screen reader says it: [readout], unless its words differ from what is written ("+4.2 dB" for "+4.2dB"). */
+    words: String = readout,
     step: Float = KnobDefaults.Step,
     page: Float = KnobDefaults.Page,
     onHeld: (Boolean) -> Unit = {},
@@ -73,6 +76,8 @@ internal fun KnobField(
         Modifier.pointerInput(said) {
             awaitEachGesture {
                 awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                // A secondary press opens the card's menu and holds nothing.
+                if (currentEvent.buttons.isSecondaryPressed) return@awaitEachGesture
                 say(true)
                 try {
                     do {
@@ -91,7 +96,7 @@ internal fun KnobField(
             onTravel = onTravel,
             onSettled = onSettled,
             description = description,
-            readout = readout,
+            readout = words,
             modifier = watch,
             step = step,
             page = page,

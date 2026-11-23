@@ -41,6 +41,9 @@ class EffectSetting internal constructor(
     /** The readout of [value] in the setting's unit: "450 Hz", "+4.2dB", "4:1". */
     fun format(value: Float): String = unit.format(value)
 
+    /** [value] as a screen reader says it (spec FR-066): "+4.2 dB" and "4 to 1" where the readout writes "+4.2dB" and "4:1". */
+    fun words(value: Float): String = unit.words(value)
+
     /** [value] held inside [range]; a value that is not a number becomes [default]. */
     fun clamp(value: Float): Float = if (value.isNaN()) default else value.coerceIn(range.start, range.endInclusive)
 

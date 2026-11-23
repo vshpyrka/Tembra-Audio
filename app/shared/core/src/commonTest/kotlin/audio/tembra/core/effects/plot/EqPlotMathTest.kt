@@ -626,6 +626,19 @@ class EqPlotMathTest {
         assertEquals("100 Hz · +0.0dB", EqPlot.readout(EqSettings.Default, node(0)))
     }
 
+    /** Spec FR-066, User Story 9 scenario 6: "band 3, 3.2 kilohertz, plus 4.2 decibels" is what a reader makes of these. */
+    @Test
+    fun aNodeSaysItsFrequencyAndItsGainOrSlopeInWords() {
+        val handles = EqPlot.handles(cutsAndBells)
+
+        assertEquals("80 Hz, 24 dB per octave", EqPlot.words(cutsAndBells, handles[0]))
+        assertEquals("900 Hz", EqPlot.words(cutsAndBells, handles[1]))
+        assertEquals("3.2 kHz, +4.2 dB", EqPlot.words(cutsAndBells, handles[2]))
+        assertEquals("10 kHz, +1.5 dB", EqPlot.words(cutsAndBells, handles[3]))
+        assertEquals("100 Hz, 0 dB", EqPlot.words(EqSettings.Default, node(0)))
+        assertEquals("300 Hz, −2.5 dB", EqPlot.words(EqSettings.Default.withBand(1) { it.copy(frequencyHz = 300f, gainDb = -2.5f) }, node(1)))
+    }
+
     @Test
     fun thePointerReadsThePitchAndTheLevelChangeUnderIt() {
         assertEquals("1 kHz · +6.0dB", EqPlot.hover(PlotAxis.frequency(1000f), PlotAxis.decibel(6f, PlotAxis.EQ_LOW_DB, PlotAxis.EQ_HIGH_DB)))

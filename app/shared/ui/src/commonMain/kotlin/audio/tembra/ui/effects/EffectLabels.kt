@@ -86,9 +86,6 @@ internal val EqSlope.choice: String
         EqSlope.Db24 -> "db24"
     }
 
-/** A band as a control names it, numbered from 1: "band 3" (spec FR-066: "Track 1, Parametric EQ, band 3"). */
-internal fun bandName(band: Int): String = "band ${band + 1}"
-
 /**
  * The equaliser band the card's rows mark and its chips and knobs edit (spec FR-026): the selected one, and the first
  * while the state has selected none, so that a new equaliser's three knobs work at once.

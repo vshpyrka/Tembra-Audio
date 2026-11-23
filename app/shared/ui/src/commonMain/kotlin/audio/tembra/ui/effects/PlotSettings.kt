@@ -126,13 +126,23 @@ internal fun EffectSettings.handleReadout(handle: PlotHandle): String = when (th
     is UnknownEffectSettings -> ""
 }
 
+/** What [handle] says as its state to a screen reader (spec FR-066): its readout in words, "3.2 kHz, +4.2 dB", "−18 dB", "4 to 1", "1/4, 30 %". */
+internal fun EffectSettings.handleWords(handle: PlotHandle): String = when (this) {
+    is DistortionSettings -> DistortionPlot.words(this, handle)
+    is EqSettings -> EqPlot.words(this, handle)
+    is CompressorSettings -> CompressorPlot.words(this, handle)
+    is ReverbSettings -> ReverbPlot.words(this, handle)
+    is DelaySettings -> DelayPlot.words(this, handle)
+    is UnknownEffectSettings -> ""
+}
+
 /**
  * What the handle at [index] of the plot's handles is called after its owner and its effect (spec FR-066): "band 3" for
  * an equaliser's node, otherwise the setting it moves, "Threshold"; a handle with two settings is called by the one it
  * moves sideways and offers the other as two actions.
  */
 internal fun EffectSettings.handleName(handle: PlotHandle, index: Int): String = when (this) {
-    is EqSettings -> PlotCopy.band(index + 1)
+    is EqSettings -> EffectsCopy.bandName(index + 1)
     is DistortionSettings, is CompressorSettings, is ReverbSettings, is DelaySettings, is UnknownEffectSettings ->
         (handle.horizontal ?: handle.vertical)?.name ?: handle.id
 }
@@ -141,14 +151,25 @@ internal fun EffectSettings.handleName(handle: PlotHandle, index: Int): String =
  * How high the handle at [index] of the plot's [count] handles lies among them, from 1 for the lowest: of two handles
  * whose touch boxes overlap, the upper one takes the finger. It is the one whose drag takes it away from the other.
  * Later handles lie over earlier ones (the reverb's ring start over its marker, which it leaves when Mix falls), except
- * that the compressor's Threshold lies over its Ratio, whose own way up and down never parts them near 0 dB, and that
- * the equaliser's [selectedBand] lies over every other node.
+ * that the compressor's Threshold lies over its Ratio, whose own way up and down never parts them near 0 dB, that the
+ * equaliser's [selectedBand] lies over every other node, and that the reverb's marker lies under both of its others:
+ * its own way is sideways with its marker, which carries the ring's start and the ring's end along, so it can leave
+ * neither, while the ring's end beside the marker's foot leaves by its own way along the baseline.
  */
 internal fun EffectSettings.handleRank(index: Int, count: Int, selectedBand: Int?): Int = when (this) {
     is CompressorSettings -> count - index
     is EqSettings -> if (index == selectedBand) count + 1 else index + 1
-    is DistortionSettings, is ReverbSettings, is DelaySettings, is UnknownEffectSettings -> index + 1
+    is ReverbSettings -> when (index) {
+        REVERB_RING_END -> 2
+        REVERB_MARKER -> 1
+        else -> index + 1
+    }
+    is DistortionSettings, is DelaySettings, is UnknownEffectSettings -> index + 1
 }
+
+/** The places of the reverb's ring end and of its marker among its plot's handles (contracts/effect-dsp.md "Reverb": Handles). */
+private const val REVERB_RING_END = 0
+private const val REVERB_MARKER = 1
 
 /** What a pointer over the plot at ([x], [y]) of its unit square reads (spec FR-046): "1 kHz · +6.0dB", "In −18.0dB · Out −13.5dB". */
 internal fun EffectSettings.hoverReadout(x: Float, y: Float): String = when (this) {

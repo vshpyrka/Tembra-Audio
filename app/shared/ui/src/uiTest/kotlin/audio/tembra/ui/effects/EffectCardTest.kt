@@ -427,18 +427,9 @@ class EffectCardTest {
         assertEquals(emptyList(), recorder.calls, "the secondary click did something besides opening the menu")
     }
 
-    // For the integrator, once `EffectPlot` and `EffectMiniature` draw (T080's last clause, US1 scenario 3; they need
-    // the real plot, which is an empty box in this work package):
-    //  - theDistortionsCurveIsOnThePlotAndFollowsDrive: a pixel probe finds the default curve; at Drive 80 % the new
-    //    curve and no longer the old one.
-    //  - theEqualisersCurveFollowsABandsGain: flat at the default; with band 3 at +6 dB the curve rises at 2.5 kHz.
-    //  - theCompressorsCurveFollowsThreshold: the knee at −18 dB; at Threshold −30 dB the knee has moved left.
-    //  - theReverbsRingFollowsDecay: the ring ends at 1.8 s; at Decay 4 s it ends farther right.
-    //  - theDelaysEchoesFollowFeedback: the second echo's bar at 35 %; at Feedback 60 % it is taller.
-    //  - theOpenCardsPlotIsAsWideAsTheCardAndAtLeast120DpTall: `effects.plot.0` spans the card's width, 160 dp tall in
-    //    the form above the knobs (asserted here only as the room between the header and the controls).
-    //  - theCollapsedRowShowsTheMiniature: a 72 × 24 dp picture between the caption and the switch, absent when open.
-    //  - aHeldKnobSnapsThePlot: while `held()` answers true a change of the settings is drawn without a glide.
+    // The card with its real plot (T080's last clause, User Story 1 scenario 3) is `EffectCardPlotTest`, which reads the
+    // picture with the plot tests' probes: each effect's curve following one changed setting, the plot's bounds in both
+    // forms of the body, the small picture in a collapsed row, and a held knob making the plot follow without a glide.
 
     private companion object {
         /** A 360 dp window less the settings form's 16 dp margins. */

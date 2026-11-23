@@ -32,6 +32,20 @@ enum class SettingUnit {
         }
     }
 
+    /**
+     * [value] as it is said, for a screen reader (spec FR-066): a level with its sign and with its unit apart, "+4.2 dB",
+     * "−18 dB" and "0 dB" where the readout writes "+4.2dB", "−18.0dB" and "+0.0dB"; a ratio as "4 to 1" where the
+     * readout writes "4:1"; every other value as it reads. A value that is not a number is said as a dash.
+     */
+    fun words(value: Float): String {
+        if (value.isNaN()) return NOT_A_NUMBER
+        return when (this) {
+            Decibel -> "${if (value > 0f && tenths(value) > 0) PLUS else ""}${oneDecimal(value)} dB"
+            Ratio -> "${oneDecimal(value)} to 1"
+            Percent, Hertz, Milliseconds, Seconds, Width -> format(value)
+        }
+    }
+
     private companion object {
         const val PERCENT = 100
         const val KILO = 1000
@@ -39,6 +53,7 @@ enum class SettingUnit {
         /** Milliseconds read whole from ten on ("12 ms") and with a decimal below ("0.5 ms"). */
         const val WHOLE_FROM_TENTHS = 100
         const val MINUS = "−"
+        const val PLUS = "+"
         const val NOT_A_NUMBER = "—"
 
         fun tenths(value: Float): Int = (abs(value) * 10f).roundToInt()

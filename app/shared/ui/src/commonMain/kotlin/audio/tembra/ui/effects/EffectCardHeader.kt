@@ -53,6 +53,12 @@ import audio.tembra.ui.transport.TransportButton
  * the others) and a preset [onPreset] with its name. The row is a heading for screen readers and says whether its card
  * is open; the switch is named with the effect, the button with the effect and "menu", which is also its tooltip.
  *
+ * Keyboard focus meets the row itself first, then its switch, then its menu button, and after them the card's body in
+ * the contract's order (handles, chips, knobs; spec FR-065). The contract's list of a card's stops begins with the
+ * switch; the row stands before it because it is where the card begins on screen and for a screen reader, and because
+ * Enter or Space on it is the only way to open or collapse the card without a pointer (SC-011): a collapsed card's
+ * handles and knobs are reached through it.
+ *
  * [menu] is the menu's state: the card passes its own, so that a secondary click anywhere on the card opens the same
  * menu at the pointer.
  *
@@ -146,7 +152,7 @@ internal fun EffectCardHeader(
         ) {
             TransportButton(
                 icon = TembraIcon.MoreVert,
-                description = "$name $MENU",
+                description = EffectsCopy.menuOf(name),
                 onClick = menu::open,
                 modifier = Modifier.pointerMenuAnchor(menu.anchor),
                 testTag = EffectsTestTags.cardMenu(effect.index),
@@ -154,8 +160,5 @@ internal fun EffectCardHeader(
         }
     }
 }
-
-/** What follows the effect's name in the name of its menu button: "Reverb menu". */
-private const val MENU = "menu"
 
 private val GlyphSize = 24.dp

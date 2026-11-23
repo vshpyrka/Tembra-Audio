@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -41,6 +42,10 @@ import audio.tembra.engine.EffectLevels
 import audio.tembra.ui.curve.CurveHandle
 import audio.tembra.ui.designsystem.rememberFrameTick
 import audio.tembra.ui.session.EffectTelemetry
+import audio.tembra.ui.shortcuts.KeyInput
+import audio.tembra.ui.shortcuts.LocalShortcutPlatform
+import audio.tembra.ui.shortcuts.ShortcutCatalogue
+import audio.tembra.ui.shortcuts.ShortcutScope
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.tuner.LevelSmoother
 
@@ -57,12 +62,15 @@ import audio.tembra.ui.tuner.LevelSmoother
  * opening card draws its curve in from the effect's plain shape ([PlotState]).
  *
  * **Handles.** One `CurveHandle` for each handle of the effect's plot, in the DSP contract's order, each called
- * "<owner>, <effect>, <setting or band>" with its readout as its state. A drag reports through `onAdjust` and ends with
+ * "<owner>, <effect>, <setting or band>" with its readout in words as its state ("3.2 kHz, +4.2 dB"). A drag reports through `onAdjust` and ends with
  * `onSettled`, a key or wheel step with `onStepSettled`; a double tap and Home return the handle's settings to their
  * defaults through `onChoose`; while a finger is on a handle the card is told through `onHeld`. An equaliser's node
  * carries its band's number, is hollow while its band is off, selects its band when it is pressed and, while selected,
  * shows its readout beside it; a pinch on the plot or the wheel over a node sets its band's width or flips its slope. A
- * drag that starts on the empty part of the plot is the host's.
+ * drag that starts on the empty part of the plot is the host's. A focused handle answers the arrows of its own
+ * directions, the pages and Home; the arrows of a direction it lacks end at the plot, so no key of a handle's ever moves
+ * what lies behind the card (spec FR-065). Every other key goes on to the host: its undo, its redo and its play work
+ * while a handle has the focus (spec FR-015).
  *
  * **Pointer.** Under a hovering pointer the plot shows the values at the pointer.
  *
@@ -113,8 +121,8 @@ internal fun EffectPlot(
     val markerText = settings.plotMarkerLabel()
     val markerLabel = remember(markerText, style, measurer) { markerText?.let { measurer.measure(it, style.labelStyle) } }
     val sides = settings.plotHasSides()
-    val above = remember(sides, style, measurer) { if (sides) measurer.measure(PlotCopy.left, style.labelStyle) else null }
-    val below = remember(sides, style, measurer) { if (sides) measurer.measure(PlotCopy.right, style.labelStyle) else null }
+    val above = remember(sides, style, measurer) { if (sides) measurer.measure(EffectsCopy.left, style.labelStyle) else null }
+    val below = remember(sides, style, measurer) { if (sides) measurer.measure(EffectsCopy.right, style.labelStyle) else null }
 
     val density = LocalDensity.current
     val touchReach = with(density) { TembraTheme.spacing.touchTargetMin.toPx() / 2 }
@@ -122,6 +130,7 @@ internal fun EffectPlot(
     // A compressor's meter stands inside the box at its right: the unit square ends before the meter's column.
     val paddingRight = style.paddingRight + if (metered) with(density) { PlotDefaults.MeterWidth.toPx() } else 0f
     val plotTag = EffectsTestTags.plot(effect.index)
+    val shortcutPlatform = LocalShortcutPlatform.current
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -134,6 +143,9 @@ internal fun EffectPlot(
             }
             .plotWidthInput(state, touchReach)
             .plotHover(state)
+            // A handle leaves the arrows of a direction it lacks to what lies behind it, which is the plot: it keeps every
+            // key of the handles' own, so that none of them acts on the plot's host (in the inline row, the Timeline's playhead).
+            .onKeyEvent { event -> ShortcutCatalogue.match(KeyInput.of(event), ShortcutScope.Effects, shortcutPlatform) != null }
             .drawBehind {
                 val canvas = state.canvas
                 canvas.transform.set(size.width, size.height, style.paddingLeft, style.paddingTop, paddingRight, style.paddingBottom)
@@ -168,8 +180,9 @@ internal fun EffectPlot(
                     state = state,
                     handle = handle,
                     index = index,
-                    description = remember(owner, effect.name, settings.type, handle, index) { PlotCopy.handle(owner, effect.name, settings.handleName(handle, index)) },
+                    description = remember(owner, effect.name, settings.type, handle, index) { EffectsCopy.control(owner, effect.name, settings.handleName(handle, index)) },
                     readout = settings.handleReadout(handle),
+                    words = settings.handleWords(handle),
                     number = if (band != null) index + 1 else null,
                     on = band?.on ?: true,
                     selectsBand = band != null,
@@ -197,6 +210,7 @@ private fun PlotHandleItem(
     index: Int,
     description: String,
     readout: String,
+    words: String,
     number: Int?,
     on: Boolean,
     selectsBand: Boolean,
@@ -237,8 +251,9 @@ private fun PlotHandleItem(
         vertical = handle.vertical != null,
         limit = handle.limit,
         onStepped = { state.stepped() },
-        raiseLabel = remember(second) { second?.let { PlotCopy.raise(it.name) } },
-        lowerLabel = remember(second) { second?.let { PlotCopy.lower(it.name) } },
+        words = words,
+        raiseLabel = remember(second) { second?.let { EffectsCopy.raise(it.name) } },
+        lowerLabel = remember(second) { second?.let { EffectsCopy.lower(it.name) } },
         number = number,
         on = on,
         interactionSource = source,
