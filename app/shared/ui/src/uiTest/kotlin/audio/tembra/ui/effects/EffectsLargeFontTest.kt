@@ -220,7 +220,12 @@ class EffectsLargeFontTest {
         assertEveryOpenCardIsWhole(fontScale = LARGEST)
     }
 
-    /** Spec FR-017 at the largest font: a collapsed card's name and caption, its small picture, its switch and its menu keep clear of one another. */
+    /**
+     * Spec FR-017 at the largest font: a collapsed card's name and caption, its small picture, its switch and its menu
+     * keep clear of one another. What this does not ask: beside the 72 dp picture the name has 108 dp, and at 200 % a
+     * name of ten letters goes onto two lines inside the word ("Compre", "ssor"; "Distorti", "on"; "Parame", "tric EQ").
+     * Nothing is cut or covered, so the rule holds; whether the picture should give way there is a question of the look.
+     */
     @Test
     fun atTheLargestFontACollapsedCardsRowIsWhole() = runComposeUiTest {
         setScreen(rack(effect(EffectType.Distortion, open = false)), LARGEST)
