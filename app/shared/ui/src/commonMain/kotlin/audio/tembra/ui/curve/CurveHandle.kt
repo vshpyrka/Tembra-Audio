@@ -42,6 +42,7 @@ import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
@@ -364,6 +365,8 @@ internal fun CurveHandle(
                                     awaitEachGesture {
                                         // The tap detector below consumes the down; the drag still starts from it (the knob's pattern).
                                         val down = awaitFirstDown(requireUnconsumed = false)
+                                        // A secondary press is its host's (a card's menu at the pointer), never a press of the handle.
+                                        if (currentEvent.buttons.isSecondaryPressed) return@awaitEachGesture
                                         val press = PressInteraction.Press(down.position)
                                         source.tryEmit(press)
                                         var dragging: DragInteraction.Start? = null

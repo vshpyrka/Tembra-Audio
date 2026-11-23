@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
@@ -240,6 +241,8 @@ internal fun Knob(
                                 awaitEachGesture {
                                     // The tap detector below consumes the down; the drag still starts from it (the `Fader` pattern).
                                     val down = awaitFirstDown(requireUnconsumed = false)
+                                    // A secondary press is its host's (a strip's or a card's menu at the pointer), never a turn of the knob.
+                                    if (currentEvent.buttons.isSecondaryPressed) return@awaitEachGesture
                                     var startTravel = 0f
                                     var startY = 0f
                                     val start = awaitVerticalTouchSlopOrCancellation(down.id) { change, overSlop ->
