@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -235,12 +236,26 @@ class RackController(
 
     /**
      * "Remove" in a card's menu (spec FR-012): at once, without a question, answered by [RackMessage.Removed] whose
-     * action is [undo]. The card's view state stays in the store, so an effect that returns is shown as it was left.
+     * action is [undo] for as long as the removal is the latest step of the project's history. Another step, an edit,
+     * an undo or a redo from any screen, ends the offer: the message's `passed` returns, and its action does nothing
+     * from then on, where it would have taken that other step back and left the effect removed. The card's view state
+     * stays in the store, so an effect that returns is shown as it was left.
      */
     fun remove(id: EffectId) {
         val target = target ?: return
         val effect = effect(id) ?: return
-        if (session.edit(RemoveEffect(target, id)) == null) sent.trySend(RackMessage.Removed(EffectsCopy.name(effect.type), ::undo))
+        if (session.edit(RemoveEffect(target, id)) != null) return
+        val step = session.state.value.historyStep
+        val projectId = session.state.value.project?.id
+        // The same count in the same project: no step since the removal. Another project starts its count again.
+        fun latest(state: SessionState) = state.historyStep == step && state.project?.id == projectId
+        sent.trySend(
+            RackMessage.Removed(
+                name = EffectsCopy.name(effect.type),
+                passed = { session.state.first { !latest(it) } },
+                undo = { if (latest(session.state.value)) undo() },
+            ),
+        )
     }
 
     /** "Move up" and "Move down" (spec FR-012): the effect changes places with its neighbour; nothing at the rack's ends. */

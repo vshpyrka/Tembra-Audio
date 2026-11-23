@@ -642,6 +642,97 @@ class RackControllerTest {
         assertEquals(1, seen.size, "what the action brings back is on show: no second message")
     }
 
+    /** Whether [message]'s moment has passed: its `passed` has returned. Read after the next `runCurrent`. */
+    private fun TestScope.passing(message: RackMessage.Removed): () -> Boolean {
+        var passed = false
+        backgroundScope.launch {
+            message.passed()
+            passed = true
+        }
+        runCurrent()
+        return { passed }
+    }
+
+    /**
+     * Spec FR-012 (the review's 6-1): the message's Undo is the removal's and no other step's. A knob turned while the
+     * message stands makes the turn the latest step: the message is withdrawn, and its action, used late, undoes nothing.
+     */
+    @Test
+    fun theRemovalsMessagePassesWithTheNextEditAndItsUndoThenDoesNothing() = test {
+        val seen = messages()
+        val distortion = added(EffectType.Distortion)
+        val delay = added(EffectType.Delay)
+        controller.remove(distortion)
+        runCurrent()
+        val message = assertIs<RackMessage.Removed>(seen.single())
+        val passed = passing(message)
+        assertFalse(passed(), "the removal is the latest step")
+
+        // What is stored with the project without being a step leaves the removal the latest step.
+        session.setMetronome(!session.state.value.metronomeOn)
+        runCurrent()
+        assertFalse(passed(), "the metronome toggle is no step")
+
+        val turned = DelaySettings(feedback = 0.7f)
+        controller.adjust(delay, turned)
+        controller.settled()
+        runCurrent()
+        assertTrue(passed(), "the knob's turn is the latest step now")
+
+        message.undo()
+        runCurrent()
+        assertEquals(listOf<EffectType?>(EffectType.Delay), types(), "the late action brought the effect back")
+        assertEquals(turned, chain().single().settings, "the late action undid the knob's turn")
+        assertEquals(1, seen.size)
+    }
+
+    @Test
+    fun theRemovalsMessagePassesWithAnUndoAndWithARedo() = test {
+        val seen = messages()
+        val distortion = added(EffectType.Distortion)
+        controller.add(EffectType.Delay)
+        controller.remove(distortion)
+        runCurrent()
+        val message = assertIs<RackMessage.Removed>(seen.single())
+        val passed = passing(message)
+
+        // The section's own Undo takes the removal back: the message has nothing left to offer.
+        controller.undo()
+        runCurrent()
+        assertTrue(passed(), "an undo")
+        assertEquals(listOf<EffectType?>(EffectType.Distortion, EffectType.Delay), types())
+        message.undo()
+        runCurrent()
+        assertEquals(listOf<EffectType?>(EffectType.Distortion, EffectType.Delay), types(), "the late action undid the step before the removal")
+
+        // Redone, the removal is the latest step again, and the message that has passed stays passed.
+        controller.redo()
+        runCurrent()
+        assertEquals(listOf<EffectType?>(EffectType.Delay), types())
+        message.undo()
+        runCurrent()
+        assertEquals(listOf<EffectType?>(EffectType.Delay), types(), "a message that had passed acted again")
+    }
+
+    @Test
+    fun theRemovalsMessagePassesWithAStepMadeElsewhere() = test {
+        val seen = messages()
+        val distortion = added(EffectType.Distortion)
+        controller.remove(distortion)
+        runCurrent()
+        val message = assertIs<RackMessage.Removed>(seen.single())
+        val passed = passing(message)
+
+        // The Timeline's fader, another rack: any step of the project's one history.
+        session.edit(SetGain(bass.id, GainDb(-6f)))
+        runCurrent()
+        assertTrue(passed(), "a step of another screen")
+        message.undo()
+        runCurrent()
+        assertEquals(GainDb(-6f), session.state.value.project?.tracks?.get(1)?.gainDb, "the late action undid the other screen's step")
+        assertEquals(emptyList(), types())
+    }
+
     @Test
     fun removingAnEffectTheRackDoesNotHoldSaysNothing() = test {
         val seen = messages()
