@@ -9,12 +9,15 @@ import audio.tembra.core.project.CountIn
 import audio.tembra.core.recording.MonitorState
 import audio.tembra.core.recording.RecordingState
 import audio.tembra.ui.transport.RecordButtonState
+import audio.tembra.core.effects.EffectType
+import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.metronome.BuiltInClickSound
 import audio.tembra.core.metronome.ClickSound
 import audio.tembra.core.metronome.MetronomeStyle
 import audio.tembra.core.metronome.Subdivision
 import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.metronome.TimeSignature
+import audio.tembra.core.project.AddEffect
 import audio.tembra.core.project.AudioAsset
 import audio.tembra.core.project.AudioAssetId
 import audio.tembra.core.project.AudioFormat
@@ -25,6 +28,8 @@ import audio.tembra.core.project.GridSize
 import audio.tembra.core.project.Pan
 import audio.tembra.core.project.PlaybackState
 import audio.tembra.core.project.RenameTrack
+import audio.tembra.core.project.SetEffectOn
+import audio.tembra.core.project.SetRackOn
 import audio.tembra.data.metronome.FakeMetronomePreferences
 import audio.tembra.data.projects.DemoProject
 import audio.tembra.data.projects.DemoProjectIds
@@ -41,6 +46,8 @@ import audio.tembra.ui.drop.DropOutcome
 import audio.tembra.ui.drop.DropPlan
 import audio.tembra.ui.drop.SkipReason
 import audio.tembra.ui.drop.SkippedItem
+import audio.tembra.ui.effects.RackMessage
+import audio.tembra.ui.effects.RackViewStore
 import audio.tembra.ui.metronome.TapCaption
 import audio.tembra.ui.mixer.MeterSource
 import audio.tembra.ui.mixer.MixerAnchors
@@ -60,6 +67,7 @@ import audio.tembra.ui.shortcuts.ShortcutDispatcher
 import audio.tembra.ui.shortcuts.ShortcutPlatform
 import audio.tembra.ui.shortcuts.ShortcutScope
 import audio.tembra.ui.shortcuts.ShortcutTargets
+import audio.tembra.ui.tracksettings.SettingsSection
 import androidx.compose.ui.input.key.Key
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -67,6 +75,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
@@ -108,6 +117,7 @@ class TimelineViewModelTest {
     private val routes = FakeAudioRouteMonitor()
     private val windowControls = FakeWindowControls()
     private val windowCapabilities = FakeWindowCapabilities()
+    private val racks = RackViewStore()
     private val session = ProjectSession(
         repository = repository,
         audio = engine,
@@ -136,7 +146,7 @@ class TimelineViewModelTest {
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(dispatcher)
-        viewModel = TimelineViewModel(session, picker, preferences, timelinePreferences, windowControls, windowCapabilities)
+        viewModel = TimelineViewModel(session, picker, preferences, timelinePreferences, windowControls, windowCapabilities, racks)
     }
 
     @AfterTest
@@ -747,7 +757,7 @@ class TimelineViewModelTest {
         assertFalse(session.state.value.canUndo, "zoom and grid are not edits")
         assertEquals(demo, repository.saved.getValue(demo.id), "the document is untouched")
         // A fresh ViewModel after a relaunch measures the same lane and lands on the stored zoom.
-        val later = TimelineViewModel(session, picker, preferences, timelinePreferences, windowControls, windowCapabilities)
+        val later = TimelineViewModel(session, picker, preferences, timelinePreferences, windowControls, windowCapabilities, racks)
         later.screenVisible(true)
         later.viewportMeasured(1000.0, 2.0)
         runCurrent()
@@ -775,7 +785,7 @@ class TimelineViewModelTest {
         assertEquals("Second", ui().projectName)
         assertFalse(ui().overviewStripShown)
         // A fresh ViewModel after a relaunch reads the stored choice once the timeline shows.
-        val later = TimelineViewModel(session, picker, preferences, timelinePreferences, windowControls, windowCapabilities)
+        val later = TimelineViewModel(session, picker, preferences, timelinePreferences, windowControls, windowCapabilities, racks)
         later.screenVisible(true)
         runCurrent()
         assertFalse(later.uiState.value.overviewStripShown)
@@ -790,7 +800,7 @@ class TimelineViewModelTest {
     @Test
     fun aStoredHiddenStripIsReadWhenTheTimelineShows() = test {
         val hidden = FakeTimelinePreferences(initialShown = false)
-        val fresh = TimelineViewModel(session, picker, preferences, hidden, windowControls, windowCapabilities)
+        val fresh = TimelineViewModel(session, picker, preferences, hidden, windowControls, windowCapabilities, racks)
         fresh.screenVisible(true)
         runCurrent()
         assertFalse(fresh.uiState.value.overviewStripShown, "the stored choice hides the strip")
@@ -1013,7 +1023,7 @@ class TimelineViewModelTest {
     @Test
     fun openMixerWindowClosesTheSheetAndAsksTheCapabilities() = test {
         val capable = FakeWindowCapabilities(multipleWindows = true)
-        val windowed = TimelineViewModel(session, picker, preferences, timelinePreferences, windowControls, capable)
+        val windowed = TimelineViewModel(session, picker, preferences, timelinePreferences, windowControls, capable, racks)
         openDemo()
         windowed.screenVisible(true)
         runCurrent()
@@ -1515,5 +1525,161 @@ class TimelineViewModelTest {
         runCurrent()
         assertEquals(PlaybackState.Playing, ui().playback)
         assertTrue(engine.calls.none { it == "pause" })
+    }
+
+    // --- Feature 013: the doors to a track's settings and its rack (contracts/effects-session.md "State holders"; T082, T120) ---
+
+    private fun TestScope.collectRequests(): List<NestedScreenRequest> {
+        val received = mutableListOf<NestedScreenRequest>()
+        backgroundScope.launch { viewModel.nestedRequests.collect { received += it } }
+        return received
+    }
+
+    /** Spec FR-057, FR-058: under 840 dp "Effects" selects the track and asks the shell for its settings at the section. */
+    @Test
+    fun openTrackEffectsUnder840SelectsTheTrackAndAsksTheShellForTheSection() = test {
+        val asked = collectRequests()
+        openDemo()
+        viewModel.lanesMeasured(TimelineLayout.Compact, 400.dp)
+        viewModel.openTrackEffects(bassTrack)
+        val state = ui()
+        assertEquals(Selection.TrackSelected(bassTrack), state.selection)
+        assertEquals(listOf<NestedScreenRequest>(NestedScreenRequest.TrackSettings(bassTrack, SettingsSection.Effects)), asked)
+        assertNull(state.expandedTrack, "nothing opens inline under 840 dp")
+        assertEquals(0, state.expandedSection)
+    }
+
+    /** Spec FR-057, FR-058: from 840 dp "Effects" selects the track, expands it inline and asks for the section, anew each time. */
+    @Test
+    fun openTrackEffectsFrom840ExpandsTheTrackAndBumpsTheSection() = test {
+        val asked = collectRequests()
+        openDemo()
+        viewModel.lanesMeasured(TimelineLayout.Expanded, 600.dp)
+        viewModel.openTrackEffects(bassTrack)
+        val first = ui()
+        assertEquals(Selection.TrackSelected(bassTrack), first.selection)
+        assertEquals(bassTrack, first.expandedTrack)
+        assertNotEquals(0, first.expandedSection, "the section is asked into view")
+        viewModel.openTrackEffects(bassTrack)
+        val second = ui().expandedSection
+        assertNotEquals(first.expandedSection, second, "each request is a new one")
+        viewModel.openTrackEffects(drumsTrack)
+        assertEquals(drumsTrack, ui().expandedTrack)
+        assertTrue(ui().expandedSection !in setOf(0, first.expandedSection, second), "no earlier request had this value")
+        assertTrue(asked.isEmpty(), "the shell is not asked from 840 dp: $asked")
+    }
+
+    /** Spec FR-058: the chevron and "Track settings" open the settings at their top, so they ask for no section. */
+    @Test
+    fun theOtherDoorsAskForNoSection() = test {
+        openDemo()
+        viewModel.lanesMeasured(TimelineLayout.Expanded, 600.dp)
+        viewModel.openTrackEffects(bassTrack)
+        viewModel.expandTrack(drumsTrack)
+        assertEquals(0, ui().expandedSection, "the chevron opens at the top")
+        viewModel.openTrackEffects(bassTrack)
+        viewModel.openTrackSettings(drumsTrack)
+        assertEquals(drumsTrack, ui().expandedTrack)
+        assertEquals(0, ui().expandedSection, "\"Track settings\" opens at the top")
+    }
+
+    /** Spec FR-058 with FR-007: under 840 dp "Track settings" asks the shell for the settings at their top, wherever that rack's screen was left. */
+    @Test
+    fun openTrackSettingsUnder840AsksTheShellForTheTopAndForgetsTheRacksScroll() = test {
+        val asked = collectRequests()
+        openDemo()
+        viewModel.lanesMeasured(TimelineLayout.Compact, 400.dp)
+        val rack = RackTarget.Track(bassTrack)
+        racks.state(demo.id, rack)
+        racks.update(rack) { it.copy(scroll = 240) }
+        viewModel.openTrackSettings(bassTrack)
+        runCurrent()
+        assertEquals(listOf<NestedScreenRequest>(NestedScreenRequest.TrackSettings(bassTrack, SettingsSection.Top)), asked)
+        assertEquals(0, racks.state(demo.id, rack).scroll, "the door opens at the top")
+        assertNull(ui().expandedTrack)
+    }
+
+    /** Spec FR-058: the inline form and the mixer sheet share the lanes' area, so the form's door closes the sheet and its meters. */
+    @Test
+    fun openTrackEffectsInlineClosesAnOpenMixerSheetAndReleasesItsMetering() = test {
+        openDemo()
+        viewModel.lanesMeasured(TimelineLayout.Expanded, 600.dp)
+        viewModel.toggleMixer()
+        assertTrue(engine.metering)
+        viewModel.openTrackEffects(bassTrack)
+        assertFalse(ui().mixer.open, "the sheet closes")
+        assertFalse(engine.metering, "its metering is released")
+        assertEquals(bassTrack, ui().expandedTrack)
+    }
+
+    /** Under 840 dp the settings are a screen of their own: the sheet stays as it was, to be found again on Back (spec FR-060). */
+    @Test
+    fun openTrackEffectsUnder840LeavesTheMixerSheetOpen() = test {
+        openDemo()
+        viewModel.lanesMeasured(TimelineLayout.Compact, 400.dp)
+        viewModel.toggleMixer()
+        viewModel.openTrackEffects(bassTrack)
+        assertTrue(ui().mixer.open)
+        assertTrue(engine.metering)
+    }
+
+    /** Spec FR-057 (T121): a track and its strip carry the number of effects in the rack, which the menu's entry reads. */
+    @Test
+    fun aTrackAndItsStripCarryTheRacksCount() = test {
+        openDemo()
+        assertEquals(listOf(0, 0, 0, 0), ui().tracks.map { it.effectCount })
+        session.edit(AddEffect(RackTarget.Track(bassTrack), EffectType.Reverb))
+        session.edit(AddEffect(RackTarget.Track(bassTrack), EffectType.Delay))
+        val state = ui()
+        assertEquals(listOf(0, 2, 0, 0), state.tracks.map { it.effectCount })
+        assertEquals(listOf(0, 2, 0, 0), state.mixer.strips.map { it.effectCount })
+    }
+
+    /** Spec FR-059 (T106, T111): the master strip carries how many effects the master's rack holds and whether any of them sounds. */
+    @Test
+    fun theMasterStripCarriesTheMastersRackCounts() = test {
+        openDemo()
+        assertEquals(0, ui().mixer.master.effects)
+        assertFalse(ui().mixer.master.effectsSounding)
+        val compressor = AddEffect(RackTarget.Master, EffectType.Compressor)
+        session.edit(compressor)
+        session.edit(AddEffect(RackTarget.Master, EffectType.ParametricEq))
+        assertEquals(2, ui().mixer.master.effects)
+        assertTrue(ui().mixer.master.effectsSounding)
+        session.edit(SetRackOn(RackTarget.Master, false))
+        assertEquals(2, ui().mixer.master.effects, "the count stays while the rack is off")
+        assertFalse(ui().mixer.master.effectsSounding, "nothing sounds while the rack is off")
+        session.edit(SetRackOn(RackTarget.Master, true))
+        session.edit(SetEffectOn(RackTarget.Master, compressor.id, false))
+        assertTrue(ui().mixer.master.effectsSounding, "the equaliser still sounds")
+        assertEquals(80, ui().mixer.master.percent, "the volume is the strip's as before")
+    }
+
+    /** Spec FR-004, FR-059, FR-060 (T111): "FX" asks the shell for the master effects screen and leaves the mixer sheet as it is. */
+    @Test
+    fun openMasterEffectsAsksTheShellAndLeavesTheMixerOpen() = test {
+        val asked = collectRequests()
+        openDemo()
+        viewModel.toggleMixer()
+        viewModel.openMasterEffects()
+        runCurrent()
+        assertEquals(listOf<NestedScreenRequest>(NestedScreenRequest.MasterEffects), asked)
+        assertTrue(ui().mixer.open, "Back finds the mixer open as it was")
+        assertTrue(engine.metering)
+    }
+
+    /** Research R22 (T117): a message of the inline row's rack is shown by the Timeline's own host, a removal with its Undo. */
+    @Test
+    fun aMessageOfTheInlineRowsRackIsTheTimelines() = test {
+        val received = collectMessages()
+        openDemo()
+        var undone = 0
+        viewModel.rackMessage(RackMessage.Removed("Distortion") { undone++ })
+        runCurrent()
+        val message = received.single()
+        assertEquals("Distortion removed", message.text)
+        assertEquals("Undo", message.action)
+        viewModel.messageAction(message)
+        assertEquals(1, undone)
     }
 }

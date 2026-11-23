@@ -44,6 +44,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import audio.tembra.ui.designsystem.enterKeyboardMode
+import audio.tembra.ui.effects.MasterEffectsKey
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.TimelineLayout
 import audio.tembra.ui.timeline.TimelineTestTags
@@ -282,6 +283,29 @@ class NavigationShellTest {
         // A few frames later (well under the 300 ms fade) the switch is complete: no outgoing screen remains.
         onNodeWithTag("screen.projects").assertIsDisplayed()
         onNodeWithTag("screen.timeline").assertDoesNotExist()
+    }
+
+    /**
+     * Feature 013 (spec FR-004, FR-060; T110): the master effects entry shows above the Timeline inside the shell's
+     * frame, at any width, with the navigation still in place, and its back control reports Back to the shell.
+     */
+    @Test
+    fun theMasterEffectsEntryShowsAboveTheTimelineAndGoesBack() = runComposeUiTest {
+        var state by mutableStateOf(ShellUiState())
+        var backs = 0
+        withShellLocals { NavigationShellContent(state, LayoutMode.BottomBar, onSelect = {}, onBack = { backs++ }) }
+        onNodeWithTag("screen.timeline").assertExists()
+        state = ShellUiState(nested = MasterEffectsKey)
+        waitForIdle()
+        onNodeWithTag("screen.masterEffects").assertIsDisplayed()
+        onNodeWithTag("screen.timeline").assertDoesNotExist()
+        onNodeWithTag("nav.item.timeline").assertIsSelected()
+        onNodeWithTag("masterEffects.close").performClick()
+        assertEquals(1, backs)
+        state = ShellUiState()
+        waitForIdle()
+        onNodeWithTag("screen.timeline").assertIsDisplayed()
+        onNodeWithTag("screen.masterEffects").assertDoesNotExist()
     }
 
     @Test

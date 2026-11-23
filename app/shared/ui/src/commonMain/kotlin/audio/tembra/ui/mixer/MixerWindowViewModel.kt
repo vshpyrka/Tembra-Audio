@@ -12,6 +12,7 @@ import audio.tembra.core.project.SetPan
 import audio.tembra.core.project.SetSoloed
 import audio.tembra.core.project.findTrack
 import audio.tembra.core.project.TrackId
+import audio.tembra.ui.platform.WindowCapabilities
 import audio.tembra.ui.session.InputTelemetry
 import audio.tembra.ui.session.MixTelemetry
 import audio.tembra.ui.session.ProjectSession
@@ -35,7 +36,7 @@ import kotlinx.coroutines.flow.stateIn
 @Inject
 @ContributesIntoMap(AppScope::class)
 @ViewModelKey
-class MixerWindowViewModel(private val session: ProjectSession) : ViewModel() {
+class MixerWindowViewModel(private val session: ProjectSession, private val windowCapabilities: WindowCapabilities) : ViewModel() {
 
     val uiState: StateFlow<MixerWindowUiState> = session.state.map(::mapState).stateIn(viewModelScope, SharingStarted.Eagerly, mapState(session.state.value))
 
@@ -76,6 +77,12 @@ class MixerWindowViewModel(private val session: ProjectSession) : ViewModel() {
 
     fun resetMasterClip() = session.resetMasterClip()
 
+    /**
+     * The master strip's "FX" in this window (feature 013, spec FR-059): the window has no navigation of its own, so the
+     * platform brings the main window to the front on the master effects screen.
+     */
+    fun openMasterEffects() = windowCapabilities.openMasterEffects()
+
     override fun onCleared() {
         session.setMetering(false)
     }
@@ -85,7 +92,7 @@ class MixerWindowViewModel(private val session: ProjectSession) : ViewModel() {
         return MixerWindowUiState(
             open = true,
             strips = StripUi.forProject(project, state.recording.armedTrack),
-            master = MasterUi(project.masterVolume.value),
+            master = MasterUi.of(project),
             canReorder = !state.recording.takeRunning,
         )
     }

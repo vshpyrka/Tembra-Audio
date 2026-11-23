@@ -21,6 +21,12 @@ import audio.tembra.core.project.effectCount
 import audio.tembra.core.project.effectsSounding
 import audio.tembra.core.project.rack
 import audio.tembra.core.project.rackTargets
+import audio.tembra.data.metronome.FakeMetronomePreferences
+import audio.tembra.data.timeline.FakeTimelinePreferences
+import audio.tembra.ui.platform.FakeAudioFilePicker
+import audio.tembra.ui.platform.FakeWindowCapabilities
+import audio.tembra.ui.platform.FakeWindowControls
+import audio.tembra.ui.timeline.TimelineViewModel
 import audio.tembra.ui.tracksettings.TrackSettingsViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -61,12 +67,16 @@ class RackAgreementTest {
     private lateinit var inline: TrackSettingsViewModel
     private lateinit var master: MasterEffectsViewModel
 
+    /** The Timeline over the same session: its headers, its mixer strips and the master strip's "FX" button read the same racks. */
+    private lateinit var timeline: TimelineViewModel
+
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(dispatcher)
         screen = TrackSettingsViewModel(session, store)
         inline = TrackSettingsViewModel(session, store)
         master = MasterEffectsViewModel(session, store)
+        timeline = TimelineViewModel(session, FakeAudioFilePicker(), FakeMetronomePreferences(), FakeTimelinePreferences(), FakeWindowControls(), FakeWindowCapabilities(), store)
     }
 
     @AfterTest
@@ -186,16 +196,23 @@ class RackAgreementTest {
     }
 
     /**
-     * The Timeline's readings of the racks (T120, SC-012), compared with [project] after every step. The state holders
-     * of this file have none, so only the menu entry's words are checked against the project's counts here. The
-     * Timeline's half of T120 adds its own to this function: `TrackUi.effectCount` and the menu's label for every
-     * track, `MasterUi.effects` and `MasterUi.effectsSounding` for the master.
+     * The Timeline's readings of the racks (T120, SC-012), compared with [project] after every step: for every track
+     * the count its header and its mixer strip carry and the words of the menu's entry that reads it, and for the master
+     * what the strip's "FX" button shows, the count and whether anything sounds.
      */
-    private fun assertTheTimelineAgrees(project: Project, context: String) {
-        for (track in project.tracks) {
+    private fun TestScope.assertTheTimelineAgrees(project: Project, context: String) {
+        runCurrent()
+        val state = timeline.uiState.value
+        assertEquals(project.tracks.map { it.id }, state.tracks.map { it.id }, context)
+        assertEquals(project.tracks.map { it.id }, state.mixer.strips.map { it.id }, context)
+        for ((index, track) in project.tracks.withIndex()) {
             val count = project.effectCount(RackTarget.Track(track.id))
-            assertEquals(if (count == 0) "Effects" else "Effects · $count", EffectsCopy.trackMenuEffects(count), context)
+            assertEquals(count, state.tracks[index].effectCount, "the header of ${track.name}, $context")
+            assertEquals(count, state.mixer.strips[index].effectCount, "the strip of ${track.name}, $context")
+            assertEquals(if (count == 0) "Effects" else "Effects · $count", EffectsCopy.trackMenuEffects(state.tracks[index].effectCount), context)
         }
+        assertEquals(project.effectCount(RackTarget.Master), state.mixer.master.effects, context)
+        assertEquals(project.effectsSounding(RackTarget.Master) > 0, state.mixer.master.effectsSounding, context)
     }
 
     /** [ui] is the rack of [target] in [project]: the same effects in the same order with the same switches, settings, captions and counts. */

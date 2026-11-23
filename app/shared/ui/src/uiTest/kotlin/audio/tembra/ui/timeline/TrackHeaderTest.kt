@@ -16,6 +16,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
@@ -41,8 +42,10 @@ import audio.tembra.core.project.GainDb
 import audio.tembra.core.project.InstrumentLabel
 import audio.tembra.core.project.Pan
 import audio.tembra.core.project.TrackId
+import audio.tembra.ui.effects.EffectsTestTags
 import audio.tembra.ui.session.InputTelemetry
 import audio.tembra.ui.theme.TembraTheme
+import audio.tembra.ui.timeline.components.MENU_ADD_AUDIO
 import audio.tembra.ui.timeline.components.MENU_MOVE_DOWN
 import audio.tembra.ui.timeline.components.MENU_MOVE_UP
 import audio.tembra.ui.timeline.components.MENU_SETTINGS
@@ -80,7 +83,7 @@ class TrackHeaderTest {
                     onArm = { calls += "arm($it)" },
                     track = item, index = 1, selected = true, isFirst = isFirst, isLast = isLast,
                     onSelect = { calls += "select" }, onMute = { calls += "mute($it)" }, onSolo = { calls += "solo($it)" },
-                    onSettings = { calls += "settings" }, onAddAudio = { calls += "addAudio" }, onMoveUp = { calls += "up" },
+                    onSettings = { calls += "settings" }, onEffects = { calls += "effects" }, onAddAudio = { calls += "addAudio" }, onMoveUp = { calls += "up" },
                     onMoveDown = { calls += "down" }, onDelete = { calls += "delete" },
                     menuOpen = menuOpen, onMenuOpen = { menuOpen = it },
                     nameStart = nameStart,
@@ -98,7 +101,7 @@ class TrackHeaderTest {
                     track = item, index = 1, selected = false, expanded = false, isFirst = false, isLast = true,
                     onSelect = { calls += "select" }, onMute = { calls += "mute($it)" }, onSolo = { calls += "solo($it)" },
                     onGain = { calls += "gain(${it.readout})" }, onExpand = { calls += "expand($it)" },
-                    onSettings = { calls += "settings" }, onAddAudio = { calls += "addAudio" }, onMoveUp = { calls += "up" },
+                    onSettings = { calls += "settings" }, onEffects = { calls += "effects" }, onAddAudio = { calls += "addAudio" }, onMoveUp = { calls += "up" },
                     onMoveDown = { calls += "down" }, onDelete = { calls += "delete" },
                     menuOpen = menuOpen, onMenuOpen = { menuOpen = it },
                     modifier = Modifier.height(96.dp),
@@ -156,6 +159,31 @@ class TrackHeaderTest {
         onNodeWithTag("${TimelineTestTags.TRACK_MENU}.$MENU_MOVE_DOWN").assertIsEnabled()
         onNodeWithTag("${TimelineTestTags.TRACK_MENU}.$MENU_SETTINGS").performClick()
         assertEquals(listOf("settings"), calls)
+    }
+
+    /** Feature 013 (spec FR-057; T082): "Effects" follows "Track settings" in the compact header's menu and reports the door. */
+    @Test
+    fun theCompactMenuOffersEffectsAfterTrackSettings() = runComposeUiTest {
+        setCompact()
+        onNodeWithTag(TimelineTestTags.trackMenu(1)).performClick()
+        val settings = onNodeWithTag("${TimelineTestTags.TRACK_MENU}.$MENU_SETTINGS").getUnclippedBoundsInRoot()
+        val effects = onNodeWithTag("timeline.track.menu.effects").assertTextEquals("Effects").getUnclippedBoundsInRoot()
+        val addAudio = onNodeWithTag("${TimelineTestTags.TRACK_MENU}.$MENU_ADD_AUDIO").getUnclippedBoundsInRoot()
+        assertTrue(effects.top >= settings.bottom - 1.dp && effects.bottom <= addAudio.top + 1.dp, "\"Effects\" $effects is not between $settings and $addAudio")
+        onNodeWithTag(EffectsTestTags.TRACK_MENU_EFFECTS).performClick()
+        assertEquals(listOf("effects"), calls)
+    }
+
+    /** Feature 013 (spec FR-057; T121): the entry reads the number of effects in the track's rack, in the expanded header's menu as well. */
+    @Test
+    fun theExpandedMenusEffectsEntryReadsTheRacksCount() = runComposeUiTest {
+        setExpanded(item = track.copy(effectCount = 2))
+        onNodeWithTag(TimelineTestTags.trackMenu(1)).performClick()
+        val settings = onNodeWithTag("${TimelineTestTags.TRACK_MENU}.$MENU_SETTINGS").getUnclippedBoundsInRoot()
+        val effects = onNodeWithTag(EffectsTestTags.TRACK_MENU_EFFECTS).assertTextEquals("Effects · 2").getUnclippedBoundsInRoot()
+        assertTrue(effects.top >= settings.bottom - 1.dp, "\"Effects\" $effects is not after \"Track settings\" $settings")
+        onNodeWithTag(EffectsTestTags.TRACK_MENU_EFFECTS).performClick()
+        assertEquals(listOf("effects"), calls)
     }
 
     /** Feature 012 (spec FR-007, FR-008; T068): the expanded header's second row reads the pan under the gain. */

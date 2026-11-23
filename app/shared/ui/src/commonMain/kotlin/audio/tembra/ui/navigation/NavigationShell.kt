@@ -29,6 +29,10 @@ fun NavigationShell(
             metronomeDebug != null -> viewModel.select(Destination.Metronome)
         }
     }
+    // The mixer window's "FX" asks this window for the master effects screen (feature 013, spec FR-059): each request once.
+    LaunchedEffect(viewModel) {
+        viewModel.masterEffectsRequests.collect { viewModel.showMasterEffects() }
+    }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val dialog by viewModel.dialog.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
@@ -41,6 +45,7 @@ fun NavigationShell(
         dialog = dialog,
         busy = busy,
         onOpenTrackSettings = viewModel::openTrackSettings,
-        onCloseTrackSettings = viewModel::closeTrackSettings,
+        onCloseTrackSettings = viewModel::closeNested,
+        onOpenMasterEffects = viewModel::openMasterEffects,
     )
 }

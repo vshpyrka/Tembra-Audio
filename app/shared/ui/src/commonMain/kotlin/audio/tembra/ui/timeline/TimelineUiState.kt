@@ -58,6 +58,12 @@ data class TimelineUiState(
     val canSplit: Boolean = false,
     /** The track whose settings are open inline on expanded windows (spec FR-041). */
     val expandedTrack: TrackId? = null,
+    /**
+     * A request to show the "Effects" section of [expandedTrack]'s inline settings (feature 013, spec FR-058): 0 when
+     * they were opened at their top, otherwise a value no earlier request had. The track list and the row key their
+     * effects on it, so the section is brought into view once per request.
+     */
+    val expandedSection: Int = 0,
     val sheet: TimelineSheet? = null,
     /** Every visible clip's overview is ready: the `screen.timeline` node reads "ready" (contracts/perf-instrumentation.md). */
     val isFirstContentReady: Boolean = false,
