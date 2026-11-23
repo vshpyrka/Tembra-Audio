@@ -89,4 +89,14 @@ Collected from the work packages as they were merged; each is a spec-level point
 | Plot | A single key or wheel step is shown at once, a page glides; a press, not a release, selects a band; the wheel over a shelf's node steps its gain | as FR-044 words steps and jumps; choices where the spec is silent |
 | State | `RackUi.title` is "Master" for the master's rack (T106) | the section's header reads "Effects" on both hosts (FR-003); `RackUi.owner` carries the track's name or "Master" for descriptions |
 | State | `onHeld` carries no effect id | a card is marked held from its first adjustment during a hold |
+| Keys | Left and Right on a handle that only moves up and down (Drive, Ratio, Mix, Feedback) moved the Timeline's playhead from the inline row | the plot ends its handles' own keys; found by `EffectsKeyboardTest` |
+| Keys | T141 asks that Space and Delete on a focused handle do not reach the Timeline, while FR-015 asks for undo, redo and play wherever a rack is edited | a handle consumes exactly its seven keys; undo, redo and play reach the Timeline from a focused handle, arrows, pages and Home do not; Delete still deletes the selected clip, as from any Timeline control |
+| Keys | The contract's traversal starts a card at its switch | the header row stays first: Enter or Space on it is the keyboard's only way to open or collapse a card (SC-011); the UI contract is amended |
+| Screen readers | Knobs and handles said raw readouts ("−18.0dB", "4:1") | `SettingUnit.words` and each plot's `words` give "−18 dB", "4 to 1"; what TalkBack and VoiceOver actually say needs a device and an ear (T147) |
+| Largest font | At 200 % a band's or a held handle's readout ran out of the plot and was cut | the readout is placed above or under its handle, inside the plot (`ReadoutPlace`) |
+| Largest font | At 200 % a collapsed card's name breaks inside the word ("Compre/ssor") beside the small picture; nothing is cut | NOT changed: a decision about the look, for the owner |
+| Plot, reverb | Above about 83 % Mix the Mix handle overlapped the Pre-delay handle and took the touch | the marker's handle sits at the top of the plot up to 50 % Mix and at its foot above |
+| Pointer | T140 asks a tooltip on a switch and a chip; FR-064 gives tooltips to icon-only controls | switches and chips show their hover state only |
+| Pointer | By reading, on Android a secondary press started a press on a knob or a handle | knobs and handles leave a secondary press to the card's menu; unverified on a device |
+| Toolkit | SC-009: every curve of the feature goes through the toolkit | holds, with one exception: the equaliser's tinted area is closed with two `lineTo` and `close()` after `CurvePath.writeTo` (`PlotDrawing.kt`) |
 | Model | A known effect type holding an unknown choice or an unreadable value | it is kept as an unknown effect, whole, rather than making the project unreadable |
