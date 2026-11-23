@@ -486,7 +486,7 @@ the audit and review evidence, the amended documents and the pull request
 - [ ] T160 [P] Device lane, Pixel Tablet (as T159)
 - [ ] T161 [P] Device lane, OPPO CPH2239 (brightness by hand; the effects tests must run)
 - [ ] T162 [P] Device lane, Redmi Note 5 (refuses do-not-disturb; Play Protect "Don't send")
-- [ ] T163 [P] Device lane, the fold emulator `Pixel_9_Pro_Fold` (booted with audio; PixelCopy flakes retried once)
+- [X] T163 [P] Device lane, the fold emulator `Pixel_9_Pro_Fold` (booted with audio; PixelCopy flakes retried once)
 - [ ] T164 [P] Device lane, the desktop emulator `Tembra_Desktop_API37` (user 10) and `:androidApp:connectedDebugAndroidTest` on `Tembra_Desktop_API34`; one desktop emulator at a time
 - [ ] T165 [P] Simulator lanes: `./gradlew checkIos -Ptembra.iosSimulator="iPhone 18 Pro"`, `="iPad Pro 13-inch (M5)"` and the iPhone Duo by UDID through `gradle-run`; results into `SHOTS/NOTES.md`
 - [ ] T166 Release builds on every attached target: `tools/release-android.sh` and `tools/release-ios.sh`; on each, launch, open a track's effects, add a reverb and play; the table of targets, OS versions and outcomes in `SHOTS/NOTES.md`, every skipped target named with its reason

@@ -40,6 +40,7 @@ in the table.
 | 2026-11-23 | Release build | iPhone 18 Pro simulator | installed and launched; the Timeline with the demo project |
 
 | 2026-11-24 | `engineHostTest`, `checkAndroidHost`, `checkIos` on the final merge, warnings as errors | this Mac; JVM; iPhone 18 Pro simulator | engine 477 of 477; JVM core 717, engine 83, data 177, ui 822; simulator core 717, engine 135, data 187, ui 1 817: all green |
+| 2026-11-24 | `checkAndroidDevice` on the final merge (T163) | `Pixel_9_Pro_Fold` emulator (API 36) | engine 134 of 134; ui 1 813 with one failure, `EffectsPointerTest`'s tooltip case: the test left a control with one injected pointer event, and on Android a layout change under a resting pointer delays the exit by one event; the test now leaves by two, as a real mouse does, and the four classes of the pass are green there (32 of 32). The product was not changed |
 | 2026-11-23 | Screenshot states | iPhone 18 Pro simulator, Debug | twelve states in `ios/iphone18pro/` through `ScreenshotMatrix` (`effects-inline` is not a phone's state); the first capture met five effects the first implementation had left in the simulator's demo project (its equaliser read as "Unavailable effect") and was repeated on a clean rack |
 | 2026-11-23 | `effects` journey through the pipeline, `--rounds 1 --no-publish` | iPhone 14 | NOT run: the phone refused the `TembraPerfTests` runner as untrusted three times; the driver had passed on the simulator on Debug and Perf builds |
 
