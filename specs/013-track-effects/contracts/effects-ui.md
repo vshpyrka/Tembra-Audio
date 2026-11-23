@@ -73,11 +73,16 @@ gesture is carried from one form to the other.
 
 - Traversal: the settings' fields, the rack's switch, Undo and Redo where shown, then per
   card the switch, the menu, the handles in the DSP contract's order, the chips and the
-  knobs, then "Add effect". Each card is a `focusGroup`.
+  knobs, then "Add effect". Each card is a `focusGroup`. Two stops stand where they are on
+  the card (amended 2026-11-23 in Phase 11): the header row before the switch, because Enter
+  or Space on it is the keyboard's only way to open and collapse the card (SC-011), and an
+  equaliser's band rows with their switches between the handles and the chips.
 - A focused knob: Up or Right one step, Down or Left one step back, Page Up and Page Down one
   page, Home the default. A focused handle: Left and Right along its horizontal setting, Up
   and Down along its vertical one, pages and Home the same. Steps and pages are FR-019's.
-  Each control consumes exactly these keys.
+  Each control consumes exactly these keys; the arrows of a direction a handle lacks end at
+  its plot, so they never reach the Timeline's map from the inline row, while every other
+  key (undo, redo, Space) stays the host's (FR-015; amended 2026-11-23 in Phase 11).
 - `e` on Timeline opens the selected track's effects. Undo, redo, play and skip-to-start work
   on the two screens (session contract, Keys).
 - Keyboard tests are declared per lane with `supportsKeyboardInputMode`, as the mixer's are.
