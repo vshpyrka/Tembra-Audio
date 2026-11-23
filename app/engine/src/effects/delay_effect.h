@@ -53,6 +53,8 @@ public:
      * 3 / -log10(feedback) more for the ones that follow. At most 136 times the 6.2 s the lines hold.
      */
     double ringSeconds() const override;
+    /** The lines give back what they heard: a sound that began in the middle of a wave would come back as a click. */
+    bool holdsSound() const override { return true; }
 
 private:
     /** The time between echoes the settings and the tempo ask for, in frames, held to what the lines hold. */

@@ -7,49 +7,43 @@ namespace tembra::fx {
 
 namespace {
 
-/**
- * Coming in (FR-051). An effect that starts from reset() while sound passes would hear that sound begin in the middle
- * of a wave. The blend hides what the effect makes of that jump for 10 ms; a delay gives the jump back one echo later
- * and a reverb at its pre-delay, both at full presence: a click. So while an effect, or a whole rack, comes in from
- * nothing, what it is given comes in with it: the input times `reached`, the highest presence it has had since it last
- * started. Once it has been wholly in it hears the sound as it is, whatever its presence does. [presence] is a copy:
- * the blend that follows walks the same frames.
- */
-void fadeSend(float* stereo, uint32_t frames, Presence presence, float reached) {
+/** [out] = [dry] + p * ([out] - [dry]) per frame, p from [presence]; exact at both ends of the ramp. */
+void blend(float* out, const float* dry, uint32_t frames, Presence& presence) {
     for (uint32_t i = 0; i < frames; ++i) {
         const float p = presence.next();
-        if (p > reached) reached = p;
-        if (reached >= 1.0f) return;  // wholly in: the rest of the stretch is heard as it is
-        stereo[2 * i] *= reached;
-        stereo[2 * i + 1] *= reached;
-    }
-}
-
-/**
- * [out] = [dry] + p * ([out] - [dry]) per frame, p from [presence]; exact at both ends of the ramp. While the effect is
- * still coming in ([reached] below 1) it was given the input times `reached` (fadeSend), so its output counts p /
- * reached: [out] = (1 - p) * [dry] + (p / reached) * [out]. On the way in the two are equal and that is the plain
- * sound going out as the effect's sound of the incoming one arrives; an effect whose output follows its input's level
- * (a gain, a filter) gives the first line's samples either way.
- */
-void blend(float* out, const float* dry, uint32_t frames, Presence& presence, float& reached) {
-    for (uint32_t i = 0; i < frames; ++i) {
-        const float p = presence.next();
-        if (p > reached) reached = p;
         if (p >= 1.0f) continue;
         if (p <= 0.0f) {
             out[2 * i] = dry[2 * i];
             out[2 * i + 1] = dry[2 * i + 1];
             continue;
         }
-        if (reached >= 1.0f) {
-            out[2 * i] = dry[2 * i] + p * (out[2 * i] - dry[2 * i]);
-            out[2 * i + 1] = dry[2 * i + 1] + p * (out[2 * i + 1] - dry[2 * i + 1]);
-            continue;
-        }
-        const float share = p / reached;
-        out[2 * i] = (1.0f - p) * dry[2 * i] + share * out[2 * i];
-        out[2 * i + 1] = (1.0f - p) * dry[2 * i + 1] + share * out[2 * i + 1];
+        out[2 * i] = dry[2 * i] + p * (out[2 * i] - dry[2 * i]);
+        out[2 * i + 1] = dry[2 * i + 1] + p * (out[2 * i + 1] - dry[2 * i + 1]);
+    }
+}
+
+/**
+ * Coming in (FR-051). An effect that starts from reset() while sound passes hears that sound begin in the middle of a
+ * wave. The blend hides what the effect makes of the jump for its 10 ms; but an effect whose lines hold the sound
+ * (Effect::holdsSound: the delay, the reverb) gives the jump back later, one echo on or at its pre-delay, at full
+ * presence: a click. So while such an effect comes in from nothing, or its rack does, what it hears comes in with it.
+ * `reached` is the highest presence since the last start from reset(), the effect's own times the rack's: the effect
+ * is given the input times that, and its output is divided by it again, so what goes on to the blend is what the
+ * effect would have made of the whole sound, but for what its lines hold: a sound that fades in. Once both have been
+ * wholly in, the effect hears the sound as it is, whatever its presence does afterwards.
+ *
+ * The two ramps are copies: the blends that follow walk the same frames. [undo] false scales the input before
+ * process(), true divides the output after it.
+ */
+void fadeSend(float* stereo, uint32_t frames, Presence own, float ownReached, Presence rack, float rackReached, bool undo) {
+    for (uint32_t i = 0; i < frames; ++i) {
+        ownReached = std::max(ownReached, own.next());
+        rackReached = std::max(rackReached, rack.next());
+        const float heard = ownReached * rackReached;
+        if (heard >= 1.0f) return;  // wholly in: the rest of the stretch is heard as it is
+        const float gain = !undo ? heard : heard > 0.0f ? 1.0f / heard : 0.0f;
+        stereo[2 * i] *= gain;
+        stereo[2 * i + 1] *= gain;
     }
 }
 
@@ -247,38 +241,40 @@ void EffectRack::process(float* stereo, uint32_t frames) {
 void EffectRack::renderChunk(float* stereo, uint32_t frames) {
     const size_t bytes = static_cast<size_t>(frames) * 2 * sizeof(float);
     const bool rackFades = !presence_.atOne();
-    if (rackFades) {
-        std::memcpy(pool_->rackDry(), stereo, bytes);
-        if (reached_ < 1.0f) fadeSend(stereo, frames, presence_, reached_);  // the rack's switch came on: its effects start from reset
-    }
+    if (rackFades) std::memcpy(pool_->rackDry(), stereo, bytes);
     for (uint32_t i = 0; i < current_.count; ++i) {
         EffectSlot& slot = pool_->slot(current_.slot[i]);
         if (slot.presence.atZero()) continue;  // off, or gone: not a call
         const bool fades = !slot.presence.atOne();
-        if (fades) {
-            std::memcpy(pool_->effectDry(), stereo, bytes);
-            if (slot.reached < 1.0f) fadeSend(stereo, frames, slot.presence, slot.reached);
-        }
+        if (fades) std::memcpy(pool_->effectDry(), stereo, bytes);
         Effect& effect = *slot.effect;
+        // Coming in from nothing, or its rack is: an effect whose lines hold the sound hears it fade in (fadeSend).
+        const bool comingIn = (slot.reached < 1.0f || reached_ < 1.0f) && effect.holdsSound();
+        if (comingIn) fadeSend(stereo, frames, slot.presence, slot.reached, presence_, reached_, false);
         if (slot.gate.admit(stereo, frames, effect.ringSeconds())) {
             effect.process(stereo, frames);
             slot.sounded.store(true, std::memory_order_relaxed);
+            if (comingIn) fadeSend(stereo, frames, slot.presence, slot.reached, presence_, reached_, true);
             if (slot.gate.finish(stereo, frames)) effect.reset();
         }
         if (fades) {
-            blend(stereo, pool_->effectDry(), frames, slot.presence, slot.reached);
+            blend(stereo, pool_->effectDry(), frames, slot.presence);
             if (slot.presence.atZero()) {
                 effect.reset();  // out of the sound: it starts clean when it returns
                 slot.gate.rest();
                 slot.reached = 0.0f;
+            } else {
+                slot.reached = std::max(slot.reached, slot.presence.value());  // a ramp moves one way within a stretch
             }
         }
     }
     if (rackFades) {
-        blend(stereo, pool_->rackDry(), frames, presence_, reached_);
+        blend(stereo, pool_->rackDry(), frames, presence_);
         if (presence_.atZero()) {
             resetSound();
             reached_ = 0.0f;
+        } else {
+            reached_ = std::max(reached_, presence_.value());
         }
     }
 }

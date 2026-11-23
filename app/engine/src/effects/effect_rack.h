@@ -20,10 +20,11 @@
 // common run of the two orders) never notice. An effect whose presence reaches zero is reset there, so it starts clean
 // when it comes back; so is every effect of a rack whose own ramp reaches zero.
 //
-// Coming in (FR-051): an effect that starts from reset() while sound passes is given that sound faded in with its own
-// presence for the 10 ms of its way in (EffectSlot::reached, and reached_ for the rack's switch), so a delay's line or
-// a reverb's network never holds a sound that begins in the middle of a wave, which would come back as a click at full
-// presence one echo later. Once it has been wholly in it hears the sound as it is.
+// Coming in (FR-051): an effect whose lines hold the sound (Effect::holdsSound: the delay, the reverb) and that starts
+// from reset() while sound passes is given that sound faded in with its presence for the 10 ms of its way in, and its
+// output divided by the same (EffectSlot::reached, and reached_ for the rack's switch). Its lines then never hold a
+// sound that begins in the middle of a wave, which would come back as a click at full presence one echo later. Every
+// other effect, and these once they have been wholly in, hear the sound as it is.
 #ifndef TEMBRA_EFFECTS_EFFECT_RACK_H
 #define TEMBRA_EFFECTS_EFFECT_RACK_H
 

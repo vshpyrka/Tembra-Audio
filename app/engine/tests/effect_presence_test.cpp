@@ -213,11 +213,12 @@ TEST_CASE("the rack's switch behaves as an effect's: a 10 ms fade without a step
 
 // --- Coming in while sound passes (FR-051) ------------------------------------------------------------------------------
 //
-// An effect that starts from reset() in the middle of a sound must not hear that sound begin in the middle of a wave:
-// the blend would hide what the effect makes of the jump for 10 ms, and an echo would give it back later at full
-// presence. The rack therefore fades what an effect hears while it first comes in (effect_rack.cpp, "Coming in"). The
-// engine's own delay showed it in the five-effect case below: 0.07 of full scale in one sample, one echo after its
-// switch, where the tone's own largest step is 0.007.
+// An effect whose lines hold the sound and that starts from reset() in the middle of one must not hear it begin in
+// the middle of a wave: the blend would hide what the effect makes of the jump for 10 ms, and an echo would give it
+// back later at full presence. The rack therefore fades what such an effect hears while it first comes in and divides
+// its output by the same (effect_rack.cpp, "Coming in"; Effect::holdsSound). The engine's own delay showed it in the
+// five-effect case below: 0.07 of full scale in one sample, one echo after its switch, where the tone's own largest
+// step is 0.007.
 
 TEST_CASE("an effect that comes in while sound passes hears the sound come in with it: its first echo is a fade, not a jump", "[effects][presence]") {
     // A steady level shows it plainly. One echo, 2400 frames late at half the level: 0.75 once the echo sounds.
@@ -259,10 +260,11 @@ TEST_CASE("an effect that comes in while sound passes hears the sound come in wi
     }
 }
 
-TEST_CASE("a switch turned around on its way in never jumps, whatever the effect makes of a level", "[effects][presence]") {
-    // Squaring is not linear in the level, so it shows whether the effect's share of the blend follows what the
-    // effect was given: (1 - p) x 0.5 + (p / reached) x (reached x 0.5) squared, a line in p on the way in and on the
-    // way out.
+TEST_CASE("an effect without lines hears the whole sound while it comes in: the contract's blend and nothing else", "[effects][presence]") {
+    // Only an effect whose lines hold the sound is given it faded in. Squaring is not linear in the level, so it
+    // would show a faded input at once: half way in, (0.5 x 0.5) squared is not 0.5 squared. What leaves is the
+    // contract's line between the plain sound and the effect's, out = in + p x (fx(in) - in), also when the switch is
+    // turned around on its way.
     const auto steady = [](uint64_t) { return 0.5f; };
     RackBench bench;
     const uint32_t square = bench.add(std::make_unique<ShapeEffect>(squared));
@@ -274,20 +276,46 @@ TEST_CASE("a switch turned around on its way in never jumps, whatever the effect
     const auto append = [&all](const std::vector<float>& part) { all.insert(all.end(), part.begin(), part.end()); };
 
     REQUIRE(bench.pool->setEnabled(square, true) == TEMBRA_OK);
-    append(bench.run(192, 96, steady));  // 4 ms in
-    const float turning = all.back();
-    CHECK(std::fabs(turning - (0.5f - 0.5f * 0.4f + 0.25f * 0.4f * 0.4f)) < 1e-6f);  // p = reached = 0.4
+    append(bench.run(192, 96, steady));  // 4 ms in: p = 0.4
+    CHECK(std::fabs(all.back() - (0.5f - 0.4f * 0.25f)) < 1e-6f);
     REQUIRE(bench.pool->setEnabled(square, false) == TEMBRA_OK);
-    append(bench.run(96, 96, steady));  // 2 ms back out: p = 0.2, heard at 0.4
-    CHECK(std::fabs(all.back() - (0.5f - 0.5f * 0.2f + 0.25f * 0.2f * 0.4f)) < 1e-6f);
+    append(bench.run(96, 96, steady));  // 2 ms back out: p = 0.2
+    CHECK(std::fabs(all.back() - (0.5f - 0.2f * 0.25f)) < 1e-6f);
     REQUIRE(bench.pool->setEnabled(square, true) == TEMBRA_OK);
     append(bench.run(960, 96, steady));  // and in again, all the way
     CHECK(all.back() == 0.25f);
-    REQUIRE(bench.pool->setEnabled(square, false) == TEMBRA_OK);
-    append(bench.run(960, 96, steady));
-    CHECK(all.back() == 0.5f);
-    // The steepest the blend can be: the whole way from the plain sound, 0.5, in 480 frames.
-    CHECK(largestStep(all) <= 0.5f / kRampFrames + 1e-6f);
+    CHECK(largestStep(all) <= 0.25f / kRampFrames + 1e-6f);
+}
+
+TEST_CASE("a switch turned around on its way in never jumps for an effect with lines, now or one echo later", "[effects][presence]") {
+    // The echo's line holds what it was given: the sound up to four tenths, held there while the switch went back,
+    // and on to the whole. Its output is divided by the same, so nothing jumps while the ramps turn, and the echo of
+    // those milliseconds comes back 2 400 frames later as it went in.
+    const auto steady = [](uint64_t) { return 0.5f; };
+    const uint32_t late = 2400;
+    RackBench bench;
+    const uint32_t echo = bench.add(std::make_unique<EchoEffect>(late, 0.5f));
+    bench.run(4800, 96, steady);
+    REQUIRE(bench.chain({echo}) == TEMBRA_OK);
+    std::vector<float> all = bench.run(192, 96, steady);  // 4 ms in: p = 0.4
+    const auto append = [&all](const std::vector<float>& part) { all.insert(all.end(), part.begin(), part.end()); };
+    REQUIRE(bench.pool->setEnabled(echo, false) == TEMBRA_OK);
+    append(bench.run(96, 96, steady));  // 2 ms back out: p = 0.2
+    REQUIRE(bench.pool->setEnabled(echo, true) == TEMBRA_OK);
+    append(bench.run(9600, 96, steady));  // in again, all the way, and past the echo of all of it
+    // Until the first echo the effect's sound is the plain sound: nothing moves at all.
+    for (uint32_t i = 0; i < late; ++i) {
+        if (std::fabs(all[i] - 0.5f) > 1e-6f) FAIL("frame " << i << " holds " << all[i]);
+    }
+    // The echo of the way in: up to four tenths in 192 frames, held for 192 more (the way back and up again to where
+    // it had been), then on to the whole.
+    CHECK(std::fabs(all[late + 191] - (0.5f + 0.25f * 0.4f)) < 1e-6f);
+    CHECK(std::fabs(all[late + 300] - (0.5f + 0.25f * 0.4f)) < 1e-6f);
+    CHECK(std::fabs(all[late + 383] - (0.5f + 0.25f * 0.4f)) < 1e-6f);
+    CHECK(all[late + 96 + 96 + 96 + 96 + 288 - 1] == 0.75f);
+    CHECK(all.back() == 0.75f);
+    all.insert(all.begin(), 0.5f);
+    CHECK(largestStep(all) <= 0.25f / kRampFrames + 1e-6f);
 }
 
 // --- The five effects of the engine -------------------------------------------------------------------------------------
