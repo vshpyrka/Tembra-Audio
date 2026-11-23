@@ -28,6 +28,20 @@ compare with the first implementation on `013-track-effects`. Nothing of that im
 The Android device lane of this run uses an emulator or a tunnelled phone instead of the Pixel 6 Pro, for the reason
 in the table.
 
+## Lanes on the merged branch
+
+| Date | Lane | Target | Result |
+|---|---|---|---|
+| 2026-11-23 | `engineHostTest` | this Mac (M4 Max) | 475 of 475 Catch2 cases |
+| 2026-11-23 | `checkAndroidHost` | JVM | core 713, engine 83, data 177, ui 791: all green, zero warnings |
+| 2026-11-23 | `checkIos` | iPhone 18 Pro simulator (iOS 27.0) | core 713, engine 135, data 187, ui 1 705: all green |
+| 2026-11-23 | `checkAndroidDevice` | `Pixel_9_Pro_Fold` emulator (API 36) | engine 134 of 134 (the real engine's effects through JNI, the reference chain within 0.1 dB of −17.63 dBFS, the cost tests); ui 1 701 with 4 failures, all in the plots' tests, fixed the same day (three were the tests' assumptions about the clock, one the meter's mirror) and green on the emulator afterwards (110 of 110 for the seven plot classes) |
+| 2026-11-23 | Release build | iPhone 14 (iOS 27.2.1) | built with `tools/release-ios.sh`, installed and launched; the first launch needed the developer profile trusted on the phone |
+| 2026-11-23 | Release build | iPhone 18 Pro simulator | installed and launched; the Timeline with the demo project |
+
+Not run: any lane on the Pixel 6 Pro (kept for the first implementation), the Pixel 7 Pro, the Pixel Tablet, the OPPO,
+the Redmi, the iPad and the Duo simulators, the desktop emulators; the perf rounds; the baseline profile.
+
 ## Findings for the owner (where the specification and the build disagree, or a choice was made)
 
 Collected from the work packages as they were merged; each is a spec-level point, not a defect hidden in the code.
