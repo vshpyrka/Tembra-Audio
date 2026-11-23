@@ -67,13 +67,14 @@ import kotlin.math.sin
  * under it; the gesture ends with one [onSettled], also when the knob leaves the screen under the finger (FR-006). A
  * double tap returns to [home] and settles. The wheel moves one [step] per notch; Up and Right one step up, Down and
  * Left one step back, Page Up and Page Down one [page], Home to [home]: the knob consumes exactly these keys, and each
- * step ends with [onStepped].
+ * step ends with [onStepped]; a single one, an arrow or a notch, is told through [onSingleStep] first.
  *
  * While the knob is held the pointer stands where the finger is in that frame (FR-043). Any other change of [travel]
- * turns it there: at once when it is no more than a step away (a key, a notch, the value coming back from a drag),
- * through an `Animatable` over the motion token's standard time otherwise (a double tap, a page, a preset, an undo),
- * continuing from the frame on screen when a new change interrupts it, and at once under reduce motion (FR-048). The
- * pointer's place is read in the draw phase only.
+ * turns it there: at once when it is no more than a step away (a key, a notch, the value coming back from a drag) and
+ * while [followsAtOnce] says that another control holds the same value (a plot's handle dragged beside it), through an
+ * `Animatable` over the motion token's standard time otherwise (a double tap, a page, a preset, an undo), continuing
+ * from the frame on screen when a new change interrupts it, and at once under reduce motion (FR-048). The pointer's
+ * place is read in the draw phase only.
  *
  * Hover shows the tooltip ([description]) and the hover layer and tints the dial, keyboard focus draws the `primary`
  * ring, both through [interactionSource]. Touches reach it within the platform's minimum touch target, which is wider
@@ -95,6 +96,18 @@ internal fun Knob(
     home: Float = origin.travel,
     /** What ends a key or wheel step: [onSettled], unless the caller closes a run of steps itself (spec FR-014). */
     onStepped: () -> Unit = onSettled,
+    /**
+     * Told when the step just reported through [onTravel] was a single one, an arrow key or a wheel notch, before
+     * [onStepped]: whatever draws the value elsewhere shows such a step at once and lets a page or a return home glide
+     * (spec FR-044). A step at the end of the travel reports nothing and tells nothing.
+     */
+    onSingleStep: () -> Unit = {},
+    /**
+     * Whether a change of [travel] from outside is shown at once, asked as it arrives: true while another control of
+     * the same value is held (a handle of a plot that sets the same setting), so the pointer follows it frame by frame
+     * instead of turning after it (spec FR-043).
+     */
+    followsAtOnce: () -> Boolean = { false },
     enabled: Boolean = true,
     interactionSource: MutableInteractionSource? = null,
     testTag: String? = null,
@@ -112,6 +125,8 @@ internal fun Knob(
     val currentOnTravel by rememberUpdatedState(onTravel)
     val currentOnSettled by rememberUpdatedState(onSettled)
     val currentOnStepped by rememberUpdatedState(onStepped)
+    val currentOnSingleStep by rememberUpdatedState(onSingleStep)
+    val currentFollowsAtOnce by rememberUpdatedState(followsAtOnce)
     val currentStep by rememberUpdatedState(step)
     val currentPage by rememberUpdatedState(page)
     val currentHome by rememberUpdatedState(home)
@@ -126,14 +141,18 @@ internal fun Knob(
     val ringColor = colors.primary
     val ringWidth = spacing.focusRingWidth
 
-    /** Reports [next] held inside the travel unless it is the value already shown. */
-    fun offer(next: Float) {
+    /** Reports [next] held inside the travel unless it is the value already shown; whether it was reported. */
+    fun offer(next: Float): Boolean {
         val within = next.coerceIn(0f, 1f)
-        if (within != current) currentOnTravel(within)
+        if (within == current) return false
+        currentOnTravel(within)
+        return true
     }
 
-    fun stepBy(delta: Float) {
-        offer(current + delta)
+    /** A step by [delta] of the travel: [single] for an arrow key or a wheel notch, not for a page. */
+    fun stepBy(delta: Float, single: Boolean) {
+        val moved = offer(current + delta)
+        if (single && moved) currentOnSingleStep()
         currentOnStepped()
     }
 
@@ -160,9 +179,9 @@ internal fun Knob(
     val platform = LocalShortcutPlatform.current
     val keys = remember {
         object : EffectShortcuts {
-            override fun step(dx: Int, dy: Int): Boolean = true.also { stepBy((dx + dy) * currentStep) }
+            override fun step(dx: Int, dy: Int): Boolean = true.also { stepBy((dx + dy) * currentStep, single = true) }
 
-            override fun page(direction: Int): Boolean = true.also { stepBy(direction * currentPage) }
+            override fun page(direction: Int): Boolean = true.also { stepBy(direction * currentPage, single = false) }
 
             override fun home(): Boolean = true.also {
                 offer(currentHome)
@@ -176,7 +195,7 @@ internal fun Knob(
     LaunchedEffect(turnTo) {
         val to = turnTo ?: return@LaunchedEffect
         val from = shown.floatValue
-        if (motion.reduceMotion || abs(to - from) <= abs(step) * FOLLOWED_STEPS) {
+        if (motion.reduceMotion || currentFollowsAtOnce() || abs(to - from) <= abs(step) * FOLLOWED_STEPS) {
             turn.snapTo(to)
         } else {
             // From the frame on screen: where the finger left the pointer, or where an interrupted turn had brought it.
@@ -279,7 +298,7 @@ internal fun Knob(
                                         if (event.type != PointerEventType.Scroll) continue
                                         val delta = event.changes.sumOf { it.scrollDelta.y.toDouble() }
                                         if (delta == 0.0) continue
-                                        stepBy(if (delta < 0) currentStep else -currentStep)
+                                        stepBy(if (delta < 0) currentStep else -currentStep, single = true)
                                         event.changes.forEach { it.consume() }
                                     }
                                 }

@@ -73,8 +73,9 @@ import kotlin.math.roundToInt
  * drag or a double tap and by `onStepSettled` after a key or wheel step; a chip is [RackCallbacks.onChoose], an undo
  * step by itself. Sync switches through `DelaySettings.withSync` at the rack's [tempo] and [signature]. Every knob is
  * named "[owner], effect, setting" for screen readers, with the band before the setting where there is one ("Track 1,
- * Parametric EQ, band 3, Gain"), says its value in words ("+4.2 dB", "4 to 1"; spec FR-066) and tells [onHeld] while a
- * pointer holds it.
+ * Parametric EQ, band 3, Gain"), says its value in words ("+4.2 dB", "4 to 1"; spec FR-066), and shares the card's
+ * [hold] with the card's plot: it says while a pointer holds it and when a key or a notch made a single step, and it
+ * shows in the same frame what a held handle of the plot sets (spec FR-043, FR-044).
  *
  * [tempo] and [signature] have no default: a composable's default of the value class `Tempo` is built from zero on
  * iOS, which the class refuses.
@@ -87,7 +88,7 @@ internal fun EffectKnobs(
     signature: TimeSignature,
     modifier: Modifier = Modifier,
     owner: String = "",
-    onHeld: (Boolean) -> Unit = {},
+    hold: CardHold = remember { CardHold {} },
 ) {
     if (effect.type == null) return
     // The controls' lambdas read the effect of the moment through this, so a turning knob recomposes itself alone.
@@ -108,7 +109,7 @@ internal fun EffectKnobs(
                     accent = ChipAccent.Primary,
                     testTag = chipRowTag(index),
                 )
-                SettingKnobs(DistortionSettings.Settings, current, callbacks, owner, onHeld)
+                SettingKnobs(DistortionSettings.Settings, current, callbacks, owner, hold)
             }
             is EqSettings -> {
                 val band = effect.editedBand
@@ -147,7 +148,7 @@ internal fun EffectKnobs(
                             current = current,
                             callbacks = callbacks,
                             owner = owner,
-                            onHeld = onHeld,
+                            hold = hold,
                             band = band,
                             gainUsed = edited.type.hasGain,
                             widthUsed = edited.type.hasWidth,
@@ -155,8 +156,8 @@ internal fun EffectKnobs(
                     }
                 }
             }
-            is CompressorSettings -> SettingKnobs(CompressorSettings.Settings, current, callbacks, owner, onHeld)
-            is ReverbSettings -> SettingKnobs(ReverbSettings.Settings, current, callbacks, owner, onHeld)
+            is CompressorSettings -> SettingKnobs(CompressorSettings.Settings, current, callbacks, owner, hold)
+            is ReverbSettings -> SettingKnobs(ReverbSettings.Settings, current, callbacks, owner, hold)
             is DelaySettings -> {
                 val spacing = TembraTheme.spacing
                 CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides spacing.touchTargetMin) {
@@ -182,7 +183,7 @@ internal fun EffectKnobs(
                         )
                     }
                 }
-                SettingKnobs(DelaySettings.Settings, current, callbacks, owner, onHeld, noteTime = settings.sync)
+                SettingKnobs(DelaySettings.Settings, current, callbacks, owner, hold, noteTime = settings.sync)
             }
             is UnknownEffectSettings -> Unit
         }
@@ -201,7 +202,7 @@ private fun SettingKnobs(
     current: State<EffectUi>,
     callbacks: RackCallbacks,
     owner: String,
-    onHeld: (Boolean) -> Unit,
+    hold: CardHold,
     band: Int? = null,
     gainUsed: Boolean = true,
     widthUsed: Boolean = true,
@@ -218,7 +219,7 @@ private fun SettingKnobs(
             val description = EffectsCopy.control(owner, effect.name, band?.let { EffectsCopy.bandName(it + 1) }, setting.name)
             val testTag = EffectsTestTags.knob(effect.index, tagOf(setting))
             if (noteTime && setting === DelaySettings.Time) {
-                NoteKnob(current, callbacks, description, testTag, onHeld)
+                NoteKnob(current, callbacks, description, testTag, hold)
             } else {
                 val value = setting.valueIn(effect.settings)
                 KnobField(
@@ -227,7 +228,9 @@ private fun SettingKnobs(
                     travel = setting.travelOf(value),
                     onTravel = { travel ->
                         val now = current.value
-                        callbacks.onAdjust(now.id, setting.withValue(now.settings, setting.valueOf(travel)))
+                        val next = setting.withValue(now.settings, setting.valueOf(travel))
+                        hold.asked(next, from = now.settings)
+                        callbacks.onAdjust(now.id, next)
                     },
                     onSettled = callbacks.onSettled,
                     onStepped = callbacks.onStepSettled,
@@ -242,7 +245,9 @@ private fun SettingKnobs(
                     words = setting.words(value),
                     step = remember(setting) { travelStep(setting, page = false) },
                     page = remember(setting) { travelStep(setting, page = true) },
-                    onHeld = onHeld,
+                    onHeld = hold.onHeld,
+                    onSingleStep = hold.onSingleStep,
+                    followsAtOnce = hold.held,
                 )
             }
         }
@@ -260,7 +265,7 @@ private fun NoteKnob(
     callbacks: RackCallbacks,
     description: String,
     testTag: String,
-    onHeld: (Boolean) -> Unit,
+    hold: CardHold,
 ) {
     val note = (current.value.settings as? DelaySettings)?.note ?: return
     KnobField(
@@ -271,7 +276,11 @@ private fun NoteKnob(
             val now = current.value
             val held = now.settings as? DelaySettings
             val turned = NotesByLength[(travel / NOTE_STEP).roundToInt().coerceIn(0, NotesByLength.lastIndex)]
-            if (held != null && turned != held.note) callbacks.onAdjust(now.id, held.copy(note = turned))
+            if (held != null && turned != held.note) {
+                val next = held.copy(note = turned)
+                hold.asked(next, from = held)
+                callbacks.onAdjust(now.id, next)
+            }
         },
         onSettled = callbacks.onSettled,
         onStepped = callbacks.onStepSettled,
@@ -280,7 +289,9 @@ private fun NoteKnob(
         testTag = testTag,
         step = NOTE_STEP,
         page = NOTE_STEP,
-        onHeld = onHeld,
+        onHeld = hold.onHeld,
+        onSingleStep = hold.onSingleStep,
+        followsAtOnce = hold.held,
     )
 }
 
