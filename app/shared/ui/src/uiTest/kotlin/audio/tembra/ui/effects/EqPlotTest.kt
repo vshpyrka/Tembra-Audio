@@ -227,6 +227,61 @@ class EqPlotTest : PlotTest(EqSettings.Default, EffectsCopy.parametricEq) {
         readoutOf(BAND_2).assertTextEquals("80 Hz · 24 dB/oct")
     }
 
+    /**
+     * Spec SC-010, FR-026, FR-046: the selected band's readout, and a held node's, stands by its node inside the plot
+     * and over no other band's node, whichever band it is, at the default and at the largest font size, at 360 dp. (On
+     * the screenshots of 2026-11-23 it stood beside node 1 and covered node 2, and at the largest font nodes 2 and 3.)
+     * A flat equaliser, its four nodes level, at both sizes; then one whose nodes stand at every height.
+     */
+    @Test
+    fun aBandsReadoutCoversNoOtherNodeAtEitherFontSize() = runComposeUiTest {
+        setPlot(reduceMotion = true)
+        val nodes = (0 until EqSettings.BANDS).map(EqPlot::nodeId)
+        // Close together on the left at three heights, and one in the plot's top right corner.
+        val scattered = EqSettings.Default
+            .withBand(0) { it.copy(gainDb = 15f) }
+            .withBand(1) { it.copy(frequencyHz = 160f, gainDb = -15f) }
+            .withBand(2) { it.copy(frequencyHz = 300f, gainDb = 4f) }
+            .withBand(3) { it.copy(frequencyHz = 16_000f, gainDb = 18f) }
+        for ((settings, scale, name) in listOf(Triple(EqSettings.Default, 1f, "the flat"), Triple(EqSettings.Default, 2f, "the flat"), Triple(scattered, 1f, "the scattered"))) {
+            runOnUiThread {
+                fontScale.floatValue = scale
+                show(settings)
+            }
+            for (band in nodes.indices) {
+                val what = "band ${band + 1} of $name equaliser at $scale times the font size"
+                runOnUiThread { effect.value = effect.value.copy(selectedBand = band) }
+                waitForIdle()
+                assertReadoutKeepsClearOf(nodes[band], nodes - nodes[band], "$what, selected")
+                assertHeldReadoutKeepsClearOf(nodes[band], nodes - nodes[band], what)
+            }
+        }
+        assertEquals(emptyList(), adjusted, "a press on a node changed the settings")
+    }
+
+    /** The node beside the selected band's is not under its readout: it takes a drag of its own, and its band alone changes. */
+    @Test
+    fun theNodeBesideTheSelectedBandsStillTakesADrag() = runComposeUiTest {
+        setPlot(reduceMotion = true)
+        for (scale in listOf(1f, 2f)) {
+            runOnUiThread {
+                fontScale.floatValue = scale
+                show(EqSettings.Default)
+                effect.value = effect.value.copy(selectedBand = 0)
+            }
+            waitForIdle()
+            readoutOf(BAND_1).assertTextEquals("100 Hz · +0.0dB")
+            adjusted.clear()
+            selected.clear()
+            dragHandle(BAND_2, 0.1f, 0.2f)
+            assertEquals(listOf(1), selected, "at $scale times the font size the press on node 2 selected $selected")
+            val moved = adjusted.last()
+            assertNear(7.2f, band(moved, 1).gainDb, 0.6f, "band 2's gain a fifth of the plot higher, at $scale times the font size")
+            assertTrue(band(moved, 1).frequencyHz > 600f, "band 2's frequency a tenth of the plot on: ${band(moved, 1).frequencyHz} Hz")
+            assertEquals(EqSettings.Default.withBand(1) { band(moved, 1) }, moved, "the drag on node 2 changed another band")
+        }
+    }
+
     /** Spec FR-025: each band has a numbered node, and the node of a band that is off is hollow. */
     @Test
     fun theNodeOfABandThatIsOffIsHollow() = runComposeUiTest {

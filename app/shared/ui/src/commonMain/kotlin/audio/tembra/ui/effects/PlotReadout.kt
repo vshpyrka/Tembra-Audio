@@ -14,23 +14,24 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.zIndex
+import audio.tembra.ui.curve.HandlePlaces
 import audio.tembra.ui.curve.PlotTransform
 import audio.tembra.ui.curve.readoutPlace
 import audio.tembra.ui.designsystem.testTagIfSet
 import audio.tembra.ui.theme.TembraTheme
 
 /**
- * A value written on a plot beside a place of it (feature 013, contracts/effects-ui.md "Design conformance"; spec FR-026,
- * FR-046): the selected band's readout beside its node, and what a hovering pointer reads beside the pointer. It looks
+ * A value written on a plot by a place of it (feature 013, contracts/effects-ui.md "Design conformance"; spec FR-026,
+ * FR-046, SC-010): the selected band's readout by its node, and what a hovering pointer reads by the pointer. It looks
  * as a held handle's own readout does: `tabularParam` on `surfaceLevel4` with a `seam` border.
  *
  * [anchor] is the place, in the plot's own pixels, and is read when the readout is placed, never while composing, so a
  * place that moves each frame moves the readout without recomposing it; nothing is shown while it is unspecified. The
- * readout stands [reach] to the right of the place where the plot has room, otherwise to its left, its middle level
- * with the place; one too wide for either side (the largest font sizes) stands above or under the place, inside the
- * plot's width ([readoutPlace]). It takes no room in the plot (its parent lays it out from the plot's
- * top left corner), lies over the plot's handles and is kept from screen readers, which hear the same value from the
- * control it belongs to.
+ * readout stands [reach] from the place: above it, or under it, or beside it, the first of these that lies inside the
+ * plot and over none of the plot's [others] handles, which could not be seen under it ([readoutPlace]). It takes no
+ * room in the plot (its parent lays it out from the plot's top left corner), takes no pointer either, so a handle that a
+ * crowded plot leaves under it is still the one a finger meets, and is kept from screen readers, which hear the same
+ * value from the control it belongs to.
  */
 @Composable
 internal fun PlotReadout(
@@ -39,11 +40,13 @@ internal fun PlotReadout(
     transform: PlotTransform,
     reach: Dp,
     modifier: Modifier = Modifier,
+    others: HandlePlaces = HandlePlaces.None,
     testTag: String? = null,
 ) {
     val daw = TembraTheme.daw
     val spacing = TembraTheme.spacing
     val shape = TembraTheme.shapes.extraSmall
+    val handleBox = spacing.touchTargetMin
     Text(
         text = text,
         style = TembraTheme.typographyExtras.tabularParam,
@@ -56,7 +59,7 @@ internal fun PlotReadout(
                 val bubble = measurable.measure(Constraints())
                 layout(0, 0) {
                     val at = anchor()
-                    if (at.isSpecified) bubble.place(transform.readoutPlace(at.x, at.y, reach.toPx(), bubble.width, bubble.height))
+                    if (at.isSpecified) bubble.place(transform.readoutPlace(at.x, at.y, reach.toPx(), bubble.width, bubble.height, others, handleBox.toPx()))
                 }
             }
             .testTagIfSet(testTag)
