@@ -82,7 +82,6 @@ import audio.tembra.ui.shortcuts.ShortcutDispatcher
 import audio.tembra.ui.shortcuts.ShortcutScope
 import audio.tembra.ui.shortcuts.ShortcutTargets
 import audio.tembra.ui.theme.TembraTheme
-import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
@@ -462,7 +461,8 @@ internal fun CurveHandle(
 
 /**
  * The value of a marked handle beside it (spec FR-046): `tabularParam` on `surfaceLevel4` with a `seam` border, to the
- * right of the handle's box where the plot has room or the left has none, and held inside the plot's height. It is the
+ * right of the handle's box where the plot has room, otherwise to its left, above or under it when it is too wide for
+ * either side, and held inside the plot ([readoutPlace]). It is the
  * one text that follows a held control's value, read here so that nothing else is composed again with it; it adds
  * nothing to the handle's size and is kept from screen readers, which hear the same value as the handle's state. An
  * empty readout shows nothing.
@@ -490,12 +490,8 @@ private fun HandleReadout(readout: () -> String, position: () -> Offset, transfo
                     val at = position()
                     val x = transform.pixelX(at.x)
                     val y = transform.pixelY(at.y)
-                    val reach = box.toPx() / 2 + gap.toPx()
-                    val fitsRight = x + reach + bubble.width <= transform.width
-                    val fitsLeft = x - reach - bubble.width >= 0f
-                    val left = if (fitsRight || !fitsLeft) reach else -reach - bubble.width
-                    val top = (y - bubble.height / 2f).coerceIn(0f, max(0f, transform.height - bubble.height))
-                    bubble.place(left.toPixel(), (top - y).toPixel())
+                    val place = transform.readoutPlace(x, y, box.toPx() / 2 + gap.toPx(), bubble.width, bubble.height)
+                    bubble.place(place.x - x.toPixel(), place.y - y.toPixel())
                 }
             }
             .testTagIfSet(testTag)

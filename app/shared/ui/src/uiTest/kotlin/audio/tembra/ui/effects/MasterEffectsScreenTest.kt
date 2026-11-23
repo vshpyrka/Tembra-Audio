@@ -165,6 +165,36 @@ class MasterEffectsScreenTest {
         assertEquals(listOf("layout(2,false,false)"), calls.filter { it.startsWith("layout(") }, "two columns from 840 dp")
     }
 
+    /**
+     * Spec FR-063, User Story 9 scenario 3 (T139): in a window 840 dp wide the master's cards stand in two columns of
+     * equal width across the section, filled row by row, several open at once, with "Add effect" under them across both.
+     */
+    @Test
+    fun at840DpTheMastersCardsStandInTwoColumnsWithSeveralOpen() = runComposeUiTest {
+        val effects = listOf(EffectType.Compressor, EffectType.ParametricEq, EffectType.Reverb).mapIndexed { place, type -> RackFixtures.effect(place, type, open = true) }
+        setScreen(empty.copy(rack = RackFixtures.rack(effects, target = RackTarget.Master).copy(title = EffectsCopy.master)), size = 840.dp to 700.dp)
+        waitForIdle()
+        assertEquals(listOf("layout(2,false,false)"), calls.filter { it.startsWith("layout(") }, "two columns and any number open from 840 dp")
+        fun near(expected: Dp, actual: Dp, what: String) = assertTrue(abs((expected - actual).value) <= 1f, "$what: $actual is not $expected")
+        val section = onNodeWithTag(EffectsTestTags.SECTION).getUnclippedBoundsInRoot()
+        val cards = (0..2).map { onNodeWithTag(EffectsTestTags.card(it)).getUnclippedBoundsInRoot() }
+        val column = (section.right - section.left - GAP) / 2
+        for (card in cards) near(column, card.right - card.left, "a card's width in two columns")
+        near(section.left, cards[0].left, "the first card's left edge")
+        near(section.left + column + GAP, cards[1].left, "the second card's left edge")
+        near(cards[0].top, cards[1].top, "the second card beside the first")
+        near(cards[0].left, cards[2].left, "the third card under the first")
+        near(cards[0].bottom + GAP, cards[2].top, "the third card's top")
+        // Each card is open: its plot and its knobs are there.
+        for ((place, setting) in listOf("threshold", "frequency", "decay").withIndex()) {
+            onNodeWithTag(EffectsTestTags.plot(place)).assertExists()
+            onNodeWithTag(EffectsTestTags.knob(place, setting)).assertExists()
+        }
+        val button = onNodeWithTag(EffectsTestTags.ADD).getUnclippedBoundsInRoot()
+        near(section.right - section.left, button.right - button.left, "\"Add effect\" across both columns")
+        assertTrue(button.top >= maxOf(cards[1].bottom, cards[2].bottom), "\"Add effect\" $button is not under the cards")
+    }
+
     /** Spec FR-007: where the screen comes to rest is told for the rack, once it rests. */
     @Test
     fun theScrollIsToldOnceItComesToRest() = runComposeUiTest {
@@ -266,5 +296,10 @@ class MasterEffectsScreenTest {
         waitForIdle()
         val again = onNodeWithTag(EffectsTestTags.SECTION).getUnclippedBoundsInRoot().top
         assertTrue(abs((again - scrolled).value) <= 1f, "the screen opened again at $again, not at $scrolled where it was left")
+    }
+
+    private companion object {
+        /** Between two cards of a rack, across and down. */
+        val GAP = 8.dp
     }
 }
