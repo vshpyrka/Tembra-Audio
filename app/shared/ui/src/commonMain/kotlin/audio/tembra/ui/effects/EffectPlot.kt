@@ -87,8 +87,10 @@ import audio.tembra.ui.tuner.LevelSmoother
  * composable's default argument of the type `Tempo`, a value class with a rule about its number, fails on iOS. [owner]
  * is whose rack the effect is in, in words (the track's name or "Master"): every handle's description starts with it.
  * [held] answers whether a knob of the same card is held right now; the card knows its knobs and the plot adds its own
- * handles. While either holds, a change of the settings is shown at once (FR-043); otherwise it glides (FR-044). It is
- * read in effects and in the draw phase, never in the composable body.
+ * handles. While either holds, a change of the settings is shown at once (FR-043); otherwise it glides (FR-044), unless
+ * [stepped] says of the new settings that a single key or wheel step of one of the card's knobs asked for them: a step
+ * is shown at once whichever control made it, a page or a return home glides. Both are read in effects and in the draw
+ * phase, never in the composable body.
  */
 @Composable
 internal fun EffectPlot(
@@ -100,6 +102,7 @@ internal fun EffectPlot(
     modifier: Modifier = Modifier,
     owner: String = "",
     held: () -> Boolean = { false },
+    stepped: (EffectSettings) -> Boolean = { false },
 ) {
     val settings = effect.settings
     val type = settings.type
@@ -111,7 +114,7 @@ internal fun EffectPlot(
     val motion = TembraTheme.motion
     val state = remember(effect.id) { PlotState(motion) }
     // After the composition and before the layout and the drawing: what is held now decides how this composition's settings are shown.
-    SideEffect { state.update(effect, callbacks, tempo, signature, held, motion) }
+    SideEffect { state.update(effect, callbacks, tempo, signature, held, stepped, motion) }
     // A jump of the settings: the glide the update left waiting runs here, and a newer jump takes it over.
     LaunchedEffect(state, settings, tempo, signature) { state.glideIfWaiting() }
 

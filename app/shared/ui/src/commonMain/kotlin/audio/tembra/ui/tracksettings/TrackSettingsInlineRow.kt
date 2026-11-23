@@ -37,7 +37,8 @@ import dev.zacsweers.metrox.viewmodel.metroViewModel
 
 /**
  * The wiring of the expanded layout's inline settings under a track's row (spec FR-041): the ViewModel from the
- * Metro graph, opened on [trackId] and visible while the row is composed; a deleted track collapses it.
+ * Metro graph, opened on [trackId] and visible while the row is composed; a deleted track collapses it. The ViewModel
+ * is the Timeline entry's and serves each track's row in turn: the row shows its state only once it is this track's.
  *
  * [section] is the Timeline's request to show the "Effects" section (`TimelineUiState.expandedSection`; feature 013,
  * spec FR-058): 0 for a row opened at its top, otherwise a value that is new each time the row is opened through
@@ -70,7 +71,13 @@ internal fun TrackSettingsInlineRow(
             viewModel.open(trackId, SettingsSection.Effects)
         }
     }
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    // Every row is served by the one ViewModel, which still holds the track of the row before this one until the effect
+    // above has pointed it here; its state says so a frame later. Until then the row shows a form of its own track with
+    // nothing in it and no rack yet: never the other track's fields and cards, its compressors' reading slots, the
+    // "rack open" mark on that rack, or its "closed" (a track deleted from the row before would collapse this one). The
+    // request for the section is kept as it stands, so the form still tells a new one from the one it found.
+    val latest by viewModel.uiState.collectAsStateWithLifecycle()
+    val state = if (latest.trackId == trackId) latest else TrackSettingsUiState(trackId = trackId, rack = null, showSection = latest.showSection)
     LaunchedEffect(state.closed) {
         if (state.closed) onCollapse()
     }
