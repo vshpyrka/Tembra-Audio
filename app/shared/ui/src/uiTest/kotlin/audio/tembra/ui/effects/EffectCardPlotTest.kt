@@ -7,15 +7,23 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.effects.CompressorSettings
 import audio.tembra.core.effects.DelaySettings
@@ -24,14 +32,22 @@ import audio.tembra.core.effects.EffectId
 import audio.tembra.core.effects.EffectPresets
 import audio.tembra.core.effects.EffectSettings
 import audio.tembra.core.effects.EqSettings
+import audio.tembra.core.effects.NoteValue
 import audio.tembra.core.effects.ReverbSettings
 import audio.tembra.core.effects.plot.CompressorPlot
 import audio.tembra.core.effects.plot.ReverbPlot
 import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.metronome.TimeSignature
 import audio.tembra.ui.designsystem.KnobDefaults
+import audio.tembra.ui.designsystem.averageColorAt
+import audio.tembra.ui.designsystem.isCloserTo
+import audio.tembra.ui.theme.TembraTheme
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
@@ -54,6 +70,21 @@ class EffectCardPlotTest : PlotTest(DistortionSettings(), EffectsCopy.distortion
     private var viewport by mutableStateOf(Dp.Unspecified)
     private var across by mutableStateOf(WIDTH)
 
+    /** A knob's arc where it is lit and where it is not, as the theme under the card has them. */
+    private var lit = Color.Unspecified
+    private var unlit = Color.Unspecified
+
+    /** Whether the arc of the knob [tag] is lit at [travel]: a probe on the arc's centre line, as `KnobTest` reads it. */
+    private fun ComposeUiTest.isKnobLitAt(tag: String, travel: Float): Boolean {
+        val node = onNodeWithTag(tag)
+        val bounds = node.getBoundsInRoot()
+        val size = minOf(bounds.right - bounds.left, bounds.bottom - bounds.top)
+        val radius = size / 2 - KnobDefaults.ArcStroke
+        val angle = (KNOB_ARC_START + KNOB_ARC_SWEEP * travel) * PI / 180.0
+        val at = DpOffset(bounds.left + size / 2 + radius * cos(angle).toFloat(), bounds.top + size / 2 + radius * sin(angle).toFloat())
+        return node.averageColorAt(node.captureToImage(), at, density, radius = 0).isCloserTo(lit, unlit)
+    }
+
     /** The card of an effect at [settings], [across] wide in the form [form] names, under the plot tests' theme. */
     private fun ComposeUiTest.setCard(settings: EffectSettings, open: Boolean = true, reduceMotion: Boolean = true) {
         effect.value = EffectUi(
@@ -62,6 +93,8 @@ class EffectCardPlotTest : PlotTest(DistortionSettings(), EffectsCopy.distortion
         )
         setContent {
             Themed(reduceMotion) {
+                lit = TembraTheme.colors.primary
+                unlit = TembraTheme.colors.outlineVariant
                 Box(Modifier.requiredWidth(across)) {
                     EffectCard(
                         effect = effect.value,
@@ -278,9 +311,83 @@ class EffectCardPlotTest : PlotTest(DistortionSettings(), EffectsCopy.distortion
         assertGlidesTo(driven, x)
     }
 
+    /**
+     * Spec FR-043 (the review's 3-1): while a handle of the plot is dragged, the knob of the same setting shows each
+     * value in the frame it arrives in. Its pointer does not turn towards the value over the standard time, as it does
+     * for a change nothing holds.
+     */
+    @Test
+    fun aHeldHandleMakesTheKnobOfItsSettingFollowInTheSameFrame() = runComposeUiTest {
+        setCard(CompressorSettings(), reduceMotion = false)
+        mainClock.advanceTimeBy(DURATION_MILLIS * 2)
+        val knob = EffectsTestTags.knob(INDEX, "threshold")
+        val before = CompressorSettings.Threshold.travelOf(CompressorSettings().thresholdDb)
+        mainClock.autoAdvance = false
+        // Three tenths of the plot to the left in one move: 18 dB down, far more than the step a knob follows at once.
+        dragHandle(CompressorPlot.THRESHOLD, -0.3f, 0f, held = true)
+        repeat(2) { mainClock.advanceTimeByFrame() }
+        val after = CompressorSettings.Threshold.travelOf((shown as CompressorSettings).thresholdDb)
+        assertTrue(before - after > 0.2f, "the drag took the threshold's knob from $before to $after of its travel only")
+        val between = (before + after) / 2
+        assertTrue(isKnobLitAt(knob, after - 0.06f), "the knob is not lit up to its new place at $after")
+        assertTrue(!isKnobLitAt(knob, between), "two frames after the handle moved, the knob is still lit at $between: it trails the handle")
+        letGo(CompressorPlot.THRESHOLD)
+    }
+
+    /**
+     * Spec FR-044 (the review's 4-1): a single key step or wheel notch on a card's knob is on the plot at once; a page
+     * on the same knob glides. The delay's Time knob in time with the project, whose step is a whole note value: the
+     * first echo's bar jumps from one beat to a beat and a half.
+     */
+    @Test
+    fun aKnobsSingleStepIsOnThePlotAtOnceAndItsPageGlides() = runComposeUiTest {
+        val quarter = DelaySettings()
+        val dotted = quarter.copy(note = NoteValue.DottedQuarter)
+        val half = quarter.copy(note = NoteValue.Half)
+        setCard(quarter, reduceMotion = false)
+        mainClock.advanceTimeBy(DURATION_MILLIS * 2)
+        val knob = EffectsTestTags.knob(INDEX, "time")
+        // The middle of each first echo's bar, under its handle's node.
+        val firstOf = { settings: DelaySettings -> frameOf(settings).barX(1) }
+        val low = 0.1f
+        onNodeWithTag(knob).requestFocus()
+        waitForIdle()
+        mainClock.autoAdvance = false
+        onNodeWithTag(knob).performKeyInput { pressKey(Key.DirectionUp) }
+        repeat(2) { mainClock.advanceTimeByFrame() }
+        assertTrue(shown == dotted, "one step up from a quarter note is $shown")
+        var image = picture()
+        assertCurveAt(firstOf(dotted), low, image, "two frames after one key step, the first echo at its new place")
+        assertNoCurveAt(firstOf(quarter), low, image, "two frames after one key step, the first echo at its old place")
+        // A wheel notch back is a single step too.
+        onNodeWithTag(knob).performMouseInput {
+            moveTo(center)
+            scroll(1f)
+        }
+        repeat(2) { mainClock.advanceTimeByFrame() }
+        assertTrue(shown == quarter, "one notch back from a dotted quarter note is $shown")
+        image = picture()
+        assertCurveAt(firstOf(quarter), low, image, "two frames after one wheel notch, the first echo back at its place")
+        assertNoCurveAt(firstOf(dotted), low, image, "two frames after one wheel notch, the first echo where the step had put it")
+        // Up again, then a page: a jump, which glides over the standard time.
+        onNodeWithTag(knob).performKeyInput { pressKey(Key.DirectionUp) }
+        repeat(2) { mainClock.advanceTimeByFrame() }
+        onNodeWithTag(knob).performKeyInput { pressKey(Key.PageUp) }
+        repeat(2) { mainClock.advanceTimeByFrame() }
+        assertTrue(shown == half, "one page up from a dotted quarter note is $shown")
+        assertNoCurveAt(firstOf(half), low, picture(), "two frames after a page, the first echo is already at its new place: the page did not glide")
+        mainClock.advanceTimeBy(DURATION_MILLIS * 2)
+        assertCurveAt(firstOf(half), low, picture(), "after the standard time, the first echo at the page's place")
+        assertEquals(listOf<Boolean>(), heldCalls, "a key or a notch held the card")
+    }
+
     private companion object {
         val PHONE = RackLayout.from(360.dp, 800.dp)
         val SIDEWAYS = RackLayout.from(700.dp, 360.dp)
+
+        /** A knob's arc, from the lower left over the top to the lower right, in Compose's degrees. */
+        const val KNOB_ARC_START = 135f
+        const val KNOB_ARC_SWEEP = 270f
 
         /** How far from a node's or a mark's column a probe keeps, in the unit square: a node's rim and a stroke's width at the least plot. */
         const val NODE_CLEARANCE = 0.045f

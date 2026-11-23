@@ -88,6 +88,10 @@ class KnobTest {
     private val bubbled = mutableListOf<Key>()
     private var settled = 0
     private var stepped = 0
+    private var singles = 0
+
+    /** What the knob is answered when it asks whether another control holds its value. */
+    private var heldElsewhere = false
     private var slopPx = 0f
     private var pixelDensity: Density = Density(1f)
     private var primary = Color.Unspecified
@@ -133,12 +137,13 @@ class KnobTest {
                             ownSteps -> Knob(
                                 travel = travel.floatValue, onTravel = onTravel, onSettled = { settled++ }, description = DESCRIPTION,
                                 readout = readoutOf(travel.floatValue), modifier = modifier, origin = origin, step = step, page = page, home = home,
-                                onStepped = { stepped++ }, enabled = enabled, interactionSource = source, testTag = TAG,
+                                onStepped = { stepped++ }, onSingleStep = { singles++ }, followsAtOnce = { heldElsewhere }, enabled = enabled,
+                                interactionSource = source, testTag = TAG,
                             )
                             else -> Knob(
                                 travel = travel.floatValue, onTravel = onTravel, onSettled = { settled++ }, description = DESCRIPTION,
                                 readout = readoutOf(travel.floatValue), modifier = modifier, origin = origin, step = step, page = page, home = home,
-                                enabled = enabled, interactionSource = source, testTag = TAG,
+                                followsAtOnce = { heldElsewhere }, enabled = enabled, interactionSource = source, testTag = TAG,
                             )
                         }
                     }
@@ -360,6 +365,50 @@ class KnobTest {
         runOnUiThread { travel.floatValue = 0f }
         repeat(2) { mainClock.advanceTimeByFrame() }
         assertFalse(isLitAt(0.25f), "the pointer was eased under reduce motion")
+    }
+
+    /**
+     * Spec FR-043: while another control holds the same value, a plot's handle dragged beside the knob, each change is
+     * shown in the frame it arrives in, however far it goes; once that control is let go a change turns again.
+     */
+    @Test
+    fun aChangeFromOutsideIsShownAtOnceWhileAnotherControlHoldsTheValue() = runComposeUiTest {
+        setKnob(1f)
+        mainClock.autoAdvance = false
+        heldElsewhere = true
+        runOnUiThread { travel.floatValue = 0.5f }
+        repeat(2) { mainClock.advanceTimeByFrame() }
+        assertFalse(isLitAt(0.75f), "the pointer trails the control that holds its value")
+        assertTrue(isLitAt(0.25f), "the pointer is not where the held control put it")
+        heldElsewhere = false
+        runOnUiThread { travel.floatValue = 0f }
+        repeat(2) { mainClock.advanceTimeByFrame() }
+        assertTrue(isLitAt(0.25f), "a change nothing holds jumped")
+        mainClock.advanceTimeBy(DURATION_MILLIS * 2)
+        assertFalse(isLitAt(0.25f), "the pointer did not arrive")
+        assertEquals(emptyList(), changes)
+    }
+
+    /** Spec FR-044: only an arrow key or a wheel notch that moved the knob is told as a single step; a page, a return home and a step at the end are not. */
+    @Test
+    fun onlyAnArrowOrANotchThatMovedTheKnobIsToldAsASingleStep() = runComposeUiTest {
+        setKnob(0.5f, ownSteps = true)
+        onNodeWithTag(TAG).requestFocus()
+        onNodeWithTag(TAG).performKeyInput { pressKey(Key.DirectionUp) }
+        assertEquals(1, singles, "an arrow key")
+        onNodeWithTag(TAG).performMouseInput {
+            moveTo(center)
+            scroll(1f)
+        }
+        assertEquals(2, singles, "a wheel notch")
+        onNodeWithTag(TAG).performKeyInput { pressKey(Key.PageUp) }
+        onNodeWithTag(TAG).performKeyInput { pressKey(Key.MoveHome) }
+        assertEquals(2, singles, "a page or a return home was told as a single step")
+        // At the start of the travel now: a step further down reports nothing.
+        onNodeWithTag(TAG).performKeyInput { pressKey(Key.DirectionDown) }
+        assertEquals(2, singles, "a step at the end of the travel was told although nothing was reported")
+        assertTravels(listOf(0.51f, 0.5f, 0.6f, 0f))
+        assertEquals(5, stepped, "every key and notch ends with onStepped")
     }
 
     /** Spec FR-043: the picture never trails the finger, whatever the knob was doing and however late the value returns. */

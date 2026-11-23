@@ -19,7 +19,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
@@ -50,10 +52,12 @@ import audio.tembra.ui.theme.TembraTheme
  * inside [viewportHeight], the height of the host's viewport, though never under the plot's 120 dp; controls that
  * need more scroll beside the plot. A host that names no height gets a body of 160 dp.
  *
- * The card is one focus group. It keeps count of its knobs that a pointer holds: the plot asks it whether one is held
- * before it glides (spec FR-043, FR-044), and the rack is told when the first is pressed and the last let go. The
- * header's menu moves, resets and removes the effect and sets a preset; a secondary click anywhere on the card opens
- * that menu at the pointer (feature 011's rule).
+ * The card is one focus group. It keeps count of its controls that a pointer holds, its knobs and the handles of its
+ * plot alike ([CardHold]): the plot asks it whether one is held before it glides, a knob before it turns after a change
+ * it did not make, and the plot learns from it which change was a knob's single key or wheel step (spec FR-043,
+ * FR-044); the rack is told when the first control is pressed and the last let go. The header's menu moves, resets and
+ * removes the effect and sets a preset; a secondary click anywhere on the card opens that menu at the pointer (feature
+ * 011's rule).
  *
  * [index] is the card's place in its rack, which its tags carry; [owner], [tempo] and [signature] are the rack's. The
  * last two have no default: a composable's default of the value class `Tempo` is built from zero on iOS, which the
@@ -79,17 +83,9 @@ internal fun EffectCard(
         animationSpec = tween(motion.effectiveDuration, easing = motion.standardEasing),
         label = "effectCardDim",
     )
-    // How many of the card's knobs a pointer holds: plain, read by the plot in its effects and in draw.
-    val holding = remember { intArrayOf(0) }
-    val held = remember(holding) { { holding[0] > 0 } }
-    val onHeld: (Boolean) -> Unit = remember(holding, callbacks) {
-        { now ->
-            val before = holding[0]
-            holding[0] = (before + if (now) 1 else -1).coerceAtLeast(0)
-            if (before == 0 && now) callbacks.onHeld(true)
-            if (before == 1 && !now) callbacks.onHeld(false)
-        }
-    }
+    // What the card's knobs and its plot know of one another: plain, read in their effects and in draw.
+    val currentCallbacks by rememberUpdatedState(callbacks)
+    val hold = remember { CardHold { now -> currentCallbacks.onHeld(now) } }
     val menu = rememberEffectMenuState()
     val density = LocalDensity.current
     val open = effect.open && effect.type != null
@@ -142,8 +138,7 @@ internal fun EffectCard(
                     tempo = tempo,
                     signature = signature,
                     viewportHeight = viewportHeight,
-                    held = held,
-                    onHeld = onHeld,
+                    hold = hold,
                 )
             }
         }
@@ -176,10 +171,11 @@ private fun EffectCardBody(
     tempo: Tempo,
     signature: TimeSignature,
     viewportHeight: Dp,
-    held: () -> Boolean,
-    onHeld: (Boolean) -> Unit,
+    hold: CardHold,
 ) {
     val spacing = TembraTheme.spacing
+    // The plot tells the card, not the rack, that one of its handles is held: the card's knobs then follow it (spec FR-043).
+    val plotCallbacks = remember(callbacks, hold) { callbacks.copy(onHeld = hold.onHeld) }
     if (layout.plotBeside) {
         val height = when {
             viewportHeight.isSpecified -> (viewportHeight - EffectCardDefaults.RowHeight).coerceAtLeast(EffectCardDefaults.PlotMinHeight)
@@ -188,13 +184,14 @@ private fun EffectCardBody(
         Row(modifier = Modifier.fillMaxWidth().height(height)) {
             EffectPlot(
                 effect = effect,
-                callbacks = callbacks,
+                callbacks = plotCallbacks,
                 telemetry = telemetry,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
                 owner = owner,
                 tempo = tempo,
                 signature = signature,
-                held = held,
+                held = hold.held,
+                stepped = hold.takeStep,
             )
             EffectControls(
                 effect = effect,
@@ -202,7 +199,7 @@ private fun EffectCardBody(
                 owner = owner,
                 tempo = tempo,
                 signature = signature,
-                onHeld = onHeld,
+                hold = hold,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
@@ -214,13 +211,14 @@ private fun EffectCardBody(
         Column(modifier = Modifier.fillMaxWidth().padding(bottom = spacing.md), verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
             EffectPlot(
                 effect = effect,
-                callbacks = callbacks,
+                callbacks = plotCallbacks,
                 telemetry = telemetry,
                 modifier = Modifier.fillMaxWidth().height(EffectCardDefaults.PlotHeight),
                 owner = owner,
                 tempo = tempo,
                 signature = signature,
-                held = held,
+                held = hold.held,
+                stepped = hold.takeStep,
             )
             EffectControls(
                 effect = effect,
@@ -228,7 +226,7 @@ private fun EffectCardBody(
                 owner = owner,
                 tempo = tempo,
                 signature = signature,
-                onHeld = onHeld,
+                hold = hold,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.md),
             )
         }
@@ -243,7 +241,7 @@ private fun EffectControls(
     owner: String,
     tempo: Tempo,
     signature: TimeSignature,
-    onHeld: (Boolean) -> Unit,
+    hold: CardHold,
     modifier: Modifier = Modifier,
 ) {
     val settings = effect.settings
@@ -258,6 +256,6 @@ private fun EffectControls(
                 index = effect.index,
             )
         }
-        EffectKnobs(effect = effect, callbacks = callbacks, tempo = tempo, signature = signature, owner = owner, onHeld = onHeld)
+        EffectKnobs(effect = effect, callbacks = callbacks, tempo = tempo, signature = signature, owner = owner, hold = hold)
     }
 }
