@@ -26,6 +26,12 @@ _TEST_JOURNEYS = {
     "StressPerfTests": "stress",
     "WindowingPerfTests": "windowing",
     "MixerPerfTests": "mixer",
+    "EffectsPerfTests": "effects",
+}
+# Feature 013, as on Android: the test of a journey's further phase is recorded under the phase's own name
+# (`catalogue.JOURNEY_PHASES`); the class's other test is the journey itself.
+_TEST_PHASES = {
+    ("EffectsPerfTests", "testEffectsLoadJourney"): "effects-load",
 }
 _STARTUP_TESTS = {"testColdLaunchToFirstFrame": "ttid", "testColdLaunchToResponsive": "ttfd"}
 # Feature 011, as on Android: a windowing round fails when a window change, the right-click menu or a destination chord
@@ -36,6 +42,15 @@ _REQUIRED_SECTIONS = {
     # Feature 012, as on Android: a mixer round fails when the sheet never opened, closed or drew a frame, or no fader moved.
     "mixer": ("section.timeline.mixerOpen.sum_ms", "section.timeline.mixerClose.sum_ms",
               "section.timeline.mixerFrame.sum_ms", "section.timeline.faderDrag.sum_ms"),
+    # Feature 013, as on Android: an effects round fails when a rack never opened on a track or on the master, no card
+    # was added or moved, no knob or handle was dragged, no curve glided, or no setting reached the engine.
+    "effects": ("section.timeline.rackOpen.sum_ms", "section.timeline.masterRackOpen.sum_ms",
+                "section.timeline.effectAdd.sum_ms", "section.timeline.curveDrag.sum_ms",
+                "section.timeline.knobDrag.sum_ms", "section.timeline.curveGlide.sum_ms",
+                "section.timeline.cardMove.sum_ms", "section.engine.settingApply.sum_ms"),
+    # Its load phase opens one rack and drags one handle for thirty seconds: those sections and the setting's apply.
+    "effects-load": ("section.timeline.rackOpen.sum_ms", "section.timeline.curveDrag.sum_ms",
+                     "section.engine.settingApply.sum_ms"),
 }
 # Sections only a pointer reaches: an iPhone has none (XCUITest: "Pointer events are not supported for this device").
 _POINTER_SECTIONS = {"section.timeline.contextMenu.sum_ms"}
@@ -62,6 +77,7 @@ _HEALTH_KEYS = {
     "input_overruns": "audio.input_overruns", "record_backlog": "audio.record_backlog",
     "take_alignment_ms": "audio.take_alignment_ms", "monitor_delay_ms": "audio.monitor_delay_ms",
     "master_clips": "audio.master_clips", "meter_frames_dropped": "audio.meter_frames_dropped",
+    "broken_output": "audio.broken_output", "overload_notices": "audio.overload_notices",
 }
 
 
@@ -79,7 +95,7 @@ def journey_of_test(identifier: str) -> Optional[Tuple[str, Optional[str]]]:
     cls, name = parts[-2], parts[-1].rstrip("()")
     if cls == "StartupPerfTests" and name in _STARTUP_TESTS:
         return "startup", _STARTUP_TESTS[name]
-    journey = _TEST_JOURNEYS.get(cls)
+    journey = _TEST_PHASES.get((cls, name)) or _TEST_JOURNEYS.get(cls)
     return (journey, None) if journey else None
 
 
@@ -215,8 +231,9 @@ def collect_round(metrics_json_path: str, cfg: Config, simulator: bool,
         raise CollectError(f"no journey test with metrics in {metrics_json_path}")
     results = [JourneyResult(journey=j, iterations=max(len(m.samples) for m in ms.values()), metrics=ms)
                for j, ms in journeys.items()]
-    order = {"startup": 0, "tuner": 1, "metronome": 2, "timeline": 3, "recording": 4, "mixer": 5, "stress": 6, "windowing": 7}
-    results.sort(key=lambda r: order.get(r.journey, 9))
+    order = {"startup": 0, "tuner": 1, "metronome": 2, "timeline": 3, "recording": 4, "mixer": 5, "effects": 6, "effects-load": 7,
+             "stress": 8, "windowing": 9}
+    results.sort(key=lambda r: order.get(r.journey, len(order)))
     badges = (["simulator"] if simulator else []) + (["short-iterations"] if short else [])
     return CollectedRound(journeys=results, badges=badges, thermal_seconds=0.0)
 
@@ -263,7 +280,8 @@ def refusal_from_failures(failures: Sequence[Dict[str, Any]]) -> Optional[Refusa
 
 
 def engine_health(path: str) -> Dict[str, float]:
-    """`engine-health.json` → the nine `audio.*` values (zeros when no stream was open or the file predates ABI 6)."""
+    """`engine-health.json` → the seventeen `audio.*` values (zeros when no stream was open, and for the fields a file
+    of an earlier ABI revision lacks)."""
     with open(path) as fh:
         data = json.load(fh)
     health = data.get("health", {})

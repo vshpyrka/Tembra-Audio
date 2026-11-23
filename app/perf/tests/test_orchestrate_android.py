@@ -129,6 +129,19 @@ def _pull(cmd):
                         .replace("journey.metronome", "journey." + stem).replace("metronome.", family + "."),
                 )
                 matching.append(clone)
+    if not matching and wanted.startswith("EffectsJourneyBenchmark-"):
+        # Feature 013: each phase of the effects journey is pulled into a directory of its own, `<class>-<method>`.
+        method = wanted.split("-", 1)[1]
+        section = {"effectsJourney": "journey.effects", "effectsLoadJourney": "journey.effectsLoad"}[method]
+        sections = {"effectsJourney": ("timeline.rackOpen", "timeline.masterRackOpen", "timeline.effectAdd", "timeline.curveDrag",
+                                       "timeline.knobDrag", "timeline.curveGlide", "timeline.cardMove", "engine.settingApply"),
+                    "effectsLoadJourney": ("timeline.rackOpen", "timeline.curveDrag", "engine.settingApply")}[method]
+        source = next(b for b in raw["benchmarks"] if b["className"].endswith(".MetronomeJourneyBenchmark"))
+        sample = source["metrics"]["journey.metronomeSumMs"]
+        metrics = {k: v for k, v in source["metrics"].items() if k.startswith("memory") or k == "frameCount"}
+        for name in (section, *sections):
+            metrics[name + "SumMs"] = sample
+        matching.append(dict(source, name=method, className="audio.tembra.perf.EffectsJourneyBenchmark", metrics=metrics))
     raw["benchmarks"] = matching
     with open(os.path.join(dest, "audio.tembra.perf-benchmarkData.json"), "w") as fh:
         json.dump(raw, fh)
@@ -215,19 +228,68 @@ def test_round_runs_every_step_in_order(cfg, tmp_path):
     stop = runner.index_of("am", "force-stop", "com.tembraaudio")
     assert gradle < uninstall < install_app < install_test < warm < stop
     instruments = [c for c in runner.commands() if any("am instrument" in part for part in c)]
-    assert len(instruments) == 8
+    # Nine journeys, ten instrumentations: the effects journey runs one per phase (feature 013).
+    assert len(instruments) == 10
     for journey_class in ("StartupBenchmark", "TunerJourneyBenchmark", "MetronomeJourneyBenchmark", "TimelineJourneyBenchmark", "RecordingJourneyBenchmark",
-                          "MixerJourneyBenchmark", "StressJourneyBenchmark", "WindowingJourneyBenchmark"):
+                          "MixerJourneyBenchmark", "StressJourneyBenchmark", "WindowingJourneyBenchmark",
+                          "EffectsJourneyBenchmark#effectsJourney", "EffectsJourneyBenchmark#effectsLoadJourney"):
         assert any(journey_class in " ".join(c) and "additionalTestOutputDir" in " ".join(c) for c in instruments), journey_class
+    order = [" ".join(c) for c in instruments]
+    position = {name: next(i for i, c in enumerate(order) if name in c)
+                for name in ("MixerJourneyBenchmark", "#effectsJourney", "#effectsLoadJourney", "WindowingJourneyBenchmark", "StressJourneyBenchmark")}
+    assert position["MixerJourneyBenchmark"] < position["#effectsJourney"] < position["#effectsLoadJourney"] \
+        < position["WindowingJourneyBenchmark"] < position["StressJourneyBenchmark"], "the load phase follows its journey; stress stays last"
     assert warm < runner.index_of("am instrument")
-    assert runner.count("adb", "-s", SERIAL, "pull") == 8
-    # The fixture's benchmark output predates feature 011's windowing journey: seven classes run, six report.
-    assert [j.journey for j in outcome.journeys] == ["startup", "tuner", "metronome", "timeline", "recording", "stress"]
+    assert runner.count("adb", "-s", SERIAL, "pull") == 10
+    for directory in ("EffectsJourneyBenchmark-effectsJourney", "EffectsJourneyBenchmark-effectsLoadJourney", "StressJourneyBenchmark"):
+        assert os.path.isfile(os.path.join(round_dir, directory, "audio.tembra.perf-benchmarkData.json")), directory
+    assert os.path.isfile(os.path.join(round_dir, "EffectsJourneyBenchmark-effectsLoadJourney-attempt1.log"))
+    # The fixture's benchmark output predates feature 011's windowing journey and feature 012's mixer: ten
+    # instrumentations run, eight report, the load phase after its journey.
+    assert [j.journey for j in outcome.journeys] == ["startup", "tuner", "metronome", "timeline", "recording", "effects", "effects-load", "stress"]
     assert outcome.app_size_bytes == 1234
     assert outcome.badges == [] and outcome.checks and all(c["passed"] for c in outcome.checks)
     assert outcome.fingerprint["os_version"] == "17"
     assert {a["kind"] for a in outcome.artifacts} >= {"benchmark_json", "trace", "gradle_log"}
-    assert clock.sleeps.count(120) == 7, "a cooldown between classes, never after the last one"
+    assert clock.sleeps.count(120) == 9, "a cooldown between instrumentations, never after the last one"
+
+
+def test_instrument_targets_give_each_phase_of_the_effects_journey_its_own_instrumentation():
+    from tracepulse.orchestrate_android import InstrumentTarget, instrument_targets
+    assert instrument_targets(["mixer", "effects", "stress"]) == [
+        InstrumentTarget("mixer", "MixerJourneyBenchmark", "MixerJourneyBenchmark"),
+        InstrumentTarget("effects", "EffectsJourneyBenchmark#effectsJourney", "EffectsJourneyBenchmark-effectsJourney"),
+        InstrumentTarget("effects-load", "EffectsJourneyBenchmark#effectsLoadJourney", "EffectsJourneyBenchmark-effectsLoadJourney"),
+        InstrumentTarget("stress", "StressJourneyBenchmark", "StressJourneyBenchmark"),
+    ]
+
+
+def test_the_audio_counters_join_both_phases_of_the_effects_journey_and_stress(cfg, tmp_path, monkeypatch):
+    """Feature 013 (contracts/perf-instrumentation.md): the counters are read in both phases, each from the traces of
+    its own instrumentation, and the stress journey keeps its own."""
+    from tracepulse import traces_android
+    seen = []
+
+    def counters(trace, names):
+        seen.append(os.path.basename(os.path.dirname(trace)))
+        load = "effectsLoadJourney" in trace
+        return {"audio.xruns": 0.0, "audio.maxUs": 3100.0 if load else 900.0, "audio.avgUs": 1400.0 if load else 300.0,
+                "audio.starvation": 0.0, "audio.masterClips": 0.0, "audio.brokenOutput": 0.0, "audio.overloadNotices": 0.0}
+
+    monkeypatch.setattr(traces_android, "counter_series", counters)
+    _state, rules = _device_rules(tmp_path)
+    app_apk, test_apk = _apks(cfg)
+    runner = TableRunner([_gradle_rule(cfg, app_apk, test_apk)] + rules)
+    outcome = run_round(cfg, PIXEL, runner, FakeClock(), str(tmp_path / "rounds" / "r1"), RoundOptions(journeys=["effects", "stress"]))
+    by_name = {j.journey: j for j in outcome.journeys}
+    assert list(by_name) == ["effects", "effects-load", "stress"]
+    assert sorted(seen) == ["EffectsJourneyBenchmark-effectsJourney", "EffectsJourneyBenchmark-effectsLoadJourney", "StressJourneyBenchmark"]
+    for name, peak in (("effects", 900.0), ("effects-load", 3100.0), ("stress", 900.0)):
+        metrics = by_name[name].metrics
+        assert metrics["audio.max_callback_us"].samples == [peak] and metrics["audio.max_callback_us"].source == "perfetto", name
+        assert {"audio.xruns", "audio.starvation", "audio.master_clips", "audio.broken_output", "audio.overload_notices",
+                "audio.avg_us"} <= set(metrics), name
+        assert metrics["audio.broken_output"].samples == [0.0]
 
 
 def test_a_fresh_install_is_granted_the_microphone_and_notifications_before_the_warm_up(cfg, tmp_path):
