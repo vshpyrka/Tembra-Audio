@@ -18,7 +18,9 @@
 // over 10 ms while the old order keeps running; on the frame they reach zero the new order is adopted and the entering
 // and moved effects fade in, 20 ms in all whatever the block size. The effects that keep their place (the longest
 // common run of the two orders) never notice. An effect whose presence reaches zero is reset there, so it starts clean
-// when it comes back; so is every effect of a rack whose own ramp reaches zero.
+// when it comes back; so is every effect of a rack whose own ramp reaches zero. A rack lets go of the effects that leave
+// it for good as soon as they are out, before it adopts: the new order may name an effect another rack still holds,
+// and racks that exchange their effects would otherwise wait for each other.
 //
 // Coming in (FR-051): an effect whose lines hold the sound (Effect::holdsSound: the delay, the reverb) and that starts
 // from reset() while sound passes is given that sound faded in with its presence for the 10 ms of its way in, and its
@@ -98,6 +100,7 @@ private:
     void setPending(bool pending);
     void markLeaving();
     bool tryAdopt();
+    void letGo();
     void adopt();
     uint32_t framesUntilOut() const;
     void sync(uint32_t poolSlot, double framesPerBeat);
