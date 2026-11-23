@@ -11,10 +11,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
@@ -22,7 +26,9 @@ import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -32,8 +38,13 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import audio.tembra.core.effects.EffectType
 import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.project.AddEffect
+import audio.tembra.core.project.ProjectChange
+import audio.tembra.ui.designsystem.enterKeyboardMode
 import audio.tembra.ui.navigation.TestViewModelFactory
 import audio.tembra.ui.perf.PerfAnchors
+import audio.tembra.ui.shortcuts.LocalShortcutPlatform
+import audio.tembra.ui.shortcuts.PrimaryModifier
+import audio.tembra.ui.shortcuts.ShortcutPlatform
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.ScriptedTransportTelemetry
 import audio.tembra.ui.transport.TransportCallbacks
@@ -65,6 +76,7 @@ class MasterEffectsScreenTest {
 
     /** A rack's message for the screen's host to show, as the wiring's collector hands it over. */
     private var message by mutableStateOf<RackMessage?>(null)
+    private var manager: InputModeManager? = null
 
     /** The master's rack holding one effect of each of [types], the card at [open] open: titled "Master", as its owner maps it. */
     private fun master(vararg types: EffectType, open: Int? = 0): MasterEffectsUiState = empty.copy(
@@ -75,24 +87,38 @@ class MasterEffectsScreenTest {
     private fun ComposeUiTest.setScreen(state: MasterEffectsUiState = empty, size: Pair<Dp, Dp>? = null) {
         setContent {
             TembraTheme {
+                manager = LocalInputModeManager.current
                 val text = message
                 LaunchedEffect(text) {
                     if (text != null) snackbar.showRackMessage(text, EffectsCopy.message(text, null)) { calls += "overloadShown" }
                 }
-                Box(if (size == null) Modifier else Modifier.requiredSize(size.first, size.second)) {
-                    MasterEffectsScreenContent(
-                        state = state,
-                        callbacks = recorder.callbacks,
-                        transportCallbacks = TransportCallbacks.None.copy(onPlayPause = { calls += "play" }),
-                        telemetry = ScriptedTransportTelemetry.stopped(0.0),
-                        effectTelemetry = RackFixtures.NoTelemetry,
-                        onBack = { calls += "back" },
-                        onRackLayout = { calls += "layout(${it.columns},${it.singleOpen},${it.plotBeside})" },
-                        onRackScroll = { calls += "scroll($it)" },
-                        snackbarHostState = snackbar,
-                    )
+                // Ctrl on both lanes: on iPad the menu bar serves the Command chords, so the test takes Android's way.
+                CompositionLocalProvider(LocalShortcutPlatform provides ShortcutPlatform(PrimaryModifier.Ctrl, menuServesPrimaryChords = false)) {
+                    Box(if (size == null) Modifier else Modifier.requiredSize(size.first, size.second)) {
+                        MasterEffectsScreenContent(
+                            state = state,
+                            callbacks = recorder.callbacks,
+                            transportCallbacks = TransportCallbacks.None.copy(onPlayPause = { calls += "play" }, onSkipToStart = { calls += "skipToStart" }),
+                            telemetry = ScriptedTransportTelemetry.stopped(0.0),
+                            effectTelemetry = RackFixtures.NoTelemetry,
+                            onBack = { calls += "back" },
+                            onRackLayout = { calls += "layout(${it.columns},${it.singleOpen},${it.plotBeside})" },
+                            onRackScroll = { calls += "scroll($it)" },
+                            snackbarHostState = snackbar,
+                        )
+                    }
                 }
             }
+        }
+    }
+
+    private fun ComposeUiTest.press(key: Key, shift: Boolean = false, ctrl: Boolean = false) {
+        onNodeWithTag(EffectsTestTags.MASTER_SCREEN).performKeyInput {
+            if (shift) keyDown(Key.ShiftLeft)
+            if (ctrl) keyDown(Key.CtrlLeft)
+            pressKey(key)
+            if (ctrl) keyUp(Key.CtrlLeft)
+            if (shift) keyUp(Key.ShiftLeft)
         }
     }
 
@@ -165,6 +191,35 @@ class MasterEffectsScreenTest {
         waitForIdle()
         assertEquals(1, undone)
         onNodeWithText("Reverb removed").assertDoesNotExist()
+    }
+
+    /** Spec FR-015 (T117, T120): a step that is not the master's rack's, a clip move undone here, is named in a plain line. */
+    @Test
+    fun aStepThatIsNotOnShowIsNamed() = runComposeUiTest {
+        setScreen()
+        message = RackMessage.Undone(ProjectChange.ClipsChanged)
+        waitForIdle()
+        onNodeWithText("Undone: Clips").assertExists()
+        onNodeWithText("Undo").assertDoesNotExist()
+    }
+
+    /**
+     * Spec FR-015 (T120, T123): the Timeline's chords for undo, redo, play and go-to-start work on the screen, whose
+     * root has the keyboard focus from the start. A lane without a keyboard mode declares so by returning from
+     * [enterKeyboardMode].
+     */
+    @Test
+    fun theTimelinesChordsWorkOnTheScreen() = runComposeUiTest {
+        setScreen(empty.copy(canUndo = true, canRedo = true))
+        if (!enterKeyboardMode(manager)) return@runComposeUiTest
+        onNodeWithTag(EffectsTestTags.MASTER_SCREEN).assertIsFocused()
+        press(Key.Z, ctrl = true)
+        press(Key.Z, ctrl = true, shift = true)
+        press(Key.Spacebar)
+        press(Key.MoveHome)
+        press(Key.M)
+        assertEquals(listOf("undo", "redo"), recorder.calls)
+        assertEquals(listOf("play", "skipToStart"), intents())
     }
 
     /**

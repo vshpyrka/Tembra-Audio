@@ -9,6 +9,7 @@ import audio.tembra.core.project.CountIn
 import audio.tembra.core.recording.MonitorState
 import audio.tembra.core.recording.RecordingState
 import audio.tembra.ui.transport.RecordButtonState
+import audio.tembra.core.effects.DistortionSettings
 import audio.tembra.core.effects.EffectType
 import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.metronome.BuiltInClickSound
@@ -18,6 +19,7 @@ import audio.tembra.core.metronome.Subdivision
 import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.metronome.TimeSignature
 import audio.tembra.core.project.AddEffect
+import audio.tembra.core.project.AdjustEffect
 import audio.tembra.core.project.AudioAsset
 import audio.tembra.core.project.AudioAssetId
 import audio.tembra.core.project.AudioFormat
@@ -42,6 +44,7 @@ import audio.tembra.data.projects.WaveformOverview
 import audio.tembra.data.timeline.FakeTimelinePreferences
 import audio.tembra.engine.FakeAudioEngine
 import audio.tembra.engine.PlayResult
+import audio.tembra.engine.perf.AudioHealth
 import audio.tembra.ui.drop.DropOutcome
 import audio.tembra.ui.drop.DropPlan
 import audio.tembra.ui.drop.SkipReason
@@ -1666,6 +1669,78 @@ class TimelineViewModelTest {
         assertEquals(listOf<NestedScreenRequest>(NestedScreenRequest.MasterEffects), asked)
         assertTrue(ui().mixer.open, "Back finds the mixer open as it was")
         assertTrue(engine.metering)
+    }
+
+    /**
+     * Spec FR-015 (T120, T124): undoing an effect's setting on the Timeline while that track's settings are closed says
+     * what changed, and so does redoing it; while the track's inline settings show the rack, nothing needs saying.
+     */
+    @Test
+    fun undoingAnEffectsStepThatIsNotOnShowNamesIt() = test {
+        val received = collectMessages()
+        openDemo()
+        viewModel.lanesMeasured(TimelineLayout.Expanded, 600.dp)
+        val rack = RackTarget.Track(bassTrack)
+        val distortion = AddEffect(rack, EffectType.Distortion)
+        session.edit(distortion)
+        session.edit(AdjustEffect(rack, distortion.id, DistortionSettings(drive = 0.8f)))
+        session.closeEditGroup()
+        viewModel.undo()
+        runCurrent()
+        assertEquals(listOf("Undone: Drive, Bass"), received.map { it.text })
+        assertNull(received.single().action, "an undone step offers no action")
+        viewModel.redo()
+        runCurrent()
+        assertEquals(listOf("Undone: Drive, Bass", "Redone: Drive, Bass"), received.map { it.text })
+        // With the rack on show in the inline settings the card itself shows the step.
+        viewModel.openTrackEffects(bassTrack)
+        viewModel.undo()
+        viewModel.redo()
+        runCurrent()
+        assertEquals(2, received.size, "a step of the rack on show was named: ${received.map { it.text }}")
+        // Another track's rack, and the master's, are not on show.
+        val compressor = AddEffect(RackTarget.Master, EffectType.Compressor)
+        session.edit(compressor)
+        viewModel.undo()
+        runCurrent()
+        assertEquals("Undone: Compressor, Master", received.last().text)
+    }
+
+    /** A step of the Timeline's own is on show there: undoing it says nothing, as before feature 013. */
+    @Test
+    fun undoingAStepOfTheTimelinesOwnSaysNothing() = test {
+        val received = collectMessages()
+        openDemo()
+        viewModel.toggleMute(drumsTrack)
+        viewModel.undo()
+        viewModel.redo()
+        runCurrent()
+        assertEquals(emptyList(), received.map { it.text })
+    }
+
+    /**
+     * Spec FR-056 (T150): the overload notice is the Timeline's to show as well, once per project: shown here, the
+     * session's flag goes down and no other screen shows it again.
+     */
+    @Test
+    fun theOverloadNoticeIsShownByTheTimelineOnce() = test {
+        val received = collectMessages()
+        openDemo()
+        session.edit(AddEffect(RackTarget.Track(bassTrack), EffectType.Reverb))
+        fun health(underRuns: Int) = AudioHealth(callbacks = 1, lastMicros = 0, maxMicros = 0, overBudget = 0, xruns = underRuns, realtime = true)
+        session.audioHealthRead(health(0))
+        session.audioHealthRead(health(3))
+        runCurrent()
+        val notice = received.single()
+        assertEquals("This device can't keep up with all the effects. Turn some off to stop the crackling.", notice.text)
+        assertNull(notice.action)
+        assertTrue(session.state.value.effectsOverloaded, "the notice waits until a screen has shown it")
+        viewModel.messageShown(notice)
+        runCurrent()
+        assertFalse(session.state.value.effectsOverloaded)
+        session.audioHealthRead(health(9))
+        runCurrent()
+        assertEquals(1, received.size, "the notice came a second time for the same project")
     }
 
     /** Research R22 (T117): a message of the inline row's rack is shown by the Timeline's own host, a removal with its Undo. */

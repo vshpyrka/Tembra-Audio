@@ -49,6 +49,7 @@ fun TimelineScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(viewModel, snackbarHostState) {
         viewModel.messages.collect { message ->
+            viewModel.messageShown(message)
             val action = message.action
             // A message with an action stays longer, never indefinitely: the queue behind it must move (feature 010, FR-020).
             val result = if (action == null) {

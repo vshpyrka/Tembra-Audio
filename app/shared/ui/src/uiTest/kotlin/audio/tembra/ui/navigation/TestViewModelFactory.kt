@@ -11,6 +11,7 @@ import audio.tembra.data.metronome.FakeMetronomePreferences
 import audio.tembra.data.projects.FakeProjectRepository
 import audio.tembra.data.timeline.FakeTimelinePreferences
 import audio.tembra.engine.FakeAudioEngine
+import audio.tembra.engine.perf.AudioHealth
 import audio.tembra.ui.effects.MasterEffectsViewModel
 import audio.tembra.ui.effects.RackViewStore
 import audio.tembra.ui.platform.FakeAudioFilePicker
@@ -76,6 +77,22 @@ class TestViewModelFactory : MetroViewModelFactory() {
     /** Applies [edit] to the open project, as a screen's intent would; on the main thread, like every session call. */
     fun edit(edit: ProjectEdit) {
         session.edit(edit)
+    }
+
+    /** One step back in the open project's history; on the main thread. */
+    fun undo() {
+        session.undo()
+    }
+
+    /** True while the overload notice waits for a screen to show it (feature 013, spec FR-056). */
+    val overloaded: Boolean get() = session.state.value.effectsOverloaded
+
+    /**
+     * The engine's health as the app reads it once a second, with [underRuns] under-runs so far; on the main thread.
+     * Three more than the reading before, while an effect sounds, raise the overload notice (feature 013, spec FR-056).
+     */
+    fun audioHealth(underRuns: Int) {
+        session.audioHealthRead(AudioHealth(callbacks = 1, lastMicros = 0, maxMicros = 0, overBudget = 0, xruns = underRuns, realtime = true))
     }
 
     override val viewModelProviders: Map<KClass<out ViewModel>, () -> ViewModel>

@@ -13,6 +13,7 @@ import audio.tembra.ui.platform.BackgroundPlaybackHost
 import audio.tembra.ui.platform.MicrophonePermission
 import audio.tembra.ui.platform.TrackpadPinchSource
 import audio.tembra.ui.platform.WindowControls
+import audio.tembra.ui.projects.EffectsLoadProjectSeeder
 import audio.tembra.ui.projects.ProjectsSeeder
 import audio.tembra.ui.projects.StressProjectSeeder
 import audio.tembra.ui.session.AppStartup
@@ -41,6 +42,7 @@ interface AppGraph : ViewModelGraph {
     val appStartup: AppStartup
     val projectsSeeder: ProjectsSeeder
     val stressProjectSeeder: StressProjectSeeder
+    val effectsLoadProjectSeeder: EffectsLoadProjectSeeder
 }
 
 /**

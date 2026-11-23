@@ -37,11 +37,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -77,6 +73,13 @@ import audio.tembra.ui.designsystem.TembraTooltip
 import audio.tembra.ui.designsystem.focusIdentity
 import audio.tembra.ui.designsystem.hoverArea
 import audio.tembra.ui.designsystem.testTagIfSet
+import audio.tembra.ui.shortcuts.EffectShortcuts
+import audio.tembra.ui.shortcuts.KeyInput
+import audio.tembra.ui.shortcuts.LocalShortcutPlatform
+import audio.tembra.ui.shortcuts.ShortcutCatalogue
+import audio.tembra.ui.shortcuts.ShortcutDispatcher
+import audio.tembra.ui.shortcuts.ShortcutScope
+import audio.tembra.ui.shortcuts.ShortcutTargets
 import audio.tembra.ui.theme.TembraTheme
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -168,6 +171,7 @@ internal fun CurveHandle(
     val currentOnPage by rememberUpdatedState(onPage)
     val currentOnStepped by rememberUpdatedState(onStepped)
     val currentOnHome by rememberUpdatedState(onHome)
+    val currentHorizontal by rememberUpdatedState(horizontal)
     val currentVertical by rememberUpdatedState(vertical)
     // The readout changes with every frame of a drag: it is read where it is shown and said, so that alone follows it.
     val currentReadout = rememberUpdatedState(readout)
@@ -219,6 +223,27 @@ internal fun CurveHandle(
 
     DisposableEffect(held) {
         onDispose { release() }
+    }
+
+    // What the handle's keys do, as the target of the catalogue's `Effects` scope (FR-065): a step along a direction
+    // the handle has; the arrows of a direction it lacks are declined, so they stay with what lies behind it. Built
+    // once; it reads the handle's latest directions and callbacks when a key arrives.
+    val platform = LocalShortcutPlatform.current
+    val keys = remember {
+        object : EffectShortcuts {
+            override fun step(dx: Int, dy: Int): Boolean {
+                if ((dx != 0 && !currentHorizontal) || (dy != 0 && !currentVertical)) return false
+                stepBy(dx, dy)
+                return true
+            }
+
+            override fun page(direction: Int): Boolean = true.also { pageBy(direction) }
+
+            override fun home(): Boolean = true.also {
+                currentOnHome()
+                currentOnStepped()
+            }
+        }
     }
 
     // One value follows one state, read in the draw phase only: 0 at rest, 1 when the handle is marked.
@@ -392,22 +417,10 @@ internal fun CurveHandle(
                                         }
                                     }
                                 }
+                                // The handle's keys are the catalogue's `Effects` scope, and the handle is their target.
                                 .onKeyEvent { event ->
-                                    if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
-                                    when (event.key) {
-                                        Key.DirectionRight if horizontal -> stepBy(1, 0)
-                                        Key.DirectionLeft if horizontal -> stepBy(-1, 0)
-                                        Key.DirectionUp if vertical -> stepBy(0, 1)
-                                        Key.DirectionDown if vertical -> stepBy(0, -1)
-                                        Key.PageUp -> pageBy(1)
-                                        Key.PageDown -> pageBy(-1)
-                                        Key.MoveHome -> {
-                                            currentOnHome()
-                                            currentOnStepped()
-                                        }
-                                        else -> return@onKeyEvent false
-                                    }
-                                    true
+                                    val action = ShortcutCatalogue.match(KeyInput.of(event), ShortcutScope.Effects, platform) ?: return@onKeyEvent false
+                                    ShortcutDispatcher.dispatch(action, ShortcutTargets(effects = keys))
                                 }
                         },
                     )
