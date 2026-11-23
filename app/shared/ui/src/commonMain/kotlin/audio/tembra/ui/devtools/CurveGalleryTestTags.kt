@@ -1,0 +1,26 @@
+package audio.tembra.ui.devtools
+
+import audio.tembra.core.effects.EffectType
+
+/** The test tags of the curve gallery (feature 013, contracts/curve-toolkit.md §C): its root, its plots, its handles, its sliders and its readouts. */
+internal object CurveGalleryTestTags {
+    const val ROOT = "devtools.curveGallery"
+
+    /** The free curve's plot, the line that says what a touch found, the line that counts the straight pieces and the tolerance slider. */
+    const val FREE_PLOT = "$ROOT.free"
+    const val FREE_NEAREST = "$ROOT.free.nearest"
+    const val FREE_PIECES = "$ROOT.free.pieces"
+    const val FREE_TOLERANCE = "$ROOT.free.tolerance"
+
+    /** The handle of the free curve's point [index], handles included, from 0. */
+    fun point(index: Int): String = "$ROOT.free.point.$index"
+
+    /** The picture of the effect [type] and the slider under it. */
+    fun shape(type: EffectType): String = "$ROOT.shape.${type.wire}"
+
+    fun shapeSlider(type: EffectType): String = "$ROOT.shape.${type.wire}.slider"
+
+    /** The glide's plot and its progress slider. */
+    const val GLIDE_PLOT = "$ROOT.glide"
+    const val GLIDE_PROGRESS = "$ROOT.glide.progress"
+}
