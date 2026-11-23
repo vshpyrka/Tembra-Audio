@@ -39,8 +39,27 @@ in the table.
 | 2026-11-23 | Release build | iPhone 14 (iOS 27.2.1) | built with `tools/release-ios.sh`, installed and launched; the first launch needed the developer profile trusted on the phone |
 | 2026-11-23 | Release build | iPhone 18 Pro simulator | installed and launched; the Timeline with the demo project |
 
+| 2026-11-24 | `engineHostTest`, `checkAndroidHost`, `checkIos` on the final merge, warnings as errors | this Mac; JVM; iPhone 18 Pro simulator | engine 477 of 477; JVM core 717, engine 83, data 177, ui 822; simulator core 717, engine 135, data 187, ui 1 817: all green |
+| 2026-11-23 | Screenshot states | iPhone 18 Pro simulator, Debug | twelve states in `ios/iphone18pro/` through `ScreenshotMatrix` (`effects-inline` is not a phone's state); the first capture met five effects the first implementation had left in the simulator's demo project (its equaliser read as "Unavailable effect") and was repeated on a clean rack |
+| 2026-11-23 | `effects` journey through the pipeline, `--rounds 1 --no-publish` | iPhone 14 | NOT run: the phone refused the `TembraPerfTests` runner as untrusted three times; the driver had passed on the simulator on Debug and Perf builds |
+
 Not run: any lane on the Pixel 6 Pro (kept for the first implementation), the Pixel 7 Pro, the Pixel Tablet, the OPPO,
-the Redmi, the iPad and the Duo simulators, the desktop emulators; the perf rounds; the baseline profile.
+the Redmi, the iPad and the Duo simulators, the desktop emulators; a full Android device lane after the fixes of
+2026-11-23; the perf rounds on any device; the baseline profile and its coverage line (T157: they need the reference
+phone); the screenshot set on Android, the iPad, the Duo and a desktop window (T146's remainder).
+
+## The review (evidence/skill-review.md)
+
+Thirty-five findings: two high and four medium fixed, the rest low and recorded there.
+
+| Severity | Finding | State |
+|---|---|---|
+| High | Two tracks whose effects change places deadlocked their racks: each waited for the other to release its effect, both played dry and nothing was freed until the transport closed (`effect_rack.cpp`) | fixed, with a Catch2 case |
+| High | The one-second health read, running in every build since this feature, took the engine's command mutex on the main thread (203 ms measured behind a 200 ms hold) | fixed: it tries the mutex |
+| Medium | A card's knobs and its plot were not wired to each other: a knob trailed a dragged handle, and a knob's single step made the plot glide | fixed: they share one hold |
+| Medium | The removal's Undo undid whatever step was latest | fixed: the message is withdrawn once the removal is no longer the latest step |
+| Medium | The inline settings row showed another track's state for a frame | fixed |
+| Medium | Both screens' message collectors had no test | added |
 
 ## Findings for the owner (where the specification and the build disagree, or a choice was made)
 
