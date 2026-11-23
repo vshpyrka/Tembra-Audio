@@ -32,4 +32,7 @@ interface TimelineShortcuts {
 
     /** Feature 012 (FR-017, FR-029): open or close the mixer sheet. */
     fun toggleMixer(): Boolean
+
+    /** Feature 013 (FR-057): the selected track's settings with its rack in view, as "Effects" in its menu opens them. */
+    fun trackEffects(): Boolean
 }

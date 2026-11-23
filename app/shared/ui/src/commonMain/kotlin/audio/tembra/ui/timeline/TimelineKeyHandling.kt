@@ -118,4 +118,7 @@ internal class TimelineKeyTargets(
 
     // Feature 012 (FR-017, FR-029): X opens and closes the mixer once a project is in.
     override fun toggleMixer() = true.also { if (state().loaded) callbacks().onMixerToggle() }
+
+    // Feature 013 (FR-057): E opens the selected track's effects, as its menu's "Effects" does; with no track selected the key is still the Timeline's.
+    override fun trackEffects() = true.also { state().selection.trackIdOrNull?.let(callbacks().onTrackEffects) }
 }

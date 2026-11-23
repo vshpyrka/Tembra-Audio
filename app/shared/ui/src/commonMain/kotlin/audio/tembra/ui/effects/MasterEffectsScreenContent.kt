@@ -27,6 +27,9 @@ import androidx.compose.ui.unit.dp
 import audio.tembra.ui.designsystem.verticalScrollWithScrollbar
 import audio.tembra.ui.session.EffectTelemetry
 import audio.tembra.ui.session.TransportTelemetry
+import audio.tembra.ui.shortcuts.NestedTimelineAvailability
+import audio.tembra.ui.shortcuts.NestedTimelineShortcuts
+import audio.tembra.ui.shortcuts.nestedTimelineKeyHandling
 import audio.tembra.ui.theme.TembraIcon
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.tracksettings.TrackSettingsCopy
@@ -39,7 +42,8 @@ import audio.tembra.ui.transport.TransportCallbacks
  * FR-005, FR-007, FR-063): the track settings screen's frame around the master's rack and nothing else. A header with
  * the back control and the rack's title, "Master"; the rack's section, whose own header reads "Effects" and carries Undo
  * and Redo, because Timeline's toolbar is not on show; the Timeline's transport bar at the bottom; the rack's messages
- * in [snackbarHostState] above the bar. Root tag `screen.masterEffects`.
+ * in [snackbarHostState] above the bar. The root answers the Timeline's chords for undo, redo, play and go-to-start
+ * (spec FR-015). Root tag `screen.masterEffects`.
  *
  * The screen is the rack's host: the rack's layout comes from the screen's own size and is told through [onRackLayout]
  * when it is first known and whenever it changes, and a card with its plot beside its knobs fits between the header and
@@ -62,7 +66,20 @@ internal fun MasterEffectsScreenContent(
 ) {
     val spacing = TembraTheme.spacing
     val daw = TembraTheme.daw
-    BoxWithConstraints(modifier = modifier.fillMaxSize().background(daw.canvasLevel0).testTag(EffectsTestTags.MASTER_SCREEN)) {
+    // Undo, redo, play and go-to-start work here as on the Timeline, whose own keys are out of composition (FR-015).
+    val shown by rememberUpdatedState(state)
+    val transport by rememberUpdatedState(transportCallbacks)
+    val rack by rememberUpdatedState(callbacks)
+    val keys = remember {
+        NestedTimelineShortcuts(
+            state = { NestedTimelineAvailability(canUndo = shown.canUndo, canRedo = shown.canRedo, seekEnabled = shown.transport.seekEnabled) },
+            onPlayPause = { transport.onPlayPause() },
+            onSkipToStart = { transport.onSkipToStart() },
+            onUndo = { rack.onUndo() },
+            onRedo = { rack.onRedo() },
+        )
+    }
+    BoxWithConstraints(modifier = modifier.fillMaxSize().background(daw.canvasLevel0).testTag(EffectsTestTags.MASTER_SCREEN).nestedTimelineKeyHandling(keys)) {
         val rackLayout = RackLayout.from(maxWidth, maxHeight)
         // What the rack scrolls in: the screen between its header row and the transport bar.
         val viewportHeight = (maxHeight - spacing.toolbarHeight - spacing.transportHeightCompact).coerceAtLeast(0.dp)
