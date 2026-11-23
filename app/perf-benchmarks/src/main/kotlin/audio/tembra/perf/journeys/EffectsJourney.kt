@@ -2,6 +2,7 @@ package audio.tembra.perf.journeys
 
 import android.graphics.Point
 import android.graphics.Rect
+import android.os.SystemClock
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Direction
@@ -88,14 +89,20 @@ class EffectsJourney {
         openProject(device, Anchors.PROJECTS_CARD_DEMO)
         // 2. The first track's "…" → "Effects".
         openTrackEffects(device)
+        // The cards are addressed by place from 0: an effect an earlier, broken run left behind would shift them all.
+        check(!device.hasObject(By.res(Anchors.effectsCard(0)))) {
+            "the demo's first track already holds effects: the journey needs the demo as a fresh install leaves it"
+        }
 
         // 3. A Distortion: Drive up and back, Clip, then Tube.
         addEffect(device, DISTORTION, place = 0)
+        // Both turns start on the knob, which stays where it is: a drag begun where the first one ended would start
+        // above the dial, on the chips, and scroll the screen (seen on the iOS simulator, 2026-11-23).
         val knob = device.reach(Anchors.effectsKnob(0, DRIVE)).visibleBounds
         val turn = device.px(KNOB_TURN_DP)
         device.swipe(knob.centerX(), knob.centerY(), knob.centerX(), knob.centerY() - turn, DRAG_STEPS)
         device.waitForIdle()
-        device.swipe(knob.centerX(), knob.centerY() - turn, knob.centerX(), knob.centerY(), DRAG_STEPS)
+        device.swipe(knob.centerX(), knob.centerY(), knob.centerX(), knob.centerY() + turn, DRAG_STEPS)
         device.waitForIdle()
         device.tapInRack(Anchors.effectsChip(0, CLIP))
         device.tapInRack(Anchors.effectsChip(0, TUBE))
@@ -122,8 +129,10 @@ class EffectsJourney {
         dragHandleAndBack(device, place = 4, handle = TIME, share = -THREE_NOTES_SHARE)
         device.tapInRack(Anchors.effectsCardMenu(4))
         device.tap(Anchors.effectsCardMenuEntry(4, MOVE_UP))
+        device.settle()
         device.tapInRack(Anchors.effectsCardMenu(3))
         device.tap(Anchors.effectsCardMenuEntry(3, MOVE_DOWN))
+        device.settle()
 
         // 8. Each effect off and on; the rack off and on.
         for (place in 0 until TRACK_EFFECTS) {
@@ -217,7 +226,7 @@ class EffectsJourney {
         device.tapInRack(Anchors.EFFECTS_ADD)
         device.tap(Anchors.effectsPicker(type))
         device.reach(Anchors.effectsPlot(place), timeoutMs = CARD_TIMEOUT_MS)
-        device.waitForIdle()
+        device.settle()
     }
 
     /**
@@ -226,10 +235,14 @@ class EffectsJourney {
      */
     private fun dragHandleAndBack(device: UiDevice, place: Int, handle: String, share: Float) {
         val distance = (device.reach(Anchors.effectsPlot(place)).visibleBounds.width() * share).toInt()
-        val at = device.reach(Anchors.effectsHandle(place, handle)).visibleBounds
+        val tag = Anchors.effectsHandle(place, handle)
+        val at = device.reach(tag).visibleBounds
         device.swipe(at.centerX(), at.centerY(), at.centerX() + distance, at.centerY(), DRAG_STEPS / 2)
         device.waitForIdle()
-        device.swipe(at.centerX() + distance, at.centerY(), at.centerX(), at.centerY(), DRAG_STEPS / 2)
+        // Found again for the way back: a handle that rides its curve (the compressor's threshold on the knee) has
+        // moved up or down as well, farther than its 44 dp box reaches (seen on the iOS simulator, 2026-11-23).
+        val moved = device.reach(tag).visibleBounds
+        device.swipe(moved.centerX(), moved.centerY(), at.centerX(), moved.centerY(), DRAG_STEPS / 2)
         device.waitForIdle()
     }
 
@@ -294,8 +307,11 @@ class EffectsJourney {
     }
 
     /**
-     * One swipe over a third of the host's height along its page margin, where no knob, handle or slider takes the
-     * drag: upward to show what lies below ([towardsEnd]), downward to show what lies above.
+     * One drag over a third of the host's height along its page margin, where no knob, handle or slider takes the
+     * drag: upward to show what lies below ([towardsEnd]), downward to show what lies above. The gesture's last
+     * segment stays in place, so the finger lifts at rest and nothing flings on; the host then comes to rest before
+     * anything is looked for (on the iOS simulator a button read while the screen was still settling was tapped 29 pt
+     * off, 2026-11-23).
      */
     private fun UiDevice.scrollHost(towardsEnd: Boolean) {
         val host = rackHost()
@@ -303,8 +319,14 @@ class EffectsJourney {
         val reach = host.height() / 6
         val from = host.centerY() + if (towardsEnd) reach else -reach
         val to = host.centerY() - if (towardsEnd) reach else -reach
-        swipe(x, from, x, to, SCROLL_STEPS)
+        swipe(arrayOf(Point(x, from), Point(x, to), Point(x, to)), SCROLL_STEPS)
+        settle()
+    }
+
+    /** The time a card takes to grow, close or travel and its host to scroll to it, before bounds are read. */
+    private fun UiDevice.settle() {
         waitForIdle()
+        SystemClock.sleep(SETTLE_MS)
     }
 
     /** What scrolls the rack on show: the master's screen, the track settings screen, or the Timeline around the inline row. */
@@ -330,8 +352,9 @@ class EffectsJourney {
 
         /** Move events of a one-second drag, 5 ms apart. */
         const val DRAG_STEPS = 200
-        /** A scroll of the host over 150 ms: quick enough to carry on a little, slow enough to be no tap. */
-        const val SCROLL_STEPS = 30
+        /** Each segment of a scroll of the host: 200 ms on the way, 200 ms at rest before the finger lifts. */
+        const val SCROLL_STEPS = 40
+        const val SETTLE_MS = 300L
         const val MAX_SCROLLS = 6
         const val MAX_UNDO_STEPS = 60
         const val KNOB_TURN_DP = 60f
