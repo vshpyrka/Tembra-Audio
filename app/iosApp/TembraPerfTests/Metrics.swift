@@ -5,7 +5,13 @@ import XCTest
 /// animation signpost of the tempo change for the frame-health family. Section names are the signpost names of
 /// `app/shared/engine/perf-catalogue.txt`. Every measurement runs `iterationCount` iterations.
 enum Metrics {
-    static let iterationCount = 20
+    /// Twenty, as a round needs (the collector refuses any other count). A driver check of a journey by hand may ask
+    /// for fewer through the runner's environment (`TEST_RUNNER_TEMBRA_PERF_ITERATIONS=1 xcodebuild test-without-building
+    /// …`); the pipeline never sets it.
+    static let iterationCount: Int = {
+        guard let text = ProcessInfo.processInfo.environment["TEMBRA_PERF_ITERATIONS"], let count = Int(text), count > 0 else { return 20 }
+        return count
+    }()
     static let subsystem = "audio.tembra"
 
     static var options: XCTMeasureOptions {
@@ -41,6 +47,16 @@ enum Metrics {
                                 "timeline.panTurn", "transport.masterDrag", "transport.play", "timeline.playheadFrame",
                                 "timeline.projectSave"]
     static let mixerEngineSections = ["engine.panApply"]
+    /// Feature 013 (contracts/perf-instrumentation.md): the effects' seven sections on the Timeline's screens and the
+    /// timeline ones the journey plays over; `engine.settingApply` is the C++ one. `engine.rackProcess` is the host
+    /// timing test's alone: the callback never traces.
+    static let effectsSections = ["timeline.rackOpen", "timeline.masterRackOpen", "timeline.effectAdd", "timeline.curveDrag",
+                                  "timeline.knobDrag", "timeline.curveGlide", "timeline.cardMove", "transport.play",
+                                  "timeline.playheadFrame", "timeline.projectSave"]
+    /// Its load phase (name `effectsLoad`) opens the load project and one rack and drags one handle.
+    static let effectsLoadSections = ["timeline.rackOpen", "timeline.curveDrag", "timeline.projectOpen", "transport.play",
+                                      "timeline.playheadFrame", "timeline.projectSave"]
+    static let effectsEngineSections = ["engine.settingApply"]
 
     static func section(_ name: String) -> XCTOSSignpostMetric {
         section(name, category: "ui")
@@ -67,6 +83,8 @@ enum Metrics {
         case "stress": return tunerSections + metronomeSections + stressTimelineSections + ["timeline.mixerFrame"]
         case "windowing": return windowingSections
         case "mixer": return mixerSections
+        case "effects": return effectsSections
+        case "effectsLoad": return effectsLoadSections
         default: return []
         }
     }
@@ -76,6 +94,7 @@ enum Metrics {
         case "timeline": return timelineEngineSections
         case "recording": return recordingEngineSections
         case "mixer": return mixerEngineSections
+        case "effects", "effectsLoad": return effectsEngineSections
         default: return []
         }
     }
