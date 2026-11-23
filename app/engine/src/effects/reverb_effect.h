@@ -65,6 +65,8 @@ public:
     void process(float* stereo, uint32_t frames) override;
     /** The pre-delay plus Decay: where the plot's ring ends. */
     double ringSeconds() const override;
+    /** The pre-delay and the network give back what they heard, from the pre-delay on. */
+    bool holdsSound() const override { return true; }
 
     /** The length of line [line] (0..kLines-1) in frames at the prepared rate; even lines sound left, odd lines right. */
     uint32_t lineFrames(uint32_t line) const { return lineFrames_[line]; }

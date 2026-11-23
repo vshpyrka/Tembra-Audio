@@ -19,6 +19,12 @@
 // and moved effects fade in, 20 ms in all whatever the block size. The effects that keep their place (the longest
 // common run of the two orders) never notice. An effect whose presence reaches zero is reset there, so it starts clean
 // when it comes back; so is every effect of a rack whose own ramp reaches zero.
+//
+// Coming in (FR-051): an effect whose lines hold the sound (Effect::holdsSound: the delay, the reverb) and that starts
+// from reset() while sound passes is given that sound faded in with its presence for the 10 ms of its way in, and its
+// output divided by the same (EffectSlot::reached, and reached_ for the rack's switch). Its lines then never hold a
+// sound that begins in the middle of a wave, which would come back as a click at full presence one echo later. Every
+// other effect, and these once they have been wholly in, hear the sound as it is.
 #ifndef TEMBRA_EFFECTS_EFFECT_RACK_H
 #define TEMBRA_EFFECTS_EFFECT_RACK_H
 
@@ -107,6 +113,7 @@ private:
     bool pending_ = false;              // wanted_ differs from current_
     bool leaving_[kRackEffects] = {};   // per position of current_: fading out for the change
     Presence presence_{48000.0, 1.0f};  // the rack's switch
+    float reached_ = 1.0f;              // the highest presence_ since the rack last came on: EffectSlot::reached for the whole rack
     bool moving_ = false;
     bool present_ = false;              // some effect of current_ is in the sound or on its way in
 };

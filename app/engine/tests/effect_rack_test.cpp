@@ -1,6 +1,7 @@
 // One rack on the callback (feature 013, T025; contracts/engine-c-abi-v9.md, renderer rules 5 and 6): the order of
 // processing, a new table's fades, effects that keep their place, a rack that is off or empty, idle, settings once per
-// block. The effects are the tests' own (test_effects.h): their sound is known exactly.
+// block. The effects are the tests' own (test_effects.h): their sound is known exactly. The last case runs the
+// engine's five under the allocation hook.
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -10,9 +11,11 @@
 #include <memory>
 #include <vector>
 
+#include "alloc_hook.h"
 #include "effects/effect_params.h"
 #include "effects/effect_pool.h"
 #include "effects/effect_rack.h"
+#include "real_effects.h"
 #include "tembra_engine.h"
 #include "test_effects.h"
 
@@ -541,4 +544,79 @@ TEST_CASE("reset forgets the sound and keeps the rack; clear leaves it holding n
     CHECK(allEqual(again, 0.0f));
     CHECK(bench.rack.order().count == 1);
     CHECK(bench.slot(ring).presence.atOne());
+}
+
+// --- The callback allocates nothing (contracts/skills-and-audit.md "The callback") --------------------------------------
+
+TEST_CASE("a rack of the engine's five effects under the allocation hook: sound, settings, a new order, the switches and a reset allocate nothing", "[effects][rack][alloc]") {
+    // The hook (alloc_hook.h) is armed around everything the callback does for a rack in one render block: the table
+    // read, prepare() (apply() and setFramesPerBeat() on the effects), process() (their process() and reset()) and
+    // endBlock() (readings()). The host's calls in between allocate as they like. effect_fuzz_test arms the same hook
+    // around ten thousand setting changes.
+    RackBench bench;
+    uint32_t handles[5] = {};
+    for (uint32_t kind = TEMBRA_EFFECT_DISTORTION; kind <= TEMBRA_EFFECT_DELAY; ++kind) {
+        REQUIRE(bench.pool->create(kind, nullptr, 0, handles[kind - 1]) == TEMBRA_OK);
+    }
+    const uint32_t distortion = handles[0];
+    const uint32_t equaliser = handles[1];
+    const uint32_t compressor = handles[2];
+    const uint32_t reverb = handles[3];
+    const uint32_t delay = handles[4];
+    REQUIRE(bench.pool->watch(0, compressor) == TEMBRA_OK);
+
+    PinkNoise noise(0xa11, 0.2f);
+    std::vector<float> stereo(2 * 256);
+    bool finite = true;
+    // Forty blocks of every length up to 256 frames, each inside the armed scope.
+    const auto sound = [&](uint32_t blocks) {
+        for (uint32_t i = 0; i < blocks; ++i) {
+            const uint32_t frames = 1 + (i * 37) % 256;
+            noise.fill(stereo.data(), frames);
+            {
+                const NoAllocation armed;
+                bench.block(stereo.data(), frames);
+            }
+            for (uint32_t s = 0; s < frames * 2; ++s) finite = finite && std::isfinite(stereo[s]);
+        }
+    };
+
+    const AllocationCount before = AllocationCount::now();
+    REQUIRE(bench.chain({distortion, equaliser, compressor, reverb, delay}) == TEMBRA_OK);
+    sound(40);
+    // Settings: one knob, and a whole set (a preset).
+    REQUIRE(bench.pool->setParam(equaliser, tembra::fx::eq::kPerBand + tembra::fx::eq::kGainDb, 6.0f) == TEMBRA_OK);
+    const float smallRoom[4] = {0.5f, 5.0f, 0.55f, 0.18f};
+    REQUIRE(bench.pool->setParams(reverb, smallRoom, 4) == TEMBRA_OK);
+    sound(40);
+    // A new order: the delay moves to the front, the equaliser leaves.
+    REQUIRE(bench.chain({delay, distortion, compressor, reverb}) == TEMBRA_OK);
+    sound(40);
+    CHECK(bench.rack.order().count == 4);
+    CHECK_FALSE(bench.rack.changing());
+    // Back in, an effect's switch, the rack's switch, the tempo.
+    REQUIRE(bench.chain({delay, distortion, equaliser, compressor, reverb}) == TEMBRA_OK);
+    REQUIRE(bench.pool->setEnabled(delay, false) == TEMBRA_OK);
+    sound(40);
+    REQUIRE(bench.pool->setEnabled(delay, true) == TEMBRA_OK);
+    REQUIRE(bench.pool->setRackEnabled(0, false) == TEMBRA_OK);
+    sound(40);
+    REQUIRE(bench.pool->setRackEnabled(0, true) == TEMBRA_OK);
+    bench.framesPerBeat = 32000.0;
+    sound(40);
+    // The renderer's reset (rules 7 and 8) is the callback's too.
+    {
+        const NoAllocation armed;
+        bench.rack.reset();
+    }
+    sound(40);
+    const AllocationCount after = AllocationCount::now();
+
+    CHECK(after.allocations == before.allocations);
+    CHECK(after.frees == before.frees);
+    CHECK(finite);
+    CHECK(bench.rack.order().count == 5);
+    tembra_effect_levels levels{};
+    bench.pool->readLevels(levels);
+    CHECK((levels.active_mask & 1u) == 1u);  // the watched compressor sounded and was read
 }

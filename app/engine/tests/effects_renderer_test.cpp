@@ -5,7 +5,8 @@
 // pass.
 //
 // The cases after it (T026, T128) prove the nine rules with the tests' own effects (test_effects.h), whose sound is
-// known exactly, put into an EffectPool the renderer is given as the engine core gives it one.
+// known exactly, put into an EffectPool the renderer is given as the engine core gives it one. The last section runs
+// the engine's own five effects through the same rules and holds the reference chain's level, REFERENCE_CHAIN_RMS_DB.
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -15,11 +16,13 @@
 #include <cstring>
 #include <functional>
 #include <initializer_list>
+#include <limits>
 #include <memory>
 #include <vector>
 
 #include "effects/effect_pool.h"
 #include "mixer/mix_record.h"
+#include "real_effects.h"
 #include "renderer_harness.h"
 #include "test_effects.h"
 
@@ -1149,4 +1152,411 @@ TEST_CASE("a count-in starts before the playhead: the racks start clean, as afte
     REQUIRE(rig.h.renderer().record().preRoll == 1);
     CHECK(probe.resets == resets + 1);
     CHECK(allZero(countIn));  // nothing of the paused ring sounds under the count-in
+}
+
+// --- The rules with the engine's own five effects (T026, the real-DSP cases) ---------------------------------------------
+//
+// The cases above prove the renderer's rules with effects whose sound is known exactly. These run the engine's own
+// effects through the same renderer: made by the pool's factory as the ABI makes them, or behind a counting wrapper
+// (real_effects.h) where a case counts calls.
+
+namespace {
+
+using tembra::testfx::allFinite;
+using tembra::testfx::defaultsOf;
+using tembra::testfx::kReferenceChain;
+using tembra::testfx::peakOf;
+using tembra::testfx::presetOf;
+using tembra::testfx::WatchedEffect;
+
+constexpr double kPi = 3.14159265358979323846;
+
+/** One of the engine's effects of [kind] at [values], made as tembra_effect_create makes it; the handle. */
+uint32_t createReal(Rig& rig, uint32_t kind, const std::vector<float>& values) {
+    uint32_t handle = 0;
+    REQUIRE(rig.pool->create(kind, values.empty() ? nullptr : values.data(), static_cast<uint32_t>(values.size()), handle) == TEMBRA_OK);
+    return handle;
+}
+
+/** The same behind a wrapper that counts the rack's calls into [probe]. */
+uint32_t watchReal(Rig& rig, uint32_t kind, const std::vector<float>& values, Probe* probe) {
+    uint32_t handle = 0;
+    REQUIRE(rig.pool->adoptForTest(std::make_unique<WatchedEffect>(kind, probe), values.data(), static_cast<uint32_t>(values.size()), handle) == TEMBRA_OK);
+    return handle;
+}
+
+/** A mono source: a sine of [hz] at peak [amplitude]. */
+tembra::FakeDecoder::Sample toneSource(float amplitude, double hz = 220.0) {
+    return [amplitude, hz](int64_t frame, uint32_t) {
+        return static_cast<float>(static_cast<double>(amplitude) * std::sin(2.0 * kPi * hz * static_cast<double>(frame) / static_cast<double>(kRate)));
+    };
+}
+
+float toDb(float linear) { return 20.0f * std::log10(linear); }
+
+/** An equaliser whose second band is a bell of [gainDb] at [hz], Q 1; the other three at their defaults (0 dB). */
+std::vector<float> bellAt(float hz, float gainDb) {
+    using namespace tembra::fx;
+    std::vector<float> values = defaultsOf(TEMBRA_EFFECT_EQ);
+    values[eq::kPerBand + eq::kFrequencyHz] = hz;
+    values[eq::kPerBand + eq::kGainDb] = gainDb;
+    return values;
+}
+
+}  // namespace
+
+TEST_CASE("a clip's reverb rings past the clip's end, and its track is no longer processed once the rack is idle", "[effects][renderer][real]") {
+    for (const uint32_t block : kBlocks) {
+        INFO("block " << block);
+        Rig rig;
+        Probe probe;
+        tembra::ClipSource* source = rig.h.addSource(kLongSource, toneSource(0.25f));
+        rig.h.arrange({{0, source, 0.0, 0, 24000}});  // half a second
+        // Decay 0.4 s, Pre-delay 10 ms, Damping 40 %, Mix 50 %.
+        const uint32_t reverb = watchReal(rig, TEMBRA_EFFECT_REVERB, {0.4f, 10.0f, 0.4f, 0.5f}, &probe);
+        rig.rack(0, {reverb});
+        rig.settle();
+        CHECK(probe.processCalls == 0);  // stopped: nothing ran
+        rig.h.play();
+        const std::vector<float> during = rig.h.renderStereo(24000, block);
+        const float loud = peakOf(during);
+        REQUIRE(loud > 0.1f);
+        CHECK(probe.frames == 24000);
+        const double ring = rig.slot(reverb).effect->ringSeconds();
+        CHECK(std::fabs(ring - 0.41) < 1e-6);
+        const uint32_t ringFrames = static_cast<uint32_t>(ring * kRate);
+        const uint32_t holdFrames = ringFrames + 24000;  // the gate's half second
+
+        // Rule 2: past the clip's end the track is processed with zeros and the ring dies away at its own pace.
+        const uint32_t untilZero = holdFrames + 960;
+        const std::vector<float> tail = rig.h.renderStereo(untilZero + 2 * block, block);
+        const std::vector<float> left = side(tail, 0);
+        const std::vector<float> right = side(tail, 1);
+        CHECK(peakOf(left, 0, 2400) > 0.05f * loud);                // it sounds on: the first twentieth of a second after the end
+        CHECK(peakOf(left, 4800, 7200) < peakOf(left, 0, 2400));    // falling
+        CHECK(peakOf(left, 4800, 7200) > 0.0f);
+        CHECK(peakOf(left, ringFrames, holdFrames - block) <= 3.2e-3f * loud);  // gone by Decay (within SC-003's 15 %)
+        CHECK(largestDifference(left, right) > 1e-4f);              // a sound in the middle rings differently on the two sides
+        // Then exact silence on both sides, and the track costs nothing.
+        bool zeros = true;
+        for (size_t i = untilZero; i < left.size(); ++i) zeros = zeros && left[i] == 0.0f && right[i] == 0.0f;
+        CHECK(zeros);
+        const int calls = probe.processCalls;
+        CHECK(allZero(rig.h.renderStereo(48000, block)));
+        CHECK(probe.processCalls == calls);
+        // Processed: the clip, then zeros for the ring, the half second and the 20 ms fade, to the edge of a block or two.
+        CHECK(probe.frames >= 24000u + untilZero - 2 * block);
+        CHECK(probe.frames <= 24000u + untilZero + 2 * block);
+        CHECK(rig.h.renderer().record().playing == 1);  // playback went on all the while
+    }
+}
+
+TEST_CASE("a mono track panned hard left with an equaliser at 0 dB equals the same track without it", "[effects][renderer][real]") {
+    for (const float pan : {-1.0f, 0.35f}) {
+        INFO("pan " << pan);
+        Rig plain;
+        Rig racked;
+        Probe probe;
+        for (Rig* rig : {&plain, &racked}) {
+            tembra::ClipSource* source = rig->h.addSource(kLongSource, offsetRamp(0.05f));
+            rig->h.arrange({{0, source, 0.0, 0, kLongSource}});
+            REQUIRE(rig->h.renderer().mixParams().setTrack(0, 0.8f, pan, true));
+        }
+        // The equaliser of a new card: four bands, every gain at 0 dB.
+        racked.rack(0, {watchReal(racked, TEMBRA_EFFECT_EQ, defaultsOf(TEMBRA_EFFECT_EQ), &probe)});
+        plain.settle();
+        racked.settle();
+        plain.h.play();
+        racked.h.play();
+        const std::vector<float> without = plain.h.renderStereo(8192, 256);
+        const std::vector<float> with = racked.h.renderStereo(8192, 256);
+        REQUIRE(probe.frames == 8192);  // the equaliser was in the sound for every frame
+        CHECK(largestDifference(with, without) <= 1e-6f);
+        if (pan == -1.0f) {
+            // The source's pan law, not the rack's stereo: the square root of two on the left, nothing on the right.
+            CHECK(allZero(side(with, 1)));
+            CHECK(std::fabs(with[2 * 8000] - 0.8f * kRoot2 * (0.05f + 8000.0f * 1e-6f)) < 1e-5f);
+        }
+    }
+}
+
+TEST_CASE("a compressor on the master reduces the same whatever the master gain", "[effects][renderer][real]") {
+    std::vector<tembra_effect_levels> readings;
+    std::vector<std::vector<float>> outs;
+    for (const float master : {1.0f, 0.25f}) {
+        INFO("master " << master);
+        Rig rig;
+        tembra::ClipSource* source = rig.h.addSource(kLongSource, toneSource(0.5f));
+        rig.h.arrange({{0, source, 0.0, 0, kLongSource}});
+        // Threshold -24 dB, 4:1, attack 10 ms, release 150 ms, knee 6 dB, no make-up: 18 dB over at the tone's peak.
+        const uint32_t compressor = createReal(rig, TEMBRA_EFFECT_COMPRESSOR, {-24.0f, 4.0f, 10.0f, 150.0f, 6.0f, 0.0f});
+        rig.rack(TEMBRA_RACK_MASTER_INDEX, {compressor});
+        REQUIRE(rig.pool->watch(0, compressor) == TEMBRA_OK);
+        rig.h.renderer().setMaster(master);
+        rig.settle();
+        rig.h.play();
+        outs.push_back(rig.h.render(48000, 256));
+        tembra_effect_levels levels{};
+        rig.pool->readLevels(levels);
+        readings.push_back(levels);
+        CHECK((levels.active_mask & 1u) == 1u);
+        CHECK(levels.reduction_db[0] < -8.0f);   // it works: most of the 13.5 dB the curve gives at the peak
+        CHECK(levels.reduction_db[0] > -13.6f);
+        CHECK(std::fabs(levels.input_db[0] - (-6.0206f)) < 0.01f);  // the sum of the tracks, whatever the master volume
+    }
+    // Rule 4: the rack is before the master gain, so it is given the same sound and does the same to it, bit for bit.
+    CHECK(readings[0].reduction_db[0] == readings[1].reduction_db[0]);
+    CHECK(readings[0].input_db[0] == readings[1].input_db[0]);
+    // And what leaves is the same sound a quarter as loud (once the master's own 10 ms ramp has run after play).
+    float worst = 0.0f;
+    for (size_t i = 4800; i < outs[0].size(); ++i) worst = std::max(worst, std::fabs(outs[1][i] - 0.25f * outs[0][i]));
+    CHECK(worst <= 1e-6f);
+    CHECK(peakOf(outs[0], 24000) < 0.5f * 0.5f);  // reduced by more than 6 dB
+    CHECK(peakOf(outs[0], 24000) > 0.05f);
+}
+
+TEST_CASE("the click is the same with a delay on the master: on its frame, at its level, and without an echo", "[effects][renderer][real][metronome]") {
+    const tembra::ClickSet set = impulseSet();
+    const tembra::TempoMap tempo = tempoOf(124.0);
+    const uint32_t frames = static_cast<uint32_t>(tempo.beatsToFrame(4.0)) + 4096;
+    // Free, 110 ms, Feedback 50 %, Mix 50 %: 5 280 frames between echoes.
+    const std::vector<float> echoes = {0.0f, 110.0f, 1.0f, 0.5f, 0.2f, 0.0f, 0.5f};
+    const auto render = [&](bool withDelay, bool withClick) {
+        Rig rig;
+        tembra::MetronomeRenderer metronome(kRate);
+        metronome.setGrid(fourFour(124.0));
+        metronome.setSet(&set);
+        rig.h.renderer().setMetronome(&metronome);
+        rig.h.renderer().setMetronomeEnabled(withClick);
+        tembra::ClipSource* source = rig.h.addSource(kLongSource, constant(0.25f));
+        rig.h.arrange({{0, source, 0.0, 0, kLongSource}});
+        rig.h.renderer().setMaster(0.5f);
+        if (withDelay) rig.rack(TEMBRA_RACK_MASTER_INDEX, {createReal(rig, TEMBRA_EFFECT_DELAY, echoes)});
+        rig.settle();
+        rig.h.play();
+        std::vector<float> left = rig.h.render(frames, 256);
+        rig.h.renderer().setMetronome(nullptr);
+        return left;
+    };
+    const std::vector<float> plain = render(false, false);
+    const std::vector<float> plainClick = render(false, true);
+    const std::vector<float> delayed = render(true, false);
+    const std::vector<float> delayedClick = render(true, true);
+
+    // The delay did work on the bus: its echoes are in the sound.
+    CHECK(largestDifference(delayed, plain) > 0.01f);
+    // The click alone is what the metronome adds to each render. It is the same with the delay as without, on every
+    // frame: not delayed, not echoed, not turned down by the master.
+    float worst = 0.0f;
+    for (size_t i = 0; i < plain.size(); ++i) {
+        worst = std::max(worst, std::fabs((delayedClick[i] - delayed[i]) - (plainClick[i] - plain[i])));
+    }
+    CHECK(worst <= 1e-6f);
+    for (int beat = 1; beat <= 3; ++beat) {
+        INFO("beat " << beat);
+        const int64_t frame = tempo.beatsToFrame(static_cast<double>(beat));
+        int64_t found = -1;
+        for (int64_t i = frame - 2; i <= frame + 2; ++i) {
+            if (delayedClick[static_cast<size_t>(i)] - delayed[static_cast<size_t>(i)] > 0.2f) found = i;
+        }
+        REQUIRE(found >= 0);
+        CHECK(std::llabs(found - frame) <= 1);
+        const size_t at = static_cast<size_t>(found);
+        CHECK(std::fabs((delayedClick[at] - delayed[at]) - 0.3f) <= 1e-6f);                // the click's own level
+        CHECK(std::fabs(delayedClick[at + 5280] - delayed[at + 5280]) <= 1e-6f);           // and no echo of it 110 ms later
+    }
+}
+
+TEST_CASE("a delay in time with the project follows a change of tempo without a call", "[effects][renderer][real]") {
+    // A quarter of a beat, all wet, no feedback: the one echo of a click is the only sound. At 120 BPM a beat is
+    // 24 000 frames and the echo 6 000 frames late; at 90 BPM 32 000 and 8 000.
+    const int64_t first = 12000;
+    const int64_t second = 144000;
+    Rig rig;
+    tembra::ClipSource* source = rig.h.addSource(kLongSource, [first, second](int64_t at, uint32_t) { return at == first || at == second ? 1.0f : 0.0f; });
+    rig.h.renderer().setTempo(tempoOf(120.0));
+    rig.h.arrange({{0, source, 0.0, 0, kLongSource}});
+    const uint32_t delay = createReal(rig, TEMBRA_EFFECT_DELAY, {1.0f, 350.0f, 0.25f, 0.0f, 0.0f, 0.0f, 1.0f});
+    rig.rack(0, {delay});
+    rig.settle();
+    rig.h.play(tempoOf(120.0));
+    std::vector<float> out = rig.h.render(48000, 256);
+    for (int64_t i = 0; i < 48000; ++i) {
+        const float expected = i == first + 6000 ? 1.0f : 0.0f;
+        if (out[static_cast<size_t>(i)] != expected) FAIL("at 120 BPM frame " << i << " holds " << out[static_cast<size_t>(i)]);
+    }
+
+    // The project's tempo changes while it plays. No effect function is called: the settings block is as it was.
+    const uint32_t version = rig.pool->params(EffectPool::slotOf(delay)).version.load();
+    rig.h.renderer().setTempo(tempoOf(90.0));
+    const std::vector<float> rest = rig.h.render(120000, 256);
+    out.insert(out.end(), rest.begin(), rest.end());
+    CHECK(rig.pool->params(EffectPool::slotOf(delay)).version.load() == version);
+    for (int64_t i = 48000; i < 168000; ++i) {
+        const float expected = i == second + 8000 ? 1.0f : 0.0f;
+        if (out[static_cast<size_t>(i)] != expected) FAIL("at 90 BPM frame " << i << " holds " << out[static_cast<size_t>(i)]);
+    }
+}
+
+TEST_CASE("a click through one of each real effect set to pass arrives exactly L frames late, and on the plain track's frame once the distortion is off (SC-006)", "[effects][renderer][real][latency]") {
+    const int64_t clickFrame = 12000;
+    Rig plain;
+    tembra::ClipSource* plainSource = plain.h.addSource(kLongSource, clickAt(clickFrame));
+    plain.h.arrange({{0, plainSource, 0.0, 0, kLongSource}});
+    plain.settle();
+    plain.h.play();
+    const std::vector<float> reference = plain.h.render(24000, 256);
+    REQUIRE(reference[static_cast<size_t>(clickFrame)] == 1.0f);
+
+    // One of each, set to pass the sound unchanged: Drive 0 with Tone open, a flat equaliser, ratio 1 without
+    // make-up, and the reverb and the delay at Mix 0.
+    Rig rig;
+    tembra::ClipSource* source = rig.h.addSource(kLongSource, clickAt(clickFrame));
+    rig.h.arrange({{0, source, 0.0, 0, kLongSource}});
+    const uint32_t distortion = createReal(rig, TEMBRA_EFFECT_DISTORTION, {0.0f, 0.0f, 20000.0f, 1.0f, 0.0f});
+    const uint32_t chain[5] = {
+        distortion,
+        createReal(rig, TEMBRA_EFFECT_EQ, defaultsOf(TEMBRA_EFFECT_EQ)),
+        createReal(rig, TEMBRA_EFFECT_COMPRESSOR, {-18.0f, 1.0f, 10.0f, 150.0f, 6.0f, 0.0f}),
+        createReal(rig, TEMBRA_EFFECT_REVERB, {1.8f, 20.0f, 0.4f, 0.0f}),
+        createReal(rig, TEMBRA_EFFECT_DELAY, {1.0f, 350.0f, 1.0f, 0.35f, 0.3f, 0.0f, 0.0f}),
+    };
+    REQUIRE(rig.pool->setRack(0, chain, 5) == TEMBRA_OK);
+    uint32_t latency = 0;
+    for (const uint32_t handle : chain) latency += rig.slot(handle).effect->latencyFrames();
+    CHECK(latency == rig.slot(distortion).effect->latencyFrames());  // the distortion's alone: the other four add none
+    REQUIRE(latency > 0);
+    CHECK(latency <= 12);  // FR-052: a quarter of a millisecond at 48 kHz, inside SC-006's 1 ms
+    rig.settle();
+    rig.h.play();
+    std::vector<float> out = rig.h.renderStereo(24000, 256);
+    for (int64_t i = 0; i < 24000; ++i) {
+        const float expected = i == clickFrame + latency ? 1.0f : 0.0f;
+        const float heardLeft = out[static_cast<size_t>(2 * i)];
+        const float heardRight = out[static_cast<size_t>(2 * i + 1)];
+        if (heardLeft != expected || heardRight != expected) FAIL("frame " << i << " holds " << heardLeft << " and " << heardRight);
+    }
+
+    // With the distortion switched off the click is on the plain track's frame.
+    REQUIRE(rig.pool->setEnabled(distortion, false) == TEMBRA_OK);
+    rig.h.renderer().pause();
+    rig.h.render(2048, 256);
+    rig.h.seek(0);
+    rig.h.render(256, 256);
+    rig.h.play();
+    CHECK(rig.h.render(24000, 256) == reference);
+}
+
+TEST_CASE("with a bell of +6 dB on the tone a track's meter reads 6 dB higher, and the master's follows the master's rack (FR-010)", "[effects][renderer][real][meter]") {
+    Rig rig;
+    tembra::ClipSource* source = rig.h.addSource(kLongSource, toneSource(0.1f));
+    rig.h.arrange({{0, source, 0.0, 0, kLongSource}});
+    rig.h.renderer().mixParams().setMetering(true);
+    rig.settle();
+    rig.h.play();
+    rig.h.render(96000, 256);  // two seconds: the 300 ms mean square has settled
+    const tembra::MixRecord plain = rig.h.renderer().mixRecord();
+    CHECK(std::fabs(toDb(plain.rms[0][0]) - (-23.01f)) < 0.05f);  // a sine at 0.1: -20 dB less 3.01
+    CHECK(std::fabs(plain.masterRms[0] - plain.rms[0][0]) < 1e-6f);
+
+    // A bell of +6 dB at the tone's 220 Hz on the track: both meters follow.
+    rig.rack(0, {createReal(rig, TEMBRA_EFFECT_EQ, bellAt(220.0f, 6.0f))});
+    rig.h.render(96000, 256);
+    const tembra::MixRecord boosted = rig.h.renderer().mixRecord();
+    CHECK(std::fabs(toDb(boosted.rms[0][0]) - toDb(plain.rms[0][0]) - 6.0f) <= 0.1f);
+    CHECK(std::fabs(toDb(boosted.rms[0][1]) - toDb(plain.rms[0][1]) - 6.0f) <= 0.1f);
+    CHECK(std::fabs(toDb(boosted.peak[0][0]) - toDb(plain.peak[0][0]) - 6.0f) <= 0.1f);
+    CHECK(std::fabs(toDb(boosted.masterRms[0]) - toDb(plain.masterRms[0]) - 6.0f) <= 0.1f);
+
+    // The same bell again on the master: the track's meter stays, the master's reads its own rack's 6 dB on top.
+    rig.rack(TEMBRA_RACK_MASTER_INDEX, {createReal(rig, TEMBRA_EFFECT_EQ, bellAt(220.0f, 6.0f))});
+    rig.h.render(96000, 256);
+    const tembra::MixRecord both = rig.h.renderer().mixRecord();
+    CHECK(std::fabs(toDb(both.rms[0][0]) - toDb(boosted.rms[0][0])) <= 0.01f);
+    CHECK(std::fabs(toDb(both.masterRms[0]) - toDb(plain.masterRms[0]) - 12.0f) <= 0.1f);
+    CHECK(std::fabs(toDb(both.masterRms[1]) - toDb(plain.masterRms[1]) - 12.0f) <= 0.1f);
+    CHECK(std::fabs(toDb(both.masterPeak[0]) - toDb(plain.masterPeak[0]) - 12.0f) <= 0.1f);
+}
+
+TEST_CASE("a distortion at Output +12 dB and a compressor at Make-up +24 dB on every track and on the master: no output sample exceeds full scale (SC-008)", "[effects][renderer][real]") {
+    const uint32_t tracks = 8;
+    Rig rig;
+    std::vector<ClipSpec> clips;
+    for (uint32_t t = 0; t < tracks; ++t) {
+        // A tone at full scale on every track, each at its own pitch.
+        tembra::ClipSource* source = rig.h.addSource(kLongSource, toneSource(1.0f, 110.0 * (t + 1)));
+        clips.push_back({t, source, 0.0, 0, kLongSource});
+    }
+    rig.h.arrange(clips, tracks);
+    const std::vector<float> loudDistortion = {0.0f, 0.35f, 8000.0f, 1.0f, 12.0f};
+    const std::vector<float> loudCompressor = {0.0f, 1.0f, 10.0f, 150.0f, 0.0f, 24.0f};  // never reducing: 24 dB of gain
+    for (uint32_t t = 0; t <= tracks; ++t) {
+        const uint32_t target = t < tracks ? t : static_cast<uint32_t>(TEMBRA_RACK_MASTER_INDEX);
+        const uint32_t chain[2] = {createReal(rig, TEMBRA_EFFECT_DISTORTION, loudDistortion), createReal(rig, TEMBRA_EFFECT_COMPRESSOR, loudCompressor)};
+        REQUIRE(rig.pool->setRack(target, chain, 2) == TEMBRA_OK);
+    }
+    rig.h.renderer().mixParams().setMetering(true);
+    rig.settle();
+    rig.h.play();
+    const std::vector<float> out = rig.h.renderStereo(48000, 256);
+    CHECK(allFinite(out));
+    float largest = 0.0f;
+    for (const float sample : out) largest = std::max(largest, std::fabs(sample));
+    CHECK(largest == 1.0f);  // full scale and not a hair more: the clamp is after every rack
+    // Inside the mix the sound is far over full scale, which is what the clamp is there for.
+    const tembra::MixRecord record = rig.h.renderer().mixRecord();
+    CHECK(record.peak[0][0] > 4.0f);
+    CHECK(record.masterPeak[0] <= 1.0f);
+    CHECK(record.masterPeak[1] <= 1.0f);
+    CHECK(rig.h.renderer().masterClips() > 0);
+    CHECK(rig.h.renderer().brokenOutput() == 0);  // loud, but every value a number
+}
+
+// The steady level of the reference chain (SC-007): the left side of track 0's 300 ms rms meter, in dBFS, five
+// seconds into a 220 Hz tone at -12 dB through one of each effect at the presets Warm Tube, Vocal Presence, Punchy,
+// Small Room and Slapback. The device and simulator tests (NativeAudioEngineEffectsTest in :shared:engine's
+// androidDeviceTest and iosTest) build the same chain through the JNI and cinterop bindings and hold their reading to
+// this figure within 0.1 dB, so it is copied there whenever it changes here. Measured: -17.6295 dBFS in blocks of 96
+// frames, -17.6296 in blocks of 256 and -17.6297 in blocks of 1024, the same within 0.0003 dB from 4.5 s to 5.5 s.
+constexpr float REFERENCE_CHAIN_RMS_DB = -17.63f;
+
+TEST_CASE("the reference chain reaches a steady level after 5 s: REFERENCE_CHAIN_RMS_DB", "[effects][renderer][real][reference]") {
+    const float tonePeak = 0.251188643f;  // -12 dB, as TestEffects.REFERENCE_TONE_PEAK
+    std::vector<float> atFive;
+    for (const uint32_t block : kBlocks) {
+        INFO("block " << block);
+        // As the device test builds it: the transport at 120 BPM in 4/4, one mono track at unity in the centre, the
+        // tone on it from beat 0, the five effects created with their presets' values and racked on track 0 in the
+        // chain's order, the meters on, and all of it settled before play.
+        Rig rig;
+        rig.h.renderer().setTempo(tempoOf(120.0));
+        tembra::ClipSource* source = rig.h.addSource(kLongSource, toneSource(tonePeak));
+        rig.h.arrange({{0, source, 0.0, 0, kLongSource}}, 1);
+        uint32_t chain[5] = {};
+        for (uint32_t i = 0; i < 5; ++i) {
+            const std::vector<float> values = presetOf(kReferenceChain[i].kind, kReferenceChain[i].preset);
+            REQUIRE(values.size() == tembra::fx::paramCount(kReferenceChain[i].kind));  // the oracle's fixtures hold the preset
+            chain[i] = createReal(rig, kReferenceChain[i].kind, values);
+        }
+        REQUIRE(rig.pool->setRack(0, chain, 5) == TEMBRA_OK);
+        rig.h.renderer().mixParams().setMetering(true);
+        rig.settle();
+        rig.h.play(tempoOf(120.0));
+
+        // Half a second before, at, and half a second after the five seconds: a device reads its meter when its own
+        // clock says so, and the level must not care.
+        rig.h.render(216000, block);
+        const float early = toDb(rig.h.renderer().mixRecord().rms[0][0]);
+        rig.h.render(24000, block);
+        const float level = toDb(rig.h.renderer().mixRecord().rms[0][0]);
+        rig.h.render(24000, block);
+        const float late = toDb(rig.h.renderer().mixRecord().rms[0][0]);
+        CAPTURE(early, level, late);
+        CHECK(std::fabs(early - level) <= 0.02f);
+        CHECK(std::fabs(late - level) <= 0.02f);
+        CHECK(std::fabs(level - REFERENCE_CHAIN_RMS_DB) <= 0.02f);
+        atFive.push_back(level);
+    }
+    WARN("REFERENCE_CHAIN_RMS_DB: the reference chain's left rms after 5 s is " << atFive[0] << " dBFS in blocks of 96, " << atFive[1] << " in blocks of 256, "
+         << atFive[2] << " in blocks of 1024; the constant holds " << REFERENCE_CHAIN_RMS_DB);
 }

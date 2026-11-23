@@ -14,6 +14,7 @@
 #include <thread>
 #include <vector>
 
+#include "alloc_hook.h"
 #include "effects/effect_kinds.h"
 #include "effects/effect_pool.h"
 #include "effects/rack_table.h"
@@ -110,6 +111,62 @@ TEST_CASE("create prepares the effect at the transport's rate on the calling thr
     CHECK(pool->create(tembra::testfx::kTestKind, nullptr, 0, refused) == TEMBRA_ERR_ARGUMENT);
     CHECK(pool->liveEffects() == 6);
     pool->close();
+}
+
+TEST_CASE("create has touched every page of a delay's lines before the handle exists", "[effects][pool][pages]") {
+    // The callback must never be the first to write to a page of an effect's memory: the kernel would stop it to find
+    // one. The proof asks the kernel itself. Under a FreshPages scope (alloc_hook.h) the test binary's operator new
+    // serves every allocation of a megabyte or more from a new anonymous mapping, pages that are in nobody's memory
+    // until something writes to them; afterwards the scope asks, page by page, which of them are.
+    using tembra::testfx::FreshPages;
+    if (!FreshPages::supported()) {
+        SUCCEED("no way to ask this platform's kernel about a page; the case above shows prepare() running on the calling thread, and DelayLine::prepare writes every element");
+        return;
+    }
+    // A line holds 6.2 s and one frame more, 297 601 floats at 48 kHz, in a ring of the next power of two.
+    const size_t lineFloats = size_t{1} << 19;
+    const size_t lineBytes = lineFloats * sizeof(float);  // 2 MiB
+
+    // The instrument first: memory that was only allocated is not there, and exactly the pages written to are.
+    {
+        const FreshPages fresh;
+        std::unique_ptr<float[]> control(new float[lineFloats]);
+        REQUIRE(fresh.regions() == 1);
+        FreshPages::Region region = fresh.region(0);
+        REQUIRE(region.alive);
+        CHECK(region.bytes == lineBytes);
+        REQUIRE(region.pages > 1);
+        CHECK(region.touched == 0);
+        volatile float* written = control.get();  // volatile: the stores are made, whatever the optimiser thinks of them
+        for (size_t i = 0; i < lineFloats / 2; ++i) written[i] = 0.0f;  // zeros, as a fill writes them
+        region = fresh.region(0);
+        CHECK(region.touched == region.pages / 2);
+        control.reset();
+        CHECK_FALSE(fresh.region(0).alive);
+    }
+
+    auto pool = std::make_unique<EffectPool>();
+    pool->open(kRate);
+    {
+        const FreshPages fresh;
+        uint32_t handle = 0;
+        REQUIRE(pool->create(TEMBRA_EFFECT_DELAY, nullptr, 0, handle) == TEMBRA_OK);
+        // The handle exists, nothing has processed a frame, and the two lines (the only large memory a delay has) are
+        // in memory to the last page.
+        REQUIRE(fresh.regions() == 2);
+        for (uint32_t line = 0; line < 2; ++line) {
+            INFO("line " << line);
+            const FreshPages::Region region = fresh.region(line);
+            CHECK(region.alive);
+            CHECK(region.bytes == lineBytes);
+            CHECK(region.pages > 1);
+            CHECK(region.touched == region.pages);
+        }
+        // Closing the transport frees the effect: the lines go back to the kernel.
+        pool->close();
+        CHECK_FALSE(fresh.region(0).alive);
+        CHECK_FALSE(fresh.region(1).alive);
+    }
 }
 
 TEST_CASE("create clamps the values it is given, fills the others with defaults and refuses a bad count or value", "[effects][pool]") {
