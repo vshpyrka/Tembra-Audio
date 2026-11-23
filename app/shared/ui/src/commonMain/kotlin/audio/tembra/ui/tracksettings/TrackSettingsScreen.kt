@@ -1,29 +1,43 @@
 package audio.tembra.ui.tracksettings
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import audio.tembra.core.effects.EffectId
 import audio.tembra.core.project.TrackId
+import audio.tembra.ui.effects.WatchOpenCompressors
+import audio.tembra.ui.effects.showRackMessage
 import audio.tembra.ui.transport.TransportCallbacks
 import dev.zacsweers.metrox.viewmodel.metroViewModel
+import kotlinx.coroutines.flow.collectLatest
 
 /**
  * The nested track-settings entry's wiring (contracts/timeline-screen.md): the ViewModel from the Metro graph (one per
  * entry store), opened on [trackId], visible while composed; a track that no longer exists pops the entry.
+ *
+ * [section] is the door the entry was opened through (feature 013, spec FR-058). Through "Effects" the ViewModel asks
+ * the section into view; without a door (the hand-off from the inline form) the screen starts where the track's rack
+ * was last scrolled to (FR-007), which is the top after "Track settings", whose door forgot that offset. The wiring
+ * also owns what the rack needs from its host: the ViewModel's messages into the screen's snackbar, and a reading slot
+ * for each open compressor card.
  */
 @Composable
 fun TrackSettingsScreen(
     trackId: TrackId,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    section: SettingsSection = SettingsSection.Top,
     viewModel: TrackSettingsViewModel = metroViewModel(),
 ) {
-    DisposableEffect(viewModel, trackId) {
-        viewModel.open(trackId)
+    DisposableEffect(viewModel, trackId, section) {
+        viewModel.open(trackId, section)
         viewModel.screenVisible(true)
         onDispose { viewModel.screenVisible(false) }
     }
@@ -31,6 +45,21 @@ fun TrackSettingsScreen(
     LaunchedEffect(state.closed) {
         if (state.closed) onBack()
     }
+    // The form's scroll begins anew once the state shows the track, which is a frame after the effect above pointed the
+    // ViewModel at it: only then is the offset read that track's rack's, and the form long enough to be scrolled to it.
+    val shown = state.trackId == trackId
+    val scrollState = key(shown) {
+        rememberScrollState(initial = if (shown && section == SettingsSection.Top) viewModel.rackScroll else 0)
+    }
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(viewModel, snackbarHostState) {
+        viewModel.messages.collectLatest { message ->
+            snackbarHostState.showRackMessage(message, viewModel.messageText(message), viewModel::overloadNoticeShown)
+        }
+    }
+    val watch: (EffectId) -> Unit = remember(viewModel) { viewModel::watchEffect }
+    val unwatch: (EffectId) -> Unit = remember(viewModel) { viewModel::unwatchEffect }
+    WatchOpenCompressors(state.rack, watch, unwatch)
     val callbacks = remember(viewModel) { trackSettingsCallbacks(viewModel) }
     val transportCallbacks = remember(viewModel) {
         TransportCallbacks(
@@ -50,6 +79,9 @@ fun TrackSettingsScreen(
         telemetry = viewModel.telemetry,
         onBack = onBack,
         modifier = modifier,
+        effectTelemetry = viewModel.effectTelemetry,
+        scrollState = scrollState,
+        snackbarHostState = snackbarHostState,
     )
 }
 
@@ -66,4 +98,7 @@ internal fun trackSettingsCallbacks(viewModel: TrackSettingsViewModel): TrackSet
     onDismissDelete = viewModel::dismissDelete,
     onPan = viewModel::setPan,
     onPanSettled = viewModel::panSettled,
+    rack = viewModel.rackCallbacks,
+    onRackLayout = viewModel::rackLayout,
+    onRackScroll = viewModel::rackScrolled,
 )

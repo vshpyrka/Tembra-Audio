@@ -5,6 +5,8 @@ import audio.tembra.ui.platform.MicrophonePermissionStatus
 import audio.tembra.ui.platform.FakeMicrophonePermission
 import audio.tembra.ui.platform.FakeAudioRouteMonitor
 import androidx.lifecycle.ViewModel
+import audio.tembra.core.project.Project
+import audio.tembra.core.project.ProjectEdit
 import audio.tembra.data.metronome.FakeMetronomePreferences
 import audio.tembra.data.projects.FakeProjectRepository
 import audio.tembra.data.timeline.FakeTimelinePreferences
@@ -68,9 +70,17 @@ class TestViewModelFactory : MetroViewModelFactory() {
         session.open(repository.installDemo().id)
     }
 
+    /** The project the session holds now; null until [openDemo] has brought it in. */
+    val project: Project? get() = session.state.value.project
+
+    /** Applies [edit] to the open project, as a screen's intent would; on the main thread, like every session call. */
+    fun edit(edit: ProjectEdit) {
+        session.edit(edit)
+    }
+
     override val viewModelProviders: Map<KClass<out ViewModel>, () -> ViewModel>
         get() = mapOf(
-            TimelineViewModel::class to { TimelineViewModel(session, FakeAudioFilePicker(), preferences, timelinePreferences, FakeWindowControls(), FakeWindowCapabilities()) },
+            TimelineViewModel::class to { TimelineViewModel(session, FakeAudioFilePicker(), preferences, timelinePreferences, FakeWindowControls(), FakeWindowCapabilities(), rackStore) },
             TrackSettingsViewModel::class to { TrackSettingsViewModel(session, rackStore) },
             MasterEffectsViewModel::class to { MasterEffectsViewModel(session, rackStore) },
             ProjectsViewModel::class to { ProjectsViewModel(repository, session, holder) },

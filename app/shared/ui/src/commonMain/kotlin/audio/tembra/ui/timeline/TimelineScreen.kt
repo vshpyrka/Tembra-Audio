@@ -10,27 +10,32 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import audio.tembra.core.project.TrackId
 import audio.tembra.ui.navigation.rememberLayoutMode
 import audio.tembra.ui.perf.ReportFirstContentDrawn
+import audio.tembra.ui.tracksettings.SettingsSection
 import dev.zacsweers.metrox.viewmodel.metroViewModel
 
 /**
  * The Timeline destination's wiring (contracts/timeline-screen.md; Constitution II): the ViewModel from the Metro
  * graph, the layout from the screen's own size and the window's layout mode, the one-shot messages into the
  * snackbar, visibility and the save flush on dispose. Track settings open inline on expanded windows and as the
- * nested entry elsewhere ([onOpenTrackSettings], spec FR-041). First content is reported once every visible
- * overview is drawn (feature 007).
+ * nested entry elsewhere ([onOpenTrackSettings], spec FR-041): the ViewModel decides by the layout it was last told and
+ * asks for the nested entry through its one-shot requests, which this wiring hands to the shell (feature 013, the
+ * menu's "Effects" and the key "E" included). First content is reported once every visible overview is drawn
+ * (feature 007).
  */
 @Composable
 fun TimelineScreen(
     modifier: Modifier = Modifier,
     viewModel: TimelineViewModel = metroViewModel(),
-    onOpenTrackSettings: (TrackId) -> Unit = {},
+    onOpenTrackSettings: (TrackId, SettingsSection) -> Unit = { _, _ -> },
     nestedTrackSettings: TrackId? = null,
     onCloseTrackSettings: () -> Unit = {},
+    onOpenMasterEffects: () -> Unit = {},
 ) {
     DisposableEffect(viewModel) {
         viewModel.screenVisible(true)
@@ -51,7 +56,18 @@ fun TimelineScreen(
             } else {
                 snackbarHostState.showSnackbar(message.text, actionLabel = action, duration = SnackbarDuration.Long)
             }
-            if (result == SnackbarResult.ActionPerformed && message is TimelineMessage.MicrophoneDenied) viewModel.requestMicrophone()
+            if (result == SnackbarResult.ActionPerformed) viewModel.messageAction(message)
+        }
+    }
+    // The doors that lead to a screen above the Timeline (feature 013): each request is handed to the shell once.
+    val openTrackSettings by rememberUpdatedState(onOpenTrackSettings)
+    val openMasterEffects by rememberUpdatedState(onOpenMasterEffects)
+    LaunchedEffect(viewModel) {
+        viewModel.nestedRequests.collect { request ->
+            when (request) {
+                is NestedScreenRequest.TrackSettings -> openTrackSettings(request.trackId, request.section)
+                NestedScreenRequest.MasterEffects -> openMasterEffects()
+            }
         }
     }
     val layoutMode = rememberLayoutMode()
@@ -68,10 +84,11 @@ fun TimelineScreen(
             } else if (!layout.inlineSettings && state.expandedTrack != null) {
                 val id = state.expandedTrack
                 viewModel.expandTrack(null)
-                if (id != null) onOpenTrackSettings(id)
+                // No door: the screen is shown where the track's rack was last scrolled to (feature 013, spec FR-007).
+                if (id != null) onOpenTrackSettings(id, SettingsSection.Top)
             }
         }
-        val callbacks = remember(viewModel, layout, onOpenTrackSettings) {
+        val callbacks = remember(viewModel) {
             TimelineCallbacks(
                 onPlayPause = viewModel::playPause,
                 onSkipToStart = viewModel::skipToStart,
@@ -98,7 +115,7 @@ fun TimelineScreen(
                 onToggleMute = viewModel::toggleMute,
                 onToggleSolo = viewModel::toggleSolo,
                 onGain = viewModel::setGain,
-                onTrackSettings = { id -> if (layout.inlineSettings) viewModel.expandTrack(id) else onOpenTrackSettings(id) },
+                onTrackSettings = viewModel::openTrackSettings,
                 onMoveTrack = viewModel::moveTrack,
                 onDeleteTrack = viewModel::requestDeleteTrack,
                 onConfirmDeleteTrack = viewModel::confirmDeleteTrack,
@@ -146,6 +163,10 @@ fun TimelineScreen(
                 onLanesMeasured = viewModel::lanesMeasured,
                 onResetTrackClip = viewModel::resetTrackClip,
                 onResetMasterClip = viewModel::resetMasterClip,
+                // Effects (feature 013): the door to a track's rack and the inline row's messages.
+                onTrackEffects = viewModel::openTrackEffects,
+                onRackMessage = viewModel::rackMessage,
+                onMasterEffects = viewModel::openMasterEffects,
             )
         }
         TimelineScreenContent(

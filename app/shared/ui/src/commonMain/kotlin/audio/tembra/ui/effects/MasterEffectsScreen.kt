@@ -1,0 +1,75 @@
+package audio.tembra.ui.effects
+
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import audio.tembra.core.effects.EffectId
+import audio.tembra.ui.transport.TransportCallbacks
+import dev.zacsweers.metrox.viewmodel.metroViewModel
+import kotlinx.coroutines.flow.collectLatest
+
+/**
+ * The master effects entry's wiring (feature 013, contracts/effects-ui.md "MasterEffectsScreen"; spec FR-004, FR-005,
+ * FR-007): the ViewModel from the Metro graph (one per entry store), visible while composed. Being shown or left
+ * changes neither playback, the armed track nor a running take: the screen mirrors the session, as the track settings
+ * screen does.
+ *
+ * The wiring owns what the rack needs from its host: the screen opens where the master's rack was last scrolled to
+ * (the offset the racks' store keeps while the project is open); the ViewModel's messages go into the screen's
+ * snackbar, a newer one taking the place of the one on show; each open compressor card holds a reading slot. The
+ * `timeline.masterRackOpen` section is the first draw of the section's header, which the section marks for the
+ * master's rack itself.
+ */
+@Composable
+fun MasterEffectsScreen(
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    viewModel: MasterEffectsViewModel = metroViewModel(),
+) {
+    DisposableEffect(viewModel) {
+        viewModel.screenVisible(true)
+        onDispose { viewModel.screenVisible(false) }
+    }
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    // Read once, as the screen composes: the master is the ViewModel's rack from its first moment.
+    val scrollState = rememberScrollState(initial = viewModel.rackScroll)
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(viewModel, snackbarHostState) {
+        viewModel.messages.collectLatest { message ->
+            snackbarHostState.showRackMessage(message, viewModel.messageText(message), viewModel::overloadNoticeShown)
+        }
+    }
+    val watch: (EffectId) -> Unit = remember(viewModel) { viewModel::watchEffect }
+    val unwatch: (EffectId) -> Unit = remember(viewModel) { viewModel::unwatchEffect }
+    WatchOpenCompressors(state.rack, watch, unwatch)
+    val transportCallbacks = remember(viewModel) {
+        TransportCallbacks(
+            onPlayPause = viewModel::playPause,
+            onSkipToStart = viewModel::skipToStart,
+            onStepBar = viewModel::stepBar,
+            onMasterVolume = viewModel::setMasterVolume,
+            onMetronomeToggle = viewModel::toggleMetronome,
+            onMetronomeSettings = {},
+            onRecord = viewModel::record,
+        )
+    }
+    MasterEffectsScreenContent(
+        state = state,
+        callbacks = viewModel.rackCallbacks,
+        transportCallbacks = transportCallbacks,
+        telemetry = viewModel.telemetry,
+        effectTelemetry = viewModel.effectTelemetry,
+        onBack = onBack,
+        modifier = modifier,
+        onRackLayout = viewModel::rackLayout,
+        onRackScroll = viewModel::rackScrolled,
+        scrollState = scrollState,
+        snackbarHostState = snackbarHostState,
+    )
+}

@@ -6,7 +6,9 @@ import android.os.SystemClock
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
+import audio.tembra.android.desktop.DesktopApp
 import audio.tembra.android.desktop.DesktopWindow
+import audio.tembra.ui.perf.PerfAnchors
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -53,6 +55,25 @@ class AndroidWindowCapabilitiesTest {
         // tasks, and the count settles a moment after the activity's destroy.
         awaitTaskCount(1)
         assertEquals(1, DesktopWindow.taskCount())
+    }
+
+    /**
+     * Feature 013 (spec FR-059; T120): from the mixer's window, "FX" brings the main window to the front with the
+     * request, and the shell answers it with the master effects screen.
+     */
+    @Test
+    fun openMasterEffectsBringsTheMainWindowForwardWithTheRequest() {
+        DesktopWindow.assumeFreeform()
+        DesktopWindow.launchFreeform()
+        val capabilities = graph.androidWindowCapabilities
+        instrumentation.runOnMainSync { capabilities.openMixerWindow() }
+        val window = awaitResumed<MixerWindowActivity>()
+        instrumentation.runOnMainSync { capabilities.openMasterEffects() }
+        awaitResumed<MainActivity>()
+        DesktopApp.find(PerfAnchors.MASTER_EFFECTS_ROOT)
+        assertTrue("the mixer window closed when the main window came forward", capabilities.mixerWindowOpen.value)
+        instrumentation.runOnMainSync { window.finishAndRemoveTask() }
+        awaitClosed(capabilities)
     }
 
     private fun awaitTaskCount(expected: Int) {

@@ -49,6 +49,9 @@ class MainActivity : ComponentActivity() {
         // A recreated activity carries the intent it was started with: it was delivered then.
         appGraph.androidDroppedFilesReader.attach(this)
         if (savedInstanceState == null) appGraph.androidOpenedFiles.deliver(intent)
+        // The mixer window's "FX" brings this window forward with a request for the master effects screen (feature 013,
+        // spec FR-059); it arrives here when the activity had to be created for it.
+        appGraph.androidWindowCapabilities.deliver(intent)
         // Debug builds accept the "tembra.developer.view" extra (feature 002, spec FR-022), the "tembra.tuner.testSignal"
         // extra (feature 003, spec FR-032), the "tembra.tuner.noiseGate" extra (feature 006, spec FR-023) and the
         // "tembra.metronome.syncopation" extra (feature 004, spec FR-037); the shrinker removes these branches from
@@ -83,6 +86,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         appGraph.androidOpenedFiles.deliver(intent)
+        appGraph.androidWindowCapabilities.deliver(intent)
     }
 
     // Window changes reach the activity without recreating it (configChanges): the full-screen item follows the mode.
