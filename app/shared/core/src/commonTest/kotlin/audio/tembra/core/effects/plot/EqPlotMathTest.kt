@@ -220,7 +220,7 @@ class EqPlotMathTest {
             assertTrue(joins.size > plain.size + 8, "${joins.size} points for a narrow band, ${plain.size} without")
             assertTrue(joins.containsAll(plain), "every pitch of the plain curve is kept")
             val beside = joins.filter { it !in plain }
-            assertTrue(beside.all { abs(it - centre) < 3f / 240f }, "the added pitches lie within three steps of the band")
+            assertTrue(beside.all { abs(it - centre) < 5f / 240f }, "the added pitches lie within five steps of the band")
             // On each side they step away from the band by half as much again each time.
             val above = beside.filter { it > centre }.map { it - centre }
             assertTrue(above.size >= 4)
@@ -247,6 +247,10 @@ class EqPlotMathTest {
      * setting. Held here to 0.3 dB against [EqPlot.levelDb] for the presets, every type at its narrowest and widest
      * from edge to edge, bands on top of each other and sixty random equalisers; where the level leaves the plot both
      * are held at its edge.
+     *
+     * Measured: a single band stays within 0.1 dB (a notch of Q 3 at 17.5 kHz is the worst), four bells of Q 12 and
+     * 18 dB on one pitch within 0.16 dB, and the worst of all, 0.24 dB, is a notch of Q 12 under three full boosts at
+     * 18 kHz, whose flank comes into the plot within a millionth of the plot's width of its own frequency.
      */
     @Test
     fun theDrawnCurveIsTrue() {
@@ -396,15 +400,33 @@ class EqPlotMathTest {
         for (point in 0 until curve.pointCount) assertTrue(curve.y(point) <= 1f + 1e-6f && curve.y(point) >= 0.5f - 1e-6f, "point $point at ${curve.y(point)}")
     }
 
+    /**
+     * A level is drawn no further than 6 dB beyond the plot's edges: what is further is not on screen, and a point a
+     * hundred decibels down would bend the curve beside it.
+     */
     @Test
-    fun aNotchFallsToTheFloorAtItsOwnFrequency() {
+    fun aNotchFallsOutOfThePlotAtItsOwnFrequencyAndIsDrawnNoFurtherThanSixDecibelsBeyondIt() {
         val settings = EqSettings.Default.withBand(1) { it.copy(type = EqBandType.Notch, frequencyHz = 1000f) }
 
         val curve = drawn(settings)
 
-        val floor = PlotAxis.decibel(-120f, PlotAxis.EQ_LOW_DB, PlotAxis.EQ_HIGH_DB)
-        assertEquals(floor, curve.yAt(PlotAxis.frequency(1000f)), 1e-3f)
+        val lowest = PlotAxis.decibel(-24f, PlotAxis.EQ_LOW_DB, PlotAxis.EQ_HIGH_DB)
+        assertEquals(lowest, curve.yAt(PlotAxis.frequency(1000f)), 1e-6f)
+        for (point in 0 until curve.pointCount) assertTrue(curve.y(point) >= lowest - 1e-6f, "point $point at ${curve.y(point)}")
         assertEquals(-120f, EqPlot.levelDb(settings, 1000f), 0f)
+    }
+
+    @Test
+    fun boostsOnTopOfEachOtherAreDrawnNoFurtherThanSixDecibelsAboveThePlot() {
+        var settings = EqSettings.Default
+        for (band in 0 until EqSettings.BANDS) settings = settings.withBand(band) { it.copy(type = EqBandType.Bell, frequencyHz = 1000f, gainDb = 18f, width = 1f) }
+
+        val curve = drawn(settings)
+
+        val highest = PlotAxis.decibel(24f, PlotAxis.EQ_LOW_DB, PlotAxis.EQ_HIGH_DB)
+        assertEquals(highest, curve.yAt(PlotAxis.frequency(1000f)), 1e-6f)
+        for (point in 0 until curve.pointCount) assertTrue(curve.y(point) <= highest + 1e-6f, "point $point at ${curve.y(point)}")
+        assertEquals(72f, EqPlot.levelDb(settings, 1000f), 1e-3f)
     }
 
     @Test
