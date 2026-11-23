@@ -25,6 +25,7 @@ import audio.tembra.core.effects.EffectPresets
 import audio.tembra.core.effects.EffectSettings
 import audio.tembra.core.effects.EqSettings
 import audio.tembra.core.effects.ReverbSettings
+import audio.tembra.core.effects.plot.CompressorPlot
 import audio.tembra.core.effects.plot.ReverbPlot
 import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.metronome.TimeSignature
@@ -90,15 +91,21 @@ class EffectCardPlotTest : PlotTest(DistortionSettings(), EffectsCopy.distortion
     /** The card draws [from]'s curve; once the settings are [to], [to]'s, which stands apart from the first. */
     private fun ComposeUiTest.assertTheCurveFollows(from: EffectSettings, to: EffectSettings, what: String) {
         setCard(from)
+        mainClock.autoAdvance = false
         val x = probeColumn(from, to)
         val before = curveHeight(from, x)
         val after = curveHeight(to, x)
         assertTrue(abs(after - before) > APART, "$what: the two curves are too close at $x to tell them apart: $before and $after")
         assertNear(before, drawnHeight(x, picture()), CURVE_TOLERANCE, "$what: the curve of the first settings at $x")
-        show(to)
-        waitForIdle()
+        showFrozen(to)
         // On the new curve, which is not where the old one ran.
         assertNear(after, drawnHeight(x, picture()), CURVE_TOLERANCE, "$what: the curve of the changed settings at $x")
+    }
+
+    /** Makes [settings] the effect's while the clock is frozen, and lets the frames pass that bring them to the picture. */
+    private fun ComposeUiTest.showFrozen(settings: EffectSettings) {
+        runOnUiThread { show(settings) }
+        repeat(SETTLE_FRAMES) { mainClock.advanceTimeByFrame() }
     }
 
     @Test
@@ -122,14 +129,14 @@ class EffectCardPlotTest : PlotTest(DistortionSettings(), EffectsCopy.distortion
         val default = ReverbSettings()
         val long = default.copy(decaySeconds = 4f)
         setCard(default)
+        mainClock.autoAdvance = false
         val inTheRing = 0.25f
         val pastItsEnd = 0.48f
         var image = picture()
         assertCurveAt(inTheRing, curveHeight(default, inTheRing), image, "the default ring")
         assertNoCurveAt(pastItsEnd, 0f, image, "the default ring has ended")
         val end = handle(ReverbPlot.DECAY).getUnclippedBoundsInRoot()
-        show(long)
-        waitForIdle()
+        showFrozen(long)
         image = picture()
         assertCurveAt(pastItsEnd, curveHeight(long, pastItsEnd), image, "the ring at Decay 4 s")
         assertTrue(handle(ReverbPlot.DECAY).getUnclippedBoundsInRoot().left > end.right, "the ring's end did not move on with Decay")
@@ -141,15 +148,32 @@ class EffectCardPlotTest : PlotTest(DistortionSettings(), EffectsCopy.distortion
         val default = DelaySettings()
         val more = default.copy(feedback = 0.6f)
         setCard(default)
+        mainClock.autoAdvance = false
         val third = 3
         val x = frameOf(default).barX(third)
         val before = frameOf(default).barTip(third)
         val after = frameOf(more).barTip(third)
         assertTrue(after - before > 2 * BAR_TOLERANCE, "the two bars are too close to tell them apart: $before and $after")
         assertNear(before, drawnTop(x, picture()), BAR_TOLERANCE, "the third echo at Feedback 35 %")
-        show(more)
-        waitForIdle()
+        showFrozen(more)
         assertNear(after, drawnTop(x, picture()), BAR_TOLERANCE, "the third echo at Feedback 60 %")
+    }
+
+    /** Spec FR-006: a handle whose card collapses under the finger ends its drag as a release, the value kept, and is let go. */
+    @Test
+    fun aHandleHeldWhileItsCardCollapsesSettlesOnceAndIsLetGo() = runComposeUiTest {
+        setCard(CompressorSettings())
+        dragHandle(CompressorPlot.THRESHOLD, -0.2f, 0f, held = true)
+        val reached = (shown as CompressorSettings).thresholdDb
+        assertTrue(reached < -25f, "the drag left Threshold at $reached dB")
+        assertTrue(settled == 0 && heldCalls == listOf(true), "the handle settled or was let go while it was held: $settled, $heldCalls")
+        val adjustments = adjusted.size
+        runOnUiThread { effect.value = effect.value.copy(open = false) }
+        waitForIdle()
+        handle(CompressorPlot.THRESHOLD).assertDoesNotExist()
+        assertTrue(settled == 1, "the handle that left under the finger settled $settled times")
+        assertTrue(heldCalls == listOf(true, false), "the card was not told that its handle was let go: $heldCalls")
+        assertTrue(adjusted.size == adjustments && (shown as CompressorSettings).thresholdDb == reached, "leaving changed the value")
     }
 
     /** Spec FR-063: above the knobs the plot is as wide as the card and 160 dp tall; beside them it takes half the card and what the viewport leaves, never under 120 dp. */
@@ -186,6 +210,7 @@ class EffectCardPlotTest : PlotTest(DistortionSettings(), EffectsCopy.distortion
     @Test
     fun theCollapsedRowShowsTheSmallPictureOfTheCurveAndTheOpenRowDoesNot() = runComposeUiTest {
         setCard(DistortionSettings(drive = 0.8f), open = false)
+        mainClock.autoAdvance = false
         val header = EffectsTestTags.cardHeader(INDEX)
         plot().assertDoesNotExist()
         val row = onNodeWithTag(header).captureToImage().toPixelMap()
@@ -211,7 +236,7 @@ class EffectCardPlotTest : PlotTest(DistortionSettings(), EffectsCopy.distortion
         assertTrue(rowBounds.left.value + right / density.density <= switch.left.value + 0.5f, "the small picture runs under the switch")
         // Open, the row keeps its glyph, its words and its two controls, and the curve is the plot's.
         runOnUiThread { effect.value = effect.value.copy(open = true) }
-        waitForIdle()
+        repeat(SETTLE_FRAMES) { mainClock.advanceTimeByFrame() }
         plot().assertExists()
         val open = onNodeWithTag(header).captureToImage().toPixelMap()
         var drawn = 0
@@ -269,5 +294,8 @@ class EffectCardPlotTest : PlotTest(DistortionSettings(), EffectsCopy.distortion
 
         /** How far a bar's tip read from the picture may be from the plot mathematics' own: the curve's stroke over the tip and a pixel. */
         const val BAR_TOLERANCE = 0.02f
+
+        /** Frames for new settings to reach the picture, the clock frozen and motion reduced. */
+        const val SETTLE_FRAMES = 3
     }
 }
