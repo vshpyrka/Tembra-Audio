@@ -16,6 +16,7 @@ import audio.tembra.core.metronome.TimeSignature
 import audio.tembra.engine.perf.PerfSection
 import audio.tembra.engine.perf.PerfTrace
 import audio.tembra.ui.curve.CurveGlide
+import audio.tembra.ui.curve.HandlePlaces
 import audio.tembra.ui.theme.TembraMotion
 import kotlin.math.abs
 import kotlin.math.max
@@ -108,6 +109,26 @@ internal class PlotState(motion: TembraMotion) {
     fun pixelAt(index: Int): Offset {
         val frame = glide.frame()
         return Offset(canvas.transform.pixelX(frame.pointX(index)), canvas.transform.pixelY(frame.pointY(index)))
+    }
+
+    /**
+     * Where the plot's handles stand on the frame on screen, all but the one at [own]: what a readout by that handle
+     * keeps clear of (spec SC-010). An [own] that is no handle's place leaves none out, for a readout by a pointer. Read
+     * while the readout is placed; it answers from the glide's frame and allocates nothing.
+     */
+    fun handlesBut(own: Int): HandlePlaces = object : HandlePlaces {
+        override val count: Int
+            get() {
+                val all = glide.frame().handleCount
+                return if (own in 0 until all) all - 1 else all
+            }
+
+        override fun x(index: Int): Float = glide.frame().pointX(placeOf(index))
+
+        override fun y(index: Int): Float = glide.frame().pointY(placeOf(index))
+
+        /** The place among all the handles of the one at [index] among the others. */
+        private fun placeOf(index: Int): Int = if (own in 0..index) index + 1 else index
     }
 
     /** [handle] was dragged to ([x], [y]) of the unit square. */

@@ -194,6 +194,29 @@ class ReverbPlotTest : PlotTest(Wide, EffectsCopy.reverb) {
         assertTheMarkersHandleAndTheRingsStartAreEachTakenHoldOf(height = PlotDefaults.MinHeight)
     }
 
+    /**
+     * Spec SC-010, FR-046: a held handle's readout stands by it inside the plot and over neither of the other two, at
+     * the default and at the largest font size: with the wide ring, whose marker's handle stands at the foot of its
+     * line, with the default one, and with a short ring after a long pre-delay, whose three handles crowd the plot's left.
+     */
+    @Test
+    fun aHeldHandlesReadoutCoversNoOtherHandleAtEitherFontSize() = runComposeUiTest {
+        setPlot(reduceMotion = true)
+        val handles = listOf(ReverbPlot.DECAY, ReverbPlot.PRE_DELAY, ReverbPlot.MIX)
+        val crowded = ReverbSettings(decaySeconds = 0.3f, preDelayMs = 150f, damping = 0.4f, mix = 0.4f)
+        for ((name, settings) in listOf("the wide ring" to Wide, "the default ring" to ReverbSettings(), "the crowded ring" to crowded)) {
+            for (scale in listOf(1f, 2f)) {
+                runOnUiThread {
+                    fontScale.floatValue = scale
+                    show(settings)
+                }
+                waitForIdle()
+                for (id in handles) assertHeldReadoutKeepsClearOf(id, handles - id, "$name at $scale times the font size")
+            }
+        }
+        assertEquals(emptyList(), adjusted, "a press on a handle changed the settings")
+    }
+
     /** Spec FR-020: a drag that starts on the empty part of the plot scrolls the rack and changes nothing. */
     @Test
     fun aDragBesideTheHandlesScrollsTheRackAndChangesNothing() = runComposeUiTest {

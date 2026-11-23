@@ -113,8 +113,9 @@ import kotlin.math.roundToInt
  *
  * **Look.** The node is `lavenderPrimary` with an `onSurface` centre, a ring alone while its subject is not [on], with
  * [number] drawn in its middle when given. Pressed, dragged or focused it grows and is surrounded by the `clipGlow`
- * over the motion token's standard time, at once under reduce motion (FR-048), and shows [readout] beside it in
- * `tabularParam` on `surfaceLevel4` with a `seam` border, on the side of the plot that has room. Hover shows the hover
+ * over the motion token's standard time, at once under reduce motion (FR-048), and shows [readout] by it in
+ * `tabularParam` on `surfaceLevel4` with a `seam` border: above it, or under it, or beside it, the first of these that
+ * lies inside the plot and over none of the plot's [others] handles ([readoutPlace]). Hover shows the hover
  * layer and, as focus does, the tooltip ([description]); keyboard focus draws the `primary` ring. All four states come
  * through [interactionSource], which the handle's own touch feeds with press and drag interactions.
  *
@@ -145,6 +146,8 @@ internal fun CurveHandle(
     onStepped: () -> Unit = onSettled,
     /** The handle's state as a screen reader says it: [readout], unless its words differ from what is written ("+4.2 dB" for "+4.2dB"). */
     words: String = readout,
+    /** The plot's other handles, which the readout keeps clear of (spec SC-010). */
+    others: HandlePlaces = HandlePlaces.None,
     raiseLabel: String? = null,
     lowerLabel: String? = null,
     number: Int? = null,
@@ -452,6 +455,7 @@ internal fun CurveHandle(
                     readout = { currentReadout.value },
                     position = position,
                     transform = transform,
+                    others = others,
                     testTag = testTag?.let { "$it.readout" },
                 )
             }
@@ -460,15 +464,14 @@ internal fun CurveHandle(
 }
 
 /**
- * The value of a marked handle beside it (spec FR-046): `tabularParam` on `surfaceLevel4` with a `seam` border, to the
- * right of the handle's box where the plot has room, otherwise to its left, above or under it when it is too wide for
- * either side, and held inside the plot ([readoutPlace]). It is the
- * one text that follows a held control's value, read here so that nothing else is composed again with it; it adds
- * nothing to the handle's size and is kept from screen readers, which hear the same value as the handle's state. An
- * empty readout shows nothing.
+ * The value of a marked handle by it (spec FR-046, SC-010): `tabularParam` on `surfaceLevel4` with a `seam` border,
+ * above the handle's box, or under it, or beside it: the first of these that lies inside the plot and over none of the
+ * plot's [others] handles ([readoutPlace]). It is the one text that follows a held control's value, read here so that
+ * nothing else is composed again with it; it adds nothing to the handle's size, takes no pointer, and is kept from
+ * screen readers, which hear the same value as the handle's state. An empty readout shows nothing.
  */
 @Composable
-private fun HandleReadout(readout: () -> String, position: () -> Offset, transform: PlotTransform, testTag: String?) {
+private fun HandleReadout(readout: () -> String, position: () -> Offset, transform: PlotTransform, others: HandlePlaces, testTag: String?) {
     val text = readout()
     if (text.isEmpty()) return
     val daw = TembraTheme.daw
@@ -490,7 +493,7 @@ private fun HandleReadout(readout: () -> String, position: () -> Offset, transfo
                     val at = position()
                     val x = transform.pixelX(at.x)
                     val y = transform.pixelY(at.y)
-                    val place = transform.readoutPlace(x, y, box.toPx() / 2 + gap.toPx(), bubble.width, bubble.height)
+                    val place = transform.readoutPlace(x, y, box.toPx() / 2 + gap.toPx(), bubble.width, bubble.height, others, box.toPx())
                     bubble.place(place.x - x.toPixel(), place.y - y.toPixel())
                 }
             }

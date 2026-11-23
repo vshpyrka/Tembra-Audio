@@ -332,6 +332,33 @@ class CompressorPlotTest : PlotTest(CompressorSettings(), EffectsCopy.compressor
         readoutOf(CompressorPlot.RATIO).assertTextEquals("4:1")
     }
 
+    /**
+     * Spec SC-010, FR-046: a held handle's readout stands by it inside the plot and not over the other handle, at the
+     * default and at the largest font size: at the default settings, at deeper ones, and with the threshold at −3 dB,
+     * where the two handles stand almost on each other in the plot's top right corner. There the threshold's handle
+     * lies over the ratio's middle, so each is marked by the keyboard focus, which shows its readout as a finger does.
+     */
+    @Test
+    fun aHeldHandlesReadoutDoesNotCoverTheOtherHandleAtEitherFontSize() = runComposeUiTest {
+        setPlot(reduceMotion = true)
+        val handles = listOf(CompressorPlot.THRESHOLD, CompressorPlot.RATIO)
+        val settings = listOf("the default" to CompressorSettings(), "a deeper" to Deeper)
+        for (scale in listOf(1f, 2f)) {
+            for ((name, set) in settings) {
+                runOnUiThread {
+                    fontScale.floatValue = scale
+                    show(set)
+                }
+                waitForIdle()
+                for (id in handles) assertHeldReadoutKeepsClearOf(id, handles - id, "$name compressor at $scale times the font size")
+            }
+            runOnUiThread { show(CompressorSettings(thresholdDb = -3f, ratio = 2f)) }
+            waitForIdle()
+            for (id in handles) assertFocusedReadoutKeepsClearOf(id, handles - id, "a threshold of −3 dB at $scale times the font size")
+        }
+        assertEquals(emptyList(), adjusted, "a press on a handle changed the settings")
+    }
+
     /** Spec FR-019, FR-065: the threshold steps sideways by half a decibel and pages by six; the ratio steps up and down. */
     @Test
     fun theKeysStepPageAndReturnTheHandles() = runComposeUiTest {

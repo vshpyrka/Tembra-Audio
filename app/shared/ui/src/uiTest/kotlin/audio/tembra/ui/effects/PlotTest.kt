@@ -13,12 +13,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
@@ -26,8 +28,11 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.effects.EffectId
@@ -88,6 +93,9 @@ abstract class PlotTest(initial: EffectSettings, effectName: String) {
     protected val scroll = ScrollState(0)
     protected var slopPx = 0f
 
+    /** How large the fonts are, as a share of the default: 2 is the largest font size the tests take. A test may change it under the plot. */
+    protected val fontScale = mutableFloatStateOf(1f)
+
     protected val callbacks = RackCallbacks.None.copy(
         onAdjust = { _, next ->
             adjusted += next
@@ -122,6 +130,7 @@ abstract class PlotTest(initial: EffectSettings, effectName: String) {
                 CompositionLocalProvider(
                     LocalDawColors provides PlotColors,
                     LocalTembraMotion provides TembraMotion(standardEasing = LinearEasing, reduceMotion = reduceMotion),
+                    LocalDensity provides Density(LocalDensity.current.density, fontScale.floatValue),
                 ) {
                     slopPx = LocalViewConfiguration.current.touchSlop
                     content()
@@ -294,6 +303,42 @@ abstract class PlotTest(initial: EffectSettings, effectName: String) {
     protected fun ComposeUiTest.readoutOf(id: String): SemanticsNodeInteraction = onNodeWithTag(EffectsTestTags.handle(INDEX, id) + ".readout")
 
     protected fun ComposeUiTest.hoverReadout(): SemanticsNodeInteraction = onNodeWithTag("$PLOT.hover")
+
+    /**
+     * The readout that stands by the handle [id] lies inside the plot and over none of the [others]' 44 dp boxes: a
+     * handle under a readout could not be seen (spec SC-010, FR-026, FR-046).
+     */
+    protected fun ComposeUiTest.assertReadoutKeepsClearOf(id: String, others: List<String>, what: String) {
+        val slack = 0.5.dp
+        val plot = plot().getUnclippedBoundsInRoot()
+        val readout = readoutOf(id).getUnclippedBoundsInRoot()
+        assertTrue(
+            readout.left >= plot.left - slack && readout.right <= plot.right + slack && readout.top >= plot.top - slack && readout.bottom <= plot.bottom + slack,
+            "$what: the readout of $id at $readout leaves the plot at $plot",
+        )
+        for (other in others) {
+            val box = handle(other).getUnclippedBoundsInRoot()
+            val across = minOf(readout.right, box.right) - maxOf(readout.left, box.left)
+            val down = minOf(readout.bottom, box.bottom) - maxOf(readout.top, box.top)
+            assertTrue(across <= slack || down <= slack, "$what: the readout of $id at $readout lies over the handle $other at $box")
+        }
+    }
+
+    /** The same while a finger holds the handle [id], which then shows its own readout; the finger lifts afterwards. */
+    protected fun ComposeUiTest.assertHeldReadoutKeepsClearOf(id: String, others: List<String>, what: String) {
+        handle(id).performTouchInput { down(center) }
+        waitForIdle()
+        assertReadoutKeepsClearOf(id, others, "$what, $id held")
+        handle(id).performTouchInput { up() }
+        waitForIdle()
+    }
+
+    /** The same while the handle [id] has the keyboard focus, which shows its readout as a finger on it does. */
+    protected fun ComposeUiTest.assertFocusedReadoutKeepsClearOf(id: String, others: List<String>, what: String) {
+        handle(id).requestFocus()
+        waitForIdle()
+        assertReadoutKeepsClearOf(id, others, "$what, $id focused")
+    }
 
     /** The unit square's width and height on the screen, in pixels. */
     protected fun ComposeUiTest.squareWidth(): Float = plot().getBoundsInRoot().let { dp(it.right - it.left - SPACING.lg * 2 - meterColumn) }
