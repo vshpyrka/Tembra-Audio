@@ -179,4 +179,17 @@ class EqSettingsTest {
         assertEquals(SettingLaw.Logarithmic, EqSettings.width(0).law)
         assertEquals(SettingUnit.Width, EqSettings.width(0).unit)
     }
+
+    @Test
+    fun aBandsThreeSettingsAreTheSameListEveryTime() {
+        // The band's knobs take the list as a parameter and are composed again with every change of the rack: a list
+        // built per call would be another instance each time, and the knobs could never be skipped.
+        for (band in 0 until 4) {
+            assertSame(EqSettings.settingsOf(band), EqSettings.settingsOf(band))
+            assertEquals(listOf("frequency", "gain", "width"), EqSettings.settingsOf(band).map { it.id })
+            assertTrue(EqSettings.settingsOf(band).all { it.band == band })
+        }
+        assertTrue(EqSettings.settingsOf(4).isEmpty())
+        assertTrue(EqSettings.settingsOf(-1).isEmpty())
+    }
 }

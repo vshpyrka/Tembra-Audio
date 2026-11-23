@@ -29,7 +29,8 @@ import kotlinx.serialization.json.put
  * version cannot read (a `type` it does not know, or a known type whose settings hold a choice or a value it cannot
  * read) becomes [UnknownEffectSettings] holding the object as it was read, and is written back exactly so. That is
  * the one exception to "unknown content is not preserved" in the document contract. Values out of range are read as
- * they are: the validator reports them. Only an effect without a text `id` or `type` is refused.
+ * they are: the validator reports them. Only an effect without a text `id` or `type`, or whose `on` is given and is
+ * neither true nor false, is refused, whatever its type.
  */
 object EffectSerializer : KSerializer<Effect> {
 
