@@ -37,7 +37,8 @@ import kotlin.math.roundToInt
  * written from figures measured once. Without a [slot] (the effect does not sound, or a ninth card is watching), and
  * while the engine reports the effect as not sounding, the meter rests at 0 and reads nothing.
  *
- * It says "Gain reduction" and its value in decibels, from a mirror of the readings that changes ten times a second.
+ * It says "Gain reduction" and its value in decibels, from a mirror that reads the same telemetry ten times a second,
+ * so what it says does not depend on the bar being drawn.
  */
 @Composable
 internal fun ReductionMeter(
@@ -55,7 +56,7 @@ internal fun ReductionMeter(
     val levels = remember { EffectLevels() }
     val smoother = remember(slot) { LevelSmoother() }
     val watching = slot in 0 until EffectLevels.SLOTS
-    val mirror = rememberEffectLevelMirror(levels, slot)
+    val mirror = rememberEffectLevelMirror(slot, telemetry)
     val said = mirror.reductionDb.floatValue
     Box(
         modifier = modifier
