@@ -142,7 +142,11 @@ public:
     uint32_t state() const { return state_.load(std::memory_order_acquire); }
     void read(tembra_pitch_reading& out) const;
 
-    /** Audio-thread health (feature 007): false while no stream is open. Host threads only. */
+    /**
+     * Audio-thread health (feature 007): false while no stream is open. Host threads only. Never waits for a command
+     * (feature 013): the capture counters are sampled when the command mutex is free and are otherwise those of the
+     * reading before.
+     */
     bool readAudioHealth(tembra_audio_health& out);
 
     static void defaultConfig(tembra_tuner_config& out);
