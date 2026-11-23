@@ -896,9 +896,13 @@ class CurveHandleTest {
         assertFalse(colorAt(BOX / 2 + GLOW, BOX / 2).approximately(plainGlow), "the glow was left out or eased under reduce motion")
     }
 
-    /** Spec FR-046: the readout stands beside the handle, on the side that has room, and stays inside the plot. */
+    /**
+     * Spec FR-046, SC-010: the readout stands by the handle, above its box where the plot has room and under it where
+     * it has none, clear of the box and inside the plot. (Where it stands among a plot's other handles is
+     * `ReadoutPlaceTest`'s and the plot tests'.)
+     */
     @Test
-    fun theReadoutStandsBesideTheHandleInsideThePlot() = runComposeUiTest {
+    fun theReadoutStandsAboveTheHandleOrUnderItInsideThePlot() = runComposeUiTest {
         val source = MutableInteractionSource()
         setHandle(Offset(0.2f, 0.5f), source = source)
         assertTrue(source.tryEmit(PressInteraction.Press(Offset.Zero)))
@@ -906,24 +910,33 @@ class CurveHandleTest {
         val plot = onNodeWithTag(PLOT).getBoundsInRoot()
         var box = onNodeWithTag(TAG).getBoundsInRoot()
         var readout = onNodeWithTag(READOUT).getBoundsInRoot()
-        assertTrue(readout.left >= box.right, "the readout at ${readout.left} is not to the right of the box ending at ${box.right}")
-        assertTrue(readout.right <= plot.right + 0.5.dp, "the readout leaves the plot on the right")
-        assertDp((box.top + box.bottom) / 2, (readout.top + readout.bottom) / 2, "the readout's middle against the handle's")
-        runOnUiThread { point.value = Offset(0.95f, 0.5f) }
+        assertTrue(readout.bottom <= box.top + 0.5.dp, "the readout ending at ${readout.bottom} is not above the box starting at ${box.top}")
+        assertTrue(readout.top >= plot.top - 0.5.dp, "the readout leaves the plot at the top")
+        assertDp((box.left + box.right) / 2, (readout.left + readout.right) / 2, "the readout's middle against the handle's")
+        // Near the plot's right edge it is held inside the plot, still above the box.
+        runOnUiThread { point.value = Offset(0.98f, 0.5f) }
         waitForIdle()
         box = onNodeWithTag(TAG).getBoundsInRoot()
         readout = onNodeWithTag(READOUT).getBoundsInRoot()
-        assertTrue(readout.right <= box.left, "near the right edge the readout at ${readout.right} is not to the left of the box starting at ${box.left}")
+        assertTrue(readout.bottom <= box.top + 0.5.dp, "near the right edge the readout ending at ${readout.bottom} is not above the box starting at ${box.top}")
+        assertTrue(readout.right <= plot.right + 0.5.dp, "the readout leaves the plot on the right")
+        runOnUiThread { point.value = Offset(0.02f, 0.5f) }
+        waitForIdle()
+        readout = onNodeWithTag(READOUT).getBoundsInRoot()
         assertTrue(readout.left >= plot.left - 0.5.dp, "the readout leaves the plot on the left")
-        // A point above the square, 2 dp under the plot's top edge: the readout is held inside the plot.
+        // A point above the square, 2 dp under the plot's top edge: no room above, so the readout stands under the box.
         runOnUiThread { point.value = Offset(0.5f, 1.15f) }
         waitForIdle()
+        box = onNodeWithTag(TAG).getBoundsInRoot()
         readout = onNodeWithTag(READOUT).getBoundsInRoot()
-        assertDp(plot.top, readout.top, "the readout's top at the plot's top edge")
+        assertTrue(readout.top >= box.bottom - 0.5.dp, "at the plot's top the readout starting at ${readout.top} is not under the box ending at ${box.bottom}")
+        assertTrue(readout.bottom <= plot.bottom + 0.5.dp, "the readout leaves the plot at the bottom")
+        // At the plot's bottom edge there is room above.
         runOnUiThread { point.value = Offset(0.5f, -0.15f) }
         waitForIdle()
+        box = onNodeWithTag(TAG).getBoundsInRoot()
         readout = onNodeWithTag(READOUT).getBoundsInRoot()
-        assertDp(plot.bottom, readout.bottom, "the readout's bottom at the plot's bottom edge")
+        assertTrue(readout.bottom <= box.top + 0.5.dp, "at the plot's bottom the readout ending at ${readout.bottom} is not above the box starting at ${box.top}")
     }
 
     @Test
