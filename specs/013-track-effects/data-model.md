@@ -100,14 +100,14 @@ Research references: [research.md](research.md); ranges, defaults and formulas:
 | `EffectsEngineSync` (`ui.session`) | `handles: MutableMap<EffectId, Int>`, the values last sent per handle; `bind(project)`, `apply(before, after, edit)`, `afterArrangement(project)`, `restore(before, after)`, `unbind()` |
 | `EffectTelemetry` (`fun interface`, `ui.session`) | `read(frameNanos: Long, into: EffectLevels)` once per distinct frame time |
 | `ProjectSession` (extended) | `effectTelemetry`, `watchEffect(id): Int`, `unwatchEffect(slot)`, `overloadNoticeShown()`; `undo()` / `redo()` return `ProjectChange?`; the seven branches in `coalesces` and `applyToEngine` |
-| `SessionState` (extended) | `effectsOverloaded: Boolean` |
+| `SessionState` (extended) | `effectsOverloaded: Boolean`; `historyStep: Int`, one more with every applied edit, undo and redo (amended 2026-11-23, the review's 6-1) |
 | `RackUi` (`@Immutable`) | `target: RackTarget`, `title: String`, `on: Boolean`, `effects: ImmutableList<EffectUi>`, `canAdd: Boolean`, `canUndo`, `canRedo`, `tempo`, `signature` |
 | `EffectUi` (`@Immutable`) | `id`, `index`, `type: EffectType?`, `name`, `caption` ("Default", a preset, "Custom"), `on`, `sounds` (its switch and the rack's), `open`, `settings: EffectSettings`, `selectedBand: Int?`, `watchSlot: Int`, `isFirst`, `isLast`, `presets: ImmutableList<String>` |
 | `RackViewState` | `openCards: PersistentSet<EffectId>`, `selectedBands: PersistentMap<EffectId, Int>`, `scroll: Int` |
 | `RackViewStore` (`@SingleIn(AppScope)`) | `projectId`, `states: MutableStateFlow<PersistentMap<RackTarget, RackViewState>>`; `state(projectId, target)`, `update(target, transform)` |
 | `RackLayout` (`@Immutable`) | `columns: Int`, `singleOpen: Boolean`, `plotBeside: Boolean`; `from(width: Dp, height: Dp)` |
 | `RackCallbacks` (data class of lambdas) | `onAdd(EffectType)`, `onRemove(EffectId)`, `onMove(EffectId, MoveDirection)`, `onEffectOn(EffectId, Boolean)`, `onRackOn(Boolean)`, `onAdjust(EffectId, EffectSettings)`, `onChoose(EffectId, EffectSettings)`, `onSettled()`, `onStepSettled()`, `onPreset(EffectId, String)`, `onReset(EffectId)`, `onToggleCard(EffectId)`, `onSelectBand(EffectId, Int)`, `onUndo()`, `onRedo()`, `onHeld(Boolean)`; `None` |
-| `RackMessage` (sealed interface) | `Removed(name)` with an undo action, `Undone(ProjectChange)`, `Redone(ProjectChange)`, `Overloaded` |
+| `RackMessage` (sealed interface) | `Removed(name)` with an undo action that is the removal's alone: `passed` returns when another step becomes the project's latest, the snackbar takes the message down then, and the action does nothing afterwards (amended 2026-11-23); `Undone(ProjectChange)`, `Redone(ProjectChange)`, `Overloaded` |
 | `TrackSettingsUiState` (extended) | `rack: RackUi`, `showSection: Int` (a token: the section is brought into view when it changes) |
 | `TrackSettingsKey` (extended) | `section: SettingsSection = Top` (`Top`, `Effects`) |
 | `MasterEffectsKey` (data object, `NavKey`) | |

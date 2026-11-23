@@ -54,6 +54,10 @@ internal fun KnobField(
     step: Float = KnobDefaults.Step,
     page: Float = KnobDefaults.Page,
     onHeld: (Boolean) -> Unit = {},
+    /** A single key or wheel step was just reported through [onTravel]: the card's plot shows it at once (spec FR-044). */
+    onSingleStep: () -> Unit = {},
+    /** Whether another control of the card is held: the knob then shows a change it did not make in the frame it arrives in (spec FR-043). */
+    followsAtOnce: () -> Boolean = { false },
     interactionSource: MutableInteractionSource? = null,
 ) {
     val colors = TembraTheme.colors
@@ -102,6 +106,8 @@ internal fun KnobField(
             page = page,
             home = home,
             onStepped = onStepped,
+            onSingleStep = onSingleStep,
+            followsAtOnce = followsAtOnce,
             enabled = enabled,
             interactionSource = interactionSource,
             testTag = testTag,

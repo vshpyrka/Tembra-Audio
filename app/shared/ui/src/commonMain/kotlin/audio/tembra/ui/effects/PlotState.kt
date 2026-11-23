@@ -29,8 +29,9 @@ import kotlin.math.max
  *
  * **Showing.** [update] runs after each composition, before the plot is laid out and drawn. New settings are shown at
  * once while a control of the card or one of the plot's own handles is held, after a single key or wheel step of the
- * plot's own, and under reduce motion; otherwise they glide from the frame on screen ([glideIfWaiting], which the plot
- * runs in an effect). A plot's first settings are drawn in from the effect's plain shape (FR-045).
+ * plot's own or of one of the card's knobs, and under reduce motion; otherwise they glide from the frame on screen
+ * ([glideIfWaiting], which the plot runs in an effect). A plot's first settings are drawn in from the effect's plain
+ * shape (FR-045).
  *
  * **Editing.** A handle's drag, step, page and return home, a pinch and the wheel each make new settings from the latest
  * ones through the plot mathematics and hand them to the rack: a continuous change through `onAdjust`, closed by
@@ -54,6 +55,7 @@ internal class PlotState(motion: TembraMotion) {
     private var tempo = Tempo.Default
     private var signature = TimeSignature.Default
     private var cardHeld: () -> Boolean = { false }
+    private var cardStepped: (EffectSettings) -> Boolean = { false }
 
     /** The frame of the settings last shown: scratch, filled in place, and the settings and project it was filled for. */
     private val target = PlotFrame()
@@ -81,13 +83,26 @@ internal class PlotState(motion: TembraMotion) {
     /** The settings an edit starts from: what the plot last asked for, or what it was last given. */
     private val latest: EffectSettings? get() = asked ?: effect?.settings
 
-    /** Takes this composition's inputs and makes the effect's settings the picture. */
-    fun update(effect: EffectUi, callbacks: RackCallbacks, tempo: Tempo, signature: TimeSignature, held: () -> Boolean, motion: TembraMotion) {
+    /**
+     * Takes this composition's inputs and makes the effect's settings the picture. [held] answers whether a control of
+     * the card is held, [stepped] whether the settings it is asked about are what a single key or wheel step of one of
+     * the card's knobs asked for.
+     */
+    fun update(
+        effect: EffectUi,
+        callbacks: RackCallbacks,
+        tempo: Tempo,
+        signature: TimeSignature,
+        held: () -> Boolean,
+        stepped: (EffectSettings) -> Boolean,
+        motion: TembraMotion,
+    ) {
         this.effect = effect
         this.callbacks = callbacks
         this.tempo = tempo
         this.signature = signature
         cardHeld = held
+        cardStepped = stepped
         glide.motion = motion
         show(effect.settings)
     }
@@ -345,7 +360,8 @@ internal class PlotState(motion: TembraMotion) {
             glide.motion.reduceMotion -> false
             first -> true
             own -> askedJumps
-            else -> !(dragging || holds > 0 || cardHeld())
+            // From outside the plot: at once while a control of the card is held and for a knob's single step, a glide otherwise.
+            else -> !(dragging || holds > 0 || cardHeld() || cardStepped(settings))
         }
         asked = null
         shown = settings

@@ -2,7 +2,6 @@ package audio.tembra.ui.timeline
 
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
@@ -50,14 +49,7 @@ fun TimelineScreen(
     LaunchedEffect(viewModel, snackbarHostState) {
         viewModel.messages.collect { message ->
             viewModel.messageShown(message)
-            val action = message.action
-            // A message with an action stays longer, never indefinitely: the queue behind it must move (feature 010, FR-020).
-            val result = if (action == null) {
-                snackbarHostState.showSnackbar(message.text)
-            } else {
-                snackbarHostState.showSnackbar(message.text, actionLabel = action, duration = SnackbarDuration.Long)
-            }
-            if (result == SnackbarResult.ActionPerformed) viewModel.messageAction(message)
+            if (snackbarHostState.showTimelineMessage(message) == SnackbarResult.ActionPerformed) viewModel.messageAction(message)
         }
     }
     // The doors that lead to a screen above the Timeline (feature 013): each request is handed to the shell once.

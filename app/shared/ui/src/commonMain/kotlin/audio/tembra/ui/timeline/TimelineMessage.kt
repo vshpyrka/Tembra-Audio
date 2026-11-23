@@ -73,4 +73,12 @@ sealed interface TimelineMessage {
             is ImportRefused, StartFailed, is DocumentUnavailable, is AssetsMissing, SaveFailed, ProjectTooLarge, is EditRejected, PickFailed,
             is NoAudioFound, CustomSoundFromMetronome, MonitorNeedsHeadphones, RecordRefused, is TakeEnded, NoMicrophone -> null
         }
+
+    /**
+     * Returns when the message's [action] is no longer what it offers, for a message whose offer can pass: a removed
+     * effect's "Undo", good while the removal is the project's latest step (feature 013, spec FR-012). The snackbar
+     * takes the message down then. Null for every message whose action stays good, and for those without one.
+     */
+    val passed: (suspend () -> Unit)?
+        get() = ((this as? Rack)?.message as? RackMessage.Removed)?.passed
 }
