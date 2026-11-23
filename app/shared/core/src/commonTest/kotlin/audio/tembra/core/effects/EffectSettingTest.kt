@@ -223,6 +223,26 @@ class EffectSettingTest {
         assertEquals("95 %", DelaySettings.Feedback.format(0.95f))
     }
 
+    /** Spec FR-066: what a screen reader is given. A level and a ratio are written for the ear; the rest is said as it reads. */
+    @Test
+    fun aValueIsSaidWithItsUnitApartAndARatioAsToOne() {
+        assertEquals("+4.2 dB", EqSettings.gain(2).words(4.2f))
+        assertEquals("−3.1 dB", EqSettings.gain(2).words(-3.1f))
+        assertEquals("0 dB", EqSettings.gain(2).words(0f))
+        assertEquals("0 dB", EqSettings.gain(2).words(-0.04f))
+        assertEquals("0 dB", EqSettings.gain(2).words(0.04f))
+        assertEquals("−18 dB", CompressorSettings.Threshold.words(-18f))
+        assertEquals("+12 dB", DistortionSettings.Output.words(12f))
+        assertEquals("4 to 1", CompressorSettings.Ratio.words(4f))
+        assertEquals("2.5 to 1", CompressorSettings.Ratio.words(2.5f))
+        assertEquals("3.2 kHz", EqSettings.frequency(2).words(3200f))
+        assertEquals("35 %", DistortionSettings.Drive.words(0.35f))
+        assertEquals("20 ms", ReverbSettings.PreDelay.words(20f))
+        assertEquals("1.8 s", ReverbSettings.Decay.words(1.8f))
+        assertEquals("1.2", EqSettings.width(1).words(1.2f))
+        assertEquals("—", CompressorSettings.Threshold.words(Float.NaN))
+    }
+
     @Test
     fun widthsReadAsAPlainFigure() {
         assertEquals("1", EqSettings.width(1).format(1f))

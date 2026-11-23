@@ -319,6 +319,10 @@ class ReverbPlotMathTest {
         assertEquals("2.4 s", ReverbPlot.readout(settings, decay))
         assertEquals("35 ms", ReverbPlot.readout(settings, preDelay))
         assertEquals("38 %", ReverbPlot.readout(settings, mix))
+        // Spec FR-066: a time and a share are said as they read.
+        assertEquals("2.4 s", ReverbPlot.words(settings, decay))
+        assertEquals("35 ms", ReverbPlot.words(settings, preDelay))
+        assertEquals("38 %", ReverbPlot.words(settings, mix))
         assertEquals("1.2 s · 25 %", ReverbPlot.hover(PlotAxis.time(1.2f), 0.25f))
         assertEquals("350 ms · 80 %", ReverbPlot.hover(PlotAxis.time(0.35f), 0.8f))
         assertEquals("0 ms · 0 %", ReverbPlot.hover(-0.2f, -0.1f))

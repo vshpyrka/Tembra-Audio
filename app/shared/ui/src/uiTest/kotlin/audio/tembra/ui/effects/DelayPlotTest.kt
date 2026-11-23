@@ -256,7 +256,7 @@ class DelayPlotTest : PlotTest(Loud, EffectsCopy.delay) {
         setPlot()
         handle(DelayPlot.TIME)
             .assertContentDescriptionEquals("Track 1, Delay, Time")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "1/4 · 80 %"))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "1/4, 80 %"))
         handle(DelayPlot.FEEDBACK)
             .assertContentDescriptionEquals("Track 1, Delay, Feedback")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "70 %"))

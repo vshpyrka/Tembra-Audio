@@ -146,7 +146,7 @@ internal fun EffectCardHeader(
         ) {
             TransportButton(
                 icon = TembraIcon.MoreVert,
-                description = "$name $MENU",
+                description = EffectsCopy.menuOf(name),
                 onClick = menu::open,
                 modifier = Modifier.pointerMenuAnchor(menu.anchor),
                 testTag = EffectsTestTags.cardMenu(effect.index),
@@ -154,8 +154,5 @@ internal fun EffectCardHeader(
         }
     }
 }
-
-/** What follows the effect's name in the name of its menu button: "Reverb menu". */
-private const val MENU = "menu"
 
 private val GlyphSize = 24.dp

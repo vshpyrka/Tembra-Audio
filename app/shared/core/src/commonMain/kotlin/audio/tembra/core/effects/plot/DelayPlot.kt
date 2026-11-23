@@ -237,6 +237,16 @@ object DelayPlot {
     }
 
     /**
+     * What [handle] says as its state to a screen reader (spec FR-066): the time, then Mix, for `time` ("1/4, 30 %",
+     * "350 ms, 30 %"), Feedback for `feedback` ("35 %"). Empty for another plot's handle.
+     */
+    fun words(settings: DelaySettings, handle: PlotHandle): String = when (handle.id) {
+        TIME -> timeOf(settings) + PlotWords.PAUSE + DelaySettings.Mix.words(settings.mix)
+        FEEDBACK -> DelaySettings.Feedback.words(settings.feedback)
+        else -> ""
+    }
+
+    /**
      * What a pointer over the plot at ([x], [y]) reads: the time and the level at that place. The time is in beats in
      * time with the project and in milliseconds or seconds free; with ping-pong the level is read from the middle
      * line and named by its side. "1.5 beats · 30 %", "350 ms · 30 %", "2 beats · L 60 %".

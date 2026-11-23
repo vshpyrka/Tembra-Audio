@@ -397,7 +397,7 @@ class EqPlotTest : PlotTest(EqSettings.Default, EffectsCopy.parametricEq) {
         setPlot()
         handle(BAND_3)
             .assertContentDescriptionEquals("Track 1, Parametric EQ, band 3")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "2.5 kHz · +12.0dB"))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "2.5 kHz, +12 dB"))
             .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
         val node = handle(BAND_3).fetchSemanticsNode()
         assertNear(across(2500f), node.config[SemanticsProperties.ProgressBarRangeInfo].current, 0.002f, "the node's frequency as its progress")
@@ -410,7 +410,7 @@ class EqPlotTest : PlotTest(EqSettings.Default, EffectsCopy.parametricEq) {
         // A cut has no gain to raise.
         handle(BAND_1)
             .assertContentDescriptionEquals("Track 1, Parametric EQ, band 1")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "100 Hz · 12 dB/oct"))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "100 Hz, 12 dB per octave"))
             .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.CustomActions))
         for (id in listOf(BAND_1, BAND_2, BAND_3, BAND_4)) handle(id).assertHeightIsEqualTo(44.dp).assertWidthIsEqualTo(44.dp)
     }

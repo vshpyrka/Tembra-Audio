@@ -72,7 +72,9 @@ import kotlin.math.roundToInt
  * A knob's turn is [RackCallbacks.onAdjust] with the effect's settings at the new value, closed by `onSettled` after a
  * drag or a double tap and by `onStepSettled` after a key or wheel step; a chip is [RackCallbacks.onChoose], an undo
  * step by itself. Sync switches through `DelaySettings.withSync` at the rack's [tempo] and [signature]. Every knob is
- * named "[owner], effect, setting" for screen readers (spec FR-066) and tells [onHeld] while a pointer holds it.
+ * named "[owner], effect, setting" for screen readers, with the band before the setting where there is one ("Track 1,
+ * Parametric EQ, band 3, Gain"), says its value in words ("+4.2 dB", "4 to 1"; spec FR-066) and tells [onHeld] while a
+ * pointer holds it.
  *
  * [tempo] and [signature] have no default: a composable's default of the value class `Tempo` is built from zero on
  * iOS, which the class refuses.
@@ -213,7 +215,7 @@ private fun SettingKnobs(
         verticalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
         for (setting in settings) {
-            val description = describe(owner, effect.name, band, setting.name)
+            val description = EffectsCopy.control(owner, effect.name, band?.let { EffectsCopy.bandName(it + 1) }, setting.name)
             val testTag = EffectsTestTags.knob(effect.index, tagOf(setting))
             if (noteTime && setting === DelaySettings.Time) {
                 NoteKnob(current, callbacks, description, testTag, onHeld)
@@ -237,6 +239,7 @@ private fun SettingKnobs(
                         else -> true
                     },
                     testTag = testTag,
+                    words = setting.words(value),
                     step = remember(setting) { travelStep(setting, page = false) },
                     page = remember(setting) { travelStep(setting, page = true) },
                     onHeld = onHeld,
@@ -346,10 +349,6 @@ private fun travelStep(setting: EffectSetting, page: Boolean): Float {
     val moved = if (page) setting.page(middle) else setting.step(middle)
     return abs(setting.travelOf(moved) - setting.travelOf(middle))
 }
-
-/** "Track 1, Parametric EQ, band 3, Gain": the owner, the effect, the band where there is one, the setting (spec FR-066). */
-private fun describe(owner: String, effect: String, band: Int?, setting: String): String =
-    listOfNotNull(owner.ifBlank { null }, effect, band?.let(::bandName), setting).joinToString(", ")
 
 /** What ends a knob's tag: the setting's key in the document, and `time` for the delay's one Time knob in both of its modes, as its plot's handle. */
 private fun tagOf(setting: EffectSetting): String = if (setting === DelaySettings.Time) TIME else setting.id

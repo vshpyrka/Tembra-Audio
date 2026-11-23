@@ -358,6 +358,10 @@ class CompressorPlotMathTest {
 
         assertEquals("−22.0dB", CompressorPlot.readout(settings, threshold))
         assertEquals("2.5:1", CompressorPlot.readout(settings, ratio))
+        // Spec FR-066: said to a screen reader, the same values in words.
+        assertEquals("−22 dB", CompressorPlot.words(settings, threshold))
+        assertEquals("2.5 to 1", CompressorPlot.words(settings, ratio))
+        assertEquals("", CompressorPlot.words(settings, EqPlot.handles(EqSettings.Default).first()))
         assertEquals("In −18.0dB · Out −13.5dB", CompressorPlot.hover(at(-18f), at(-13.5f)))
         assertEquals("In −60.0dB · Out +0.0dB", CompressorPlot.hover(0f, 1f))
     }

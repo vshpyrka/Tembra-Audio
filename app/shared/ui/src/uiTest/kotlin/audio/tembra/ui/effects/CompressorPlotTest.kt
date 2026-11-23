@@ -300,10 +300,10 @@ class CompressorPlotTest : PlotTest(CompressorSettings(), EffectsCopy.compressor
         setPlot()
         handle(CompressorPlot.THRESHOLD)
             .assertContentDescriptionEquals("Track 1, Compressor, Threshold")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "−18.0dB"))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "−18 dB"))
         handle(CompressorPlot.RATIO)
             .assertContentDescriptionEquals("Track 1, Compressor, Ratio")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "4:1"))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "4 to 1"))
         assertNear(0.7f, handle(CompressorPlot.THRESHOLD).fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current, 0.002f, "the threshold as its handle's progress")
         readoutOf(CompressorPlot.THRESHOLD).assertDoesNotExist()
         handle(CompressorPlot.THRESHOLD).performTouchInput { down(center) }

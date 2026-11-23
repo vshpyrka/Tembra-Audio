@@ -2,6 +2,7 @@ package audio.tembra.ui.effects
 
 import audio.tembra.core.effects.EffectType
 import audio.tembra.core.effects.RackTarget
+import audio.tembra.core.effects.SettingUnit
 import audio.tembra.core.project.Project
 import audio.tembra.core.project.ProjectChange
 import audio.tembra.core.project.ProjectField
@@ -243,6 +244,30 @@ object EffectsCopy {
     const val noteTripletQuarter = "Triplet 1/4"
     const val noteTripletEighth = "Triplet 1/8"
     const val noteTripletSixteenth = "Triplet 1/16"
+
+    // What a card's controls and its plot say and write besides their values (spec FR-035, FR-066).
+
+    /** A control as a screen reader names it: whose rack, the effect, then the band and the setting where there are any: "Track 1, Parametric EQ, band 3", "Master, Reverb, Decay". An effect without a named owner starts with itself. */
+    fun control(owner: String, effect: String, vararg parts: String?): String =
+        (listOf(owner.ifBlank { null }, effect) + parts).filterNotNull().joinToString(", ")
+
+    /** An equaliser's band as its node, its switch and its knobs name it, from 1: "band 3". */
+    fun bandName(number: Int): String = "band $number"
+
+    /** The two actions that reach a handle's second setting: "Raise gain", "Lower gain". */
+    fun raise(setting: String): String = "Raise ${setting.lowercase()}"
+    fun lower(setting: String): String = "Lower ${setting.lowercase()}"
+
+    /** The button of a card's menu, which is also its tooltip: "Reverb menu". */
+    fun menuOf(effect: String): String = "$effect menu"
+
+    /** A compressor's meter as a screen reader names it, and its value in words: "−4.5 dB", "0 dB" (spec FR-030). */
+    const val gainReduction = "Gain reduction"
+    fun reduction(decibels: Float): String = "${SettingUnit.Width.format(decibels)} dB"
+
+    /** The two sides of a delay's ping-pong, above and below the middle line of its plot (spec FR-035). */
+    const val left = "L"
+    const val right = "R"
 
     /** The track menu's entry: "Effects" for an empty rack, "Effects · 3" for a rack of three (spec FR-057). */
     fun trackMenuEffects(count: Int): String = if (count > 0) "$effects · $count" else effects
