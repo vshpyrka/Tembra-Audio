@@ -8,26 +8,33 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import audio.tembra.core.effects.plot.PlotAxis
 import audio.tembra.engine.EffectLevels
+import audio.tembra.ui.session.EffectTelemetry
 import kotlinx.coroutines.delay
 import kotlin.math.round
 
 /**
  * A compressor card's 10 Hz mirror of its live readings, for the semantics only (feature 013, contracts/effects-ui.md
  * "EffectLevelMirror"; spec FR-066; research R15; the pattern of `MixerLevelMirror`): the reduction in tenths of a
- * decibel as snapshot state, refreshed from the readings the card's meter fills while it draws, so the mirror adds no
- * read of the engine. The state changes only when its value does, so the meter recomposes for what it says at most ten
- * times a second; the bar and the marker are drawn from the readings themselves, each frame.
+ * decibel as snapshot state. The state changes only when its value does, so the meter recomposes for what it says at
+ * most ten times a second; the bar and the marker are drawn from the readings themselves, each frame.
+ *
+ * The mirror reads the telemetry itself, into readings of its own, at the time of the frame it steps in: a session
+ * reads the engine once for a frame time, so the mirror's step costs no read beyond the one the bar's drawing makes.
+ * What the meter says therefore does not wait for the bar to be drawn: it is right also while the meter is composed
+ * and not on show.
  *
  * One per open compressor card. Its companion reads a slot of the readings for everyone that shows them.
  */
 internal class EffectLevelMirror {
     private val reductionState = mutableFloatStateOf(0f)
+    private val levels = EffectLevels()
 
     /** The watched compressor's reduction in dB, at or below 0, in tenths; 0 while it rests. */
     val reductionDb: FloatState get() = reductionState
 
-    /** One step: slot [slot]'s reduction from [levels]. */
-    fun update(levels: EffectLevels, slot: Int) {
+    /** One step: slot [slot]'s reduction as [telemetry] reads it for the frame at [frameNanos]. */
+    fun update(slot: Int, telemetry: EffectTelemetry, frameNanos: Long) {
+        telemetry.read(frameNanos, levels)
         val next = round(reductionOf(levels, slot) * TENTHS) / TENTHS
         if (reductionState.floatValue != next) reductionState.floatValue = next
     }
@@ -70,19 +77,20 @@ internal class EffectLevelMirror {
 
 /**
  * The mirror of one compressor card's meter, stepping at 10 Hz while the card has a [slot]: the one `LaunchedEffect` the
- * readings add, keyed so that another slot restarts it. [levels] are the readings the meter fills each frame it draws.
+ * readings add, keyed so that another slot or another [telemetry] restarts it. Without a slot it rests and reads
+ * nothing.
  */
 @Composable
-internal fun rememberEffectLevelMirror(levels: EffectLevels, slot: Int): EffectLevelMirror {
+internal fun rememberEffectLevelMirror(slot: Int, telemetry: EffectTelemetry): EffectLevelMirror {
     val mirror = remember { EffectLevelMirror() }
-    LaunchedEffect(levels, slot) {
+    LaunchedEffect(slot, telemetry) {
         if (slot !in 0 until EffectLevels.SLOTS) {
             mirror.clear()
             return@LaunchedEffect
         }
         while (true) {
-            withFrameNanos { }
-            mirror.update(levels, slot)
+            val frameNanos = withFrameNanos { it }
+            mirror.update(slot, telemetry, frameNanos)
             delay(MIRROR_MILLIS)
         }
     }

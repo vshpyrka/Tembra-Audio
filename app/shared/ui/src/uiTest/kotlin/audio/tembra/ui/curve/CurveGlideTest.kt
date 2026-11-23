@@ -7,6 +7,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -15,8 +16,10 @@ import audio.tembra.core.effects.plot.PlotFrame
 import audio.tembra.ui.theme.TembraMotion
 import kotlin.math.abs
 import kotlin.test.Test
+import kotlin.concurrent.Volatile
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.test.fail
 
 /**
  * The glide of a plot from the shape on screen to a new one (feature 013, contracts/curve-toolkit.md §B; T094; spec
@@ -34,7 +37,12 @@ class CurveGlideTest {
     private val glide = CurveGlide(TembraMotion(standardEasing = LinearEasing))
     private val target = mutableStateOf<PlotFrame?>(null)
     private val seen = PlotFrame()
+
+    // Written where the plot is drawn, on the main thread, and read by the test.
+    @Volatile
     private var draws = 0
+
+    @Volatile
     private var drawnHeight = Float.NaN
 
     private val flat = PlotFrame().apply {
@@ -125,6 +133,19 @@ class CurveGlideTest {
         return seen
     }
 
+    /**
+     * Waits until the plot has been drawn with its handle at [height]. A frame of the test's clock runs the glide and
+     * invalidates the drawing; the drawing itself is the display's to ask for, which on a device happens on its next
+     * frame, not inside the clock's step. Nothing here moves the frozen clock or composes anything.
+     */
+    private fun ComposeUiTest.awaitDrawn(height: Float, what: String) {
+        try {
+            waitUntil(timeoutMillis = DRAW_TIMEOUT_MILLIS) { abs(drawnHeight - height) <= TOLERANCE }
+        } catch (timeout: ComposeTimeoutException) {
+            fail("$what: the plot was not drawn with its handle at $height; it was last drawn with it at $drawnHeight")
+        }
+    }
+
     private fun assertNear(expected: Float, actual: Float, what: String, tolerance: Float = TOLERANCE) {
         assertTrue(abs(expected - actual) <= tolerance, "$what: $actual is not $expected")
     }
@@ -153,7 +174,7 @@ class CurveGlideTest {
     fun aGlideRestsOnTheFrameItWasGiven() = runComposeUiTest {
         setPlot()
         assertSameFrame(flat, shownAfter(0), "before any glide")
-        assertNear(0.2f, drawnHeight, "the height the plot drew")
+        awaitDrawn(0.2f, "before any glide")
     }
 
     @Test
@@ -186,8 +207,9 @@ class CurveGlideTest {
         val second = middle.curves[1]
         assertNear(share, second.x(second.pointCount - 1), "the arriving curve's end across")
         assertNear(share, second.y(second.pointCount - 1), "the arriving curve's end up")
-        assertNear(middle.pointY(0), drawnHeight, "the plot drew the frame of this moment")
+        awaitDrawn(middle.pointY(0), "in the middle of the glide")
         assertSameFrame(bent, shownAfter(DURATION_MILLIS), "after the standard time")
+        awaitDrawn(0.8f, "after the glide")
     }
 
     /** Spec FR-044: a new jump during a glide continues from the shape then on screen, never from an old one. */
@@ -234,28 +256,31 @@ class CurveGlideTest {
         setPlot()
         glideTo(bent)
         shownAfter(DURATION_MILLIS / 2)
-        val drawsBefore = draws
         runOnUiThread { glide.snapTo(high) }
         assertSameFrame(high, shownAfter(0), "at once")
         mainClock.advanceTimeByFrame()
-        assertTrue(draws > drawsBefore, "the plot was not drawn again after the snap")
-        assertNear(0.9f, drawnHeight, "the height the plot drew after the snap")
+        awaitDrawn(0.9f, "after the snap")
         // The glide that was running has its remaining frames still to come: none of them is shown.
         repeat(6) {
             mainClock.advanceTimeByFrame()
             assertSameFrame(high, shownAfter(0), "while the interrupted glide runs out")
         }
         assertSameFrame(high, shownAfter(DURATION_MILLIS), "after the interrupted glide's time")
+        awaitDrawn(0.9f, "after the interrupted glide's time")
     }
 
+    /**
+     * A snap alone redraws the plot: no frame of the clock, no composition and no glide stand behind the drawing, only
+     * the snapshot state the glide writes and the draw phase reads.
+     */
     @Test
     fun snapToAtRestRedrawsThePlot() = runComposeUiTest {
         setPlot()
-        val drawsBefore = draws
+        awaitDrawn(0.2f, "at rest")
+        val drawsAtRest = draws
         runOnUiThread { glide.snapTo(bent) }
-        mainClock.advanceTimeByFrame()
-        assertTrue(draws > drawsBefore, "the plot was not drawn again after the snap")
-        assertNear(0.8f, drawnHeight, "the height the plot drew")
+        awaitDrawn(0.8f, "after the snap")
+        assertTrue(draws > drawsAtRest, "the plot was not drawn again after the snap")
         assertSameFrame(bent, shownAfter(0), "after the snap")
     }
 
@@ -267,7 +292,7 @@ class CurveGlideTest {
         glideTo(bent)
         repeat(2) { mainClock.advanceTimeByFrame() }
         assertSameFrame(bent, shownAfter(0), "two frames after the jump")
-        assertNear(0.8f, drawnHeight, "the height the plot drew")
+        awaitDrawn(0.8f, "two frames after the jump")
         assertSameFrame(bent, shownAfter(DURATION_MILLIS / 2), "half the standard time later")
     }
 
@@ -285,6 +310,9 @@ class CurveGlideTest {
 
     private companion object {
         const val TOLERANCE = 1e-4f
+
+        /** How long a drawing may take to follow what invalidated it: many frames of any display. */
+        const val DRAW_TIMEOUT_MILLIS = 2_000L
 
         /** The motion token's standard time. */
         val DURATION_MILLIS = TembraMotion().standardDuration.toLong()

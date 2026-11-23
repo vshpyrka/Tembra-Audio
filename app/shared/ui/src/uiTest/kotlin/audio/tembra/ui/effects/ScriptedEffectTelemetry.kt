@@ -2,18 +2,25 @@ package audio.tembra.ui.effects
 
 import audio.tembra.engine.EffectLevels
 import audio.tembra.ui.session.EffectTelemetry
+import kotlin.concurrent.Volatile
 
 /**
  * An [EffectTelemetry] fed by a script (feature 013, contracts/effects-ui.md "Tests"; T097; the pattern of
  * `ScriptedMixTelemetry`): [script] fills the readings the engine would publish for a frame time, so a compressor's
  * reduction meter and the marker on its curve can be driven frame by frame under a frozen clock. Every read is counted
  * and numbered as a block; [frames] counts the frame times that were read, which is what a session reads the engine for.
+ * The counts are written where the readers run, on the main thread, and may be read by the test's own.
  */
 class ScriptedEffectTelemetry(private val script: (frameNanos: Long, into: EffectLevels) -> Unit) : EffectTelemetry {
+    @Volatile
     var reads: Int = 0
         private set
+
+    @Volatile
     var frames: Int = 0
         private set
+
+    @Volatile
     var lastFrameNanos: Long = Long.MIN_VALUE
         private set
     private var block = 0L
