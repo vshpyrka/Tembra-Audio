@@ -13,6 +13,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -24,15 +25,19 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -130,9 +135,11 @@ class CurveGalleryTest {
 
     private fun squareHeight(): Float = free.transform.bottom - free.transform.top
 
-    /** Points along [curve] in the unit square, close enough together to measure a distance from: at least [SAMPLES] of them. */
-    private fun pointsOf(curve: Curve): List<Offset> {
-        val steps = max(1, SAMPLES / max(1, curve.segmentCount))
+    /**
+     * Points along [curve] in the unit square, in the curve's order: [SAMPLES] steps of each segment, or fewer of each
+     * where the curve has many segments, so that there are at least [SAMPLES] steps in all.
+     */
+    private fun pointsOf(curve: Curve, steps: Int = max(1, SAMPLES / max(1, curve.segmentCount))): List<Offset> {
         val points = mutableListOf<Offset>()
         for (segment in 0 until curve.segmentCount) {
             for (step in 0..steps) {
@@ -143,8 +150,19 @@ class CurveGalleryTest {
         return points
     }
 
-    /** How far the pixel [at] of the free plot is from [curve]. */
-    private fun pixelDistance(curve: Curve, at: Offset): Float = pointsOf(curve).minOf { (placeOf(it.x, it.y) - at).getDistance() }
+    /** How far the pixel [at] is from the straight piece between the pixels [from] and [to]. */
+    private fun distanceToPiece(at: Offset, from: Offset, to: Offset): Float {
+        val along = to - from
+        val length = along.getDistanceSquared()
+        val share = if (length > 0f) (((at.x - from.x) * along.x + (at.y - from.y) * along.y) / length).coerceIn(0f, 1f) else 0f
+        return (from + along * share - at).getDistance()
+    }
+
+    /** How far the pixel [at] of the free plot is from [curve]: from the chords between [SAMPLES] steps of each segment, which lie on it within a pixel. */
+    private fun pixelDistance(curve: Curve, at: Offset): Float {
+        val places = pointsOf(curve, SAMPLES).map { placeOf(it.x, it.y) }
+        return (1 until places.size).minOf { distanceToPiece(at, places[it - 1], places[it]) }
+    }
 
     /** The direction across [curve] at the fraction [t] of [segment], on the screen: a vector of one pixel. */
     private fun acrossAt(curve: Curve, segment: Int, t: Float): Offset {
@@ -323,13 +341,13 @@ class CurveGalleryTest {
             assertEquals(before.x(other), after.x(other), "the point $other moved across")
             assertEquals(before.y(other), after.y(other), "the point $other moved up")
         }
-        // The picture: the curve is drawn where the segment before the point runs now, and has left where it ran.
+        // The picture: the curve is drawn where the segment after the point runs now, and has left where it ran.
         val image = picture(CurveGalleryTestTags.FREE_PLOT)
-        val now = after.pointAt(0, 0.5f)
-        val then = before.pointAt(0, 0.5f)
+        val now = after.pointAt(1, 0.5f)
+        val then = before.pointAt(1, 0.5f)
         assertTrue(pixelDistance(after, placeOf(then.x, then.y)) > dp(6.dp), "the segment's old middle is too close to the new curve to tell them apart")
-        assertCurveAt(placeOf(now.x, now.y), image, "the middle of the segment before the dragged point")
-        assertNoCurveAt(placeOf(then.x, then.y), image, "the old middle of the segment before the dragged point")
+        assertCurveAt(placeOf(now.x, now.y), image, "the middle of the segment after the dragged point")
+        assertNoCurveAt(placeOf(then.x, then.y), image, "the old middle of the segment after the dragged point")
     }
 
     /** Spec US7 scenario 1: a dragged handle changes the bend beside its point and nothing else. */
@@ -451,6 +469,35 @@ class CurveGalleryTest {
         assertTrue(scroll.value > 0, "a drag beside the curve did not scroll the page")
         assertEquals(before, curveNow(), "a drag beside the curve changed it")
         assertTrue(runOnIdle { free.distance }.isNaN(), "a drag beside the curve marked a point")
+    }
+
+    /** Constitution IV: a focused handle moves its point with the keys alone: the arrows step it, Page Up pages it, Home returns it. */
+    @Test
+    fun aFocusedHandleMovesItsPointWithTheKeys() = runComposeUiTest {
+        setGallery()
+        val before = curveNow()
+        val point = before.startPoint(2)
+        pointNode(point).requestFocus()
+        pointNode(point).assertIsFocused()
+        pointNode(point).performKeyInput { pressKey(Key.DirectionRight) }
+        pointNode(point).performKeyInput { pressKey(Key.DirectionUp) }
+        var now = curveNow()
+        assertNear(before.x(point) + FreeCurveState.STEP, now.x(point), UNIT / 10, "one step to the right")
+        assertNear(before.y(point) + FreeCurveState.STEP, now.y(point), UNIT / 10, "one step upward")
+        assertJoinsSmooth(now, "after two steps")
+        // The point says where it stands, and so do the handles that went with it.
+        for (moved in point - 1..point + 1) {
+            pointNode(moved).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, CurveGalleryCopy.position(now.x(moved), now.y(moved))))
+        }
+        pointNode(point).performKeyInput { pressKey(Key.PageUp) }
+        now = curveNow()
+        assertNear(before.y(point) + FreeCurveState.STEP + FreeCurveState.PAGE, now.y(point), UNIT / 10, "a page upward")
+        pointNode(point).performKeyInput { pressKey(Key.MoveHome) }
+        now = curveNow()
+        assertEquals(before.x(point), now.x(point), "Home, across")
+        assertEquals(before.y(point), now.y(point), "Home, up")
+        assertJoinsSmooth(now, "after Home")
+        pointNode(point).assertIsFocused()
     }
 
     /** Spec FR-042: the curve's straight pieces at the tolerance the slider sets: fewer and longer as it grows. */
