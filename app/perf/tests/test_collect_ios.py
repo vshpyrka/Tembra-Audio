@@ -187,8 +187,8 @@ def test_the_effects_class_yields_the_journey_and_its_load_phase(cfg, tmp_path):
 
 
 def test_an_effects_round_without_one_of_its_sections_is_refused(cfg, tmp_path):
-    # As on Android: a rack that never opened on the master, a card never moved, a curve that never glided or a setting
-    # that never reached the engine fails the round; the load phase needs its rack, its drag and the setting's apply.
+    # A rack that never opened on the master, a card never moved, a curve that never glided or a setting that never
+    # reached the engine fails the round; the load phase needs its drag and the setting's apply.
     path = tmp_path / "e.json"
     path.write_text(json.dumps([_effects_entry("testEffectsJourney", [s for s in EFFECTS_SECTIONS if s != "timeline.masterRackOpen"], 150.0)]))
     with pytest.raises(CollectError, match="masterRackOpen"):
@@ -200,6 +200,33 @@ def test_an_effects_round_without_one_of_its_sections_is_refused(cfg, tmp_path):
     # The first phase alone is a round: a build that made no load project skips the second test.
     path.write_text(json.dumps([_effects_entry("testEffectsJourney", EFFECTS_SECTIONS, 150.0)]))
     assert [j.journey for j in collect_round(str(path), cfg, simulator=False).journeys] == ["effects"]
+
+
+def test_an_effects_round_without_its_early_one_shot_sections_is_recorded_with_a_warning(cfg, tmp_path, caplog):
+    """The iPhone 18 Pro simulator's two measured runs (2026-11-23): the app's signpost log held `timeline.rackOpen`
+    and both `timeline.knobDrag` turns, the result bundle a measurement of neither, though of every section the
+    journey emits again later. Such a round is recorded, and says what it lacks."""
+    from tracepulse.collect_ios import _EXPECTED_SECTIONS, _REQUIRED_SECTIONS
+    late = [s for s in EFFECTS_SECTIONS if s not in ("timeline.rackOpen", "timeline.knobDrag")]
+    assert set(_REQUIRED_SECTIONS["effects"]) == {f"section.{s}.sum_ms" for s in late}
+    assert set(_EXPECTED_SECTIONS["effects"]) == {"section.timeline.rackOpen.sum_ms", "section.timeline.knobDrag.sum_ms"}
+    assert set(_REQUIRED_SECTIONS["effects-load"]) == {"section.timeline.curveDrag.sum_ms", "section.engine.settingApply.sum_ms"}
+    path = tmp_path / "e.json"
+    path.write_text(json.dumps([_effects_entry("testEffectsJourney", late, 71.0),
+                                _effects_entry("testEffectsLoadJourney", ["timeline.curveDrag", "engine.settingApply"], 45.0)]))
+    with caplog.at_level("WARNING", logger="tracepulse.collect_ios"):
+        result = collect_round(str(path), cfg, simulator=True)
+    assert [j.journey for j in result.journeys] == ["effects", "effects-load"]
+    assert "section.timeline.knobDrag.sum_ms" not in result.journeys[0].metrics
+    warnings = [r.getMessage() for r in caplog.records]
+    assert any("effects:" in w and "rackOpen" in w and "knobDrag" in w for w in warnings)
+    assert any("effects-load:" in w and "rackOpen" in w for w in warnings)
+    # With all eight delivered nothing is said.
+    caplog.clear()
+    path.write_text(json.dumps([_effects_entry("testEffectsJourney", EFFECTS_SECTIONS, 71.0)]))
+    with caplog.at_level("WARNING", logger="tracepulse.collect_ios"):
+        collect_round(str(path), cfg, simulator=True)
+    assert not any("no measurement of" in r.getMessage() for r in caplog.records)
 
 def test_phone_identifier_forms_and_a_frameless_animation_interval(cfg, caplog):
     """The first iPhone 14 round (iOS 27.0.1, Xcode 27.1): memory and CPU carry the bundle id

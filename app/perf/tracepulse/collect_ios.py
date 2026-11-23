@@ -42,15 +42,24 @@ _REQUIRED_SECTIONS = {
     # Feature 012, as on Android: a mixer round fails when the sheet never opened, closed or drew a frame, or no fader moved.
     "mixer": ("section.timeline.mixerOpen.sum_ms", "section.timeline.mixerClose.sum_ms",
               "section.timeline.mixerFrame.sum_ms", "section.timeline.faderDrag.sum_ms"),
-    # Feature 013, as on Android: an effects round fails when a rack never opened on a track or on the master, no card
-    # was added or moved, no knob or handle was dragged, no curve glided, or no setting reached the engine.
-    "effects": ("section.timeline.rackOpen.sum_ms", "section.timeline.masterRackOpen.sum_ms",
-                "section.timeline.effectAdd.sum_ms", "section.timeline.curveDrag.sum_ms",
-                "section.timeline.knobDrag.sum_ms", "section.timeline.curveGlide.sum_ms",
+    # Feature 013: an effects round fails when the master's rack never opened, no card was added or moved, no handle
+    # was dragged, no curve glided, or no setting reached the engine. Two of the contract's eight sections are in
+    # `_EXPECTED_SECTIONS` below instead.
+    "effects": ("section.timeline.masterRackOpen.sum_ms", "section.timeline.effectAdd.sum_ms",
+                "section.timeline.curveDrag.sum_ms", "section.timeline.curveGlide.sum_ms",
                 "section.timeline.cardMove.sum_ms", "section.engine.settingApply.sum_ms"),
-    # Its load phase opens one rack and drags one handle for thirty seconds: those sections and the setting's apply.
-    "effects-load": ("section.timeline.rackOpen.sum_ms", "section.timeline.curveDrag.sum_ms",
-                     "section.engine.settingApply.sum_ms"),
+    # Its load phase drags one handle for thirty seconds: that section and the setting's apply.
+    "effects-load": ("section.timeline.curveDrag.sum_ms", "section.engine.settingApply.sum_ms"),
+}
+# Sections a journey emits in its first seconds and not again, which XCTest may deliver no measurement for. On the
+# iPhone 18 Pro simulator (2026-11-23, two measured runs of the effects journey, about 70 s an iteration) the app's
+# signpost log held `timeline.rackOpen` once, `timeline.knobDrag` twice and `transport.play` once, and neither result
+# bundle held a measurement of them, while every section emitted again later in the iteration was measured (by one of
+# its intervals, not their sum). No phone round has shown whether the iPhone 14 does the same, so their absence is
+# reported and does not fail the round; Android requires all eight (`collect_android._REQUIRED`).
+_EXPECTED_SECTIONS = {
+    "effects": ("section.timeline.rackOpen.sum_ms", "section.timeline.knobDrag.sum_ms"),
+    "effects-load": ("section.timeline.rackOpen.sum_ms",),
 }
 # Sections only a pointer reaches: an iPhone has none (XCUITest: "Pointer events are not supported for this device").
 _POINTER_SECTIONS = {"section.timeline.contextMenu.sum_ms"}
@@ -227,6 +236,10 @@ def collect_round(metrics_json_path: str, cfg: Config, simulator: bool,
         missing = [key for key in required if key not in metrics]
         if missing:
             raise CollectError(f"journey {journey} is missing its sections: {missing}")
+        unmeasured = [key for key in _EXPECTED_SECTIONS.get(journey, ()) if key not in metrics]
+        if unmeasured:
+            logger.warning("%s: no measurement of %s in the result bundle (sections the journey emits once, in its "
+                           "first seconds); the round is recorded without them", journey, ", ".join(unmeasured))
     if not journeys:
         raise CollectError(f"no journey test with metrics in {metrics_json_path}")
     results = [JourneyResult(journey=j, iterations=max(len(m.samples) for m in ms.values()), metrics=ms)
