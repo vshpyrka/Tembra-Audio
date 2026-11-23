@@ -158,11 +158,13 @@ class NativeAudioEngineEffectsTest {
     private companion object {
         /**
          * The steady level of the reference chain, the left side of track 0's 300 ms rms meter in dBFS after 5 s: the
-         * constant of the same name that the Catch2 case of `engine/tests/effects_renderer_test.cpp` prints and holds
-         * (T026), copied here and into the simulator's test once the renderer makes that case green (T056). Not a
-         * number until then, so the case fails on the missing reference instead of comparing with a guess.
+         * constant of the same name that the Catch2 case "the reference chain reaches a steady level after 5 s:
+         * REFERENCE_CHAIN_RMS_DB" of `engine/tests/effects_renderer_test.cpp` prints and holds (T026), copied here and
+         * into the simulator's test. That case builds the chain this test builds (the same tone, track and presets)
+         * and measured −17.6295 to −17.6297 dBFS in blocks of 96 to 1024 frames, the same from 4.5 s to 5.5 s; copy
+         * it again whenever it changes there.
          */
-        const val REFERENCE_CHAIN_RMS_DB: Float = Float.NaN
+        const val REFERENCE_CHAIN_RMS_DB: Float = -17.63f
         const val REFERENCE_TOLERANCE_DB = 0.1f
         const val SETTLE_MILLIS = 5_000L
         const val LEFT = 0
