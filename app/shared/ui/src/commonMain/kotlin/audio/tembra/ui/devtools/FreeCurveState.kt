@@ -180,10 +180,13 @@ internal class FreeCurveState {
     /**
      * Moves [point] to ([x], [y]) of the unit square, as far as the square and the points that move with it allow, and
      * keeps every join smooth: what a drag of its handle does. Its readout follows; those of the points that moved with
-     * it follow with [settle].
+     * it follow with [settle]. What a touch marked on the curve as it was is forgotten.
      */
     fun movePoint(point: Int, x: Float, y: Float) {
         if (isAnchor(point)) moveAnchor(point, x, y) else moveHandle(point, x, y)
+        marked = false
+        touched = false
+        distance = Float.NaN
         changed()
         showReadout(point)
     }
