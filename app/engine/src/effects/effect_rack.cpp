@@ -173,6 +173,7 @@ bool EffectRack::tryAdopt() {
     for (uint32_t i = 0; i < current_.count; ++i) {
         if (leaving_[i] && !pool_->slot(current_.slot[i]).presence.atZero()) return false;
     }
+    letGo();
     // An effect another rack is still fading out cannot run in two racks at once: wait for that rack to let it go.
     for (uint32_t j = 0; j < wanted_.count; ++j) {
         const uint8_t owner = pool_->slot(wanted_.slot[j]).owner;
@@ -180,6 +181,29 @@ bool EffectRack::tryAdopt() {
     }
     adopt();
     return true;
+}
+
+void EffectRack::letGo() {
+    // The effects that leave for good are out of the sound and were reset when they got there. The rack drops them
+    // here and not at the adoption, which may have to wait for an effect another rack still holds: two racks that
+    // exchange their effects in one table (two tracks that change places) would otherwise each wait for the other to
+    // adopt first, for ever. The ones that only change their place stay, at zero, until the adoption.
+    RackOrder kept;
+    bool keptLeaving[kRackEffects] = {};
+    for (uint32_t i = 0; i < current_.count; ++i) {
+        const uint32_t poolSlot = current_.slot[i];
+        if (leaving_[i] && !wanted_.holds(poolSlot)) {
+            EffectSlot& gone = pool_->slot(poolSlot);
+            gone.owner = EffectSlot::kNoOwner;
+            gone.sounded.store(false, std::memory_order_relaxed);
+            continue;
+        }
+        keptLeaving[kept.count] = leaving_[i];
+        kept.slot[kept.count++] = static_cast<uint16_t>(poolSlot);
+    }
+    if (kept.count == current_.count) return;
+    current_ = kept;
+    for (uint32_t i = 0; i < kRackEffects; ++i) leaving_[i] = keptLeaving[i];
 }
 
 void EffectRack::adopt() {

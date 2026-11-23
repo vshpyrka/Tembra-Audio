@@ -291,6 +291,43 @@ TEST_CASE("every one of the nine effect functions returns within a millisecond w
     tembra_transport_close();
 }
 
+TEST_CASE("the health read of the overload watch returns within a millisecond while another thread holds the command mutex", "[effects][abi][rt]") {
+    // Since feature 013 the app reads the engine's health on its main thread once a second in every build (the session's
+    // overload watch, spec FR-056). A read that falls while a command holds the mutex (record-stop's drain, play's prime,
+    // an open or a close of the transport) must not wait for it.
+    tembra::FakeAudioDevice* fake = installFake();
+    openWithTwoTracks();
+    pull(fake, 2);
+    tembra_audio_health before{};
+    REQUIRE(tembra_engine_audio_health(&before) == 0);
+
+    std::atomic<bool> held{false};
+    std::thread holder([&] {
+        const std::unique_lock<std::mutex> hold = tembra::EngineCore::instance().holdCommandsForTest();
+        held.store(true, std::memory_order_release);
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    });
+    while (!held.load(std::memory_order_acquire)) std::this_thread::yield();
+    pull(fake, 3);  // the callback goes on meanwhile
+    tembra_audio_health during{};
+    const Clock::time_point start = Clock::now();
+    const int32_t result = tembra_engine_audio_health(&during);
+    const Clock::duration took = Clock::now() - start;
+    holder.join();
+
+    const auto bound = std::getenv("GITHUB_ACTIONS") != nullptr ? std::chrono::milliseconds(20) : std::chrono::milliseconds(1);
+    INFO("tembra_engine_audio_health took " << std::chrono::duration_cast<std::chrono::microseconds>(took).count() << " us");
+    CHECK(result == 0);
+    CHECK(took < bound);
+    // Everything the callback counts is as fresh as ever; only the capture counters, which the mutex guards, are those
+    // of the reading before.
+    CHECK(during.callbacks == before.callbacks + 3);
+    CHECK(during.input_overruns == before.input_overruns);
+    CHECK(during.record_backlog == before.record_backlog);
+    CHECK(during.input_xruns == before.input_xruns);
+    tembra_transport_close();
+}
+
 TEST_CASE("setters that race the transport's close store into blocks that outlive it and end refused", "[effects][abi][rt]") {
     for (int round = 0; round < 20; ++round) {
         installFake();
