@@ -66,6 +66,9 @@ add_executable(tembra_engine_tests
     effects_abi_test.cpp
     effect_rack_test.cpp
     effects_renderer_test.cpp
+    # The one replacement of operator new and operator delete in this binary (alloc_hook.h): counts while a test arms
+    # it on its own thread, around the calls that belong to the audio callback.
+    alloc_hook.cpp
 )
 target_include_directories(tembra_engine_tests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../src
