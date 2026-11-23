@@ -22,6 +22,31 @@ void blend(float* out, const float* dry, uint32_t frames, Presence& presence) {
     }
 }
 
+/**
+ * Coming in (FR-051). An effect that starts from reset() while sound passes hears that sound begin in the middle of a
+ * wave. The blend hides what the effect makes of the jump for its 10 ms; but an effect whose lines hold the sound
+ * (Effect::holdsSound: the delay, the reverb) gives the jump back later, one echo on or at its pre-delay, at full
+ * presence: a click. So while such an effect comes in from nothing, or its rack does, what it hears comes in with it.
+ * `reached` is the highest presence since the last start from reset(), the effect's own times the rack's: the effect
+ * is given the input times that, and its output is divided by it again, so what goes on to the blend is what the
+ * effect would have made of the whole sound, but for what its lines hold: a sound that fades in. Once both have been
+ * wholly in, the effect hears the sound as it is, whatever its presence does afterwards.
+ *
+ * The two ramps are copies: the blends that follow walk the same frames. [undo] false scales the input before
+ * process(), true divides the output after it.
+ */
+void fadeSend(float* stereo, uint32_t frames, Presence own, float ownReached, Presence rack, float rackReached, bool undo) {
+    for (uint32_t i = 0; i < frames; ++i) {
+        ownReached = std::max(ownReached, own.next());
+        rackReached = std::max(rackReached, rack.next());
+        const float heard = ownReached * rackReached;
+        if (heard >= 1.0f) return;  // wholly in: the rest of the stretch is heard as it is
+        const float gain = !undo ? heard : heard > 0.0f ? 1.0f / heard : 0.0f;
+        stereo[2 * i] *= gain;
+        stereo[2 * i + 1] *= gain;
+    }
+}
+
 }  // namespace
 
 void EffectRack::setPending(bool pending) {
@@ -41,6 +66,7 @@ void EffectRack::bind(EffectPool* pool, uint32_t target, uint32_t rate) {
     for (bool& leaving : leaving_) leaving = false;
     presence_.prepare(static_cast<double>(rate == 0 ? 48000 : rate));
     presence_.snap(1.0f);
+    reached_ = 1.0f;
     moving_ = false;
     present_ = false;
 }
@@ -175,6 +201,7 @@ void EffectRack::adopt() {
             // and comes in from nothing.
             slot.gate.rest();
             slot.presence.snap(0.0f);
+            slot.reached = 0.0f;
             slot.presence.setTarget(pool_->params(poolSlot).isEnabled() ? 1.0f : 0.0f);
         }
         slot.owner = static_cast<uint8_t>(target_ + 1);
@@ -182,7 +209,10 @@ void EffectRack::adopt() {
     for (bool& leaving : leaving_) leaving = false;
     setPending(false);
     // A rack that held nothing had nothing to fade: its own ramp stands where its switch is.
-    if (old.count == 0) presence_.snap(pool_->rackEnabled(target_) ? 1.0f : 0.0f);
+    if (old.count == 0) {
+        presence_.snap(pool_->rackEnabled(target_) ? 1.0f : 0.0f);
+        reached_ = presence_.value();
+    }
 }
 
 // --- Sound ---------------------------------------------------------------------------------------------------------------
@@ -218,9 +248,13 @@ void EffectRack::renderChunk(float* stereo, uint32_t frames) {
         const bool fades = !slot.presence.atOne();
         if (fades) std::memcpy(pool_->effectDry(), stereo, bytes);
         Effect& effect = *slot.effect;
+        // Coming in from nothing, or its rack is: an effect whose lines hold the sound hears it fade in (fadeSend).
+        const bool comingIn = (slot.reached < 1.0f || reached_ < 1.0f) && effect.holdsSound();
+        if (comingIn) fadeSend(stereo, frames, slot.presence, slot.reached, presence_, reached_, false);
         if (slot.gate.admit(stereo, frames, effect.ringSeconds())) {
             effect.process(stereo, frames);
             slot.sounded.store(true, std::memory_order_relaxed);
+            if (comingIn) fadeSend(stereo, frames, slot.presence, slot.reached, presence_, reached_, true);
             if (slot.gate.finish(stereo, frames)) effect.reset();
         }
         if (fades) {
@@ -228,16 +262,25 @@ void EffectRack::renderChunk(float* stereo, uint32_t frames) {
             if (slot.presence.atZero()) {
                 effect.reset();  // out of the sound: it starts clean when it returns
                 slot.gate.rest();
+                slot.reached = 0.0f;
+            } else {
+                slot.reached = std::max(slot.reached, slot.presence.value());  // a ramp moves one way within a stretch
             }
         }
     }
     if (rackFades) {
         blend(stereo, pool_->rackDry(), frames, presence_);
-        if (presence_.atZero()) resetSound();
+        if (presence_.atZero()) {
+            resetSound();
+            reached_ = 0.0f;
+        } else {
+            reached_ = std::max(reached_, presence_.value());
+        }
     }
 }
 
 void EffectRack::advanceChunk(uint32_t frames) {
+    // No sound passes: whatever comes in has nothing to hear, and is wholly in once its ramp is.
     for (uint32_t i = 0; i < current_.count; ++i) {
         EffectSlot& slot = pool_->slot(current_.slot[i]);
         if (slot.presence.settled()) continue;
@@ -245,11 +288,19 @@ void EffectRack::advanceChunk(uint32_t frames) {
         if (slot.presence.atZero()) {
             slot.effect->reset();
             slot.gate.rest();
+            slot.reached = 0.0f;
+        } else {
+            slot.reached = std::max(slot.reached, slot.presence.value());
         }
     }
     if (!presence_.settled()) {
         presence_.advance(frames);
-        if (presence_.atZero()) resetSound();
+        if (presence_.atZero()) {
+            resetSound();
+            reached_ = 0.0f;
+        } else {
+            reached_ = std::max(reached_, presence_.value());
+        }
     }
 }
 
@@ -281,6 +332,7 @@ void EffectRack::clear() {
             slot.owner = EffectSlot::kNoOwner;
             slot.sounded.store(false, std::memory_order_relaxed);
             slot.presence.snap(0.0f);
+            slot.reached = 0.0f;
         }
     }
     current_ = RackOrder{};
@@ -288,6 +340,7 @@ void EffectRack::clear() {
     setPending(false);
     for (bool& leaving : leaving_) leaving = false;
     presence_.snap(1.0f);
+    reached_ = 1.0f;
     moving_ = false;
     present_ = false;
 }
