@@ -1,0 +1,1343 @@
+unstable class audio.tembra.ui.curve.CurveGlide {
+  stable var motion: TembraMotion
+  runtime val progress: Animatable<Float, AnimationVector1D>
+  stable val shown: MutableFloatState
+  stable val revision: MutableIntState
+  unstable val from: PlotFrame
+  unstable val to: PlotFrame
+  unstable val between: PlotFrame
+  unstable val morphs: Array<CurveMorph?>
+  stable var blendedAt: Float
+  stable var owner: Int
+  <runtime stability> = Unstable
+}
+unstable class audio.tembra.ui.curve.PlotTransform {
+  stable var width: Float
+  stable var height: Float
+  stable var left: Float
+  stable var top: Float
+  stable var right: Float
+  stable var bottom: Float
+  <runtime stability> = Unstable
+}
+stable class audio.tembra.ui.designsystem.KnobDefaults {
+  stable val Size: Dp
+  stable val ArcStroke: Dp
+  stable val PointerStroke: Dp
+  stable val DragDistance: Dp
+  stable val Step: Float
+  stable val Page: Float
+  <runtime stability> = Stable
+}
+stable class audio.tembra.ui.designsystem.PanKnobDefaults {
+  stable val Size: Dp
+  stable val ArcStroke: Dp
+  stable val PointerStroke: Dp
+  stable val DpPerPercent: Dp
+  <runtime stability> = Stable
+}
+stable class audio.tembra.ui.devtools.CurveGalleryCopy {
+  stable val freeHeading: String
+  stable val freeHint: String
+  stable val freePlot: String
+  stable val shapesHeading: String
+  stable val shapesHint: String
+  stable val glideHeading: String
+  stable val glideHint: String
+  stable val glidePlot: String
+  stable val tolerance: String
+  stable val progress: String
+  stable val moveUp: String
+  stable val moveDown: String
+  stable val touchHint: String
+  stable val nothingNear: String
+  stable val POINTS_PER_SEGMENT: Int
+  <runtime stability> = Stable
+}
+stable class audio.tembra.ui.devtools.CurveGalleryDefaults {
+  stable val FreePlotHeight: Dp
+  stable val GlidePlotHeight: Dp
+  stable val CurveStroke: Dp
+  stable val ThinStroke: Dp
+  stable val Dash: Dp
+  stable val BeadRadius: Dp
+  stable val MarkRadius: Dp
+  <runtime stability> = Stable
+}
+stable class audio.tembra.ui.devtools.CurveGalleryTestTags {
+  stable val ROOT: String
+  stable val FREE_PLOT: String
+  stable val FREE_NEAREST: String
+  stable val FREE_PIECES: String
+  stable val FREE_TOLERANCE: String
+  stable val GLIDE_PLOT: String
+  stable val GLIDE_PROGRESS: String
+  <runtime stability> = Stable
+}
+unstable class audio.tembra.ui.devtools.FreeCurveState {
+  runtime val transform: PlotTransform
+  unstable val shape: MutableCurve
+  unstable val homeX: FloatArray
+  unstable val homeY: FloatArray
+  stable val revision: MutableIntState
+  runtime val readouts: List<MutableState<String>>
+  stable var widthDp: Float
+  stable var heightDp: Float
+  unstable val screen: MutableCurve
+  unstable var measured: Curve?
+  unstable val box: CurveBounds
+  unstable val pieces: MutableCurve
+  unstable val nearest: CurveNearest
+  unstable val kept: FloatArray
+  unstable val held: FloatArray
+  stable val toleranceState: MutableFloatState
+  stable var toleranceDp: Float
+  stable var marked: Boolean
+  stable var markX: Float
+  stable var markY: Float
+  stable var touchX: Float
+  stable var touchY: Float
+  stable var heldSegment: Int
+  stable var heldFraction: Float
+  stable var pieceCount$delegate: MutableIntState
+  stable var touched$delegate: MutableState<Boolean>
+  stable var distance$delegate: MutableFloatState
+  <runtime stability> = Unstable
+}
+stable class audio.tembra.ui.devtools.GlideShapes {
+  stable val LEFT: Float
+  stable val MIDDLE: Float
+  stable val RIGHT: Float
+  stable val FOOT: Float
+  stable val TIP: Float
+  unstable val Corner: Curve
+  unstable val Rounded: Curve
+  <runtime stability> = Stable
+}
+runtime class audio.tembra.ui.di.AppBindings.ProvideTunerAudioMetroFactory {
+  runtime var engine: Provider<AudioEngine>
+  <runtime stability> = Uncertain(Provider)
+}
+stable class audio.tembra.ui.di.AppBindings.ProvideAppCoroutineScopeMetroFactory {
+  <runtime stability> = Stable
+}
+stable class audio.tembra.ui.di.AppBindings.ProvidePreferencesDataStoreMetroFactory {
+  runtime var directories: Provider<AppDirectories>
+  runtime var scope: Provider<CoroutineScope>
+  <runtime stability> = 
+}
+runtime class audio.tembra.ui.di.AppBindings.ProvideTunerPreferencesMetroFactory {
+  runtime var dataStore: Provider<DataStore<Preferences>>
+  <runtime stability> = Uncertain(Provider)
+}
+runtime class audio.tembra.ui.di.AppBindings.ProvideMetronomePreferencesMetroFactory {
+  runtime var dataStore: Provider<DataStore<Preferences>>
+  <runtime stability> = Uncertain(Provider)
+}
+runtime class audio.tembra.ui.di.AppBindings.ProvideTimelinePreferencesMetroFactory {
+  runtime var dataStore: Provider<DataStore<Preferences>>
+  <runtime stability> = Uncertain(Provider)
+}
+runtime class audio.tembra.ui.di.AppBindings.ProvideCustomClickSoundStoreMetroFactory {
+  runtime var directories: Provider<AppDirectories>
+  <runtime stability> = Uncertain(Provider)
+}
+runtime class audio.tembra.ui.di.AppBindings.ProvideMetronomeAudioMetroFactory {
+  runtime var engine: Provider<AudioEngine>
+  <runtime stability> = Uncertain(Provider)
+}
+runtime class audio.tembra.ui.di.AppBindings.ProvideTimelineAudioMetroFactory {
+  runtime var engine: Provider<AudioEngine>
+  <runtime stability> = Uncertain(Provider)
+}
+runtime class audio.tembra.ui.di.AppBindings.ProvideEffectsAudioMetroFactory {
+  runtime var engine: Provider<AudioEngine>
+  <runtime stability> = Uncertain(Provider)
+}
+stable class audio.tembra.ui.di.AppBindings.ProvideSessionCoroutineScopeMetroFactory {
+  <runtime stability> = Stable
+}
+stable class audio.tembra.ui.di.AppBindings.ProvideDemoAudioSourceMetroFactory {
+  <runtime stability> = Stable
+}
+stable class audio.tembra.ui.di.AppBindings.ProvideProjectRepositoryMetroFactory {
+  runtime var directories: Provider<AppDirectories>
+  runtime var audio: Provider<TimelineAudio>
+  runtime var demoAudio: Provider<DemoAudioSource>
+  <runtime stability> = 
+}
+runtime class audio.tembra.ui.di.AppBindings.ProvidePlaybackGuardMetroFactory {
+  runtime var session: Provider<ProjectSession>
+  <runtime stability> = Uncertain(Provider)
+}
+stable class audio.tembra.ui.di.AppBindings.ProvideStressProjectSeederMetroFactory {
+  runtime var repository: Provider<ProjectRepository>
+  runtime var session: Provider<ProjectSession>
+  runtime var startup: Provider<AppStartup>
+  runtime var demoAudio: Provider<DemoAudioSource>
+  runtime var scope: Provider<CoroutineScope>
+  <runtime stability> = 
+}
+stable class audio.tembra.ui.di.AppBindings.ProvideEffectsLoadProjectSeederMetroFactory {
+  runtime var repository: Provider<ProjectRepository>
+  runtime var startup: Provider<AppStartup>
+  runtime var demoAudio: Provider<DemoAudioSource>
+  runtime var scope: Provider<CoroutineScope>
+  <runtime stability> = 
+}
+stable class audio.tembra.ui.di.AppBindings.ProvideProjectFromAudioMetroFactory {
+  runtime var repository: Provider<ProjectRepository>
+  runtime var session: Provider<ProjectSession>
+  runtime var startup: Provider<AppStartup>
+  <runtime stability> = 
+}
+runtime class audio.tembra.ui.di.AppBindings.ProvideSessionActivityMetroFactory {
+  runtime var session: Provider<ProjectSession>
+  <runtime stability> = Uncertain(Provider)
+}
+stable class audio.tembra.ui.di.AppBindings.ProvideReferenceSoundRepositoryMetroFactory {
+  <runtime stability> = Stable
+}
+stable class audio.tembra.ui.di.AppBindings.ProvideMetroViewModelFactoryMetroFactory {
+  runtime var viewModelProviders: Provider<Map<KClass<out ViewModel>, Function0<ViewModel>>>
+  runtime var assistedFactoryProviders: Provider<Map<KClass<out ViewModel>, Function0<ViewModelAssistedFactory>>>
+  runtime var manualAssistedFactoryProviders: Provider<Map<KClass<out ManualViewModelAssistedFactory>, Function0<ManualViewModelAssistedFactory>>>
+  <runtime stability> = 
+}
+stable class audio.tembra.ui.di.AppBindings {
+  <runtime stability> = Stable
+}
+stable class audio.tembra.ui.effects.EffectCardDefaults {
+  stable val RowHeight: Dp
+  stable val PlotHeight: Dp
+  stable val PlotMinHeight: Dp
+  stable val MiniatureWidth: Dp
+  stable val MiniatureHeight: Dp
+  stable val DimmedAlpha: Float
+  <runtime stability> = Stable
+}
+unstable class audio.tembra.ui.effects.EffectLevelMirror {
+  stable val reductionState: MutableFloatState
+  unstable val levels: EffectLevels
+  <runtime stability> = Unstable
+}
+stable class audio.tembra.ui.effects.EffectMenuState {
+  stable var expanded$delegate: MutableState<Boolean>
+  stable var offset$delegate: MutableState<DpOffset>
+  runtime val anchor: PointerMenuAnchor
+}
+stable class audio.tembra.ui.effects.EffectUi {
+  stable val id: EffectId
+  stable val index: Int
+  stable val type: EffectType?
+  stable val name: String
+  stable val caption: String
+  stable val on: Boolean
+  stable val sounds: Boolean
+  stable val open: Boolean
+  runtime val settings: EffectSettings
+  stable val selectedBand: Int?
+  stable val watchSlot: Int
+  stable val isFirst: Boolean
+  stable val isLast: Boolean
+  stable val presets: ImmutableList<String>
+  stable val preset: String?
+  stable val reveal: Int
+  stable val held: Boolean
+}
+stable class audio.tembra.ui.effects.EffectsCopy {
+  stable val effects: String
+  stable val allEffects: String
+  stable val addEffect: String
+  stable val rackFull: String
+  stable val emptyTrackRack: String
+  stable val emptyMasterRack: String
+  stable val master: String
+  stable val presets: String
+  stable val presetDefault: String
+  stable val presetCustom: String
+  stable val moveUp: String
+  stable val moveDown: String
+  stable val resetToDefault: String
+  stable val remove: String
+  stable val undo: String
+  stable val redo: String
+  stable val character: String
+  stable val band: String
+  stable val bandType: String
+  stable val slope: String
+  stable val bands: String
+  stable val clips: String
+  stable val tracks: String
+  stable val colour: String
+  stable val timeSignature: String
+  stable val projectName: String
+  stable val metronome: String
+  stable val unavailableEffect: String
+  stable val overload: String
+  stable val distortion: String
+  stable val distortionLine: String
+  stable val parametricEq: String
+  stable val parametricEqLine: String
+  stable val compressor: String
+  stable val compressorLine: String
+  stable val reverb: String
+  stable val reverbLine: String
+  stable val delay: String
+  stable val delayLine: String
+  stable val track: String
+  stable val drive: String
+  stable val tone: String
+  stable val mix: String
+  stable val output: String
+  stable val frequency: String
+  stable val gain: String
+  stable val width: String
+  stable val threshold: String
+  stable val ratio: String
+  stable val attack: String
+  stable val release: String
+  stable val knee: String
+  stable val makeUp: String
+  stable val decay: String
+  stable val preDelay: String
+  stable val damping: String
+  stable val time: String
+  stable val feedback: String
+  stable val tube: String
+  stable val tape: String
+  stable val clip: String
+  stable val lowCut: String
+  stable val lowShelf: String
+  stable val bell: String
+  stable val notch: String
+  stable val highShelf: String
+  stable val highCut: String
+  stable val slope12: String
+  stable val slope24: String
+  stable val sync: String
+  stable val pingPong: String
+  stable val noteHalf: String
+  stable val noteQuarter: String
+  stable val noteEighth: String
+  stable val noteSixteenth: String
+  stable val noteDottedQuarter: String
+  stable val noteDottedEighth: String
+  stable val noteDottedSixteenth: String
+  stable val noteTripletQuarter: String
+  stable val noteTripletEighth: String
+  stable val noteTripletSixteenth: String
+  stable val gainReduction: String
+  stable val left: String
+  stable val right: String
+  stable val masterEffects: String
+  stable val openEffects: String
+  <runtime stability> = Stable
+}
+stable class audio.tembra.ui.effects.EffectsTestTags {
+  stable val TRACK_MENU_EFFECTS: String
+  stable val MASTER_FX: String
+  stable val SECTION: String
+  stable val RACK_ON: String
+  stable val UNDO: String
+  stable val REDO: String
+  stable val ADD: String
+  stable val MASTER_SCREEN: String
+  stable val MASTER_CLOSE: String
+  stable val MASTER_TITLE: String
+  stable val ENTRY_PRESETS: String
+  stable val ENTRY_MOVE_UP: String
+  stable val ENTRY_MOVE_DOWN: String
+  stable val ENTRY_RESET: String
+  stable val ENTRY_REMOVE: String
+  <runtime stability> = Stable
+}
+stable class audio.tembra.ui.effects.MasterEffectsKey {
+  <runtime stability> = Stable
+}
+stable class audio.tembra.ui.effects.MasterEffectsUiState {
+  stable val rack: RackUi
+  stable val transport: TransportUiState
+  stable val canUndo: Boolean
+  stable val canRedo: Boolean
+}
+stable class audio.tembra.ui.effects.MasterEffectsViewModel.MetroFactory {
+  runtime var session: Provider<ProjectSession>
+  runtime var store: Provider<RackViewStore>
+  <runtime stability> = 
+}
+unstable class audio.tembra.ui.effects.MasterEffectsViewModel {
+  runtime val session: ProjectSession
+  runtime val transport: NestedTransport
+  runtime val rack: RackController
+  runtime val uiState: StateFlow<MasterEffectsUiState>
+  <runtime stability> = Unstable
+}
+unstable class audio.tembra.ui.effects.NestedTransport {
+  runtime val session: ProjectSession
+  runtime val scope: CoroutineScope
+  runtime val positionSeconds: MutableStateFlow<Double>
+  unstable val snapshot: TransportSnapshot
+  runtime var pollJob: Job?
+  runtime val state: Flow<TransportUiState>
+  <runtime stability> = Unstable
+}
+runtime class audio.tembra.ui.effects.PlotCanvas {
+  runtime val transform: PlotTransform
+  runtime val curve: Path
+  runtime val second: Path
+  runtime val area: Path
+  <runtime stability> = Runtime(PlotTransform)
+}
+stable class audio.tembra.ui.effects.PlotDefaults {
+  stable val MinHeight: Dp
+  stable val Height: Dp
+  stable val MeterWidth: Dp
+  stable val MeterTick: Dp
+  stable val MarkerRadius: Dp
+  stable val CurveStroke: Dp
+  stable val SecondStroke: Dp
+  stable val Dash: Dp
+  stable val BarWidth: Dp
+  stable val MarkArm: Dp
+  stable val MiniatureWidth: Dp
+  stable val MiniatureHeight: Dp
+  stable val MiniaturePadding: Dp
+  stable val MiniatureStroke: Dp
+  <runtime stability> = Stable
+}
+unstable class audio.tembra.ui.effects.PlotDigits {
+  unstable val digits: Array<TextLayoutResult>
+  runtime val minus: TextLayoutResult
+  runtime val point: TextLayoutResult
+  <runtime stability> = Unstable
+}
+unstable class audio.tembra.ui.effects.PlotState {
+  runtime val canvas: PlotCanvas
+  runtime val glide: CurveGlide
+  stable var hover$delegate: MutableState<Offset>
+  stable var effect: EffectUi?
+  runtime var callbacks: RackCallbacks
+  stable var tempo: Tempo
+  stable var signature: TimeSignature
+  stable var cardHeld: Function0<Boolean>
+  unstable val target: PlotFrame
+  runtime var shown: EffectSettings?
+  stable var shownTempo: Tempo
+  stable var shownSignature: TimeSignature
+  stable var glideWaits: Boolean
+  runtime var asked: EffectSettings?
+  stable var askedJumps: Boolean
+  stable var dragging: Boolean
+  unstable val pressed: BooleanArray
+  stable var holds: Int
+  stable var wentHome: Boolean
+  stable var pinchBand: Int
+  stable var pinchWidth: Float
+  stable var pinchFlipped: Boolean
+  stable var pinchAdjusted: Boolean
+  <runtime stability> = Unstable
+}
+runtime class audio.tembra.ui.effects.PlotStyle {
+  stable val background: Color
+  stable val grid: Color
+  stable val baseline: Color
+  stable val curve: Color
+  stable val reference: Color
+  stable val area: Color
+  stable val label: Color
+  stable val corner: CornerRadius
+  runtime val curveStroke: Stroke
+  runtime val secondStroke: Stroke
+  runtime val dashedStroke: Stroke
+  runtime val dash: PathEffect
+  stable val lineWidth: Float
+  stable val barWidth: Float
+  stable val markArm: Float
+  stable val paddingLeft: Float
+  stable val paddingTop: Float
+  stable val paddingRight: Float
+  stable val paddingBottom: Float
+  stable val labelGap: Float
+  stable val labelStyle: TextStyle
+  runtime val miniatureStroke: Stroke
+  stable val miniatureBarWidth: Float
+  stable val miniaturePadding: Float
+  stable val meterTrack: Color
+  stable val meterBody: Color
+  stable val meterWarning: Color
+  stable val reading: Color
+  stable val meterBarWidth: Float
+  stable val meterInset: Float
+  stable val meterTick: Float
+  stable val markerRadius: Float
+  <runtime stability> = Runtime(Stroke),Runtime(Stroke),Runtime(Stroke),Runtime(Stroke)
+}
+stable class audio.tembra.ui.effects.RackCallbacks {
+  stable val onAdd: Function1<@[ParameterName(name = 'type')] EffectType, Unit>
+  stable val onRemove: Function1<@[ParameterName(name = 'id')] EffectId, Unit>
+  stable val onMove: Function2<@[ParameterName(name = 'id')] EffectId, @[ParameterName(name = 'direction')] MoveDirection, Unit>
+  stable val onEffectOn: Function2<@[ParameterName(name = 'id')] EffectId, @[ParameterName(name = 'on')] Boolean, Unit>
+  stable val onRackOn: Function1<@[ParameterName(name = 'on')] Boolean, Unit>
+  stable val onAdjust: Function2<@[ParameterName(name = 'id')] EffectId, @[ParameterName(name = 'settings')] EffectSettings, Unit>
+  stable val onChoose: Function2<@[ParameterName(name = 'id')] EffectId, @[ParameterName(name = 'settings')] EffectSettings, Unit>
+  stable val onSettled: Function0<Unit>
+  stable val onStepSettled: Function0<Unit>
+  stable val onPreset: Function2<@[ParameterName(name = 'id')] EffectId, @[ParameterName(name = 'preset')] String, Unit>
+  stable val onReset: Function1<@[ParameterName(name = 'id')] EffectId, Unit>
+  stable val onToggleCard: Function1<@[ParameterName(name = 'id')] EffectId, Unit>
+  stable val onSelectBand: Function2<@[ParameterName(name = 'id')] EffectId, @[ParameterName(name = 'band')] Int, Unit>
+  stable val onUndo: Function0<Unit>
+  stable val onRedo: Function0<Unit>
+  stable val onHeld: Function1<@[ParameterName(name = 'held')] Boolean, Unit>
+  <runtime stability> = Stable
+}
+unstable class audio.tembra.ui.effects.RackController {
+  runtime val session: ProjectSession
+  runtime val store: RackViewStore
+  runtime val scope: CoroutineScope
+  runtime val marks: MutableStateFlow<Marks>
+  runtime val sent: Channel<RackMessage>
+  runtime var stepRun: Job?
+  runtime val messages: Flow<RackMessage>
+  runtime val callbacks: RackCallbacks
+  runtime val ui: Flow<RackUi?>
+  <runtime stability> = Unstable
+}
+stable class audio.tembra.ui.effects.RackLayout {
+  stable val columns: Int
+  stable val singleOpen: Boolean
+  stable val plotBeside: Boolean
+}
+stable class audio.tembra.ui.effects.RackMessage.Removed {
+  stable val name: String
+  stable val undo: Function0<Unit>
+  <runtime stability> = Stable
+}
+runtime class audio.tembra.ui.effects.RackMessage.Undone {
+  runtime val change: ProjectChange
+  <runtime stability> = Uncertain(ProjectChange)
+}
+runtime class audio.tembra.ui.effects.RackMessage.Redone {
+  runtime val change: ProjectChange
+  <runtime stability> = Uncertain(ProjectChange)
+}
+stable class audio.tembra.ui.effects.RackMessage.Overloaded {
+  <runtime stability> = Stable
+}
+stable class audio.tembra.ui.effects.RackUi {
+  runtime val target: RackTarget
+  stable val title: String
+  stable val owner: String
+  stable val on: Boolean
+  stable val effects: ImmutableList<EffectUi>
+  stable val canAdd: Boolean
+  stable val canUndo: Boolean
+  stable val canRedo: Boolean
+  stable val tempo: Tempo
+  stable val signature: TimeSignature
+}
+stable class audio.tembra.ui.effects.RackViewState {
+  stable val openCards: PersistentSet<EffectId>
+  stable val selectedBands: PersistentMap<EffectId, Int>
+  stable val scroll: Int
+  stable val openOrder: PersistentList<EffectId>
+  <runtime stability> = 
+}
+stable class audio.tembra.ui.effects.RackViewStore.MetroFactory {
+  <runtime stability> = Stable
+}
+unstable class audio.tembra.ui.effects.RackViewStore {
+  stable var projectId: ProjectId?
+  runtime val _states: MutableStateFlow<PersistentMap<RackTarget, RackViewState>>
+  runtime val states: StateFlow<PersistentMap<RackTarget, RackViewState>>
+  <runtime stability> = Unstable
+}
+stable class audio.tembra.ui.mixer.MasterUi {
+  stable val percent: Int
+  stable val effects: Int
+  stable val effectsSounding: Boolean
+}
+stable class audio.tembra.ui.mixer.MixerCopy {
+  stable val mixer: String
+  stable val openMixer: String
+  stable val closeMixer: String
+  stable val gain: String
+  stable val pan: String
+  stable val solo: String
+  stable val mute: String
+  stable val master: String
+  stable val masterVolume: String
+  stable val level: String
+  stable val vu: String
+  stable val clipped: String
+  stable val clipIndicator: String
+  stable val clippedTapToReset: String
+  stable val openInWindow: String
+  stable val fx: String
+  stable val halfHeight: String
+  stable val fullHeight: String
+  <runtime stability> = Stable
+}
+stable class audio.tembra.ui.mixer.MixerWindowViewModel.MetroFactory {
+  runtime var session: Provider<ProjectSession>
+  runtime var windowCapabilities: Provider<WindowCapabilities>
+  <runtime stability> = 
+}
+unstable class audio.tembra.ui.mixer.MixerWindowViewModel {
+  runtime val session: ProjectSession
+  runtime val windowCapabilities: WindowCapabilities
+  runtime val uiState: StateFlow<MixerWindowUiState>
+  <runtime stability> = Unstable
+}
+stable class audio.tembra.ui.mixer.StripUi {
+  stable val id: TrackId
+  stable val index: Int
+  stable val number: Int
+  stable val name: String
+  stable val colorIndex: Int
+  stable val gainDb: GainDb
+  stable val pan: Pan
+  stable val muted: Boolean
+  stable val soloed: Boolean
+  stable val audible: Boolean
+  stable val meterSource: MeterSource
+  stable val effectCount: Int
+}
+runtime class audio.tembra.ui.navigation.ShellUiState {
+  stable val selected: Destination
+  runtime val nested: NavKey?
+  <runtime stability> = Uncertain(NavKey)
+}
+stable class audio.tembra.ui.navigation.ShellViewModel.MetroFactory {
+  runtime var guard: Provider<PlaybackGuard>
+  runtime var activity: Provider<SessionActivity>
+  runtime var openedFiles: Provider<OpenedFiles>
+  runtime var projectFromAudio: Provider<ProjectFromAudio>
+  runtime var windowCapabilities: Provider<WindowCapabilities>
+  <runtime stability> = 
+}
+unstable class audio.tembra.ui.navigation.ShellViewModel {
+  runtime val guard: PlaybackGuard
+  runtime val projectFromAudio: ProjectFromAudio
+  runtime val _uiState: MutableStateFlow<ShellUiState>
+  runtime val uiState: StateFlow<ShellUiState>
+  runtime val dialog: StateFlow<DialogRequest?>
+  runtime val busy: StateFlow<Boolean>
+  runtime val masterEffectsRequests: Flow<Unit>
+  runtime var pendingLeave: Job?
+  <runtime stability> = Unstable
+}
+stable class audio.tembra.ui.perf.PerfAnchors {
+  stable val START_ROOT: String
+  stable val NAV_TUNER: String
+  stable val NAV_METRONOME: String
+  stable val TUNER_ROOT: String
+  stable val TUNER_MODE_AUTO_LISTEN: String
+  stable val TUNER_MODE_BY_EAR: String
+  stable val TUNER_NOTE_READOUT: String
+  stable val METRONOME_ROOT: String
+  stable val METRONOME_START_STOP: String
+  stable val METRONOME_TEMPO_UP: String
+  stable val METRONOME_TEMPO_DOWN: String
+  stable val METRONOME_TEMPO_READOUT: String
+  stable val DEVTOOLS_WRITE_HEALTH: String
+  stable val NAV_PROJECTS: String
+  stable val PROJECTS_ROOT: String
+  stable val PROJECTS_SEARCH: String
+  stable val PROJECTS_CARD_DEMO: String
+  stable val PROJECTS_CARD_STRESS: String
+  stable val PROJECTS_GRID: String
+  stable val NAV_TIMELINE: String
+  stable val TIMELINE_ROOT: String
+  stable val TIMELINE_ADD_TRACK: String
+  stable val TIMELINE_SPLIT: String
+  stable val TIMELINE_UNDO: String
+  stable val TIMELINE_RULER: String
+  stable val TIMELINE_LANE_FIRST: String
+  stable val TIMELINE_CLIP_FIRST: String
+  stable val TIMELINE_TRACK_MENU_FIRST: String
+  stable val TIMELINE_TRACK_SETTINGS: String
+  stable val TIMELINE_SETTINGS_CLOSE: String
+  stable val TRANSPORT_PLAY: String
+  stable val TRANSPORT_SKIP_START: String
+  stable val TRANSPORT_METRONOME: String
+  stable val TRANSPORT_READOUT: String
+  stable val DIALOG_STOP_AND_LEAVE_CONFIRM: String
+  stable val TRANSPORT_MASTER_BUTTON: String
+  stable val TRANSPORT_MASTER: String
+  stable val TIMELINE_OVERVIEW: String
+  stable val TIMELINE_OVERVIEW_WINDOW: String
+  stable val TIMELINE_TRACK_ARM_FIRST: String
+  stable val TIMELINE_TRACK_METER_FIRST: String
+  stable val TIMELINE_TRACK_RECORD_FIRST: String
+  stable val TIMELINE_TRACK_CLIP_FIRST: String
+  stable val TRANSPORT_RECORD: String
+  stable val TIMELINE_MONITOR: String
+  stable val TIMELINE_OVERFLOW_MONITOR: String
+  stable val METRONOME_COUNT_IN: String
+  stable val TIMELINE_CLIP_TAKE: String
+  stable val SNACKBAR_MICROPHONE_SETTINGS: String
+  stable val DIALOG_STOP_RECORDING_CONFIRM: String
+  stable val TIMELINE_CLIP_MENU_FIRST: String
+  stable val SHORTCUT_SHEET: String
+  stable val TIMELINE_MIXER: String
+  stable val TIMELINE_OVERFLOW_MIXER: String
+  stable val MIXER_SHEET: String
+  stable val MIXER_HANDLE: String
+  stable val MIXER_STRIPS: String
+  stable val MIXER_STRIP_FADER_FIRST: String
+  stable val MIXER_STRIP_PAN_FIRST: String
+  stable val MIXER_STRIP_SOLO_FIRST: String
+  stable val MIXER_STRIP_MUTE_FIRST: String
+  stable val MIXER_STRIP_METER_FIRST: String
+  stable val MIXER_STRIP_CLIP_FIRST: String
+  stable val MIXER_STRIP_NAME_FIRST: String
+  stable val MIXER_MASTER_FADER: String
+  stable val MIXER_MASTER_METER: String
+  stable val MIXER_MASTER_CLIP: String
+  stable val MIXER_WINDOW_OPEN: String
+  stable val TRACK_SETTINGS_PAN: String
+  stable val TIMELINE_TRACK_EFFECTS: String
+  stable val MIXER_MASTER_FX: String
+  stable val EFFECTS_SECTION: String
+  stable val EFFECTS_RACK_ON: String
+  stable val EFFECTS_UNDO: String
+  stable val EFFECTS_REDO: String
+  stable val EFFECTS_ADD: String
+  stable val MASTER_EFFECTS_ROOT: String
+  stable val MASTER_EFFECTS_CLOSE: String
+  stable val PROJECTS_CARD_EFFECTS_LOAD: String
+  runtime val all: List<String>
+  <runtime stability> = Stable
+}
+stable class audio.tembra.ui.projects.EffectsLoadProject {
+  stable val ID: ProjectId
+  stable val NAME: String
+  stable val TRACKS: Int
+  runtime val MasterEffects: List<EffectType>
+  stable val THIRD_EFFECTS: Int
+  stable val FIRST_PRESET: Int
+  <runtime stability> = Stable
+}
+stable class audio.tembra.ui.projects.EffectsLoadProjectRequest {
+  stable val ON: String
+  <runtime stability> = Stable
+}
+unstable class audio.tembra.ui.projects.EffectsLoadProjectSeeder {
+  runtime val repository: ProjectRepository
+  runtime val demoAudio: DemoAudioSource
+  runtime val scope: CoroutineScope
+  runtime val beforeStart: SuspendFunction0<Unit>
+  runtime var job: Job?
+  <runtime stability> = Unstable
+}
+unstable class audio.tembra.ui.session.EffectWatchSlots {
+  runtime val audio: EffectsAudio
+  unstable val watched: Array<EffectId?>
+  unstable val holders: IntArray
+  unstable val pointed: IntArray
+  <runtime stability> = Unstable
+}
+unstable class audio.tembra.ui.session.EffectsEngineSync {
+  runtime val audio: EffectsAudio
+  stable val beforeDestroy: Function1<EffectId, Unit>
+  unstable val held: LinkedHashMap<EffectId, Int>
+  unstable val values: HashMap<Int, FloatArray>
+  unstable val switchedOff: HashSet<Int>
+  unstable val racks: Array<IntArray>
+  unstable val rackOn: BooleanArray
+  stable var bound: Boolean
+  <runtime stability> = Unstable
+}
+stable class audio.tembra.ui.session.ProjectSession.MetroFactory {
+  runtime var repository: Provider<ProjectRepository>
+  runtime var audio: Provider<TimelineAudio>
+  runtime var metronome: Provider<MetronomeAudio>
+  runtime var effects: Provider<EffectsAudio>
+  runtime var preferences: Provider<MetronomePreferences>
+  runtime var host: Provider<BackgroundPlaybackHost>
+  runtime var recording: Provider<RecordingController>
+  runtime var scope: Provider<CoroutineScope>
+  runtime var overviewReader: Provider<OverviewReader>
+  runtime var ioDispatcher: Provider<CoroutineDispatcher>
+  runtime var engineDispatcher: Provider<CoroutineDispatcher>
+  runtime var clock: Provider<TimeSource>
+  <runtime stability> = 
+}
+unstable class audio.tembra.ui.session.ProjectSession {
+  runtime val repository: ProjectRepository
+  runtime val audio: TimelineAudio
+  runtime val effects: EffectsAudio
+  runtime val preferences: MetronomePreferences
+  runtime val host: BackgroundPlaybackHost
+  runtime val recording: RecordingController
+  runtime val scope: CoroutineScope
+  unstable val engineDispatcher: CoroutineDispatcher
+  runtime val _state: MutableStateFlow<SessionState>
+  runtime val state: StateFlow<SessionState>
+  runtime val importsInFlight: MutableStateFlow<Int>
+  runtime val _busy: MutableStateFlow<Boolean>
+  runtime val busy: StateFlow<Boolean>
+  runtime val _messages: Channel<SessionMessage>
+  runtime val messages: Flow<SessionMessage>
+  runtime val _dialog: MutableStateFlow<DialogRequest?>
+  runtime val dialog: StateFlow<DialogRequest?>
+  runtime val settingsDraft: MutableStateFlow<TrackSettingsDraft?>
+  runtime val transportTelemetry: TransportTelemetry
+  runtime val mixTelemetry: MixTelemetry
+  runtime val effectTelemetry: EffectTelemetry
+  runtime val sources: ClipSourceRegistry
+  runtime val bridge: MetronomeBridge
+  runtime val overviews: OverviewTracker
+  unstable val autosave: AutosaveScheduler
+  runtime val seekRequests: Channel<Beats>
+  runtime val importMutex: Mutex
+  stable var started: Boolean
+  unstable var history: EditHistory?
+  unstable var opened: OpenedProject?
+  stable var transportOpen: Boolean
+  stable var hostVisible: Boolean
+  stable var detached: Boolean
+  runtime var attachJob: Job?
+  runtime val transportMutex: Mutex
+  runtime var startJob: Job?
+  unstable var settings: MetronomeSettings
+  runtime var lastEdit: ProjectEdit?
+  runtime var referencedAssets: Set<AudioAssetId>
+  unstable val pendingRetired: LinkedHashSet<AudioAssetId>
+  unstable val frameSnapshot: TransportSnapshot
+  stable var lastFrameNanos: Long
+  unstable val positionSnapshot: TransportSnapshot
+  unstable val mixFrameSnapshot: MixSnapshot
+  stable var lastMixFrameNanos: Long
+  unstable val pushedPans: FloatArray
+  stable var meterHolders: Int
+  unstable val effectsFrameLevels: EffectLevels
+  stable var lastEffectsFrameNanos: Long
+  runtime val watches: EffectWatchSlots
+  runtime val effectsSync: EffectsEngineSync
+  stable var effectsBinding: Boolean
+  runtime val sessionStarted: TimeMark
+  stable var lastUnderRuns: Int
+  unstable val underRunsAtMillis: ArrayDeque<Long>
+  stable var overloadNoticed: Boolean
+  stable var overloadNotices: Long
+  <runtime stability> = Unstable
+}
+unstable class audio.tembra.ui.session.SessionState {
+  unstable val project: Project?
+  unstable val viewState: ProjectViewState
+  runtime val assetsReady: PersistentMap<AudioAssetId, OverviewStatus>
+  unstable val overviews: PersistentMap<AudioAssetId, WaveformOverview>
+  stable val missingAssets: PersistentSet<AudioAssetId>
+  runtime val playback: PlaybackState
+  stable val canUndo: Boolean
+  stable val canRedo: Boolean
+  stable val saving: Boolean
+  stable val metronomeOn: Boolean
+  stable val unavailable: String?
+  stable val recording: RecordingUi
+  stable val effectsOverloaded: Boolean
+  <runtime stability> = Unstable
+}
+stable class audio.tembra.ui.shortcuts.NestedTimelineAvailability {
+  stable val canUndo: Boolean
+  stable val canRedo: Boolean
+  stable val seekEnabled: Boolean
+  <runtime stability> = Stable
+}
+stable class audio.tembra.ui.shortcuts.NestedTimelineShortcuts {
+  stable val state: Function0<NestedTimelineAvailability>
+  stable val onPlayPause: Function0<Unit>
+  stable val onSkipToStart: Function0<Unit>
+  stable val onUndo: Function0<Unit>
+  stable val onRedo: Function0<Unit>
+  <runtime stability> = Stable
+}
+stable class audio.tembra.ui.shortcuts.ShortcutCatalogue {
+  runtime val all: ImmutableList<Shortcut>
+  <runtime stability> = Stable
+}
+stable class audio.tembra.ui.shortcuts.ShortcutCopy {
+  stable val sheetTitle: String
+  stable val close: String
+  stable val profileRow: String
+  stable val profileRowDetail: String
+  stable val openTimeline: String
+  stable val openTuner: String
+  stable val openMetronome: String
+  stable val openProjects: String
+  stable val openProfile: String
+  stable val showShortcuts: String
+  stable val closeOverlay: String
+  stable val playPause: String
+  stable val skipToStart: String
+  stable val stepBack: String
+  stable val stepForward: String
+  stable val barBack: String
+  stable val barForward: String
+  stable val split: String
+  stable val deleteClip: String
+  stable val undo: String
+  stable val redo: String
+  stable val zoomIn: String
+  stable val zoomOut: String
+  stable val mute: String
+  stable val solo: String
+  stable val arm: String
+  stable val record: String
+  stable val monitor: String
+  stable val mixer: String
+  stable val mixerFaderUp: String
+  stable val mixerFaderDown: String
+  stable val mixerKnobRight: String
+  stable val mixerKnobLeft: String
+  stable val mixerPageUp: String
+  stable val mixerPageDown: String
+  stable val mixerHome: String
+  stable val mixerMute: String
+  stable val mixerSolo: String
+  stable val trackEffects: String
+  stable val effectStepUp: String
+  stable val effectStepDown: String
+  stable val effectStepLeft: String
+  stable val effectStepRight: String
+  stable val effectPageUp: String
+  stable val effectPageDown: String
+  stable val effectHome: String
+  stable val startStop: String
+  stable val tempoUp: String
+  stable val tempoDown: String
+  stable val tempoUpTen: String
+  stable val tempoDownTen: String
+  stable val tapTempo: String
+  stable val autoListen: String
+  stable val byEar: String
+  stable val stopTone: String
+  stable val toggleLoop: String
+  stable val focusSearch: String
+  stable val newProject: String
+  <runtime stability> = Stable
+}
+stable class audio.tembra.ui.shortcuts.ShortcutDispatcher {
+  <runtime stability> = Stable
+}
+stable class audio.tembra.ui.shortcuts.ShortcutTargets {
+  runtime val shell: ShellShortcuts?
+  runtime val timeline: TimelineShortcuts?
+  runtime val tuner: TunerShortcuts?
+  runtime val metronome: MetronomeShortcuts?
+  runtime val projects: ProjectsShortcuts?
+  runtime val mixer: MixerShortcuts?
+  runtime val effects: EffectShortcuts?
+  <runtime stability> = 
+}
+stable class audio.tembra.ui.timeline.NestedScreenRequest.TrackSettings {
+  stable val trackId: TrackId
+  stable val section: SettingsSection
+  <runtime stability> = Stable
+}
+stable class audio.tembra.ui.timeline.NestedScreenRequest.MasterEffects {
+  <runtime stability> = Stable
+}
+stable class audio.tembra.ui.timeline.TimelineCallbacks {
+  stable val onPlayPause: Function0<Unit>
+  stable val onSkipToStart: Function0<Unit>
+  stable val onStepBar: Function1<@[ParameterName(name = 'delta')] Int, Unit>
+  stable val onSeek: Function1<@[ParameterName(name = 'beats')] Beats, Unit>
+  stable val onScrubStart: Function0<Unit>
+  stable val onScrub: Function1<@[ParameterName(name = 'beats')] Beats, Unit>
+  stable val onScrubEnd: Function1<@[ParameterName(name = 'beats')] Beats, Unit>
+  stable val onMasterVolume: Function1<@[ParameterName(name = 'percent')] Int, Unit>
+  stable val onMetronomeToggle: Function0<Unit>
+  stable val onMetronomeSettings: Function0<Unit>
+  stable val onViewportMeasured: Function3<@[ParameterName(name = 'widthPx')] Double, @[ParameterName(name = 'densityScale')] Double, @[ParameterName(name = 'leadInPx')] Double, Unit>
+  stable val onZoomAround: Function2<@[ParameterName(name = 'centreX')] Double, @[ParameterName(name = 'factor')] Double, Unit>
+  stable val onZoomStep: Function1<@[ParameterName(name = 'steps')] Int, Unit>
+  stable val onScrollBy: Function1<@[ParameterName(name = 'px')] Double, Unit>
+  stable val onScrollTo: Function1<@[ParameterName(name = 'beats')] Beats, Unit>
+  stable val onZoomTo: Function2<@[ParameterName(name = 'startBeats')] Beats, @[ParameterName(name = 'endBeats')] Beats, Unit>
+  stable val onOverviewStripShown: Function1<@[ParameterName(name = 'shown')] Boolean, Unit>
+  stable val onFullScreen: Function1<Boolean, Unit>
+  stable val onGrid: Function1<GridSize, Unit>
+  stable val onAddTrack: Function0<Unit>
+  stable val onSelectTrack: Function1<TrackId, Unit>
+  stable val onToggleMute: Function1<TrackId, Unit>
+  stable val onToggleSolo: Function1<TrackId, Unit>
+  stable val onGain: Function2<TrackId, GainDb, Unit>
+  stable val onTrackSettings: Function1<TrackId, Unit>
+  stable val onMoveTrack: Function2<TrackId, Int, Unit>
+  stable val onDeleteTrack: Function1<TrackId, Unit>
+  stable val onConfirmDeleteTrack: Function0<Unit>
+  stable val onDismissDeleteTrack: Function0<Unit>
+  stable val onAddAudio: Function1<TrackId?, Unit>
+  stable val onAddAudioAsNewTrack: Function0<Unit>
+  stable val onExpandTrack: Function1<TrackId?, Unit>
+  stable val onSelectClip: Function2<TrackId, ClipId, Unit>
+  stable val onClearSelection: Function0<Unit>
+  stable val onSplit: Function0<Unit>
+  stable val onMoveClip: Function3<ClipId, TrackId, Beats, Unit>
+  stable val onDeleteClip: Function1<ClipId, Unit>
+  stable val onClipDragStart: Function1<ClipId, Unit>
+  stable val onClipDrag: Function3<ClipId, @[ParameterName(name = 'deltaBeats')] Double, @[ParameterName(name = 'deltaTracks')] Int, Unit>
+  stable val onClipDragEnd: Function0<Unit>
+  stable val onClipDragCancel: Function0<Unit>
+  stable val onUndo: Function0<Unit>
+  stable val onRedo: Function0<Unit>
+  stable val onOpenSheet: Function1<TimelineSheet?, Unit>
+  stable val onTempoDragging: Function1<Tempo, Unit>
+  stable val onTempoCommit: Function1<Tempo, Unit>
+  stable val onTapTempo: Function1<@[ParameterName(name = 'nanos')] Long, Unit>
+  stable val onTimeSignature: Function1<TimeSignature, Unit>
+  stable val onClickSound: Function1<ClickSound, Unit>
+  stable val onImportCustomSound: Function0<Unit>
+  stable val onSubdivision: Function1<Subdivision, Unit>
+  stable val onCycleBeat: Function1<Int, Unit>
+  stable val onStyle: Function1<MetronomeStyle, Unit>
+  stable val onArm: Function1<TrackId, Unit>
+  stable val onRecord: Function0<Unit>
+  stable val onResetClip: Function1<TrackId, Unit>
+  stable val onMonitorToggle: Function0<Unit>
+  stable val onCountIn: Function1<CountIn, Unit>
+  stable val onRequestMicrophone: Function0<Unit>
+  stable val onDrop: Function1<DropOutcome, Unit>
+  stable val onMixerToggle: Function0<Unit>
+  stable val onMixerHeight: Function1<MixerHeight, Unit>
+  stable val onPan: Function2<TrackId, Pan, Unit>
+  stable val onGainSettled: Function0<Unit>
+  stable val onPanSettled: Function0<Unit>
+  stable val onMasterSettled: Function0<Unit>
+  stable val onResetTrackClip: Function1<TrackId, Unit>
+  stable val onResetMasterClip: Function0<Unit>
+  stable val onStripSelect: Function1<TrackId, Unit>
+  stable val onOpenMixerWindow: Function0<Unit>
+  stable val onLanesMeasured: Function2<TimelineLayout, Dp, Unit>
+  stable val onFit: Function0<Unit>
+  stable val onTrackEffects: Function1<TrackId, Unit>
+  stable val onRackMessage: Function1<RackMessage, Unit>
+  stable val onMasterEffects: Function0<Unit>
+  <runtime stability> = Stable
+}
+stable class audio.tembra.ui.timeline.TimelineCopy {
+  stable val addTrack: String
+  stable val addAudio: String
+  stable val addAudioAsNewTrack: String
+  stable val split: String
+  stable val undo: String
+  stable val redo: String
+  stable val snap: String
+  stable val snapToGrid: String
+  stable val snapCaption: String
+  stable val overview: String
+  stable val fullScreen: String
+  stable val exitFullScreen: String
+  stable val overviewStrip: String
+  stable val trackSettings: String
+  stable val moveUp: String
+  stable val moveDown: String
+  stable val deleteTrack: String
+  stable val deleteClip: String
+  stable val metronomeSettings: String
+  stable val stopPlaybackTitle: String
+  stable val stopPlaybackText: String
+  stable val stopAndLeave: String
+  stable val keepPlaying: String
+  stable val couldNotStart: String
+  stable val noTracksYet: String
+  stable val addToBegin: String
+  stable val pickFailed: String
+  stable val tempo: String
+  stable val tempoDown: String
+  stable val tempoUp: String
+  stable val done: String
+  stable val fromTheProject: String
+  stable val customSoundFromMetronome: String
+  stable val spanOccupied: String
+  stable val trackLimit: String
+  stable val clipLimit: String
+  stable val splitOutside: String
+  stable val splitTooClose: String
+  stable val nameTooLong: String
+  stable val takeTooShort: String
+  stable val arm: String
+  stable val inputLevel: String
+  stable val clipped: String
+  stable val monitorInput: String
+  stable val monitorNeedsHeadphones: String
+  stable val microphoneNeeded: String
+  stable val openSettings: String
+  stable val allowMicrophone: String
+  stable val countIn: String
+  stable val countInOff: String
+  stable val countInOneBar: String
+  stable val countInTwoBars: String
+  stable val recordRefused: String
+  stable val noMicrophone: String
+  stable val takeEndedCall: String
+  stable val takeEndedInput: String
+  stable val takeEndedLength: String
+  stable val takeEndedSpace: String
+  stable val takeEndedFailed: String
+  stable val takeEndedPermission: String
+  stable val takeEndedLeft: String
+  stable val stopRecordingTitle: String
+  stable val stopRecordingText: String
+  stable val stopRecordingAndLeave: String
+  stable val keepRecording: String
+  <runtime stability> = Stable
+}
+stable class audio.tembra.ui.timeline.TimelineKeyTargets {
+  stable val state: Function0<TimelineUiState>
+  stable val callbacks: Function0<TimelineCallbacks>
+  <runtime stability> = Stable
+}
+runtime class audio.tembra.ui.timeline.TimelineMessage.ImportRefused {
+  runtime val refusals: List<Pair<String, String>>
+  <runtime stability> = Uncertain(List)
+}
+stable class audio.tembra.ui.timeline.TimelineMessage.StartFailed {
+  <runtime stability> = Stable
+}
+stable class audio.tembra.ui.timeline.TimelineMessage.DocumentUnavailable {
+  stable val reason: String
+  <runtime stability> = Stable
+}
+stable class audio.tembra.ui.timeline.TimelineMessage.AssetsMissing {
+  stable val count: Int
+  <runtime stability> = Stable
+}
+stable class audio.tembra.ui.timeline.TimelineMessage.SaveFailed {
+  <runtime stability> = Stable
+}
+stable class audio.tembra.ui.timeline.TimelineMessage.ProjectTooLarge {
+  <runtime stability> = Stable
+}
+runtime class audio.tembra.ui.timeline.TimelineMessage.EditRejected {
+  runtime val reason: EditRejection
+  <runtime stability> = Uncertain(EditRejection)
+}
+stable class audio.tembra.ui.timeline.TimelineMessage.PickFailed {
+  <runtime stability> = Stable
+}
+runtime class audio.tembra.ui.timeline.TimelineMessage.NoAudioFound {
+  runtime val skipped: List<SkippedItem>
+  <runtime stability> = Uncertain(List)
+}
+stable class audio.tembra.ui.timeline.TimelineMessage.CustomSoundFromMetronome {
+  <runtime stability> = Stable
+}
+stable class audio.tembra.ui.timeline.TimelineMessage.MicrophoneDenied {
+  stable val openSettings: Boolean
+  <runtime stability> = Stable
+}
+stable class audio.tembra.ui.timeline.TimelineMessage.MonitorNeedsHeadphones {
+  <runtime stability> = Stable
+}
+stable class audio.tembra.ui.timeline.TimelineMessage.RecordRefused {
+  <runtime stability> = Stable
+}
+stable class audio.tembra.ui.timeline.TimelineMessage.TakeEnded {
+  stable val reason: TakeStopReason
+  <runtime stability> = Stable
+}
+stable class audio.tembra.ui.timeline.TimelineMessage.NoMicrophone {
+  <runtime stability> = Stable
+}
+runtime class audio.tembra.ui.timeline.TimelineMessage.Rack {
+  runtime val message: RackMessage
+  stable val words: String
+  <runtime stability> = Uncertain(RackMessage)
+}
+stable class audio.tembra.ui.timeline.TimelineUiState {
+  stable val loaded: Boolean
+  stable val projectName: String
+  stable val tempo: Tempo
+  stable val timeSignature: TimeSignature
+  stable val tracks: ImmutableList<TrackUi>
+  stable val lengthBeats: Beats
+  stable val lengthSeconds: Double
+  runtime val selection: Selection
+  unstable val viewport: TimelineViewport
+  stable val grid: GridSize
+  stable val overviewStripShown: Boolean
+  stable val fullScreenItem: FullScreenItem
+  stable val following: Boolean
+  runtime val playback: PlaybackState
+  stable val positionBeats: Beats
+  stable val positionSeconds: Double
+  stable val metronomeOn: Boolean
+  stable val masterVolume: Int
+  stable val canUndo: Boolean
+  stable val canRedo: Boolean
+  stable val canSplit: Boolean
+  stable val expandedTrack: TrackId?
+  stable val expandedSection: Int
+  stable val sheet: TimelineSheet?
+  stable val isFirstContentReady: Boolean
+  stable val missingAssets: Int
+  stable val confirmDelete: TrackId?
+  stable val drag: ClipDragUi?
+  unstable val metronomeSettings: MetronomeSettings
+  runtime val tapCaption: TapCaption
+  stable val takeRunning: Boolean
+  stable val recordPhase: RecordButtonState
+  stable val countInBeatsLeft: Int
+  stable val monitor: MonitorState
+  stable val countIn: CountIn
+  stable val liveTake: LiveTakeUi?
+  stable val permission: MicrophonePermissionStatus
+  stable val barWidth: Dp
+  stable val mixer: MixerUi
+}
+stable class audio.tembra.ui.timeline.TimelineViewModel.MetroFactory {
+  runtime var session: Provider<ProjectSession>
+  runtime var picker: Provider<AudioFilePicker>
+  runtime var preferences: Provider<MetronomePreferences>
+  runtime var timelinePreferences: Provider<TimelinePreferences>
+  runtime var windowControls: Provider<WindowControls>
+  runtime var windowCapabilities: Provider<WindowCapabilities>
+  runtime var racks: Provider<RackViewStore>
+  <runtime stability> = 
+}
+unstable class audio.tembra.ui.timeline.TimelineViewModel {
+  runtime val session: ProjectSession
+  runtime val picker: AudioFilePicker
+  runtime val preferences: MetronomePreferences
+  runtime val timelinePreferences: TimelinePreferences
+  runtime val windowControls: WindowControls
+  runtime val windowCapabilities: WindowCapabilities
+  runtime val racks: RackViewStore
+  runtime val view: MutableStateFlow<TimelineViewState>
+  stable var sectionRequests: Int
+  runtime val overviewStripShown: MutableStateFlow<Boolean>
+  runtime val metronomeSettings: MutableStateFlow<MetronomeSettings>
+  runtime val barWidth: MutableStateFlow<Dp>
+  runtime val fullScreenItem: Flow<FullScreenItem>
+  runtime val lanes: MutableStateFlow<LanesBox>
+  runtime val chrome: Flow<Triple<Dp, FullScreenItem, LanesBox>>
+  runtime val uiState: StateFlow<TimelineUiState>
+  runtime val local: Channel<TimelineMessage>
+  runtime val overloaded: Flow<TimelineMessage>
+  runtime val messages: Flow<TimelineMessage>
+  runtime val nested: Channel<NestedScreenRequest>
+  runtime val nestedRequests: Flow<NestedScreenRequest>
+  unstable val snapshot: TransportSnapshot
+  runtime var observeProjectJob: Job?
+  runtime var observePreferencesJob: Job?
+  runtime var tapWindowJob: Job?
+  runtime var pollJob: Job?
+  runtime var saveViewStateJob: Job?
+  stable var resumeAfterScrub: Boolean
+  <runtime stability> = Unstable
+}
+unstable class audio.tembra.ui.timeline.TimelineViewState {
+  stable val projectId: ProjectId?
+  unstable val viewport: TimelineViewport
+  runtime val selection: Selection
+  stable val grid: GridSize?
+  stable val following: Boolean
+  stable val sheet: TimelineSheet?
+  stable val expandedTrack: TrackId?
+  stable val expandedSection: Int
+  stable val confirmDelete: TrackId?
+  runtime val drag: ClipDragState?
+  unstable val tap: TapTempoSequence
+  runtime val tapCaption: TapCaption
+  stable val positionBeats: Beats
+  stable val positionSeconds: Double
+  runtime val mixer: MixerViewState
+  <runtime stability> = Unstable
+}
+stable class audio.tembra.ui.timeline.TrackUi {
+  stable val id: TrackId
+  stable val name: String
+  stable val label: InstrumentLabel?
+  stable val colorIndex: Int
+  stable val gainDb: GainDb
+  stable val muted: Boolean
+  stable val soloed: Boolean
+  stable val audible: Boolean
+  stable val clips: ImmutableList<ClipUi>
+  stable val armed: Boolean
+  stable val recordHere: Boolean
+  stable val pan: Pan
+  stable val effectCount: Int
+}
+runtime class audio.tembra.ui.tracksettings.TrackSettingsCallbacks {
+  stable val onName: Function1<String, Unit>
+  stable val onNameCommit: Function0<Unit>
+  stable val onLabel: Function1<InstrumentLabel?, Unit>
+  stable val onGain: Function1<GainDb, Unit>
+  stable val onMute: Function1<Boolean, Unit>
+  stable val onSolo: Function1<Boolean, Unit>
+  stable val onDelete: Function0<Unit>
+  stable val onConfirmDelete: Function0<Unit>
+  stable val onDismissDelete: Function0<Unit>
+  stable val onPan: Function1<Pan, Unit>
+  stable val onPanSettled: Function0<Unit>
+  runtime val rack: RackCallbacks
+  stable val onRackLayout: Function1<RackLayout, Unit>
+  stable val onRackScroll: Function1<Int, Unit>
+  <runtime stability> = Runtime(RackCallbacks)
+}
+stable class audio.tembra.ui.tracksettings.TrackSettingsKey {
+  stable val trackId: TrackId
+  stable val section: SettingsSection
+  <runtime stability> = Stable
+}
+stable class audio.tembra.ui.tracksettings.TrackSettingsTestTags {
+  stable val ROOT: String
+  stable val INLINE: String
+  stable val TITLE: String
+  stable val CLOSE: String
+  stable val FORM: String
+  stable val NAME: String
+  stable val LABEL: String
+  stable val LABEL_MENU: String
+  stable val GAIN_SLIDER: String
+  stable val GAIN: String
+  stable val PAN: String
+  stable val MUTE: String
+  stable val SOLO: String
+  stable val DELETE: String
+  <runtime stability> = Stable
+}
+stable class audio.tembra.ui.tracksettings.TrackSettingsUiState {
+  stable val trackId: TrackId?
+  stable val name: String
+  stable val label: InstrumentLabel?
+  stable val colorIndex: Int
+  stable val gainDb: GainDb
+  stable val pan: Pan
+  stable val muted: Boolean
+  stable val soloed: Boolean
+  stable val nameDraft: String?
+  stable val confirmDelete: Boolean
+  stable val closed: Boolean
+  stable val transport: TransportUiState
+  stable val rack: RackUi?
+  stable val canUndo: Boolean
+  stable val canRedo: Boolean
+  stable val showSection: Int
+}
+stable class audio.tembra.ui.tracksettings.TrackSettingsViewModel.MetroFactory {
+  runtime var session: Provider<ProjectSession>
+  runtime var store: Provider<RackViewStore>
+  <runtime stability> = 
+}
+unstable class audio.tembra.ui.tracksettings.TrackSettingsViewModel {
+  runtime val session: ProjectSession
+  runtime val view: MutableStateFlow<TrackSettingsViewState>
+  runtime val transport: NestedTransport
+  runtime val rack: RackController
+  runtime val uiState: StateFlow<TrackSettingsUiState>
+  <runtime stability> = Unstable
+}
+stable class audio.tembra.ui.tracksettings.TrackSettingsViewState {
+  stable val trackId: TrackId?
+  stable val nameDraft: String?
+  stable val confirmDelete: Boolean
+  stable val showSection: Int
+  <runtime stability> = Stable
+}

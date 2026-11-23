@@ -100,8 +100,11 @@ data class EqSettings(
         /** The width of the band at [band] (0…3). */
         fun width(band: Int): EffectSetting = Settings[band * SETTINGS_PER_BAND + 2]
 
+        /** [Settings] band by band, built once: a caller that asks twice is given the same list. */
+        private val SettingsByBand: List<List<EffectSetting>> = List(DefaultBands.size) { band -> Settings.filter { it.band == band } }
+
         /** Frequency, gain and width of the band at [band]; empty for a band the equaliser does not have. */
-        fun settingsOf(band: Int): List<EffectSetting> = Settings.filter { it.band == band }
+        fun settingsOf(band: Int): List<EffectSetting> = SettingsByBand.getOrElse(band) { emptyList() }
 
         private const val SETTINGS_PER_BAND = 3
     }

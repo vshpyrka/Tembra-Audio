@@ -849,9 +849,12 @@ clips, overlaps or hides behind the transport bar.
 - **FR-025**: A tap on a track header MUST select the track (highlighted); the selected track is
   where imported audio lands and whose settings the toolbar menu opens; exactly one track or
   none is selected.
-- **FR-026**: Each header MUST have a "…" menu with: Track settings, Add audio…, Move up, Move
-  down, Delete track (confirmed; undoable). Move up and Move down MUST be unavailable at the
-  ends of the list.
+- **FR-026** (amended 2026-11-23, feature 013): Each header MUST have a "…" menu with: Track
+  settings, Effects, Add audio…, Move up, Move down, Delete track (confirmed; undoable). Move up
+  and Move down MUST be unavailable at the ends of the list. "Effects" is feature 013's entry
+  (its FR-057, FR-058): it opens the track's settings at their "Effects" section and reads
+  "Effects · N" when the track's rack holds N effects. Until then the menu had no such entry,
+  because a track had no effects.
 
 **Clips and waveforms**
 
@@ -896,12 +899,17 @@ clips, overlaps or hides behind the transport bar.
 - **FR-034**: "Delete clip" (clip menu, delete key, backspace) MUST remove the selected clip
   without touching the audio copy while other clips still use it; an audio copy no clip uses
   MUST be removed from the device once the deletion has left the undo history.
-- **FR-035**: Undo and redo MUST be available from the toolbar and the platform's shortcuts for
-  every project edit (track add, rename, label, order, gain, mute, solo, delete; clip import,
-  split, move, delete; tempo; time signature; master volume; project rename, description and
-  key), keeping at least 50 steps per open project, working during playback, unavailable when
-  empty, and cleared when another project is opened. Zoom, scroll, selection and the metronome
-  toggle are not undo steps.
+- **FR-035** (amended 2026-11-23, feature 013): Undo and redo MUST be available from the toolbar
+  and the platform's shortcuts for every project edit (track add, rename, label, order, gain,
+  mute, solo, delete; clip import, split, move, delete; tempo; time signature; master volume;
+  project rename, description and key), keeping at least 50 steps per open project, working
+  during playback, unavailable when empty, and cleared when another project is opened. Zoom,
+  scroll, selection and the metronome toggle are not undo steps. Since feature 013 the edits of
+  a rack are project edits of the same history (its FR-014): adding, removing and moving an
+  effect, an effect's and a rack's switch, a character, type or mode choice, a preset, a reset,
+  and each completed gesture on a knob or a curve handle as one step. Undo and redo are also
+  offered where a rack is edited without Timeline's toolbar on show, and a step that changes
+  something not on show is named in a short message (its FR-015).
 
 **Tempo, time signature and metronome**
 
@@ -931,17 +939,24 @@ clips, overlaps or hides behind the transport bar.
 
 **Track settings and the effects placeholder**
 
-- **FR-041**: "Track settings" MUST contain: the name field, the instrument label list, the gain
-  control with its readout, the mute and solo toggles, "Delete track", and an "Effects" section
-  headed as such whose only content is one sentence stating that effects for this track arrive
-  in a later version; no effect, preset, A/B or insert control MUST be shown. Pan is added by
-  feature 010.
-- **FR-042**: In windows narrower than 840 dp the settings MUST open as a screen over Timeline
-  titled with the track name, with the transport bar at the bottom still working and back
-  returning to Timeline at the same scroll and zoom; in windows 840 dp or wider they MUST open
-  inline beneath the track header (a chevron in the header toggles it), one track at a time,
-  pushing the following tracks down; a resize across 840 dp MUST move the open settings between
-  the two forms without losing edits.
+- **FR-041** (amended 2026-11-23, feature 013): "Track settings" MUST contain: the name field,
+  the instrument label list, the gain control with its readout, the mute and solo toggles,
+  "Delete track", and an "Effects" section headed as such. Pan is added by feature 010. Since
+  feature 013 the "Effects" section holds the track's rack (its FR-002, FR-003): the header
+  with the rack's switch, the effects' cards in order and "Add effect". Until then its only
+  content was one sentence stating that effects for this track arrive in a later version, and
+  no effect, preset, A/B or insert control was shown; that sentence is gone. A/B and insert
+  controls are still not shown: feature 013 does not build them.
+- **FR-042** (amended 2026-11-23, feature 013): In windows narrower than 840 dp the settings
+  MUST open as a screen over Timeline titled with the track name, with the transport bar at the
+  bottom still working and back returning to Timeline at the same scroll and zoom; in windows
+  840 dp or wider they MUST open inline beneath the track header (a chevron in the header
+  toggles it), one track at a time, pushing the following tracks down; a resize across 840 dp
+  MUST move the open settings between the two forms without losing edits. Since feature 013
+  both forms hold the rack (its FR-002), the resize moves the rack with its open cards, its
+  selected band and its place in the list (its FR-006, FR-007), and the settings opened through
+  "Effects" or the key "E" show the section's header at the top of what is visible (its
+  FR-058).
 - **FR-043**: Edits in the settings MUST apply at once to the header and playback, each field
   being one undo step.
 
@@ -990,7 +1005,14 @@ clips, overlaps or hides behind the transport bar.
   device (file locations, overview caches, last-opened state, window and zoom conveniences
   that are not project content) MUST live outside the document. The same document MUST open as
   an identical project on either platform when its audio copies are present, so that a later
-  feature can send it to a remote service and receive it back unchanged.
+  feature can send it to a remote service and receive it back unchanged. (Amended 2026-11-23,
+  feature 013, its FR-068: the document also carries, for every track and for the master, the
+  rack: its switch and its effects in order, each with a stable identifier, its type, its
+  switch and every setting. A document written before feature 013 opens with empty racks, at
+  the same format version. An effect of a type the reading version does not know is kept as it
+  was read and written back unchanged, the one exception to the rule that unknown content is
+  not preserved (`contracts/project-document.md`). Which cards are open, the selected band and
+  the scroll position are device conveniences and stay outside the document.)
 - **FR-050**: The Projects destination MUST replace its placeholder with the library: a title
   with the project count ("N projects"), a search field, the filter chips "All" and "Recent"
   (edited in the last seven days), a sort menu ("Last edited", the default, and "Name"), a
