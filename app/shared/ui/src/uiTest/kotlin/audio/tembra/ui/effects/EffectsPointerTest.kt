@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.MouseInjectionScope
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsAtLeast
@@ -91,9 +92,24 @@ class EffectsPointerTest {
 
     private fun ComposeUiTest.picture(tag: String): ImageBitmap = onNodeWithTag(tag, useUnmergedTree = true).captureToImage()
 
-    /** Moves the pointer off every control: to the section's own corner, where its title stands. */
+    /**
+     * The pointer leaves for the section's own corner, where its title stands, as a mouse does: by more than one event.
+     *
+     * One event is not enough on Android (androidx.compose.ui 1.12.1). When the layout changes under a resting pointer,
+     * as it does when a tooltip appears, the view sends the pointer's place again; that event moves nothing, is not
+     * dispatched, and leaves what the pointer rests on marked as under it (`HitPathTracker.dispatchChanges` returns
+     * before its clean-up). The next event, wherever it is, then reaches that control as a move, and only the one after
+     * it as the exit. A mouse sends many on its way, so nobody sees it; a test that sent one would find the hover state
+     * and the tooltip still up. Seen on the emulator with a bare `hoverable` box and no tooltip at all.
+     */
+    private fun MouseInjectionScope.leave() {
+        moveTo(Offset(AWAY_PX + AWAY_STEP_PX, AWAY_PX + AWAY_STEP_PX))
+        moveTo(Offset(AWAY_PX, AWAY_PX))
+    }
+
+    /** Moves the pointer off every control and lets the screen settle. */
     private fun ComposeUiTest.pointerAway() {
-        onNodeWithTag(HOST).performMouseInput { moveTo(Offset(2f, 2f)) }
+        onNodeWithTag(HOST).performMouseInput { leave() }
         mainClock.advanceTimeBy(SETTLE_MILLIS)
     }
 
@@ -110,12 +126,18 @@ class EffectsPointerTest {
         waitForIdle()
         mainClock.autoAdvance = false
         pointerAway()
-        val rest = picture(tag).toPixelMap()
+        val rest = picture(tag)
         pointerOver(tag)
-        val hovered = picture(tag).toPixelMap()
+        return changedBetween(rest, picture(tag))
+    }
+
+    /** How many pixels differ between two pictures of the same control. */
+    private fun changedBetween(one: ImageBitmap, other: ImageBitmap): Int {
+        val first = one.toPixelMap()
+        val second = other.toPixelMap()
         var changed = 0
-        for (y in 0 until minOf(rest.height, hovered.height)) for (x in 0 until minOf(rest.width, hovered.width)) {
-            if (rest[x, y].distanceTo(hovered[x, y]) > CHANGED) changed++
+        for (y in 0 until minOf(first.height, second.height)) for (x in 0 until minOf(first.width, second.width)) {
+            if (first[x, y].distanceTo(second[x, y]) > CHANGED) changed++
         }
         return changed
     }
@@ -125,7 +147,10 @@ class EffectsPointerTest {
         assertTrue(changed > MIN_CHANGED, "a pointer over $tag changes $changed pixels of it: no hover state")
     }
 
-    /** Spec FR-064: a knob, a handle and the menu button show a hover state and name themselves in a tooltip; so do Undo and Redo. */
+    /**
+     * Spec FR-064: a knob, a handle and the menu button show a hover state and name themselves in a tooltip; so do Undo
+     * and Redo. Each tooltip leaves with the pointer.
+     */
     @Test
     fun theControlsWithoutWordsShowAHoverStateAndATooltip() = runComposeUiTest {
         setSection(open(RackFixtures.effect(0, EffectType.Compressor)))
@@ -143,10 +168,12 @@ class EffectsPointerTest {
             onNodeWithText(name).assertDoesNotExist()
             assertHoverState(tag)
             onNodeWithText(name).assertExists()
+            // The tooltip leaves with the pointer, and so does the hover state: the control is drawn as it was at rest.
+            val hovered = picture(tag)
+            pointerAway()
+            onNodeWithText(name).assertDoesNotExist()
+            assertTrue(changedBetween(hovered, picture(tag)) > MIN_CHANGED, "$tag is still drawn as under the pointer after the pointer left")
         }
-        // The tooltip leaves with the pointer.
-        pointerAway()
-        onNodeWithText("Redo").assertDoesNotExist()
     }
 
     /** Spec FR-064: the switches, the chips, an equaliser's rows, a card's header and "Add effect" show a hover state. */
@@ -329,7 +356,7 @@ class EffectsPointerTest {
             onNodeWithTag(plot).performMouseInput { moveTo(other) }
             waitForIdle()
             onNodeWithTag(hover).assertTextEquals(shown.value.effects[0].settings.hoverReadout(square.unitX(other.x), square.unitY(other.y)))
-            onNodeWithTag(HOST).performMouseInput { moveTo(Offset(2f, 2f)) }
+            onNodeWithTag(HOST).performMouseInput { leave() }
             waitForIdle()
             onNodeWithTag(hover).assertDoesNotExist()
         }
@@ -363,6 +390,10 @@ class EffectsPointerTest {
 
     private companion object {
         const val HOST = "test.host"
+
+        /** Where the pointer rests off every control, from the host's corner in pixels, and how far before it the event before the last lands. */
+        const val AWAY_PX = 2f
+        const val AWAY_STEP_PX = 4f
 
         /** A 360 dp window less the settings form's 16 dp margins. */
         val SECTION_WIDTH = 328.dp
