@@ -221,11 +221,13 @@ private:
     size_t at_ = 0;
 };
 
-/** One echo: the sound plus the sound of [delay] frames ago at [level]. Its ring is the delay. */
+/** One echo: the sound plus the sound of [delay] frames ago at [level]. Its ring is the delay, and its line holds the sound. */
 class EchoEffect final : public ProbedEffect {
 public:
     EchoEffect(uint32_t delay, float level, Probe* probe = nullptr)
         : ProbedEffect(probe, static_cast<double>(delay) / 48000.0), level_(level), line_(static_cast<size_t>(delay) * 2, 0.0f) {}
+
+    bool holdsSound() const override { return true; }
 
 protected:
     void onReset() override {

@@ -183,8 +183,9 @@ tembra_effects_read (UI thread, every frame) ◀─Seqlock<tembra_effect_levels>
   for the effect's `ringSeconds()` plus half a second it fades 20 ms to exact zeros, resets the effect and skips it
   until sound returns), and one more ramp for the rack's own switch. A new order fades the leaving and moved effects
   out, adopts the order and fades the entering ones in, 20 ms in all; effects that keep their place never notice. An
-  effect that comes in while sound passes is given that sound faded in with its own presence, so a delay never holds a
-  sound that begins in the middle of a wave.
+  effect whose lines hold the sound (`Effect::holdsSound`: the delay, the reverb) and that comes in while sound passes
+  is given that sound faded in with its presence, and its output is divided by the same, so its lines never hold a
+  sound that begins in the middle of a wave (it would come back as a click one echo later).
 - The renderer's rules (`specs/013-track-effects/contracts/engine-c-abi-v9.md`): a track's rack runs before its strip,
   which keeps the pan law of the track's source; a track whose clip has ended is processed with zeros until its rack
   is idle and costs nothing afterwards; the monitored input joins the armed track before its rack (the take holds the

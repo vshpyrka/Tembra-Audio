@@ -88,6 +88,7 @@ public:
     }
     double ringSeconds() const override { return inner_->ringSeconds(); }
     uint32_t latencyFrames() const override { return inner_->latencyFrames(); }
+    bool holdsSound() const override { return inner_->holdsSound(); }
     bool readings(float& reductionDb, float& inputDb) override {
         ++probe_->readingsCalls;
         return inner_->readings(reductionDb, inputDb);

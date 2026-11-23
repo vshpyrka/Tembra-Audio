@@ -75,6 +75,15 @@ public:
     virtual uint32_t latencyFrames() const { return 0; }
 
     /**
+     * True for an effect whose lines keep the sound it hears and give it back later (a delay's echoes, a reverb's
+     * ring). While such an effect, or its rack, comes into a passing sound from reset(), the rack fades what it hears
+     * in with its presence and divides its output by the same (EffectRack, "Coming in"; FR-051), so that its lines
+     * never hold a sound that begins in the middle of a wave. Its output must therefore follow its input's level:
+     * twice the input, twice the output.
+     */
+    virtual bool holdsSound() const { return false; }
+
+    /**
      * Callback, once per render block for a watched effect: the deepest gain reduction (<= 0 dB) and the input peak
      * (dB, -120 at silence) over the frames processed since the last call, which starts a new measurement. Only a
      * compressor has readings; the default answers false and leaves 0 and -120.
