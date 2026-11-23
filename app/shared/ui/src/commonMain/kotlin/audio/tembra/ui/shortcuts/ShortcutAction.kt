@@ -32,6 +32,8 @@ enum class ShortcutAction {
     TimelineMonitor,
     // Feature 012 (FR-017, FR-029): the mixer sheet.
     TimelineMixer,
+    // Feature 013 (FR-057): the selected track's effects.
+    TrackEffects,
     // Feature 012 (FR-028, FR-029): the keys of a focused strip, served by the strip's own handler.
     MixerFaderUp,
     MixerFaderDown,
@@ -42,6 +44,14 @@ enum class ShortcutAction {
     MixerHome,
     MixerMute,
     MixerSolo,
+    // Feature 013 (FR-065): the keys of a focused knob or curve handle of an effect, served by the control itself.
+    EffectStepUp,
+    EffectStepDown,
+    EffectStepLeft,
+    EffectStepRight,
+    EffectPageUp,
+    EffectPageDown,
+    EffectHome,
     MetronomeStartStop,
     MetronomeTempoUp,
     MetronomeTempoDown,

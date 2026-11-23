@@ -27,6 +27,7 @@ import audio.tembra.core.project.Pan
 import audio.tembra.core.project.Percent
 import audio.tembra.core.project.PlaybackState
 import audio.tembra.core.project.Project
+import audio.tembra.core.project.ProjectChange
 import audio.tembra.core.project.ProjectEdit
 import audio.tembra.core.project.ProjectLimits
 import audio.tembra.core.project.SetGain
@@ -100,6 +101,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -162,7 +164,16 @@ class TimelineViewModel(
 
     /** One-shot snackbar messages: the session's, mapped, merged with the ViewModel's own, to the one collector. */
     private val local = Channel<TimelineMessage>(Channel.BUFFERED)
-    val messages: Flow<TimelineMessage> = merge(session.messages.map(::toMessage), local.receiveAsFlow())
+
+    /**
+     * The overload notice (feature 013, spec FR-056) follows the session's flag instead of a channel, because whichever
+     * screen is in front shows it: the Timeline's collector is handed it when the flag goes up, or at once when it
+     * starts collecting while the flag is up, and says it was shown through [messageShown].
+     */
+    private val overloaded: Flow<TimelineMessage> = session.state.map { it.effectsOverloaded }.distinctUntilChanged().filter { it }
+        .map { TimelineMessage.Rack(RackMessage.Overloaded, EffectsCopy.overload) }
+
+    val messages: Flow<TimelineMessage> = merge(session.messages.map(::toMessage), local.receiveAsFlow(), overloaded)
 
     /**
      * One-shot requests to the shell for a screen above the Timeline (feature 013, research R21), to the one collector,
@@ -656,14 +667,42 @@ class TimelineViewModel(
         if (edit(DeleteClip(clipId))) view.update { current -> current.copy(selection = current.selection.takeUnless { it is Selection.ClipSelected && it.clipId == clipId } ?: Selection.None) }
     }
 
+    /**
+     * One step back in the project's history; refused while a take runs. A step the Timeline does not show, an effect's
+     * while its rack is not open in the inline settings, is named in a message ("Undone: Drive, Track 1"; feature 013,
+     * spec FR-015).
+     */
     fun undo() {
         if (takeRunning()) return
-        session.undo()
+        val change = session.undo() ?: return
+        if (!onShow(change)) rackMessage(RackMessage.Undone(change))
     }
 
+    /** One step forward again; refused while a take runs. A step the Timeline does not show is named ("Redone: …"). */
     fun redo() {
         if (takeRunning()) return
-        session.redo()
+        val change = session.redo() ?: return
+        if (!onShow(change)) rackMessage(RackMessage.Redone(change))
+    }
+
+    /**
+     * True when the Timeline shows [change] as it happens: every step of its own (clips, tracks, a track's fields, the
+     * project's), and a rack's step while that rack is the one open in the inline settings. The master's rack is never
+     * on show here: its screen is another.
+     */
+    private fun onShow(change: ProjectChange): Boolean = when (change) {
+        is ProjectChange.EffectAdded -> rackOnShow(change.target)
+        is ProjectChange.EffectRemoved -> rackOnShow(change.target)
+        is ProjectChange.EffectMoved -> rackOnShow(change.target)
+        is ProjectChange.EffectSwitched -> rackOnShow(change.target)
+        is ProjectChange.RackSwitched -> rackOnShow(change.target)
+        is ProjectChange.EffectSettingChanged -> rackOnShow(change.target)
+        ProjectChange.ClipsChanged, ProjectChange.TracksChanged, is ProjectChange.TrackChanged, is ProjectChange.ProjectFieldChanged -> true
+    }
+
+    private fun rackOnShow(target: RackTarget): Boolean = when (target) {
+        is RackTarget.Track -> inlineSettings && view.value.expandedTrack == target.id
+        RackTarget.Master -> false
     }
 
     // --- Tempo, signature, sheets ------------------------------------------------------------------------------------
@@ -741,6 +780,14 @@ class TimelineViewModel(
      */
     fun rackMessage(message: RackMessage) {
         local.trySend(TimelineMessage.Rack(message, EffectsCopy.message(message, session.state.value.project)))
+    }
+
+    /**
+     * The screen is showing [message] now. The overload notice counts as shown for the open project from this moment,
+     * so no other screen shows it again (feature 013, spec FR-056); nothing for any other message.
+     */
+    fun messageShown(message: TimelineMessage) {
+        if (message is TimelineMessage.Rack && message.message == RackMessage.Overloaded) session.overloadNoticeShown()
     }
 
     /** The action of [message]'s snackbar was pressed: the microphone's prompt or settings, or the undo of a removed effect. */

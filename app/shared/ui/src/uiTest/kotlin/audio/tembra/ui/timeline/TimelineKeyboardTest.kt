@@ -58,6 +58,7 @@ class TimelineKeyboardTest {
         onZoomStep = { calls += "zoom($it)" }, onToggleMute = { calls += "mute(${it.value})" }, onToggleSolo = { calls += "solo(${it.value})" },
         onArm = { calls += "arm(${it.value})" }, onRecord = { calls += "record" }, onMonitorToggle = { calls += "monitor" },
         onMixerToggle = { calls += "mixer" },
+        onTrackEffects = { calls += "effects(${it.value})" },
     )
 
     /** Composes the key-handling root, enters keyboard mode and focuses it; false when this lane declares no keyboard mode. */
@@ -128,6 +129,17 @@ class TimelineKeyboardTest {
         press(Key.X)
         press(Key.X)
         assertEquals(listOf("mixer", "mixer"), calls)
+    }
+
+    /** Feature 013 (FR-057; T120): E opens the selected track's effects; with no track selected the key does nothing. */
+    @Test
+    fun theEffectsKey() = runComposeUiTest {
+        if (!setRoot()) return@runComposeUiTest
+        press(Key.E)
+        assertEquals(listOf("effects(t1)"), calls)
+        state = state.copy(selection = Selection.None)
+        press(Key.E)
+        assertEquals(listOf("effects(t1)"), calls, "E opened the effects of no track")
     }
 
     /** Feature 010 (FR-028; T076): A arms the selected track, R records, I toggles monitoring. */

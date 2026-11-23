@@ -45,7 +45,8 @@ import dev.zacsweers.metrox.viewmodel.metroViewModel
  * answered, so a row that scrolls out of the track list and back is not brought into view a second time.
  *
  * The row has no snackbar of its own: its rack's messages go to [onMessage], which is the Timeline's host (research
- * R22). Each open compressor card holds a reading slot while it is composed.
+ * R22), all but the overload notice, which the Timeline shows by itself. Each open compressor card holds a reading slot
+ * while it is composed.
  */
 @Composable
 internal fun TrackSettingsInlineRow(
@@ -75,7 +76,14 @@ internal fun TrackSettingsInlineRow(
     }
     val forward by rememberUpdatedState(onMessage)
     LaunchedEffect(viewModel) {
-        viewModel.messages.collect { message -> forward(message) }
+        viewModel.messages.collect { message ->
+            when (message) {
+                is RackMessage.Removed, is RackMessage.Undone, is RackMessage.Redone -> forward(message)
+                // The Timeline, which is on show wherever this row is, shows the overload notice itself (once per project,
+                // spec FR-056): the row's copy of it is dropped.
+                RackMessage.Overloaded -> Unit
+            }
+        }
     }
     val watch: (EffectId) -> Unit = remember(viewModel) { viewModel::watchEffect }
     val unwatch: (EffectId) -> Unit = remember(viewModel) { viewModel::unwatchEffect }

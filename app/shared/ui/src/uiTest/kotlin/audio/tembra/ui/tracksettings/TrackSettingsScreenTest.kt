@@ -11,6 +11,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
@@ -18,19 +21,24 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -44,6 +52,8 @@ import audio.tembra.core.project.InstrumentLabel
 import audio.tembra.core.project.Pan
 import audio.tembra.core.project.ProjectChange
 import audio.tembra.core.project.TrackId
+import audio.tembra.ui.designsystem.enterKeyboardMode
+import audio.tembra.ui.effects.EffectsCopy
 import audio.tembra.ui.effects.EffectsTestTags
 import audio.tembra.ui.effects.RackFixtures
 import audio.tembra.ui.effects.RackLayout
@@ -52,6 +62,9 @@ import audio.tembra.ui.effects.RackRecorder
 import audio.tembra.ui.effects.showRackMessage
 import audio.tembra.ui.navigation.TestViewModelFactory
 import audio.tembra.ui.perf.PerfAnchors
+import audio.tembra.ui.shortcuts.LocalShortcutPlatform
+import audio.tembra.ui.shortcuts.PrimaryModifier
+import audio.tembra.ui.shortcuts.ShortcutPlatform
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.ScriptedTransportTelemetry
 import audio.tembra.ui.timeline.components.DELETE_CONFIRM_TAG
@@ -92,6 +105,7 @@ class TrackSettingsScreenTest {
     /** A rack's message for the screen's host to show; each new one takes the place of the one before, as the wiring's collector does. */
     private var message by mutableStateOf<RackMessage?>(null)
     private var overloadsShown = 0
+    private var manager: InputModeManager? = null
 
     /**
      * The screen over controlled state. [size] makes it a window of that size whatever the test's own is (bounds are
@@ -102,40 +116,48 @@ class TrackSettingsScreenTest {
         shown = state
         setContent {
             TembraTheme {
+                manager = LocalInputModeManager.current
                 // The name field is controlled: the typed text comes back through the state, or the device's IME resets it.
                 var current by remember { mutableStateOf(state) }
                 LaunchedEffect(shown) { current = shown }
                 val text = message
                 LaunchedEffect(text) {
-                    if (text != null) snackbar.showRackMessage(text, words(text)) { overloadsShown++ }
+                    // The words the ViewModels give a message (`messageText`), without a project to name tracks from.
+                    if (text != null) snackbar.showRackMessage(text, EffectsCopy.message(text, null)) { overloadsShown++ }
                 }
-                Box(if (size == null) Modifier else Modifier.requiredSize(size.first, size.second)) {
-                    TrackSettingsScreenContent(
-                        state = current,
-                        callbacks = TrackSettingsCallbacks(
-                            onName = { calls += "name($it)"; current = current.copy(name = it) }, onNameCommit = { calls += "commit" }, onLabel = { calls += "label($it)" },
-                            onGain = { calls += "gain(${it.readout})" }, onMute = { calls += "mute($it)" }, onSolo = { calls += "solo($it)" },
-                            onDelete = { calls += "delete" }, onConfirmDelete = { calls += "confirm" }, onDismissDelete = { calls += "dismiss" },
-                            onPan = { calls += "pan(${it.readout})" }, onPanSettled = { calls += "panSettled" },
-                            rack = recorder.callbacks,
-                            onRackLayout = { calls += "layout(${it.columns},${it.singleOpen},${it.plotBeside})" },
-                            onRackScroll = { calls += "scroll($it)" },
-                        ),
-                        transportCallbacks = TransportCallbacks.None.copy(onPlayPause = { calls += "play" }),
-                        telemetry = ScriptedTransportTelemetry.stopped(0.0),
-                        onBack = { calls += "back" },
-                        snackbarHostState = snackbar,
-                    )
+                // Ctrl on both lanes: on iPad the menu bar serves the Command chords, so the test takes Android's way.
+                CompositionLocalProvider(LocalShortcutPlatform provides ShortcutPlatform(PrimaryModifier.Ctrl, menuServesPrimaryChords = false)) {
+                    Box(if (size == null) Modifier else Modifier.requiredSize(size.first, size.second)) {
+                        TrackSettingsScreenContent(
+                            state = current,
+                            callbacks = TrackSettingsCallbacks(
+                                onName = { calls += "name($it)"; current = current.copy(name = it) }, onNameCommit = { calls += "commit" }, onLabel = { calls += "label($it)" },
+                                onGain = { calls += "gain(${it.readout})" }, onMute = { calls += "mute($it)" }, onSolo = { calls += "solo($it)" },
+                                onDelete = { calls += "delete" }, onConfirmDelete = { calls += "confirm" }, onDismissDelete = { calls += "dismiss" },
+                                onPan = { calls += "pan(${it.readout})" }, onPanSettled = { calls += "panSettled" },
+                                rack = recorder.callbacks,
+                                onRackLayout = { calls += "layout(${it.columns},${it.singleOpen},${it.plotBeside})" },
+                                onRackScroll = { calls += "scroll($it)" },
+                            ),
+                            transportCallbacks = TransportCallbacks.None.copy(onPlayPause = { calls += "play" }, onSkipToStart = { calls += "skipToStart" }),
+                            telemetry = ScriptedTransportTelemetry.stopped(0.0),
+                            onBack = { calls += "back" },
+                            snackbarHostState = snackbar,
+                        )
+                    }
                 }
             }
         }
     }
 
-    private fun words(message: RackMessage): String = when (message) {
-        is RackMessage.Removed -> "${message.name} removed"
-        is RackMessage.Undone -> "Undone: a step"
-        is RackMessage.Redone -> "Redone: a step"
-        RackMessage.Overloaded -> OVERLOAD
+    private fun ComposeUiTest.press(key: Key, shift: Boolean = false, ctrl: Boolean = false) {
+        onNodeWithTag(TrackSettingsTestTags.ROOT).performKeyInput {
+            if (shift) keyDown(Key.ShiftLeft)
+            if (ctrl) keyDown(Key.CtrlLeft)
+            pressKey(key)
+            if (ctrl) keyUp(Key.CtrlLeft)
+            if (shift) keyUp(Key.ShiftLeft)
+        }
     }
 
     /** What the user asked for, in order: [calls] without what the screen tells its host by itself (the layout, the scroll at rest). */
@@ -358,14 +380,59 @@ class TrackSettingsScreenTest {
         onNodeWithText("Distortion removed").assertDoesNotExist()
     }
 
-    /** Spec FR-015 (T117): a step that is not on show is named in a plain line, without an action. */
+    /** Spec FR-015 (T117, T120): a step that is not on show, a clip move undone here, is named in a plain line, without an action. */
     @Test
     fun aStepThatIsNotOnShowIsAPlainLine() = runComposeUiTest {
         setScreen(frozen = false)
         message = RackMessage.Undone(ProjectChange.ClipsChanged)
         waitForIdle()
-        onNodeWithText("Undone: a step").assertExists()
+        onNodeWithText("Undone: Clips").assertExists()
         onNodeWithText("Undo").assertDoesNotExist()
+    }
+
+    /** Spec FR-056 (T149): the overload notice appears, once, and the screen says that it showed it. */
+    @Test
+    fun theOverloadNoticeAppearsOnce() = runComposeUiTest {
+        setScreen(frozen = false)
+        message = RackMessage.Overloaded
+        waitForIdle()
+        onAllNodesWithText(OVERLOAD).assertCountEquals(1)
+        assertEquals(1, overloadsShown)
+        // The state changing under the screen shows no second notice and reports none.
+        shown = state.copy(muted = false)
+        waitForIdle()
+        onAllNodesWithText(OVERLOAD).assertCountEquals(1)
+        assertEquals(1, overloadsShown)
+    }
+
+    /**
+     * Spec FR-015 (T120, T123): the Timeline's chords for undo, redo, play and go-to-start work on the screen, whose
+     * root has the keyboard focus from the start; a key that is not one of the four is not the screen's. A lane
+     * without a keyboard mode declares so by returning from [enterKeyboardMode].
+     */
+    @Test
+    fun theTimelinesChordsWorkOnTheScreen() = runComposeUiTest {
+        setScreen(state.copy(canUndo = true, canRedo = true), frozen = false)
+        if (!enterKeyboardMode(manager)) return@runComposeUiTest
+        onNodeWithTag(TrackSettingsTestTags.ROOT).assertIsFocused()
+        press(Key.Z, ctrl = true)
+        press(Key.Z, ctrl = true, shift = true)
+        press(Key.Y, ctrl = true)
+        press(Key.Spacebar)
+        press(Key.MoveHome)
+        press(Key.S)
+        press(Key.X)
+        assertEquals(listOf("undo", "redo", "redo"), recorder.calls)
+        assertEquals(listOf("play", "skipToStart"), intents())
+    }
+
+    /** As on the Timeline: with nothing to undo the chord is still the screen's, and does nothing. */
+    @Test
+    fun undoWithNothingToUndoDoesNothing() = runComposeUiTest {
+        setScreen(frozen = false)
+        if (!enterKeyboardMode(manager)) return@runComposeUiTest
+        press(Key.Z, ctrl = true)
+        assertEquals(emptyList(), recorder.calls)
     }
 
     @Test

@@ -28,11 +28,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
@@ -47,6 +43,13 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import audio.tembra.engine.perf.PerfSection
 import audio.tembra.engine.perf.PerfTrace
+import audio.tembra.ui.shortcuts.EffectShortcuts
+import audio.tembra.ui.shortcuts.KeyInput
+import audio.tembra.ui.shortcuts.LocalShortcutPlatform
+import audio.tembra.ui.shortcuts.ShortcutCatalogue
+import audio.tembra.ui.shortcuts.ShortcutDispatcher
+import audio.tembra.ui.shortcuts.ShortcutScope
+import audio.tembra.ui.shortcuts.ShortcutTargets
 import audio.tembra.ui.theme.TembraTheme
 import kotlin.math.PI
 import kotlin.math.abs
@@ -109,6 +112,7 @@ internal fun Knob(
     val currentOnSettled by rememberUpdatedState(onSettled)
     val currentOnStepped by rememberUpdatedState(onStepped)
     val currentStep by rememberUpdatedState(step)
+    val currentPage by rememberUpdatedState(page)
     val currentHome by rememberUpdatedState(home)
     // Where the pointer stands, read in the draw phase only: the finger writes it while it holds the knob, `turn` otherwise.
     val shown = remember { mutableFloatStateOf(target) }
@@ -148,6 +152,22 @@ internal fun Knob(
 
     DisposableEffect(held) {
         onDispose { release() }
+    }
+
+    // What the knob's keys do, as the target of the catalogue's `Effects` scope: one setting, which Up and Right raise
+    // and Down and Left lower. Built once; it reads the latest step, page and home when a key arrives.
+    val platform = LocalShortcutPlatform.current
+    val keys = remember {
+        object : EffectShortcuts {
+            override fun step(dx: Int, dy: Int): Boolean = true.also { stepBy((dx + dy) * currentStep) }
+
+            override fun page(direction: Int): Boolean = true.also { stepBy(direction * currentPage) }
+
+            override fun home(): Boolean = true.also {
+                offer(currentHome)
+                currentOnStepped()
+            }
+        }
     }
 
     // The finger owns the pointer while the knob is held: the turn waits, and is cancelled if one was running.
@@ -261,20 +281,10 @@ internal fun Knob(
                                     }
                                 }
                             }
+                            // The knob's keys are the catalogue's `Effects` scope, and the knob is their target (FR-065).
                             .onKeyEvent { event ->
-                                if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
-                                when (event.key) {
-                                    Key.DirectionUp, Key.DirectionRight -> stepBy(step)
-                                    Key.DirectionDown, Key.DirectionLeft -> stepBy(-step)
-                                    Key.PageUp -> stepBy(page)
-                                    Key.PageDown -> stepBy(-page)
-                                    Key.MoveHome -> {
-                                        offer(home)
-                                        currentOnStepped()
-                                    }
-                                    else -> return@onKeyEvent false
-                                }
-                                true
+                                val action = ShortcutCatalogue.match(KeyInput.of(event), ShortcutScope.Effects, platform) ?: return@onKeyEvent false
+                                ShortcutDispatcher.dispatch(action, ShortcutTargets(effects = keys))
                             }
                     },
                 )
