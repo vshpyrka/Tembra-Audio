@@ -97,8 +97,8 @@ internal fun ReductionMeter(
                 digits.draw(this, tenths, negative = tenths > 0, right = right, top = foot + style.labelGap, color = style.reading)
             }
             .semantics {
-                contentDescription = PlotCopy.gainReduction
-                stateDescription = PlotCopy.decibels(said)
+                contentDescription = EffectsCopy.gainReduction
+                stateDescription = EffectsCopy.reduction(said)
             }
             .testTagIfSet(testTag),
     )

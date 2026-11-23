@@ -135,6 +135,13 @@ object CompressorPlot {
         else -> ""
     }
 
+    /** What [handle] says as its state to a screen reader (spec FR-066): "−18 dB" for `threshold`, "4 to 1" for `ratio`. Empty for another plot's handle. */
+    fun words(settings: CompressorSettings, handle: PlotHandle): String = when (handle.id) {
+        THRESHOLD -> CompressorSettings.Threshold.words(settings.thresholdDb)
+        RATIO -> CompressorSettings.Ratio.words(settings.ratio)
+        else -> ""
+    }
+
     /** What a pointer over the plot at ([x], [y]) reads: the level in and the level out at that place. "In −18.0dB · Out −13.5dB". */
     fun hover(x: Float, y: Float): String = "In ${level(x)}${PlotWords.SEPARATOR}Out ${level(y)}"
 

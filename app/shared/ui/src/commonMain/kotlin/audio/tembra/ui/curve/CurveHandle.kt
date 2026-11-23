@@ -118,7 +118,7 @@ import kotlin.math.roundToInt
  * layer and, as focus does, the tooltip ([description]); keyboard focus draws the `primary` ring. All four states come
  * through [interactionSource], which the handle's own touch feeds with press and drag interactions.
  *
- * **Semantics.** [description] names it and [readout] is its state; `progressBarRangeInfo` and `setProgress` work over
+ * **Semantics.** [description] names it and [words], the readout as it is said, is its state; `progressBarRangeInfo` and `setProgress` work over
  * its first direction, the horizontal one unless it only moves up and down, and a set is a settled gesture. A handle
  * with both directions offers its second one as the two custom actions [raiseLabel] and [lowerLabel], each a step. A
  * handle that is not [enabled] says so, takes no input and still names itself under a pointer. The readout carries the
@@ -143,6 +143,8 @@ internal fun CurveHandle(
     limit: HandleLimit = HandleLimit.None,
     /** What ends a key or wheel step: [onSettled], unless the caller closes a run of steps itself (spec FR-014). */
     onStepped: () -> Unit = onSettled,
+    /** The handle's state as a screen reader says it: [readout], unless its words differ from what is written ("+4.2 dB" for "+4.2dB"). */
+    words: String = readout,
     raiseLabel: String? = null,
     lowerLabel: String? = null,
     number: Int? = null,
@@ -175,6 +177,7 @@ internal fun CurveHandle(
     val currentVertical by rememberUpdatedState(vertical)
     // The readout changes with every frame of a drag: it is read where it is shown and said, so that alone follows it.
     val currentReadout = rememberUpdatedState(readout)
+    val currentWords = rememberUpdatedState(words)
     val held = remember { mutableStateOf(false) }
     val limited = remember { FloatArray(2) }
     val reported = remember { FloatArray(2) }
@@ -426,7 +429,7 @@ internal fun CurveHandle(
                     )
                     .semantics(mergeDescendants = true) {
                         contentDescription = description
-                        stateDescription = currentReadout.value
+                        stateDescription = currentWords.value
                         val at = position()
                         progressBarRangeInfo = ProgressBarRangeInfo((if (horizontal) at.x else at.y).toProgress(), 0f..1f, 0)
                         if (enabled) {

@@ -92,6 +92,21 @@ class EffectsCopyTest {
         )
     }
 
+    /** Spec FR-066: what a card's controls say besides their values, kept with the rest of the copy (contracts/effects-ui.md "Copy"). */
+    @Test
+    fun aControlIsNamedByItsRackItsEffectAndWhatItSets() {
+        assertEquals("Track 1, Parametric EQ, band 3", EffectsCopy.control("Track 1", "Parametric EQ", EffectsCopy.bandName(3)))
+        assertEquals("Track 1, Parametric EQ, band 3, Gain", EffectsCopy.control("Track 1", "Parametric EQ", EffectsCopy.bandName(3), "Gain"))
+        assertEquals("Master, Reverb, Decay", EffectsCopy.control("Master", "Reverb", null, "Decay"))
+        assertEquals("Reverb, Decay", EffectsCopy.control("", "Reverb", "Decay"), "an effect without a named owner starts with itself")
+        assertEquals("Raise gain", EffectsCopy.raise("Gain"))
+        assertEquals("Lower mix", EffectsCopy.lower("Mix"))
+        assertEquals("Reverb menu", EffectsCopy.menuOf("Reverb"))
+        assertEquals("Gain reduction", EffectsCopy.gainReduction)
+        assertEquals(listOf("0 dB", "−4.5 dB", "−12 dB"), listOf(0f, -4.5f, -12f).map(EffectsCopy::reduction))
+        assertEquals(listOf("L", "R"), listOf(EffectsCopy.left, EffectsCopy.right))
+    }
+
     @Test
     fun aMessagesTextIsWhatItsSnackbarReads() {
         val drive = ProjectChange.EffectSettingChanged(drums, EffectType.Distortion, "drive")

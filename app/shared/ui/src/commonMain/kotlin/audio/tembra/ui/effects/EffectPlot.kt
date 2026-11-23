@@ -57,7 +57,7 @@ import audio.tembra.ui.tuner.LevelSmoother
  * opening card draws its curve in from the effect's plain shape ([PlotState]).
  *
  * **Handles.** One `CurveHandle` for each handle of the effect's plot, in the DSP contract's order, each called
- * "<owner>, <effect>, <setting or band>" with its readout as its state. A drag reports through `onAdjust` and ends with
+ * "<owner>, <effect>, <setting or band>" with its readout in words as its state ("3.2 kHz, +4.2 dB"). A drag reports through `onAdjust` and ends with
  * `onSettled`, a key or wheel step with `onStepSettled`; a double tap and Home return the handle's settings to their
  * defaults through `onChoose`; while a finger is on a handle the card is told through `onHeld`. An equaliser's node
  * carries its band's number, is hollow while its band is off, selects its band when it is pressed and, while selected,
@@ -113,8 +113,8 @@ internal fun EffectPlot(
     val markerText = settings.plotMarkerLabel()
     val markerLabel = remember(markerText, style, measurer) { markerText?.let { measurer.measure(it, style.labelStyle) } }
     val sides = settings.plotHasSides()
-    val above = remember(sides, style, measurer) { if (sides) measurer.measure(PlotCopy.left, style.labelStyle) else null }
-    val below = remember(sides, style, measurer) { if (sides) measurer.measure(PlotCopy.right, style.labelStyle) else null }
+    val above = remember(sides, style, measurer) { if (sides) measurer.measure(EffectsCopy.left, style.labelStyle) else null }
+    val below = remember(sides, style, measurer) { if (sides) measurer.measure(EffectsCopy.right, style.labelStyle) else null }
 
     val density = LocalDensity.current
     val touchReach = with(density) { TembraTheme.spacing.touchTargetMin.toPx() / 2 }
@@ -168,8 +168,9 @@ internal fun EffectPlot(
                     state = state,
                     handle = handle,
                     index = index,
-                    description = remember(owner, effect.name, settings.type, handle, index) { PlotCopy.handle(owner, effect.name, settings.handleName(handle, index)) },
+                    description = remember(owner, effect.name, settings.type, handle, index) { EffectsCopy.control(owner, effect.name, settings.handleName(handle, index)) },
                     readout = settings.handleReadout(handle),
+                    words = settings.handleWords(handle),
                     number = if (band != null) index + 1 else null,
                     on = band?.on ?: true,
                     selectsBand = band != null,
@@ -197,6 +198,7 @@ private fun PlotHandleItem(
     index: Int,
     description: String,
     readout: String,
+    words: String,
     number: Int?,
     on: Boolean,
     selectsBand: Boolean,
@@ -237,8 +239,9 @@ private fun PlotHandleItem(
         vertical = handle.vertical != null,
         limit = handle.limit,
         onStepped = { state.stepped() },
-        raiseLabel = remember(second) { second?.let { PlotCopy.raise(it.name) } },
-        lowerLabel = remember(second) { second?.let { PlotCopy.lower(it.name) } },
+        words = words,
+        raiseLabel = remember(second) { second?.let { EffectsCopy.raise(it.name) } },
+        lowerLabel = remember(second) { second?.let { EffectsCopy.lower(it.name) } },
         number = number,
         on = on,
         interactionSource = source,

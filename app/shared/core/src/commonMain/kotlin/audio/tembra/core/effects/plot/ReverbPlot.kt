@@ -140,6 +140,14 @@ object ReverbPlot {
         else -> ""
     }
 
+    /** What [handle] says as its state to a screen reader (spec FR-066): a time and a share, said as they read. Empty for another plot's handle. */
+    fun words(settings: ReverbSettings, handle: PlotHandle): String = when (handle.id) {
+        DECAY -> ReverbSettings.Decay.words(settings.decaySeconds)
+        PRE_DELAY -> ReverbSettings.PreDelay.words(settings.preDelayMs)
+        MIX -> ReverbSettings.Mix.words(settings.mix)
+        else -> ""
+    }
+
     /** What a pointer over the plot at ([x], [y]) reads: the time and the level at that place. "1.2 s · 25 %". */
     fun hover(x: Float, y: Float): String =
         PlotWords.time(PlotAxis.timeAt(x.coerceIn(0f, 1f))) + PlotWords.SEPARATOR + SettingUnit.Percent.format(y.coerceIn(0f, 1f))

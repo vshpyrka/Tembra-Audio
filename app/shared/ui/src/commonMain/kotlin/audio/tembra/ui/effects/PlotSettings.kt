@@ -126,13 +126,23 @@ internal fun EffectSettings.handleReadout(handle: PlotHandle): String = when (th
     is UnknownEffectSettings -> ""
 }
 
+/** What [handle] says as its state to a screen reader (spec FR-066): its readout in words, "3.2 kHz, +4.2 dB", "−18 dB", "4 to 1", "1/4, 30 %". */
+internal fun EffectSettings.handleWords(handle: PlotHandle): String = when (this) {
+    is DistortionSettings -> DistortionPlot.words(this, handle)
+    is EqSettings -> EqPlot.words(this, handle)
+    is CompressorSettings -> CompressorPlot.words(this, handle)
+    is ReverbSettings -> ReverbPlot.words(this, handle)
+    is DelaySettings -> DelayPlot.words(this, handle)
+    is UnknownEffectSettings -> ""
+}
+
 /**
  * What the handle at [index] of the plot's handles is called after its owner and its effect (spec FR-066): "band 3" for
  * an equaliser's node, otherwise the setting it moves, "Threshold"; a handle with two settings is called by the one it
  * moves sideways and offers the other as two actions.
  */
 internal fun EffectSettings.handleName(handle: PlotHandle, index: Int): String = when (this) {
-    is EqSettings -> PlotCopy.band(index + 1)
+    is EqSettings -> EffectsCopy.bandName(index + 1)
     is DistortionSettings, is CompressorSettings, is ReverbSettings, is DelaySettings, is UnknownEffectSettings ->
         (handle.horizontal ?: handle.vertical)?.name ?: handle.id
 }

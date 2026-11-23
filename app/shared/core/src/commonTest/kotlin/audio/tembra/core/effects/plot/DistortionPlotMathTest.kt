@@ -322,6 +322,7 @@ class DistortionPlotMathTest {
     @Test
     fun theHandleReadsDriveAndThePointerTheLevelInAndOut() {
         assertEquals("35 %", DistortionPlot.readout(DistortionSettings(), drive))
+        assertEquals("35 %", DistortionPlot.words(DistortionSettings(), drive))
         assertEquals("In 70 % · Out 24 %", DistortionPlot.hover(0.85f, 0.62f))
         assertEquals("In −50 % · Out −40 %", DistortionPlot.hover(0.25f, 0.3f))
         assertEquals("In 0 % · Out 0 %", DistortionPlot.hover(0.5f, 0.5f))

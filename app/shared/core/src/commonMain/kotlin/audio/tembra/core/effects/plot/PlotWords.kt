@@ -12,6 +12,9 @@ internal object PlotWords {
     /** What stands between the two values of a readout or of what a pointer reads: "3.2 kHz · +4.2dB". */
     const val SEPARATOR: String = " · "
 
+    /** What stands between the two values of a handle's state as a screen reader says it: "3.2 kHz, +4.2 dB". */
+    const val PAUSE: String = ", "
+
     /** A plain figure with at most one decimal, a zero decimal dropped, and the true minus: "−18", "4.2". */
     fun figure(value: Float): String = SettingUnit.Width.format(value)
 
