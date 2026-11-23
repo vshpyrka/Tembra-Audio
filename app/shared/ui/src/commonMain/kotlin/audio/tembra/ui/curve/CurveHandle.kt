@@ -42,6 +42,7 @@ import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
@@ -81,7 +82,6 @@ import audio.tembra.ui.shortcuts.ShortcutDispatcher
 import audio.tembra.ui.shortcuts.ShortcutScope
 import audio.tembra.ui.shortcuts.ShortcutTargets
 import audio.tembra.ui.theme.TembraTheme
-import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
@@ -118,7 +118,7 @@ import kotlin.math.roundToInt
  * layer and, as focus does, the tooltip ([description]); keyboard focus draws the `primary` ring. All four states come
  * through [interactionSource], which the handle's own touch feeds with press and drag interactions.
  *
- * **Semantics.** [description] names it and [readout] is its state; `progressBarRangeInfo` and `setProgress` work over
+ * **Semantics.** [description] names it and [words], the readout as it is said, is its state; `progressBarRangeInfo` and `setProgress` work over
  * its first direction, the horizontal one unless it only moves up and down, and a set is a settled gesture. A handle
  * with both directions offers its second one as the two custom actions [raiseLabel] and [lowerLabel], each a step. A
  * handle that is not [enabled] says so, takes no input and still names itself under a pointer. The readout carries the
@@ -143,6 +143,8 @@ internal fun CurveHandle(
     limit: HandleLimit = HandleLimit.None,
     /** What ends a key or wheel step: [onSettled], unless the caller closes a run of steps itself (spec FR-014). */
     onStepped: () -> Unit = onSettled,
+    /** The handle's state as a screen reader says it: [readout], unless its words differ from what is written ("+4.2 dB" for "+4.2dB"). */
+    words: String = readout,
     raiseLabel: String? = null,
     lowerLabel: String? = null,
     number: Int? = null,
@@ -175,6 +177,7 @@ internal fun CurveHandle(
     val currentVertical by rememberUpdatedState(vertical)
     // The readout changes with every frame of a drag: it is read where it is shown and said, so that alone follows it.
     val currentReadout = rememberUpdatedState(readout)
+    val currentWords = rememberUpdatedState(words)
     val held = remember { mutableStateOf(false) }
     val limited = remember { FloatArray(2) }
     val reported = remember { FloatArray(2) }
@@ -361,6 +364,8 @@ internal fun CurveHandle(
                                     awaitEachGesture {
                                         // The tap detector below consumes the down; the drag still starts from it (the knob's pattern).
                                         val down = awaitFirstDown(requireUnconsumed = false)
+                                        // A secondary press is its host's (a card's menu at the pointer), never a press of the handle.
+                                        if (currentEvent.buttons.isSecondaryPressed) return@awaitEachGesture
                                         val press = PressInteraction.Press(down.position)
                                         source.tryEmit(press)
                                         var dragging: DragInteraction.Start? = null
@@ -426,7 +431,7 @@ internal fun CurveHandle(
                     )
                     .semantics(mergeDescendants = true) {
                         contentDescription = description
-                        stateDescription = currentReadout.value
+                        stateDescription = currentWords.value
                         val at = position()
                         progressBarRangeInfo = ProgressBarRangeInfo((if (horizontal) at.x else at.y).toProgress(), 0f..1f, 0)
                         if (enabled) {
@@ -456,7 +461,8 @@ internal fun CurveHandle(
 
 /**
  * The value of a marked handle beside it (spec FR-046): `tabularParam` on `surfaceLevel4` with a `seam` border, to the
- * right of the handle's box where the plot has room or the left has none, and held inside the plot's height. It is the
+ * right of the handle's box where the plot has room, otherwise to its left, above or under it when it is too wide for
+ * either side, and held inside the plot ([readoutPlace]). It is the
  * one text that follows a held control's value, read here so that nothing else is composed again with it; it adds
  * nothing to the handle's size and is kept from screen readers, which hear the same value as the handle's state. An
  * empty readout shows nothing.
@@ -484,12 +490,8 @@ private fun HandleReadout(readout: () -> String, position: () -> Offset, transfo
                     val at = position()
                     val x = transform.pixelX(at.x)
                     val y = transform.pixelY(at.y)
-                    val reach = box.toPx() / 2 + gap.toPx()
-                    val fitsRight = x + reach + bubble.width <= transform.width
-                    val fitsLeft = x - reach - bubble.width >= 0f
-                    val left = if (fitsRight || !fitsLeft) reach else -reach - bubble.width
-                    val top = (y - bubble.height / 2f).coerceIn(0f, max(0f, transform.height - bubble.height))
-                    bubble.place(left.toPixel(), (top - y).toPixel())
+                    val place = transform.readoutPlace(x, y, box.toPx() / 2 + gap.toPx(), bubble.width, bubble.height)
+                    bubble.place(place.x - x.toPixel(), place.y - y.toPixel())
                 }
             }
             .testTagIfSet(testTag)

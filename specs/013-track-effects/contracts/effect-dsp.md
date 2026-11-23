@@ -166,7 +166,10 @@ means the toolkit's through-points builder (curve contract).
   24 points, through points, falling; the highs the same with `decayHigh`, fainter. The
   marker: a dashed vertical line at `pre`, labelled.
 - **Handles.** The ring's end on the baseline (`decay`, sideways); the marker (`pre-delay`,
-  sideways); the ring's start (`mix`, up and down).
+  sideways); the ring's start (`mix`, up and down). The marker's handle stands at the top of
+  the marker's line up to 50 % Mix and at its foot above that, the end farther from the
+  ring's start, which rides the same line: at the top alone the two would share a place at
+  100 % Mix and the marker's could not be taken hold of (amended 2026-11-23 in Phase 11).
 
 ### Delay
 

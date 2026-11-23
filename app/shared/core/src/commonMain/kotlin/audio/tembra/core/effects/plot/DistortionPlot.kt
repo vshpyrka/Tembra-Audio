@@ -157,6 +157,10 @@ object DistortionPlot {
     fun readout(settings: DistortionSettings, handle: PlotHandle): String =
         if (handle.id == DRIVE) DistortionSettings.Drive.format(settings.drive) else ""
 
+    /** What [handle] says as its state to a screen reader (spec FR-066): Drive, said as it reads, "35 %". Empty for another plot's handle. */
+    fun words(settings: DistortionSettings, handle: PlotHandle): String =
+        if (handle.id == DRIVE) DistortionSettings.Drive.words(settings.drive) else ""
+
     /**
      * What a pointer over the plot at ([x], [y]) reads: the level in and the level out at that place, as shares of
      * the wave's full swing. "In 70 % · Out 24 %".

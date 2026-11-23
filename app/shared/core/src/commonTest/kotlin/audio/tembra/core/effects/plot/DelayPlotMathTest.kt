@@ -507,6 +507,10 @@ class DelayPlotMathTest {
         assertEquals("Triplet 1/8 · 80 %", DelayPlot.readout(inTime.copy(note = NoteValue.TripletEighth), time(inTime)))
         assertEquals("350 ms · 80 %", DelayPlot.readout(free, time(free)))
         assertEquals("50 %", DelayPlot.readout(inTime, feedback(inTime)))
+        // Spec FR-066: said to a screen reader, the two values of the first echo apart.
+        assertEquals("1/4, 80 %", DelayPlot.words(inTime, time(inTime)))
+        assertEquals("350 ms, 80 %", DelayPlot.words(free, time(free)))
+        assertEquals("50 %", DelayPlot.words(inTime, feedback(inTime)))
     }
 
     @Test

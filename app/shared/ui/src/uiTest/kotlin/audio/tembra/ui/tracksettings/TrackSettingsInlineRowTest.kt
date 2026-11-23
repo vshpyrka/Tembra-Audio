@@ -32,10 +32,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import audio.tembra.core.effects.CompressorSettings
 import audio.tembra.core.effects.DistortionSettings
 import audio.tembra.core.effects.EffectSettings
 import audio.tembra.core.effects.EffectType
 import audio.tembra.core.effects.RackTarget
+import audio.tembra.core.effects.plot.CompressorPlot
 import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.metronome.TimeSignature
 import audio.tembra.core.project.AddEffect
@@ -260,8 +262,8 @@ class TrackSettingsInlineRowTest {
 
     /**
      * Spec FR-006 (T120): a control held while the rack moves between the two forms is replaced, so its drag ends as if
-     * the finger had been lifted: the value it had reached is kept, as one undo step. (A knob here; a curve handle ends
-     * the same way, by the same rule of the control.)
+     * the finger had been lifted: the value it had reached is kept, as one undo step. A knob here; a curve handle in
+     * [aHandleHeldThroughTheResizeEndsAsAReleaseWithItsValueKeptAsOneUndoStep].
      */
     @Test
     fun aControlHeldThroughTheResizeEndsAsAReleaseWithItsValueKeptAsOneUndoStep() = runComposeUiTest {
@@ -318,6 +320,75 @@ class TrackSettingsInlineRowTest {
         waitForIdle()
         runOnUiThread { factory.undo() }
         assertEquals(start, drive(), "the drag across the change of width is one undo step")
+    }
+
+    private fun threshold(): Float = (firstEffect() as CompressorSettings).thresholdDb
+
+    /** The compressor's Threshold handle, which moves sideways, with its card open and in view; a finger then drags it to the left. */
+    private fun ComposeUiTest.holdTheThresholdHandle(): String {
+        onNodeWithTag(EffectsTestTags.cardHeader(0)).performScrollTo().performClick()
+        val handle = EffectsTestTags.handle(0, CompressorPlot.THRESHOLD)
+        onNodeWithTag(handle).performScrollTo()
+        onNodeWithTag(handle).performTouchInput {
+            down(center)
+            moveBy(Offset(-20.dp.toPx(), 0f))
+            moveBy(Offset(-20.dp.toPx(), 0f))
+        }
+        waitForIdle()
+        return handle
+    }
+
+    /**
+     * Spec FR-006 (T120): a curve handle held while the rack moves between the two forms is replaced with its plot, so
+     * its drag ends as if the finger had been lifted: the value it had reached is kept, in the project and so in the
+     * sound, as one undo step.
+     */
+    @Test
+    fun aHandleHeldThroughTheResizeEndsAsAReleaseWithItsValueKeptAsOneUndoStep() = runComposeUiTest {
+        setForms(EffectType.Compressor)
+        val start = threshold()
+        holdTheThresholdHandle()
+        val reached = threshold()
+        assertTrue(reached < start, "the drag did not lower Threshold: $reached from $start")
+        width = 900.dp
+        form = Form.Inline
+        waitForIdle()
+        onNodeWithTag(TrackSettingsTestTags.INLINE).assertExists()
+        // The finger lifts over the new form: nothing there was holding it.
+        onNodeWithTag(TrackSettingsTestTags.INLINE).performTouchInput { up() }
+        waitForIdle()
+        assertEquals(reached, threshold(), "the value the drag had reached is kept")
+        // The card is still open in the new form, its handle at the value reached.
+        onNodeWithTag(EffectsTestTags.handle(0, CompressorPlot.THRESHOLD)).assertExists()
+        runOnUiThread { factory.undo() }
+        assertEquals(start, threshold(), "the whole drag is one undo step")
+        runOnUiThread { factory.undo() }
+        assertNull(firstEffect(), "the step before the drag is the effect's own")
+    }
+
+    /**
+     * Spec FR-006 (T120): a change of width that keeps the form leaves the dragged handle in place, so the drag goes on
+     * under the same finger and is still one undo step when it lifts.
+     */
+    @Test
+    fun aChangeOfWidthThatKeepsTheFormLeavesAHandlesDragHeld() = runComposeUiTest {
+        setForms(EffectType.Compressor)
+        val start = threshold()
+        val handle = holdTheThresholdHandle()
+        val before = threshold()
+        assertTrue(before < start, "the drag did not lower Threshold: $before from $start")
+        width = 400.dp
+        waitForIdle()
+        onNodeWithTag(TrackSettingsTestTags.ROOT).assertExists()
+        onNodeWithTag(handle).performTouchInput { moveBy(Offset(-30.dp.toPx(), 0f)) }
+        waitForIdle()
+        val after = threshold()
+        assertTrue(after < before, "the drag stopped at the change of width: $after after $before")
+        onNodeWithTag(handle).performTouchInput { up() }
+        waitForIdle()
+        assertEquals(after, threshold(), "lifting the finger changed the value")
+        runOnUiThread { factory.undo() }
+        assertEquals(start, threshold(), "the drag across the change of width is one undo step")
     }
 
     /**

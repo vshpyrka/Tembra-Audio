@@ -49,15 +49,26 @@ object ReverbPlot {
     /** Where the longest pre-delay, 200 ms, stands. */
     private val PreDelayEnd = PlotAxis.time(0.2f)
 
+    /**
+     * The Mix up to which the marker's handle stands at the top of its line; above it the ring's start has come into the
+     * upper half of the plot, and the marker's handle stands at the line's foot.
+     */
+    const val MARKER_HANDLE_AT_TOP_UP_TO: Float = 0.5f
+
     private val DecayHandle = PlotHandle(id = DECAY, horizontal = ReverbSettings.Decay, vertical = null, limit = HandleLimit.box(DecayStart, 0f, DecayEnd, 0f))
-    private val PreDelayHandle = PlotHandle(id = PRE_DELAY, horizontal = ReverbSettings.PreDelay, vertical = null, limit = HandleLimit.box(0f, 1f, PreDelayEnd, 1f))
+
+    // Sideways only, and its height is the frame's to say: the limit holds the position across and leaves it alone up and down.
+    private val PreDelayHandle = PlotHandle(id = PRE_DELAY, horizontal = ReverbSettings.PreDelay, vertical = null, limit = HandleLimit.between(0f, PreDelayEnd))
     private val MixHandle = PlotHandle(id = MIX, horizontal = null, vertical = ReverbSettings.Mix, limit = HandleLimit.box(0f, 0f, 1f, 1f))
     private val Handles: List<PlotHandle> = listOf(DecayHandle, PreDelayHandle, MixHandle)
 
     /**
      * Fills [into] with the reverb's picture: the ring as the main curve and the highs' as the second, the plain
      * sound's bar, the marker at the pre-delay, and the three handles: the ring's end on the baseline, the marker's
-     * at the top of the plot, and the ring's start at the height Mix sets. Allocates nothing once the frame has been
+     * at an end of the marker's line, and the ring's start on that line at the height Mix sets. The marker's handle
+     * takes the end of the line that is farther from the ring's start, the top up to [MARKER_HANDLE_AT_TOP_UP_TO] of Mix
+     * and the foot above it: the two never come to share a place, so each can be taken hold of at every Mix (at the top
+     * alone, the ring's start at 100 % would lie on the marker's handle). Allocates nothing once the frame has been
      * filled with a reverb before.
      */
     fun fill(settings: ReverbSettings, into: PlotFrame) {
@@ -79,7 +90,7 @@ object ReverbPlot {
         into.markerCount = 1
 
         into.point(0, at(start + decay), 0f)
-        into.point(1, startX, 1f)
+        into.point(1, startX, if (mix > MARKER_HANDLE_AT_TOP_UP_TO) 0f else 1f)
         into.point(2, startX, mix.toFloat())
         into.pointCount = 3
         into.handleCount = 3
@@ -90,8 +101,8 @@ object ReverbPlot {
 
     /**
      * The plot's handles, the same list for every [settings], in the contract's order: `decay`, the ring's end, which
-     * moves sideways along the baseline; `preDelay`, the marker's, which moves sideways along the top of the plot;
-     * `mix`, the ring's start, which moves up and down on the marker.
+     * moves sideways along the baseline; `preDelay`, the marker's, which moves sideways with the marker, at the end of
+     * its line that [fill] gives it; `mix`, the ring's start, which moves up and down on the marker.
      */
     fun handles(settings: ReverbSettings): List<PlotHandle> = Handles
 
@@ -137,6 +148,14 @@ object ReverbPlot {
         DECAY -> ReverbSettings.Decay.format(settings.decaySeconds)
         PRE_DELAY -> ReverbSettings.PreDelay.format(settings.preDelayMs)
         MIX -> ReverbSettings.Mix.format(settings.mix)
+        else -> ""
+    }
+
+    /** What [handle] says as its state to a screen reader (spec FR-066): a time and a share, said as they read. Empty for another plot's handle. */
+    fun words(settings: ReverbSettings, handle: PlotHandle): String = when (handle.id) {
+        DECAY -> ReverbSettings.Decay.words(settings.decaySeconds)
+        PRE_DELAY -> ReverbSettings.PreDelay.words(settings.preDelayMs)
+        MIX -> ReverbSettings.Mix.words(settings.mix)
         else -> ""
     }
 

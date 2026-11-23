@@ -136,12 +136,37 @@ class ReverbPlotMathTest {
         // The ring's end, on the baseline.
         assertEquals(PlotAxis.time(1.82f), frame.pointX(0), EXACT)
         assertEquals(0f, frame.pointY(0))
-        // The marker, held at the plot's top.
+        // The marker, held at the top of its line.
         assertEquals(PlotAxis.time(0.02f), frame.pointX(1), EXACT)
         assertEquals(1f, frame.pointY(1))
         // The ring's start, at the height Mix sets.
         assertEquals(PlotAxis.time(0.02f), frame.pointX(2), EXACT)
         assertEquals(0.25f, frame.pointY(2), EXACT)
+    }
+
+    /**
+     * The marker's handle and the ring's start share the marker's line. The marker's keeps to the end of the line farther
+     * from the ring's start, so the two are never nearer than half the plot's height and each can be taken hold of at
+     * every Mix: at the top alone, the ring's start at 100 % would lie on it.
+     */
+    @Test
+    fun theMarkersHandleStandsAtTheEndOfItsLineFartherFromTheRingsStart() {
+        for (mix in listOf(0f, 0.25f, 0.5f)) {
+            fill(ReverbSettings(preDelayMs = 80f, mix = mix))
+            assertEquals(1f, frame.pointY(1), "the marker's handle at Mix $mix")
+        }
+        for (mix in listOf(0.51f, 0.8f, 1f)) {
+            fill(ReverbSettings(preDelayMs = 80f, mix = mix))
+            assertEquals(0f, frame.pointY(1), "the marker's handle at Mix $mix")
+        }
+        for (step in 0..100) {
+            val mix = step / 100f
+            fill(ReverbSettings(preDelayMs = 80f, mix = mix))
+            assertEquals(frame.pointX(2), frame.pointX(1), "the two stand on the marker at Mix $mix")
+            assertEquals(frame.markers[0], frame.pointX(1), "the marker's handle on its marker at Mix $mix")
+            assertTrue(abs(frame.pointY(1) - frame.pointY(2)) >= 0.49f, "at Mix $mix the two handles are ${abs(frame.pointY(1) - frame.pointY(2))} of the height apart")
+        }
+        assertEquals(0.5f, ReverbPlot.MARKER_HANDLE_AT_TOP_UP_TO)
     }
 
     @Test
@@ -182,12 +207,12 @@ class ReverbPlotMathTest {
         assertEquals(CurvePoint(PlotAxis.time(0.2f), 0f), decay.limit.apply(0f, 0.7f))
         assertEquals(CurvePoint(PlotAxis.time(10.2f), 0f), decay.limit.apply(1f, -0.2f))
 
-        // The marker, along the top, over the 200 ms a pre-delay may take.
+        // The marker, sideways over the 200 ms a pre-delay may take; its height is the frame's, which the limit leaves alone.
         assertSame(ReverbSettings.PreDelay, preDelay.horizontal)
         assertEquals(null, preDelay.vertical)
-        assertEquals(CurvePoint(0.05f, 1f), preDelay.limit.apply(0.05f, 0.3f))
-        assertEquals(CurvePoint(PlotAxis.time(0.2f), 1f), preDelay.limit.apply(0.6f, 0.3f))
-        assertEquals(CurvePoint(0f, 1f), preDelay.limit.apply(-0.1f, 0.3f))
+        assertEquals(CurvePoint(0.05f, 0.3f), preDelay.limit.apply(0.05f, 0.3f))
+        assertEquals(CurvePoint(PlotAxis.time(0.2f), 0.3f), preDelay.limit.apply(0.6f, 0.3f))
+        assertEquals(CurvePoint(0f, 1f), preDelay.limit.apply(-0.1f, 1f))
 
         // The ring's start, up and down.
         assertEquals(null, mix.horizontal)
@@ -319,6 +344,10 @@ class ReverbPlotMathTest {
         assertEquals("2.4 s", ReverbPlot.readout(settings, decay))
         assertEquals("35 ms", ReverbPlot.readout(settings, preDelay))
         assertEquals("38 %", ReverbPlot.readout(settings, mix))
+        // Spec FR-066: a time and a share are said as they read.
+        assertEquals("2.4 s", ReverbPlot.words(settings, decay))
+        assertEquals("35 ms", ReverbPlot.words(settings, preDelay))
+        assertEquals("38 %", ReverbPlot.words(settings, mix))
         assertEquals("1.2 s · 25 %", ReverbPlot.hover(PlotAxis.time(1.2f), 0.25f))
         assertEquals("350 ms · 80 %", ReverbPlot.hover(PlotAxis.time(0.35f), 0.8f))
         assertEquals("0 ms · 0 %", ReverbPlot.hover(-0.2f, -0.1f))

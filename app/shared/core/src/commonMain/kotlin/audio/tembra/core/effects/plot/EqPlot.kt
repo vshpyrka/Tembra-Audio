@@ -293,6 +293,24 @@ object EqPlot {
         }
     }
 
+    /**
+     * What the node [handle] says as its state to a screen reader (spec FR-066): what [readout] writes, in words:
+     * "3.2 kHz, +4.2 dB", "80 Hz, 24 dB per octave", "900 Hz". Empty for another plot's handle.
+     */
+    fun words(settings: EqSettings, handle: PlotHandle): String {
+        val band = NodeIds.indexOf(handle.id)
+        val current = settings.bands.getOrNull(band) ?: return ""
+        val frequency = EqSettings.frequency(band).words(current.frequencyHz)
+        return when (current.type) {
+            EqBandType.LowShelf, EqBandType.Bell, EqBandType.HighShelf -> frequency + PlotWords.PAUSE + EqSettings.gain(band).words(current.gainDb)
+            EqBandType.LowCut, EqBandType.HighCut -> frequency + PlotWords.PAUSE + when (current.slope) {
+                EqSlope.Db12 -> "12 dB per octave"
+                EqSlope.Db24 -> "24 dB per octave"
+            }
+            EqBandType.Notch -> frequency
+        }
+    }
+
     /** What a pointer over the plot at ([x], [y]) reads: the pitch and the level change at that place. "1 kHz · +6.0dB". */
     fun hover(x: Float, y: Float): String =
         SettingUnit.Hertz.format(PlotAxis.frequencyAt(x.coerceIn(0f, 1f))) + PlotWords.SEPARATOR +

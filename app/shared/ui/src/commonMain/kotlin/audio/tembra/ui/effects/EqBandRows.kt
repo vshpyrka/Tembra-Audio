@@ -136,7 +136,7 @@ private fun BandRow(
         TembraToggle(
             checked = value.on,
             onCheckedChange = { on -> onBandOn(band, on) },
-            modifier = Modifier.semantics { contentDescription = bandName(band) },
+            modifier = Modifier.semantics { contentDescription = EffectsCopy.bandName(band + 1) },
             testTag = EffectsTestTags.bandOn(index, band),
         )
     }
