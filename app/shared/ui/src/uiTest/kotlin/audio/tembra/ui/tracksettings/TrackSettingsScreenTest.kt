@@ -445,7 +445,7 @@ class TrackSettingsScreenTest {
         assertEquals(listOf("back"), intents())
     }
 
-    // --- The wiring's own collector (the review's 3-7) -------------------------------------------------------------------
+    // --- The wiring's own collector (the review's 3-7 and 6-1) ----------------------------------------------------------
 
     /** The track whose wired screen is on show: [setWired] names it once the demo project holds the track's effects. */
     private var wiredTrack by mutableStateOf<TrackId?>(null)
@@ -499,6 +499,23 @@ class TrackSettingsScreenTest {
         waitForIdle()
         assertEquals(listOf<EffectType?>(EffectType.Distortion, EffectType.Delay), factory.effectsOf(track), "Undo did not bring the effect back")
         onNodeWithText("Distortion removed").assertDoesNotExist()
+    }
+
+    /**
+     * Spec FR-012 (the review's 6-1): the message's Undo is the removal's. An undo from elsewhere while the message
+     * stands takes the removal back itself: the message has nothing left to offer and is withdrawn.
+     */
+    @Test
+    fun theRemovalsMessageIsWithdrawnWhenTheRemovalIsNoLongerTheLatestStep() = runComposeUiTest {
+        val factory = TestViewModelFactory()
+        val track = setWired(factory, EffectType.Distortion, EffectType.Delay)
+        removeThroughTheMenu(card = 0)
+        onNodeWithText("Distortion removed").assertExists()
+        runOnUiThread { factory.undo() }
+        waitForIdle()
+        onNodeWithText("Distortion removed").assertDoesNotExist()
+        onNodeWithText("Undo").assertDoesNotExist()
+        assertEquals(listOf<EffectType?>(EffectType.Distortion, EffectType.Delay), factory.effectsOf(track))
     }
 
     /** Spec FR-015: a step that is not this track's rack's, undone with the section's Undo, is named in the screen's snackbar. */

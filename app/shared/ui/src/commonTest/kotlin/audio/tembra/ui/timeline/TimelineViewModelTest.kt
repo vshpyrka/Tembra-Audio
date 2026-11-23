@@ -80,6 +80,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -1749,12 +1750,17 @@ class TimelineViewModelTest {
         val received = collectMessages()
         openDemo()
         var undone = 0
-        viewModel.rackMessage(RackMessage.Removed("Distortion") { undone++ })
+        val offer: suspend () -> Unit = {}
+        viewModel.rackMessage(RackMessage.Removed("Distortion", passed = offer) { undone++ })
         runCurrent()
         val message = received.single()
         assertEquals("Distortion removed", message.text)
         assertEquals("Undo", message.action)
+        assertSame(offer, message.passed, "the removal's offer, which ends when another step is the latest, travels with it (spec FR-012)")
         viewModel.messageAction(message)
         assertEquals(1, undone)
+        // No other message has an offer that can pass.
+        assertNull(TimelineMessage.Rack(RackMessage.Overloaded, "").passed)
+        assertNull(TimelineMessage.MicrophoneDenied(openSettings = true).passed)
     }
 }

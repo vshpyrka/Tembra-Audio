@@ -973,12 +973,14 @@ class ProjectSession(
         return ProjectChange.between(before, project)
     }
 
-    /** After the history changed: retire what no snapshot references, schedule the save, publish. */
+    /** After the history changed, by an edit, an undo or a redo: retire what no snapshot references, schedule the save, publish one step more. */
     private fun settle(next: EditHistory) {
         retireUnreferenced(next)
         autosave.onEdit()
         val project = next.present
-        _state.update { it.copy(project = project, canUndo = next.canUndo, canRedo = next.canRedo, metronomeOn = project.metronomeOn) }
+        _state.update {
+            it.copy(project = project, canUndo = next.canUndo, canRedo = next.canRedo, metronomeOn = project.metronomeOn, historyStep = it.historyStep + 1)
+        }
     }
 
     private fun retireUnreferenced(next: EditHistory) {

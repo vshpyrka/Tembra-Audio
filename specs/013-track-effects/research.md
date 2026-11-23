@@ -420,7 +420,10 @@ fonts); a button on every strip (the owner's answer names the master's only).
 their ViewModel's own messages (removed with Undo, undone and redone steps, the overload
 notice); the inline row forwards its messages to the Timeline's host. Both screens show Undo
 and Redo in the section's header and handle undo, redo, play and skip-to-start through the
-shortcut catalogue. The overload notice is a flag in `SessionState`, shown once.
+shortcut catalogue. The overload notice is a flag in `SessionState`, shown once. The
+removal's "Undo" is good while the removal is the project's latest step: any host, the
+Timeline's included, takes the message down when another step becomes the latest
+(amended 2026-11-23, the review's 6-1).
 
 **Rationale**: the session's message channel has one consumer, the Timeline
 (`ui/timeline/TimelineScreen.kt:44-56`); a nested screen has no host today and its messages

@@ -305,7 +305,7 @@ class MasterEffectsScreenTest {
         assertTrue(abs((again - scrolled).value) <= 1f, "the screen opened again at $again, not at $scrolled where it was left")
     }
 
-    // --- The wiring's own collector (the review's 3-7) -------------------------------------------------------------------
+    // --- The wiring's own collector (the review's 3-7 and 6-1) ----------------------------------------------------------
 
     /** Whether the wired screen is on show: [setWired] raises it once the demo project holds the master's effects. */
     private var wired by mutableStateOf(false)
@@ -354,6 +354,25 @@ class MasterEffectsScreenTest {
         waitForIdle()
         assertEquals(listOf<EffectType?>(EffectType.Reverb, EffectType.Delay), factory.mastersEffects(), "Undo did not bring the effect back")
         onNodeWithText("Reverb removed").assertDoesNotExist()
+    }
+
+    /**
+     * Spec FR-012 (the review's 6-1): the message's Undo is the removal's. A step taken while the message stands, here
+     * on the Timeline, makes that step the latest: the message is withdrawn, and nothing is undone.
+     */
+    @Test
+    fun theRemovalsMessageIsWithdrawnWhenAnotherStepBecomesTheLatest() = runComposeUiTest {
+        val factory = TestViewModelFactory()
+        setWired(factory, EffectType.Reverb, EffectType.Delay)
+        val drums = factory.project!!.tracks.first().id
+        removeThroughTheMenu(card = 0)
+        onNodeWithText("Reverb removed").assertExists()
+        runOnUiThread { factory.edit(SetGain(drums, GainDb(-6f))) }
+        waitForIdle()
+        onNodeWithText("Reverb removed").assertDoesNotExist()
+        onNodeWithText("Undo").assertDoesNotExist()
+        assertEquals(listOf<EffectType?>(EffectType.Delay), factory.mastersEffects())
+        assertEquals(GainDb(-6f), factory.project?.tracks?.first()?.gainDb, "the step taken after the removal was undone")
     }
 
     /** Spec FR-015: a step that is not the master's rack's, undone with the section's Undo, is named in the screen's snackbar. */

@@ -562,6 +562,32 @@ class ProjectSessionTest {
         assertFalse(session.state.value.canUndo)
     }
 
+    /**
+     * Feature 013 (spec FR-012): a message that offers to undo one step knows by this count whether its step is still
+     * the latest. Every applied edit, undo and redo moves it on; what is not history, and what changes nothing, does not.
+     */
+    @Test
+    fun everyAppliedEditUndoAndRedoMovesTheHistoryStepOnAndNothingElseDoes() = runTest(dispatcher) {
+        openDemo()
+        val opened = session.state.value.historyStep
+        session.setMetronome(true)
+        session.undo()
+        session.redo()
+        assertEquals(opened, session.state.value.historyStep, "the metronome toggle, or an undo and a redo with nothing to walk, moved the history on")
+
+        session.edit(SetGain(drumsTrack, GainDb(-1f)))
+        val edited = session.state.value.historyStep
+        assertTrue(edited > opened, "an edit")
+        session.edit(SetGain(drumsTrack, GainDb(-2f)))
+        val joined = session.state.value.historyStep
+        assertTrue(joined > edited, "a change that joins the step before it")
+        session.undo()
+        val undone = session.state.value.historyStep
+        assertTrue(undone > joined, "an undo")
+        session.redo()
+        assertTrue(session.state.value.historyStep > undone, "a redo")
+    }
+
     @Test
     fun theMetronomeToggleReachesTheEngineAndIsNotAnUndoStep() = runTest(dispatcher) {
         openDemo()

@@ -99,6 +99,12 @@ Research R2, R15 to R18, R21, R22. Types and fields: [data-model.md](../data-mod
    that a screen displayed the notice (FR-056) and counts `audio.overloadNotices`.
 6. **History steps.** `undo()` and `redo()` return the `ProjectChange` of the step, so the
    screen in front can say what changed when it is not on show (FR-015).
+   `SessionState.historyStep` counts the steps the open project's history has taken: every
+   applied edit (one that joins the step before it included), undo and redo is one more;
+   the metronome toggle and the count-in, which are no history, are none. A message that
+   offers to undo one step, a removed effect's "Undo" (FR-012), keeps the count it was sent
+   at: while the count stands its step is the latest; once it has moved, the message is
+   withdrawn and its action does nothing (amended 2026-11-23, the review's 6-1).
 7. **Counts.** `Project.effectCount(target)` and `Project.effectsSounding(target)` are
    derived extensions used by the track menu, the master strip's button and the tests of
    SC-012.
