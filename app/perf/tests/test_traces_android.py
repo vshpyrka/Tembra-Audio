@@ -125,6 +125,7 @@ def test_audio_counter_keys_map_signpost_names_to_catalogue_keys():
         "audio.inputOverruns": "audio.input_overruns", "audio.recordBacklog": "audio.record_backlog",
         "audio.takeAlignmentMs": "audio.take_alignment_ms", "audio.monitorDelayMs": "audio.monitor_delay_ms",
         "audio.masterClips": "audio.master_clips", "audio.meterFramesDropped": "audio.meter_frames_dropped",
+        "audio.brokenOutput": "audio.broken_output", "audio.overloadNotices": "audio.overload_notices",
     }
 
 def test_counters_fixture_is_deterministic():

@@ -30,7 +30,8 @@ from .text import (
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _TEMPLATE_DIR = os.path.join(_HERE, "templates")
 _STATIC_DIR = os.path.join(_HERE, "static")
-_JOURNEY_ORDER = {"startup": 0, "tuner": 1, "metronome": 2, "timeline": 3, "recording": 4, "mixer": 5, "stress": 6, "windowing": 7}
+_JOURNEY_ORDER = {"startup": 0, "tuner": 1, "metronome": 2, "timeline": 3, "recording": 4, "mixer": 5, "effects": 6, "effects-load": 7,
+                  "stress": 8, "windowing": 9}
 _PLATFORM_ORDER = {"android": 0, "ios": 1}
 _FAMILY_TITLES = {"startup": "Startup", "frames": "Frames", "memory": "Memory", "cpu": "CPU",
                   "journey": "Journeys", "section": "Sections", "app": "App size", "audio": "Audio health"}
@@ -135,7 +136,7 @@ def _device_entry(store: Store, cfg: Config, row) -> Dict[str, Any]:
     family_list = []
     for family in FAMILIES:
         if family in families:
-            series_list = sorted(families[family], key=lambda s: (_JOURNEY_ORDER.get(s["journey"] or "startup", 9), s["metric"]))
+            series_list = sorted(families[family], key=lambda s: (_JOURNEY_ORDER.get(s["journey"] or "startup", len(_JOURNEY_ORDER)), s["metric"]))
             family_list.append({"family": family, "title": _FAMILY_TITLES[family], "series": series_list})
 
     latest_flags = []

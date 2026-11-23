@@ -184,7 +184,20 @@ _JOURNEY_OF_CLASS = {
     "StressJourneyBenchmark": "stress",
     "WindowingJourneyBenchmark": "windowing",
     "MixerJourneyBenchmark": "mixer",
+    "EffectsJourneyBenchmark": "effects",
 }
+# Feature 013: a class that measures its journey in phases holds one test per phase, and the test of a further phase
+# is recorded under the phase's own name (`catalogue.JOURNEY_PHASES`). The class's other test is the journey itself.
+_PHASE_OF_METHOD = {
+    ("EffectsJourneyBenchmark", "effectsLoadJourney"): "effects-load",
+}
+# The trace section a benchmark wraps its journey in is `journey.<journey>`; a phase's name carries a hyphen, which a
+# section name does not, so its section is named here.
+_JOURNEY_SECTION = {
+    "effects-load": "journey.effectsLoad",
+}
+_FRAMES_MEMORY_DURATION = ("frames.p50_ms", "frames.p90_ms", "frames.p99_ms", "frames.overrun_p90_ms",
+                           "memory.peak_kb", "memory.end_kb", "journey.duration_ms")
 # Families every journey class must deliver (per the catalogue's journey column).
 _REQUIRED = {
     "startup": ("startup.ttid_ms", "startup.ttfd_ms"),
@@ -208,6 +221,17 @@ _REQUIRED = {
                   "memory.peak_kb", "memory.end_kb", "journey.duration_ms",
                   "section.shell.windowRelayout.sum_ms", "section.shell.shortcutNavigate.sum_ms",
                   "section.timeline.contextMenu.sum_ms"),
+    # Feature 013: the round fails when a rack never opened on a track or on the master, no card was added or moved,
+    # no knob or handle was dragged, no curve glided, or no setting reached the engine.
+    "effects": _FRAMES_MEMORY_DURATION + (
+        "section.timeline.rackOpen.sum_ms", "section.timeline.masterRackOpen.sum_ms",
+        "section.timeline.effectAdd.sum_ms", "section.timeline.curveDrag.sum_ms",
+        "section.timeline.knobDrag.sum_ms", "section.timeline.curveGlide.sum_ms",
+        "section.timeline.cardMove.sum_ms", "section.engine.settingApply.sum_ms"),
+    # Its load phase opens one rack and drags one handle for thirty seconds: those sections and the setting's apply.
+    "effects-load": _FRAMES_MEMORY_DURATION + (
+        "section.timeline.rackOpen.sum_ms", "section.timeline.curveDrag.sum_ms",
+        "section.engine.settingApply.sum_ms"),
 }
 _RSS_ANON_MAX_RE = re.compile(r"^memoryRssAnonMaxKb$", re.IGNORECASE)
 _RSS_ANON_LAST_RE = re.compile(r"^memoryRssAnonLastKb$", re.IGNORECASE)
@@ -238,7 +262,7 @@ def journey_of(class_name: str) -> str:
 
 # The comparison class of `tracepulse profile compare` (feature 008) holds one test per journey, named after it.
 COMPARISON_CLASS = "ProfileComparisonBenchmark"
-COMPARISON_METHODS = ("startup", "tuner", "metronome", "timeline", "recording", "mixer", "stress")
+COMPARISON_METHODS = ("startup", "tuner", "metronome", "timeline", "recording", "mixer", "effects", "stress")
 
 
 def journey_of_method(class_name: str, method: str) -> str:
@@ -253,9 +277,15 @@ def journey_of_method(class_name: str, method: str) -> str:
 
 def _journey_of_benchmark(benchmark: BenchmarkResult) -> str:
     class_name = benchmark.class_name or benchmark.name
-    if class_name.rsplit(".", 1)[-1] == COMPARISON_CLASS:
+    simple = class_name.rsplit(".", 1)[-1]
+    if simple == COMPARISON_CLASS:
         return journey_of_method(class_name, benchmark.name)
-    return journey_of(class_name)
+    return _PHASE_OF_METHOD.get((simple, benchmark.name)) or journey_of(class_name)
+
+
+def journey_section(journey: str) -> str:
+    """The trace section a journey's (or a phase's) benchmark wraps it in: its duration, never a section series."""
+    return _JOURNEY_SECTION.get(journey, f"journey.{journey}")
 
 
 def _is_section_key(key: str) -> bool:
@@ -275,11 +305,11 @@ def _classify_single_key(key: str, journey: str) -> Optional[str]:
     m = _SECTION_SUM_RE.match(key)
     if m:
         name = m.group("name")
-        return "journey.duration_ms" if name == f"journey.{journey}" else f"section.{name}.sum_ms"
+        return "journey.duration_ms" if name == journey_section(journey) else f"section.{name}.sum_ms"
     m = _SECTION_COUNT_RE.match(key)
     if m:
         name = m.group("name")
-        return None if name == f"journey.{journey}" else f"section.{name}.count"
+        return None if name == journey_section(journey) else f"section.{name}.count"
     return None
 
 
@@ -289,7 +319,7 @@ def map_benchmark(benchmark: BenchmarkResult, cfg: Config) -> JourneyResult:
     journey = _journey_of_benchmark(benchmark)
     metrics: Dict[str, MetricResult] = {}
     for key, metric in benchmark.single.items():
-        if key == f"journey.{journey}Count" or key in _ADVISORY_KEYS:
+        if key == f"{journey_section(journey)}Count" or key in _ADVISORY_KEYS:
             continue  # the journey section runs once per iteration by construction; advisory keys feed quality only
         target = _classify_single_key(key, journey)
         if target is None:
