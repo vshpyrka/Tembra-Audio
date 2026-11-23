@@ -10,17 +10,21 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -42,6 +46,7 @@ import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.metronome.TimeSignature
 import audio.tembra.core.project.AddEffect
 import audio.tembra.core.project.Beats
+import audio.tembra.core.project.DeleteTrack
 import audio.tembra.core.project.GainDb
 import audio.tembra.core.project.InstrumentLabel
 import audio.tembra.core.project.TrackId
@@ -191,6 +196,9 @@ class TrackSettingsInlineRowTest {
     private var track by mutableStateOf<TrackId?>(null)
     private val forwarded = mutableListOf<RackMessage>()
 
+    /** The tracks whose inline row asked to be collapsed. */
+    private val collapsed = mutableListOf<TrackId>()
+
     /**
      * One track's settings in the form [form] names, [width] wide: the settings screen as the nested entry shows it, or
      * the inline row as the track list does, each with the ViewModel store of its own entry, over the demo project
@@ -213,7 +221,11 @@ class TrackSettingsInlineRowTest {
                                     }
                                     Form.Inline -> CompositionLocalProvider(LocalViewModelStoreOwner provides inline) {
                                         Column(Modifier.verticalScroll(rememberScrollState())) {
-                                            TrackSettingsInlineRow(trackId = id, onCollapse = {}, onMessage = { forwarded += it })
+                                            // As in the track list: each track's row is a composition of its own, and all
+                                            // of them are served by the one ViewModel of the Timeline's entry.
+                                            key(id) {
+                                                TrackSettingsInlineRow(trackId = id, onCollapse = { collapsed += id }, onMessage = { forwarded += it })
+                                            }
                                         }
                                     }
                                 }
@@ -229,6 +241,55 @@ class TrackSettingsInlineRowTest {
         track = first
         waitForIdle()
         return first
+    }
+
+    /** What the inline form's name field reads now; null while there is no form. */
+    private fun ComposeUiTest.nameShown(): String? = onAllNodesWithTag(TrackSettingsTestTags.NAME).fetchSemanticsNodes().firstOrNull()
+        ?.config?.getOrNull(SemanticsProperties.EditableText)?.text
+
+    /**
+     * The review's 3-2: every inline row is served by the Timeline's one ViewModel, which still holds the track of the
+     * row before it until the new row's effect has pointed it at its own; the state follows a frame later. In no frame
+     * does the new row show the other track: not its name, not its rack with its cards.
+     */
+    @Test
+    fun aRowOpenedAfterAnotherTracksNeverShowsThatTracksNameOrRack() = runComposeUiTest {
+        form = Form.Inline
+        setForms(EffectType.Compressor)
+        val (first, second) = factory.project!!.tracks
+        assertEquals(first.name, nameShown())
+        onNodeWithTag(EffectsTestTags.card(0)).assertExists()
+
+        mainClock.autoAdvance = false
+        track = second.id
+        // Frame by frame until the row shows its own track: what each frame had on show.
+        val frames = mutableListOf<Pair<String?, Boolean>>()
+        do {
+            mainClock.advanceTimeByFrame()
+            frames += nameShown() to onAllNodesWithTag(EffectsTestTags.card(0)).fetchSemanticsNodes().isNotEmpty()
+        } while (frames.last().first != second.name && frames.size < 20)
+        assertEquals(second.name, frames.last().first, "the row never came to show its own track: $frames")
+        assertTrue(frames.none { (name, _) -> name == first.name }, "a frame of ${second.name}'s row read ${first.name}'s name: $frames")
+        assertTrue(frames.none { (_, rack) -> rack }, "a frame of ${second.name}'s row held ${first.name}'s rack: $frames")
+        assertEquals(emptyList(), collapsed)
+    }
+
+    /**
+     * The same frame, after the track of the row before was deleted: the ViewModel still says "closed" of that track, and
+     * the new row must not take it for its own and ask to be collapsed.
+     */
+    @Test
+    fun aRowOpenedAfterADeletedTracksIsNotCollapsed() = runComposeUiTest {
+        form = Form.Inline
+        setForms(EffectType.Reverb)
+        val (first, second) = factory.project!!.tracks
+        runOnUiThread { factory.edit(DeleteTrack(first.id)) }
+        waitForIdle()
+        assertEquals(listOf(first.id), collapsed, "the row of a deleted track asks to be collapsed")
+        track = second.id
+        waitForIdle()
+        assertEquals(second.name, nameShown())
+        assertEquals(listOf(first.id), collapsed, "the row opened next was collapsed for the track deleted before it")
     }
 
     /** The settings of the first effect of the first track's rack, as the project holds them now. */
