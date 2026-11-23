@@ -401,21 +401,62 @@ BENCHMARK_CLASS_OF = {
     "stress": "StressJourneyBenchmark",
     "windowing": "WindowingJourneyBenchmark",
     "mixer": "MixerJourneyBenchmark",
+    "effects": "EffectsJourneyBenchmark",
+}
+# Feature 013: the test of each phase in the class of a journey measured in phases (`catalogue.JOURNEY_PHASES`). Such a
+# journey runs one `am instrument` per phase (`-e class <class>#<method>`), so each phase has its own window, its own
+# retry, its own cooldown and its own pull: the two phases of `effects` together would outlast one window.
+PHASE_METHOD_OF = {
+    "effects": "effectsJourney",
+    "effects-load": "effectsLoadJourney",
 }
 _INSTRUMENT_FAILURE_MARKERS = ("FAILURES!!!", "INSTRUMENTATION_FAILED", "Process crashed", "shortMsg=")
 _INSTRUMENT_TERMINAL_MARKERS = ("OK (", "FAILURES!!!", "INSTRUMENTATION_CODE:")
 _DETACHED_BEACON = "TRACEPULSE_ATTEMPT_START"
 _DETACHED_POLL_INTERVAL_S = 10
-# One class or comparison state: 20 iterations of the longest journey. The mixer journey runs about 50 s an iteration
-# fully compiled and close to 80 s in the comparison's JIT-only and profile states (2026-11-09: the profile state hit
-# the old 1500 s at iteration 18), so the window is 40 minutes; the wall cap below still bounds an unreachable device.
-_DETACHED_TIMEOUT_S = 2400
+# One class, phase or comparison state: 20 iterations of the longest journey. The mixer journey runs about 50 s an
+# iteration fully compiled and close to 80 s in the comparison's JIT-only and profile states (2026-11-09: the profile
+# state hit the old 1500 s at iteration 18). The first phase of the effects journey is about twice the mixer's taps
+# and drags (an estimate from its steps, 2026-11-23: no round has timed it yet), so the window is 60 minutes; the wall
+# cap below still bounds an unreachable device.
+_DETACHED_TIMEOUT_S = 3600
 _DETACHED_WALL_CAP_S = 3 * 3600
 COOLDOWN_BETWEEN_CLASSES_S = 120
 
 
+@dataclass(frozen=True)
+class InstrumentTarget:
+    """One `am instrument` of a round: the journey (or phase) it records, what `-e class` names (the class, or
+    `<class>#<method>` for a phase) and the directory under the round its output is pulled into."""
+    journey: str
+    spec: str
+    directory: str
+
+
+def instrument_targets(journeys: Sequence[str]) -> List[InstrumentTarget]:
+    """The instrumentations of a round of `journeys`, in order: one per journey, and one per phase for a journey
+    measured in phases, each phase in a directory of its own so its traces are told from the other's."""
+    from .catalogue import JOURNEY_PHASES
+    targets: List[InstrumentTarget] = []
+    for journey in journeys:
+        cls = BENCHMARK_CLASS_OF[journey]
+        phases = JOURNEY_PHASES.get(journey)
+        if not phases:
+            targets.append(InstrumentTarget(journey, cls, cls))
+            continue
+        for phase in (journey, *phases):
+            method = PHASE_METHOD_OF[phase]
+            targets.append(InstrumentTarget(phase, f"{cls}#{method}", f"{cls}-{method}"))
+    return targets
+
+
 def media_dir(cfg: Config) -> str:
     return f"/storage/emulated/0/Android/media/{cfg.android.test_package}/"
+
+
+def _file_stem(fqcn: str) -> str:
+    """A class (or `class#method`) as a file name on the device and on the Mac: the simple name, `#` as `-`."""
+    return fqcn.rsplit(".", 1)[-1].replace("#", "-")
 
 
 def _instrument_cmd(cfg: Config, device: Device, fqcn: str, iterations: int) -> List[str]:
@@ -435,7 +476,7 @@ def _run_instrument_detached(cfg: Config, device: Device, runner: Runner, clock:
     the USB link may flap for minutes while the measurement keeps running; only
     reachable polls consume the budget (trace-pulse's Pixel 6 Pro lesson)."""
     adb = _adb(cfg, device)
-    out = f"/data/local/tmp/tracepulse-{fqcn.rsplit('.', 1)[-1]}.out"
+    out = f"/data/local/tmp/tracepulse-{_file_stem(fqcn)}.out"
     runner.run(adb + ["shell", "am", "force-stop", cfg.android.test_package], timeout=DETACHED_CMD_TIMEOUT_S)
     device_cmd = " ".join(cmd[cmd.index("shell") + 1:])
 
@@ -479,7 +520,7 @@ def _run_instrument_detached(cfg: Config, device: Device, runner: Runner, clock:
 def _run_class_with_retry(cfg: Config, device: Device, runner: Runner, clock: Clock, fqcn: str, iterations: int,
                           log_dir: str) -> "tuple[bool, str]":
     cmd = _instrument_cmd(cfg, device, fqcn, iterations)
-    simple = fqcn.rsplit(".", 1)[-1]
+    simple = _file_stem(fqcn)
     last = ""
     for attempt in (1, 2):
         _shell(cfg, device, runner, "am", "force-stop", cfg.android.package)
@@ -601,22 +642,23 @@ def _run_round_inner(cfg: Config, device: Device, runner: Runner, clock: Clock, 
     warm_up(cfg, device, runner, clock)
 
     journeys = list(options.journeys)
+    targets = instrument_targets(journeys)
     failed: Optional["tuple[str, str]"] = None
-    for i, journey in enumerate(journeys):
-        fqcn = f"{cfg.android.test_package}.{BENCHMARK_CLASS_OF[journey]}"
+    for i, target in enumerate(targets):
+        fqcn = f"{cfg.android.test_package}.{target.spec}"
         _clear_media_dir(cfg, device, runner)
-        class_dir = os.path.join(round_dir, BENCHMARK_CLASS_OF[journey])
+        class_dir = os.path.join(round_dir, target.directory)
         ok, reason = _run_class_with_retry(cfg, device, runner, clock, fqcn, options.iterations, round_dir)
         try:
             _pull(cfg, device, runner, class_dir)
         except PullError as exc:
             if ok:
-                failed = (journey, f"{BENCHMARK_CLASS_OF[journey]} ran, but its output did not reach the Mac: {exc}")
+                failed = (target.journey, f"{target.spec} ran, but its output did not reach the Mac: {exc}")
                 break
         if not ok:
-            failed = (journey, f"{BENCHMARK_CLASS_OF[journey]} failed twice: {reason or 'see the attempt logs'}")
+            failed = (target.journey, f"{target.spec} failed twice: {reason or 'see the attempt logs'}")
             break
-        if i < len(journeys) - 1:
+        if i < len(targets) - 1:
             clock.sleep(COOLDOWN_BETWEEN_CLASSES_S)
 
     json_paths, trace_paths = _discover(round_dir)
@@ -635,22 +677,25 @@ def _run_round_inner(cfg: Config, device: Device, runner: Runner, clock: Clock, 
         outcome = RoundOutcome(status="failed", checks=check_records, fingerprint=fp, journeys=[], badges=[],
                                artifacts=artifacts, failure_reason=f"collection: {exc}", build_type=options.build_type)
         raise JourneyFailed("collection", str(exc), outcome) from exc
+    from .catalogue import AUDIO_JOURNEYS, with_phases
     by_name = {j.journey: j for j in collected.journeys}
-    if "stress" in by_name:
-        by_name["stress"] = _with_audio_counters(by_name["stress"], round_dir)
-    wanted_journeys = [by_name[j] for j in journeys if j in by_name]
+    # The audio-health counters of the journeys that read them: stress, and both phases of effects (feature 013).
+    for target in targets:
+        if target.journey in AUDIO_JOURNEYS and target.journey in by_name:
+            by_name[target.journey] = _with_audio_counters(by_name[target.journey], os.path.join(round_dir, target.directory))
+    wanted_journeys = [by_name[j] for j in with_phases(journeys) if j in by_name]
     return RoundOutcome(status="succeeded", checks=check_records, fingerprint=fp, journeys=wanted_journeys,
                         badges=collected.badges, artifacts=artifacts, app_size_bytes=app_size_bytes,
                         thermal_seconds=collected.thermal_seconds, build_type=options.build_type)
 
 
-def _with_audio_counters(stress: JourneyResult, round_dir: str) -> JourneyResult:
-    """The audio-health series (feature 007, US5): the last value of each counter
-    track in every iteration's trace of the stress journey, one sample per
+def _with_audio_counters(stress: JourneyResult, trace_dir: str) -> JourneyResult:
+    """The audio-health series (feature 007, US5) of one journey: the value of each counter track in every
+    iteration's trace under `trace_dir` (the directory its instrumentation was pulled into), one sample per
     iteration; absent tracks (a build without the ticker) add nothing."""
     from .traces_android import AUDIO_COUNTER_KEYS, counter_series
     from .catalogue import lookup
-    traces = sorted(glob.glob(os.path.join(round_dir, BENCHMARK_CLASS_OF["stress"], "**", "*.perfetto-trace"), recursive=True))
+    traces = sorted(glob.glob(os.path.join(trace_dir, "**", "*.perfetto-trace"), recursive=True))
     if not traces:
         return stress
     per_key: Dict[str, List[float]] = {}
@@ -667,4 +712,4 @@ def _with_audio_counters(stress: JourneyResult, round_dir: str) -> JourneyResult
     metrics = dict(stress.metrics)
     for key, samples in per_key.items():
         metrics[key] = MetricResult(unit=lookup("android", key).unit, samples=samples, source="perfetto")
-    return JourneyResult(journey="stress", iterations=stress.iterations, metrics=metrics)
+    return JourneyResult(journey=stress.journey, iterations=stress.iterations, metrics=metrics)

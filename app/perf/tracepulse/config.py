@@ -21,7 +21,7 @@ PERF_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_CONFIG_PATH = os.path.join(os.path.dirname(PERF_DIR), "tracepulse.yml")
 
 # The run order of an Android round; `stress` stays last (why: the comment on `journeys:` in tracepulse.yml).
-DEFAULT_JOURNEYS = ["startup", "tuner", "metronome", "timeline", "recording", "mixer", "windowing", "stress"]
+DEFAULT_JOURNEYS = ["startup", "tuner", "metronome", "timeline", "recording", "mixer", "effects", "windowing", "stress"]
 
 
 class ConfigError(Exception):

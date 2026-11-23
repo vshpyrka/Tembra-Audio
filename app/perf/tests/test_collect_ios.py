@@ -145,14 +145,88 @@ def test_perf_refused_failure_maps_to_a_refusal():
     assert refusal_from_failures([{"testIdentifier": "x", "message": "XCTAssertTrue failed - perf anchor 'tuner.meter' not found"}]) is None
 
 
-def test_engine_health_json_yields_the_fifteen_audio_series():
+def test_engine_health_json_yields_the_seventeen_audio_series():
     series = engine_health(os.path.join(FIXTURES, "engine-health.json"))
     assert series == {"audio.callbacks": 1200.0, "audio.last_callback_us": 850.0, "audio.max_callback_us": 1900.0,
                       "audio.over_budget": 0.0, "audio.xruns": 0.0, "audio.realtime": 1.0,
                       "audio.avg_us": 410.0, "audio.starvation": 0.0, "audio.clips_active": 5.0,
                       "audio.input_overruns": 0.0, "audio.record_backlog": 512.0,
                       "audio.take_alignment_ms": 14.0, "audio.monitor_delay_ms": 9.0,
-                      "audio.master_clips": 0.0, "audio.meter_frames_dropped": 1.0}
+                      "audio.master_clips": 0.0, "audio.meter_frames_dropped": 1.0,
+                      "audio.broken_output": 0.0, "audio.overload_notices": 1.0}
+
+
+EFFECTS_SECTIONS = ["timeline.rackOpen", "timeline.masterRackOpen", "timeline.effectAdd", "timeline.curveDrag",
+                    "timeline.knobDrag", "timeline.curveGlide", "timeline.cardMove", "engine.settingApply"]
+LOAD_SECTIONS = ["timeline.rackOpen", "timeline.curveDrag", "engine.settingApply"]
+
+
+def _effects_entry(test, sections, seconds):
+    metrics = [{"displayName": f"Duration ({name})", "identifier": f"com.apple.dt.XCTMetric_OSSignpost-{name}.duration",
+                "unitOfMeasurement": "s", "measurements": [0.01] * 20} for name in sections]
+    metrics.append({"displayName": "Clock Monotonic Time", "identifier": "com.apple.dt.XCTMetric_Clock.time.monotonic",
+                    "unitOfMeasurement": "s", "measurements": [seconds] * 20})
+    return {"testIdentifier": f"TembraPerfTests/EffectsPerfTests/{test}()", "testRuns": [{"device": {}, "metrics": metrics}]}
+
+
+def test_the_effects_class_yields_the_journey_and_its_load_phase(cfg, tmp_path):
+    # Feature 013 (contracts/perf-instrumentation.md "Journey `effects`"): one test class, a test per phase; the load
+    # phase's test is recorded as `effects-load` and neither test's metrics overwrite the other's.
+    assert journey_of_test("TembraPerfTests/EffectsPerfTests/testEffectsJourney()") == ("effects", None)
+    assert journey_of_test("TembraPerfTests/EffectsPerfTests/testEffectsLoadJourney()") == ("effects-load", None)
+    path = tmp_path / "e.json"
+    path.write_text(json.dumps([_effects_entry("testEffectsLoadJourney", LOAD_SECTIONS, 61.0),
+                                _effects_entry("testEffectsJourney", EFFECTS_SECTIONS, 150.0)]))
+    result = collect_round(str(path), cfg, simulator=False)
+    assert [j.journey for j in result.journeys] == ["effects", "effects-load"], "the journey first, then its phase"
+    effects, load = result.journeys
+    assert effects.metrics["journey.duration_ms"].summary["median"] == 150_000.0
+    assert load.metrics["journey.duration_ms"].summary["median"] == 61_000.0
+    assert {f"section.{s}.sum_ms" for s in EFFECTS_SECTIONS} <= set(effects.metrics)
+    assert "section.timeline.cardMove.sum_ms" not in load.metrics
+
+
+def test_an_effects_round_without_one_of_its_sections_is_refused(cfg, tmp_path):
+    # A rack that never opened on the master, a card never moved, a curve that never glided or a setting that never
+    # reached the engine fails the round; the load phase needs its drag and the setting's apply.
+    path = tmp_path / "e.json"
+    path.write_text(json.dumps([_effects_entry("testEffectsJourney", [s for s in EFFECTS_SECTIONS if s != "timeline.masterRackOpen"], 150.0)]))
+    with pytest.raises(CollectError, match="masterRackOpen"):
+        collect_round(str(path), cfg, simulator=False)
+    path.write_text(json.dumps([_effects_entry("testEffectsJourney", EFFECTS_SECTIONS, 150.0),
+                                _effects_entry("testEffectsLoadJourney", ["timeline.rackOpen", "engine.settingApply"], 61.0)]))
+    with pytest.raises(CollectError, match="effects-load.*curveDrag"):
+        collect_round(str(path), cfg, simulator=False)
+    # The first phase alone is a round: a build that made no load project skips the second test.
+    path.write_text(json.dumps([_effects_entry("testEffectsJourney", EFFECTS_SECTIONS, 150.0)]))
+    assert [j.journey for j in collect_round(str(path), cfg, simulator=False).journeys] == ["effects"]
+
+
+def test_an_effects_round_without_its_early_one_shot_sections_is_recorded_with_a_warning(cfg, tmp_path, caplog):
+    """The iPhone 18 Pro simulator's two measured runs (2026-11-23): the app's signpost log held `timeline.rackOpen`
+    and both `timeline.knobDrag` turns, the result bundle a measurement of neither, though of every section the
+    journey emits again later. Such a round is recorded, and says what it lacks."""
+    from tracepulse.collect_ios import _EXPECTED_SECTIONS, _REQUIRED_SECTIONS
+    late = [s for s in EFFECTS_SECTIONS if s not in ("timeline.rackOpen", "timeline.knobDrag")]
+    assert set(_REQUIRED_SECTIONS["effects"]) == {f"section.{s}.sum_ms" for s in late}
+    assert set(_EXPECTED_SECTIONS["effects"]) == {"section.timeline.rackOpen.sum_ms", "section.timeline.knobDrag.sum_ms"}
+    assert set(_REQUIRED_SECTIONS["effects-load"]) == {"section.timeline.curveDrag.sum_ms", "section.engine.settingApply.sum_ms"}
+    path = tmp_path / "e.json"
+    path.write_text(json.dumps([_effects_entry("testEffectsJourney", late, 71.0),
+                                _effects_entry("testEffectsLoadJourney", ["timeline.curveDrag", "engine.settingApply"], 45.0)]))
+    with caplog.at_level("WARNING", logger="tracepulse.collect_ios"):
+        result = collect_round(str(path), cfg, simulator=True)
+    assert [j.journey for j in result.journeys] == ["effects", "effects-load"]
+    assert "section.timeline.knobDrag.sum_ms" not in result.journeys[0].metrics
+    warnings = [r.getMessage() for r in caplog.records]
+    assert any("effects:" in w and "rackOpen" in w and "knobDrag" in w for w in warnings)
+    assert any("effects-load:" in w and "rackOpen" in w for w in warnings)
+    # With all eight delivered nothing is said.
+    caplog.clear()
+    path.write_text(json.dumps([_effects_entry("testEffectsJourney", EFFECTS_SECTIONS, 71.0)]))
+    with caplog.at_level("WARNING", logger="tracepulse.collect_ios"):
+        collect_round(str(path), cfg, simulator=True)
+    assert not any("no measurement of" in r.getMessage() for r in caplog.records)
 
 def test_phone_identifier_forms_and_a_frameless_animation_interval(cfg, caplog):
     """The first iPhone 14 round (iOS 27.0.1, Xcode 27.1): memory and CPU carry the bundle id

@@ -112,6 +112,58 @@ object Anchors {
     fun mixerClip(index: Int): String = "mixer.strip.clip.$index"
     fun mixerName(index: Int): String = "mixer.strip.name.$index"
 
+    // Feature 013 (contracts/perf-instrumentation.md "Anchors", journeys `effects` and `effects-load`): the track menu's
+    // "Effects" entry, the master strip's "FX" button, a rack's section with its switch, Undo, Redo and "Add effect",
+    // the master's screen and its back button, the load project's card, and the settings screen's root, where the
+    // rack of a track is hosted on a compact window (`timeline.settings.inline` on an expanded one).
+    const val TIMELINE_TRACK_EFFECTS = "timeline.track.menu.effects"
+    const val MIXER_MASTER_FX = "mixer.master.fx"
+    const val EFFECTS_SECTION = "effects.section"
+    const val EFFECTS_RACK_ON = "effects.rack.on"
+    const val EFFECTS_UNDO = "effects.undo"
+    const val EFFECTS_REDO = "effects.redo"
+    const val EFFECTS_ADD = "effects.add"
+    const val MASTER_EFFECTS_ROOT = "screen.masterEffects"
+    const val MASTER_EFFECTS_CLOSE = "masterEffects.close"
+    const val PROJECTS_CARD_EFFECTS_LOAD = "projects.card.effectsLoad"
+    const val TRACK_SETTINGS_ROOT = "screen.trackSettings"
+    const val TRACK_SETTINGS_INLINE = "timeline.settings.inline"
+
+    // A rack's cards and their controls are addressed by place: `index` is the card's place in its rack from 0, `band`
+    // an equaliser's band from 0, `type` the effect type's wire name (`distortion`, `eq`, `compressor`, `reverb`,
+    // `delay`), `entry` a card menu row's id (`presets`, `moveUp`, `moveDown`, `reset`, `remove`), and `handle`,
+    // `setting` and `choice` the DSP contract's names in lower camel case.
+
+    /** The picker's row of one effect type. */
+    fun effectsPicker(type: String): String = "effects.picker.$type"
+    fun effectsCard(index: Int): String = "effects.card.$index"
+
+    /** The card's header row, which opens and collapses it. */
+    fun effectsCardHeader(index: Int): String = "effects.card.header.$index"
+
+    /** The effect's own switch. */
+    fun effectsCardOn(index: Int): String = "effects.card.on.$index"
+
+    /** The button that opens the card's menu; a row of the open menu is [effectsCardMenuEntry]. */
+    fun effectsCardMenu(index: Int): String = "effects.card.menu.$index"
+    fun effectsCardMenuEntry(index: Int, entry: String): String = "effects.card.menu.$index.$entry"
+
+    /** A row of the list "Presets" opens in the card menu's place: the type's preset `preset`, from 0 ("Default"). */
+    fun effectsCardPreset(index: Int, preset: Int): String = "effects.card.presets.$index.$preset"
+
+    /** The card's plot: the journeys wait for it before they touch the card. */
+    fun effectsPlot(index: Int): String = "effects.plot.$index"
+    fun effectsHandle(index: Int, handle: String): String = "effects.handle.$index.$handle"
+    fun effectsKnob(index: Int, setting: String): String = "effects.knob.$index.$setting"
+    fun effectsChip(index: Int, choice: String): String = "effects.chip.$index.$choice"
+
+    /** An equaliser band's row under the plot, and that band's switch. */
+    fun effectsBand(index: Int, band: Int): String = "effects.band.$index.$band"
+    fun effectsBandOn(index: Int, band: Int): String = "effects.band.on.$index.$band"
+
+    /** A compressor's gain-reduction meter. */
+    fun effectsReduction(index: Int): String = "effects.reduction.$index"
+
     /**
      * A 1 dp marker node the Timeline shows once every visible overview is built (the `stateDescription` "ready" the
      * contract names is not reachable through UiAutomator's selectors; XCUITest reads it as the root's `value`).

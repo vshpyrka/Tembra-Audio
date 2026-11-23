@@ -29,6 +29,8 @@ AUDIO_COUNTER_KEYS: Dict[str, str] = {
     "audio.monitorDelayMs": "audio.monitor_delay_ms",
     "audio.masterClips": "audio.master_clips",
     "audio.meterFramesDropped": "audio.meter_frames_dropped",
+    "audio.brokenOutput": "audio.broken_output",
+    "audio.overloadNotices": "audio.overload_notices",
 }
 
 
