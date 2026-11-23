@@ -296,6 +296,29 @@ class FreeCurveStateTest {
     }
 
     @Test
+    fun aMovedPointTakesTheMarkAwayWithTheCurveItWasOn() {
+        val on = state.curve().pointAt(1, 0.5f)
+        val pixel = pixelOf(on.x + 6f / SQUARE_WIDTH, on.y)
+        assertTrue(state.touchDown(pixel.x, pixel.y))
+        assertTrue(state.mark.isSpecified)
+        // The marked point belonged to the curve as it was: a point that moves leaves no ring beside the new curve.
+        state.movePoint(4, 0.6f, 0.9f)
+        assertFalse(state.mark.isSpecified)
+        assertTrue(state.distance.isNaN())
+        assertFalse(state.touched, "the line under the plot still speaks of the last touch")
+        val moved = state.curve()
+        state.mould(pixel.x + 60f, pixel.y)
+        assertEquals(moved, state.curve(), "a finger that holds no point moulded the curve")
+        // The tolerance leaves the curve alone, and so the mark.
+        val there = moved.pointAt(2, 0.5f)
+        val again = pixelOf(there.x, there.y)
+        assertTrue(state.touchDown(again.x, again.y))
+        state.flattenWithin(6f)
+        assertTrue(state.mark.isSpecified)
+        assertTrue(state.touched)
+    }
+
+    @Test
     fun nothingIsMouldedWithoutAHeldPoint() {
         val before = state.curve()
         val far = pixelOf(0.25f, 0.3f)
