@@ -30,6 +30,7 @@ import audio.tembra.ui.theme.LocalDawColors
 import audio.tembra.ui.theme.LocalTembraMotion
 import audio.tembra.ui.theme.TembraSpacing
 import audio.tembra.ui.theme.TembraTheme
+import kotlin.concurrent.Volatile
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -43,11 +44,21 @@ import kotlin.test.assertTrue
  * with six marks and the reduction as a number; it rests at 0 without sound and without a slot, reads the engine once
  * per frame, and says its value from a mirror that changes ten times a second. Semantics before pixels; the pixels are
  * read against opaque stand-ins for the meter's tokens, under a frozen clock.
+ *
+ * A step of the test's clock runs the frame's callbacks and invalidates the bar's drawing; the drawing itself is the
+ * display's to ask for. On the simulator it follows inside the step; on an Android device it follows on the display's
+ * next frame, and a long step of the clock is many frames run with none of them drawn. The bar's smoothing counts the
+ * time between its drawings, as on a screen that draws every frame, so the tests that look at the bar draw it as a
+ * screen would ([settle]); what the meter says is asked without drawing anything.
  */
 @OptIn(ExperimentalTestApi::class)
 class ReductionMeterTest {
 
+    // Written by the test and read where the meter reads the engine, on the main thread.
+    @Volatile
     private var reductionDb = 0f
+
+    @Volatile
     private var sounds = true
     private val slot = mutableIntStateOf(SLOT)
     private val telemetry = ScriptedEffectTelemetry { _, into ->
@@ -106,8 +117,16 @@ class ReductionMeterTest {
         assertTrue(abs(actual - expected) <= px(3.dp) + 1, "$what: $actual rows, expected about $expected")
     }
 
-    /** Lets the meter's 30 ms smoothing settle on a new reading. */
-    private fun ComposeUiTest.settle() = mainClock.advanceTimeBy(400)
+    /**
+     * Lets the bar settle on a new reading: it is drawn again and again, a tenth of a second apart, until its 30 ms
+     * smoothing has run out. Taking the picture is what draws it on a device, where a step of the clock draws nothing.
+     */
+    private fun ComposeUiTest.settle() {
+        repeat(SETTLE_DRAWS) {
+            mainClock.advanceTimeBy(DRAW_EVERY_MILLIS)
+            picture()
+        }
+    }
 
     @Test
     fun isAsWideAsItsColumnInAPlot() = runComposeUiTest {
@@ -185,6 +204,8 @@ class ReductionMeterTest {
     fun withoutReduceMotionTheBarIsSmoothedOverAFewFrames() = runComposeUiTest {
         setMeter()
         repeat(3) { mainClock.advanceTimeByFrame() }
+        // Drawn at rest for the frame on the clock: the next drawing is one frame later.
+        picture()
         reductionDb = -12f
         mainClock.advanceTimeByFrame()
         val image = picture()
@@ -192,34 +213,47 @@ class ReductionMeterTest {
         assertTrue(rows > 0 && rows < barHeight(image) * 0.4f, "the bar a frame after the reading: $rows rows")
     }
 
-    /** Research R15: one read of the engine per frame, by the bar's own drawing. */
+    /**
+     * Research R15: the bar's drawing reads the engine once a frame. The mirror's step, ten times a second, asks for a
+     * frame time the drawing asks for too, which a session answers from the one read it made: no frame time is asked
+     * for more often than by those two.
+     */
     @Test
     fun readsTheEngineOncePerFrame() = runComposeUiTest {
         setMeter()
         repeat(3) { mainClock.advanceTimeByFrame() }
+        picture()
         val reads = telemetry.reads
         val frames = telemetry.frames
-        repeat(12) { mainClock.advanceTimeByFrame() }
-        assertEquals(12, telemetry.frames - frames, "a frame went by unread")
-        assertEquals(12, telemetry.reads - reads, "the meter read the engine more than once a frame")
+        for (frame in 1..FRAMES) {
+            mainClock.advanceTimeByFrame()
+            // The frame's reading is asked for when the display draws it.
+            waitUntil(timeoutMillis = DRAW_TIMEOUT_MILLIS) { telemetry.frames >= frames + frame }
+        }
+        assertEquals(FRAMES, telemetry.frames - frames, "a frame went by unread, or was read as two")
+        val beyond = telemetry.reads - reads - FRAMES
+        assertTrue(beyond in 0..MIRROR_STEPS, "the meter asked for a frame's readings more than once: $beyond times beyond one a frame, of which the mirror's are at most $MIRROR_STEPS")
     }
 
-    /** Spec FR-066: the meter gives its value on request, from a mirror of the readings. */
+    /**
+     * Spec FR-066: the meter gives its value on request, from a mirror of the readings. What it says does not wait for
+     * the bar to be drawn: the clock alone moves here, and nothing takes the meter's picture.
+     */
     @Test
-    fun saysItsReductionFromTheMirror() = runComposeUiTest {
+    fun saysItsReductionFromTheMirrorWhetherOrNotTheBarIsDrawn() = runComposeUiTest {
         setMeter()
-        settle()
+        mainClock.advanceTimeBy(MIRROR_SETTLE_MILLIS)
         onNodeWithTag(METER)
             .assertContentDescriptionEquals("Gain reduction")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "0 dB"))
         reductionDb = -4.5f
-        settle()
+        mainClock.advanceTimeBy(MIRROR_SETTLE_MILLIS)
         onNodeWithTag(METER).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "−4.5 dB"))
         reductionDb = -12.26f
-        settle()
+        mainClock.advanceTimeBy(MIRROR_SETTLE_MILLIS)
         onNodeWithTag(METER).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "−12.3 dB"))
         sounds = false
-        settle()
+        mainClock.advanceTimeBy(MIRROR_SETTLE_MILLIS)
         onNodeWithTag(METER).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "0 dB"))
     }
 
@@ -257,6 +291,20 @@ class ReductionMeterTest {
     private companion object {
         const val METER = "test.reduction"
         const val SLOT = 2
+
+        /** The bar drawn six times a tenth of a second apart: its 30 ms smoothing has run out twenty times over. */
+        const val SETTLE_DRAWS = 6
+        const val DRAW_EVERY_MILLIS = 100L
+
+        /** Three steps of the 10 Hz mirror and a frame more. */
+        const val MIRROR_SETTLE_MILLIS = 320L
+
+        /** The frames [readsTheEngineOncePerFrame] counts, a fifth of a second, and the most steps the mirror takes in them. */
+        const val FRAMES = 12
+        const val MIRROR_STEPS = 3
+
+        /** How long a drawing may take to follow what invalidated it: many frames of any display. */
+        const val DRAW_TIMEOUT_MILLIS = 2_000L
         val HEIGHT = 160.dp
         val SPACING = TembraSpacing()
         val BODY = Color(0xFF00FF00)

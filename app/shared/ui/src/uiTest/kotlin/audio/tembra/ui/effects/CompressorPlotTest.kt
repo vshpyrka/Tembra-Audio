@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.Dp
 import audio.tembra.core.effects.CompressorSettings
 import audio.tembra.core.effects.EffectSettings
 import audio.tembra.core.effects.plot.CompressorPlot
+import kotlin.concurrent.Volatile
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -41,7 +42,11 @@ class CompressorPlotTest : PlotTest(CompressorSettings(), EffectsCopy.compressor
     /** The compressor's unit square ends before its meter's column. */
     override val meterColumn: Dp get() = PlotDefaults.MeterWidth
 
+    // Written by the test and read where the plot reads the engine, on the main thread.
+    @Volatile
     private var inputDb = -12f
+
+    @Volatile
     private var engineSounds = true
     private val readings = ScriptedEffectTelemetry { _, into ->
         if (engineSounds) {
@@ -61,8 +66,18 @@ class CompressorPlotTest : PlotTest(CompressorSettings(), EffectsCopy.compressor
         settle()
     }
 
-    /** Lets a glide and the readings' smoothing run out. */
-    private fun ComposeUiTest.settle() = mainClock.advanceTimeBy(DURATION_MILLIS * 2)
+    /**
+     * Lets a glide and the readings' smoothing run out. The glide follows the clock; the marker's 30 ms smoothing counts
+     * the time between its drawings, as on a screen that draws every frame, so the plot is drawn a few times a tenth of
+     * a second apart: taking the picture is what draws it on a device, where a step of the clock draws nothing.
+     */
+    private fun ComposeUiTest.settle() {
+        mainClock.advanceTimeBy(DURATION_MILLIS * 2)
+        repeat(4) {
+            mainClock.advanceTimeBy(100)
+            picture()
+        }
+    }
 
     /** Whether the marker of the sound coming in is drawn at the unit position ([x], [y]). */
     private fun ComposeUiTest.isMarkerAt(x: Float, y: Float, image: PixelMap): Boolean = image.most(pixelOf(x, y, image), probe()) { it.grid() } >= MARKER
