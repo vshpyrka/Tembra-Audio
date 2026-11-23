@@ -515,6 +515,72 @@ TEST_CASE("an effect that goes from one rack to another runs in one of them at a
     pool->close();
 }
 
+TEST_CASE("racks that exchange their effects in one table each let go of their own and take the other's", "[effects][rack]") {
+    // What the session sends after two tracks with effects change places (EffectsEngineSync.pushRacks): both racks
+    // emptied, then each given the other's effect, all before the callback's next block, which sees only the last
+    // table. Each rack wants an effect the other still holds: neither may wait for the other to adopt first.
+    auto pool = std::make_unique<EffectPool>();
+    pool->open(48000);
+    EffectRack racks[3];
+    for (uint32_t target = 0; target < 3; ++target) racks[target].bind(pool.get(), target, 48000);
+    Probe probes[3];
+    uint32_t handles[3] = {};
+    const float gains[3] = {0.5f, 0.25f, 0.125f};
+    for (uint32_t i = 0; i < 3; ++i) {
+        REQUIRE(pool->adoptForTest(std::make_unique<GainEffect>(&probes[i]), &gains[i], 1, handles[i]) == TEMBRA_OK);
+        REQUIRE(pool->setRack(i, &handles[i], 1) == TEMBRA_OK);
+    }
+
+    std::vector<float> sound[3] = {std::vector<float>(2 * 96), std::vector<float>(2 * 96), std::vector<float>(2 * 96)};
+    uint64_t applied = UINT64_MAX;
+    const auto block = [&] {
+        const tembra::fx::RackTable& table = pool->beginBlock();
+        if (table.version != applied) {
+            for (uint32_t target = 0; target < 3; ++target) racks[target].setOrder(table.racks[target]);
+            applied = table.version;
+        }
+        for (EffectRack& rack : racks) rack.prepare(24000.0);
+        for (uint32_t target = 0; target < 3; ++target) {
+            std::fill(sound[target].begin(), sound[target].end(), 1.0f);
+            if (racks[target].sounds()) racks[target].process(sound[target].data(), 96); else racks[target].advance(96);
+        }
+        pool->endBlock(0);
+    };
+    const auto chains = [&](std::initializer_list<uint32_t> effectOfTarget) {
+        for (uint32_t target = 0; target < 3; ++target) REQUIRE(pool->setRack(target, nullptr, 0) == TEMBRA_OK);
+        uint32_t target = 0;
+        for (uint32_t effect : effectOfTarget) REQUIRE(pool->setRack(target++, &handles[effect], 1) == TEMBRA_OK);
+    };
+    for (int i = 0; i < 10; ++i) block();
+    REQUIRE(sound[0][0] == 0.5f);
+    REQUIRE(sound[1][0] == 0.25f);
+    REQUIRE(sound[2][0] == 0.125f);
+
+    SECTION("two racks change places") {
+        chains({1, 0, 2});
+        for (int i = 0; i < 20; ++i) block();  // 40 ms: twice the 20 ms a change of order takes
+        CHECK_FALSE(racks[0].changing());
+        CHECK_FALSE(racks[1].changing());
+        CHECK(pool->slot(EffectPool::slotOf(handles[1])).owner == 1);
+        CHECK(pool->slot(EffectPool::slotOf(handles[0])).owner == 2);
+        CHECK(sound[0][0] == 0.25f);
+        CHECK(sound[1][0] == 0.5f);
+        CHECK(sound[2][0] == 0.125f);
+    }
+    SECTION("three racks pass their effects round") {
+        chains({1, 2, 0});
+        for (int i = 0; i < 20; ++i) block();
+        for (const EffectRack& rack : racks) CHECK_FALSE(rack.changing());
+        CHECK(sound[0][0] == 0.25f);
+        CHECK(sound[1][0] == 0.125f);
+        CHECK(sound[2][0] == 0.5f);
+    }
+    // The callback calls the last table settled: nothing it dropped is held any more (EffectPool::sweep waits for this).
+    CHECK(pool->settledVersion() == applied);
+    for (EffectRack& rack : racks) rack.clear();
+    pool->close();
+}
+
 TEST_CASE("reset forgets the sound and keeps the rack; clear leaves it holding nothing", "[effects][rack]") {
     RackBench bench;
     Probe probe;
