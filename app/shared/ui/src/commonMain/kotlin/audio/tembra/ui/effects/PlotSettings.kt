@@ -74,9 +74,14 @@ internal fun EffectSettings.plotHandles(signature: TimeSignature): List<PlotHand
     is UnknownEffectSettings -> emptyList()
 }
 
-/** These settings after [handle] was dragged to ([x], [y]) of the plot's unit square. */
-internal fun EffectSettings.dragged(handle: PlotHandle, x: Float, y: Float, signature: TimeSignature): EffectSettings = when (this) {
-    is DistortionSettings -> DistortionPlot.drag(this, handle, x, y)
+/**
+ * These settings after [handle] was dragged to ([x], [y]) of the plot's unit square, in a drag that took the handle
+ * while the effect held the settings [pressed] and the handle stood at the height [pressedY]. A handle whose place is
+ * its value reads the position alone; the distortion's reads how far the finger has gone from the press, since its
+ * place on the curve does not tell every Drive apart (contracts/effect-dsp.md "Distortion": Handle).
+ */
+internal fun EffectSettings.dragged(handle: PlotHandle, x: Float, y: Float, signature: TimeSignature, pressed: EffectSettings, pressedY: Float): EffectSettings = when (this) {
+    is DistortionSettings -> DistortionPlot.drag(this, handle, pressedDrive = (pressed as? DistortionSettings)?.drive ?: drive, pressedY = pressedY, y = y)
     is EqSettings -> EqPlot.drag(this, handle, x, y)
     is CompressorSettings -> CompressorPlot.drag(this, handle, x, y)
     is ReverbSettings -> ReverbPlot.drag(this, handle, x, y)
