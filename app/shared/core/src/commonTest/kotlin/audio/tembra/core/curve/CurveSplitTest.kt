@@ -239,4 +239,64 @@ class CurveSplitTest {
     fun aSliceOfACurveThatTurnsBackIsRefused() {
         assertFailsWith<IllegalStateException> { CurveFixtures.loop().slice(0.2f, 0.8f, MutableCurve()) }
     }
+
+    // The same of a scratch curve (feature 013, T181, 2026-11-24): what a plot has on screen is a scratch curve, in the
+    // middle of a glide too, and the lit part of the distortion's curve is cut from it each frame.
+
+    @Test
+    fun aScratchCurvesSliceIsTheFinishedCurvesBitForBit() {
+        val scratch = MutableCurve()
+        val wanted = MutableCurve()
+        val part = MutableCurve()
+        val spans = listOf(
+            0.1f to 0.9f, 0.25f to 0.3f, 0f to 0.5f, 0.45f to 1f, 0.33f to 0.67f, 0.85f to 0.15f,
+            0.4f to 0.4f, -1f to 2f, -3f to -2f, 2f to 3f, 0.2f to 0.6f, 0.6f to 1f,
+        )
+        val random = Random(24)
+        val curves = CurveFixtures.leftToRight() + List(40) { CurveFixtures.random(random, segments = 1 + it % 6, leftToRight = true) }
+        for (curve in curves) {
+            scratch.set(curve)
+            for ((fromX, toX) in spans) {
+                curve.slice(fromX, toX, wanted)
+
+                scratch.slice(fromX, toX, part)
+
+                assertEquals(wanted.toCurve(), part.toCurve(), "$fromX..$toX of $curve")
+            }
+            assertEquals(curve, scratch.toCurve(), "the curve that was cut from is as it was")
+        }
+    }
+
+    @Test
+    fun aScratchCurvesSliceReplacesWhatItsCurveHeld() {
+        val scratch = MutableCurve().apply { set(CurveFixtures.knee()) }
+        val part = MutableCurve().apply { set(CurveFixtures.mixed()) }
+
+        scratch.slice(0.2f, 0.8f, part)
+
+        assertEquals(listOf(SegmentKind.Line, SegmentKind.Quad, SegmentKind.Line), List(part.segmentCount) { part.kind(it) })
+        assertEquals(0.2f, part.x(0), 1e-6f)
+        assertEquals(0.8f, part.x(part.pointCount - 1), 1e-6f)
+    }
+
+    @Test
+    fun aScratchSliceOfACurveWithoutSegmentsIsItsPointOrEmpty() {
+        val part = MutableCurve().apply { moveTo(9f, 9f) }
+
+        MutableCurve().slice(0f, 1f, part)
+        assertEquals(0, part.pointCount)
+
+        MutableCurve().apply { moveTo(2f, 3f) }.slice(0f, 1f, part)
+        assertEquals(CurveFixtures.build { moveTo(2f, 3f) }, part.toCurve())
+    }
+
+    @Test
+    fun aScratchSliceOfACurveThatTurnsBackOrIntoTheCurveItselfIsRefused() {
+        val loop = MutableCurve().apply { set(CurveFixtures.loop()) }
+        assertFailsWith<IllegalStateException> { loop.slice(0.2f, 0.8f, MutableCurve()) }
+
+        val knee = MutableCurve().apply { set(CurveFixtures.knee()) }
+        assertFailsWith<IllegalArgumentException> { knee.slice(0.2f, 0.8f, knee) }
+        assertEquals(CurveFixtures.knee(), knee.toCurve())
+    }
 }

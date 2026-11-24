@@ -134,6 +134,23 @@ it, or to its right, or to its left, the first of these that lies inside the plo
 no other handle's 44 dp box, held inside the plot's width; where every place covers a handle,
 the one that covers least. A readout takes no pointer: a handle under one is still touched.
 
+## The playing sound on the plots (added 2026-11-24; FR-073 to FR-076)
+
+A card that shows the playing sound (`EffectUi.showsPlayingSound`: open, sounding, and a
+compressor's, an equaliser's or a distortion's) holds a reading slot; the hosts' wiring
+`WatchPlayingSound` takes and gives back the slots. `EffectPlot` hands each picture the slot
+(`EffectUi.NO_WATCH` while the effect does not sound), the `EffectTelemetry` and a frame tick
+(`rememberFrameTick`) that runs only while there is a slot. A picture is a child of the
+plot's box on a `graphicsLayer` of its own, over the plot's drawing and under the handles:
+it reads the telemetry in its `drawBehind` through the tick, so nothing recomposes and the
+plot is not drawn again for it; a frame allocates nothing; it keeps moving under reduce
+motion; without a slot it draws nothing. Colours are the plot's and the meter's tokens,
+none added.
+
+| Picture | Component | Contract |
+|---|---|---|
+| the lit part of the distortion's curve (FR-075) | `DistortionReach(state, slot, telemetry, tick, style, modifier)` | the curve on screen between `DistortionPlot.reachStart(peak)` and `reachEnd(peak)`, cut with `MutableCurve.slice` and drawn through `writeTo` in `onSurface` at the curve's stroke; the peak (`EffectLevelMirror.peakOf`) rises at once and falls 20 dB a second (`LevelHold(holdNanos = 0)`), is forgotten when the engine no longer sounds the effect, and lights nothing at −60 dB |
+
 ## Tests (first)
 
 - `uiTest`, `designsystem`: `KnobTest` (drag, double tap with the animated return and the

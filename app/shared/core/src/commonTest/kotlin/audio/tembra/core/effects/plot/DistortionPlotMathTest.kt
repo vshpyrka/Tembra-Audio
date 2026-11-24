@@ -2,6 +2,7 @@ package audio.tembra.core.effects.plot
 
 import audio.tembra.core.curve.Curve
 import audio.tembra.core.curve.CurvePoint
+import audio.tembra.core.curve.MutableCurve
 import audio.tembra.core.curve.SegmentKind
 import audio.tembra.core.effects.CompressorSettings
 import audio.tembra.core.effects.DistortionCharacter
@@ -179,6 +180,62 @@ class DistortionPlotMathTest {
         assertEquals(0, frame.gridXCount)
         assertEquals(0, frame.gridYCount)
         assertEquals(0f, frame.baseline)
+    }
+
+    // --- The part of the curve the wave reaches (contracts/effect-dsp.md "Live"; spec FR-075; T181) ---------------------
+
+    @Test
+    fun theWaveReachesFromTheCentreOutwardToItsPeakOnBothSides() {
+        // A peak at full scale swings over the whole plot, one of −6.02 dB over half of it, one of −20 dB over a tenth.
+        assertEquals(0f, DistortionPlot.reachStart(0f))
+        assertEquals(1f, DistortionPlot.reachEnd(0f))
+        assertEquals(0.25f, DistortionPlot.reachStart(-6.0206f), 1e-5f)
+        assertEquals(0.75f, DistortionPlot.reachEnd(-6.0206f), 1e-5f)
+        assertEquals(0.45f, DistortionPlot.reachStart(-20f), 1e-6f)
+        assertEquals(0.55f, DistortionPlot.reachEnd(-20f), 1e-6f)
+        // x = (∓p + 1) / 2: the two ends lie as far from the centre mark as each other, and as far as the peak's sample.
+        for (db in listOf(-60f, -33f, -12f, -3f, 0f)) {
+            val start = DistortionPlot.reachStart(db)
+            val end = DistortionPlot.reachEnd(db)
+            assertEquals(1f, start + end, 1e-6f, "at $db dB")
+            assertEquals(-PlotAxis.sampleAt(start), PlotAxis.sampleAt(end), 1e-6f, "at $db dB")
+            assertTrue(start <= 0.5f && end >= 0.5f, "at $db dB")
+        }
+        assertTrue(DistortionPlot.reachEnd(-12f) < DistortionPlot.reachEnd(-3f), "a louder sound reaches further")
+    }
+
+    @Test
+    fun aPeakAboveFullScaleReachesThePlotsEdgesAndNoPeakReachesNothing() {
+        assertEquals(0f, DistortionPlot.reachStart(6f))
+        assertEquals(1f, DistortionPlot.reachEnd(6f))
+        for (none in listOf(Float.NaN, Float.NEGATIVE_INFINITY)) {
+            assertEquals(0.5f, DistortionPlot.reachStart(none), "$none")
+            assertEquals(0.5f, DistortionPlot.reachEnd(none), "$none")
+        }
+    }
+
+    /** The lit part is the curve between the two ends: cut out of the drawn curve it is the curve there, and nothing else. */
+    @Test
+    fun thePartTheWaveReachesIsTheCurveBetweenItsTwoEnds() {
+        val part = MutableCurve()
+        for (case in EffectFixtures.distortionCases) {
+            val settings = PlotFixtures.distortion(case.values)
+            val curve = drawn(settings)
+            for (db in listOf(-30f, -12f, -3f, 0f)) {
+                val start = DistortionPlot.reachStart(db)
+                val end = DistortionPlot.reachEnd(db)
+
+                curve.slice(start, end, part)
+
+                val lit = part.toCurve()
+                assertEquals(start, lit.x(0), 1e-5f, "${case.name} at $db dB")
+                assertEquals(end, lit.x(lit.pointCount - 1), 1e-5f, "${case.name} at $db dB")
+                for (step in 0..20) {
+                    val x = start + (end - start) * step / 20f
+                    assertEquals(DistortionPlot.heightAt(settings, x), lit.yAt(x), 5e-5f, "${case.name} at $db dB, at $x")
+                }
+            }
+        }
     }
 
     // --- The handle (contracts/effect-dsp.md "Handle"; spec FR-019, FR-022, FR-046, FR-066) ----------------------------

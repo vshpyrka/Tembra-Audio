@@ -4,6 +4,7 @@ import audio.tembra.core.curve.HandleLimit
 import audio.tembra.core.curve.MutableCurve
 import audio.tembra.core.effects.DistortionCharacter
 import audio.tembra.core.effects.DistortionSettings
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /**
@@ -24,6 +25,9 @@ object DistortionPlot {
     const val DRIVE: String = "drive"
 
     private const val CENTRE = 0.5f
+
+    /** An amplitude ten times as large is 20 dB more. */
+    private const val DB_PER_DECADE = 20.0
 
     private val HandleX = PlotAxis.sample(HANDLE_INPUT)
 
@@ -85,6 +89,18 @@ object DistortionPlot {
     /** The curve's height at the horizontal position [x] of the plot, both 0…1. Allocates nothing. */
     fun heightAt(settings: DistortionSettings, x: Float): Float =
         at(Saturator.curve(PlotAxis.sampleAt(x).toDouble(), settings.character, driveOf(settings), mixOf(settings)))
+
+    /**
+     * Where the part of the curve begins that a wave reaches whose peak is [peakDb] dBFS (spec FR-075; contracts/
+     * effect-dsp.md "Distortion": Live). The wave swings from −p to p for its peak as a share of full scale,
+     * `p = 10^(peakDb / 20)`, at most 1, so the part runs across the plot from `(1 − p) / 2` here to `(1 + p) / 2`
+     * ([reachEnd]), as far to both sides of the centre mark. A peak that is not a number reaches nothing: both ends are
+     * the centre. Allocates nothing.
+     */
+    fun reachStart(peakDb: Float): Float = PlotAxis.sample(-amplitude(peakDb))
+
+    /** Where the part of the curve ends that a wave with the peak [peakDb] reaches: [reachStart]'s mirror about the centre. */
+    fun reachEnd(peakDb: Float): Float = PlotAxis.sample(amplitude(peakDb))
 
     /**
      * The plot's handles, the same list for every [settings]: `drive`, which stands on the curve at [HANDLE_INPUT] and
@@ -154,6 +170,9 @@ object DistortionPlot {
 
     private fun moved(settings: DistortionSettings, handle: PlotHandle, dy: Int, page: Boolean): DistortionSettings =
         if (handle.id != DRIVE || dy == 0) settings else settings.copy(drive = DriveHandle.upward(settings.drive, -dy, page))
+
+    /** A peak in dBFS as a share of full scale, 0…1; nothing for one that is not a number. */
+    private fun amplitude(peakDb: Float): Float = if (peakDb.isNaN()) 0f else 10.0.pow(peakDb / DB_PER_DECADE).toFloat().coerceIn(0f, 1f)
 
     /** The sample at [position] of an axis as a signed share of full scale: "70 %", "−50 %". */
     private fun share(position: Float): String {

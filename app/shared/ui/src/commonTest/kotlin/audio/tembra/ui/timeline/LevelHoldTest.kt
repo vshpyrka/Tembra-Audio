@@ -40,6 +40,30 @@ class LevelHoldTest {
         assertTrue(hold.advance(-50f, 6_000_000_000L) < -3f)
     }
 
+    /** Feature 013 (spec FR-074): the mark of the level coming into a compressor holds for two seconds. */
+    @Test
+    fun aHoldOfItsOwnLengthStaysThatLongThenFalls() {
+        val hold = LevelHold(holdNanos = 2_000_000_000L)
+        assertEquals(-12f, hold.advance(-12f, 0L))
+        assertEquals(-12f, hold.advance(-40f, 1_600_000_000L))
+        assertEquals(-12f, hold.advance(-40f, 2_000_000_000L))
+        assertEquals(-22f, hold.advance(-40f, 2_500_000_000L), 1e-3f)
+        assertEquals(-40f, hold.advance(-40f, 5_000_000_000L), 1e-3f)
+    }
+
+    /** Feature 013 (spec FR-075): the reach of a distortion's wave rises at once and falls 20 dB a second from the first frame. */
+    @Test
+    fun withoutAHoldTheMarkRisesAtOnceAndFallsFromTheNextFrame() {
+        val hold = LevelHold(holdNanos = 0L)
+        assertEquals(-6f, hold.advance(-6f, 1_000_000_000L))
+        assertEquals(-8f, hold.advance(-60f, 1_100_000_000L), 1e-3f)
+        assertEquals(-16f, hold.advance(-60f, 1_500_000_000L), 1e-3f)
+        // However the frames fall, the mark is where the time since its peak puts it.
+        assertEquals(-17f, hold.advance(-60f, 1_550_000_000L), 1e-3f)
+        assertEquals(-3f, hold.advance(-3f, 1_600_000_000L))
+        assertEquals(-60f, hold.advance(-60f, 9_000_000_000L))
+    }
+
     @Test
     fun resetReturnsToTheFloorAndTheNextLevelIsTakenAsItIs() {
         val hold = LevelHold()
