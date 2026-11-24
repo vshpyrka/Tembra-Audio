@@ -187,6 +187,28 @@ and the task list; the owner accepted each recommendation.
   move that its "card move" section measures; "setting apply" is measured in the device
   sessions, and only "rack process" belongs to the engine's own test target.
 
+### Session 2026-11-24
+
+After the second implementation's first build, with its findings listed for the owner
+(`screenshots/NOTES.md`).
+
+- Q: Which of the listed findings are to be fixed rather than accepted? → A: Whatever can be
+  fixed. A steady tone through the compressor MUST settle on the drawn curve whatever its
+  waveform (SC-003 is read for a sine; the detector follows the sound's peaks before the attack
+  smooths them). A compressor that starts in the middle of a sound starts at the reduction that
+  sound asks for, so that its make-up gain is never heard alone (FR-051). The reverb's ring at
+  1 kHz keeps the time Decay names at every Damping (SC-003): Damping shortens the high pitches
+  only. The distortion's handle sets Drive over its whole range. A collapsed card's name is not
+  broken inside a word at the largest font size. A window that grows past 840 dp while a track's
+  settings screen is open moves them inline, as FR-006 says for both directions. The colour of
+  the switches stays the design system's.
+- Q: Can the plots show the sound that is playing, as other equalisers do, and is the same
+  wanted for the compressor and the other effects? → A: The equaliser shows a live spectrum
+  behind its curve (FR-073; the exclusion in FR-072 is lifted). The compressor shows the
+  incoming level along its input axis (FR-074); a spectrum has no meaning there. The distortion
+  lights the part of its curve the wave reaches (FR-075). The reverb and the delay show
+  nothing live: their pictures are of time. FR-076 bounds the cost.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Put an effect on a track and hear it (Priority: P1)
@@ -1030,11 +1052,38 @@ until the sound breaks up and read the notice; run the automated random-settings
   navigation; automation of any setting (the next feature); sends, returns, groups or buses;
   side-chain inputs; plugins of other makers; whole-rack presets, user-saved presets, A/B
   states, copying effects between racks, or reordering by drag; further effect types (a limiter,
-  a noise gate, chorus, flanger, pitch, amplifier models, noise); a live spectrum behind the
-  equaliser; effects on single clips; rendering effects into audio files (export); effects on
+  a noise gate, chorus, flanger, pitch, amplifier models, noise); effects on single clips;
+  rendering effects into audio files (export); effects on
   the Tuner, the standalone Metronome or the click; recording with effects in the take; the Pads
   destination; any change to the mixer beyond the master strip's "FX" button, to the track
   headers, or to Timeline beyond the menu entry, the key and the settings' "Effects" section.
+  (A live spectrum behind the equaliser stood in this list until 2026-11-24, when the owner
+  asked for it: FR-073.)
+
+**The playing sound on the plots** (added 2026-11-24 at the owner's request, Clarifications)
+
+- **FR-073**: While sound passes an open equaliser (the project plays, or the armed track's
+  input is monitored), its plot MUST show, behind the curve and on the plot's own pitch axis
+  from 20 Hz to 20 kHz, the spectrum of that sound as a faint filled shape: the sound as it
+  leaves the equaliser, so that a boost or a cut is seen on it as it is heard. The shape MUST
+  rise with the sound at once and fall back smoothly, MUST have a level scale of its own (it is
+  not read against the plot's ±18 dB lines), and MUST sink away when the sound stops. It MUST
+  be drawn through the curve toolkit (FR-039). An equaliser on the master shows the whole mix.
+- **FR-074**: The compressor's plot MUST show the level of the sound coming in along its input
+  axis: a bar from the left edge to the current level, with a mark that holds the highest
+  recent level for about two seconds, beside the marker on the curve and the gain-reduction
+  meter of FR-030, so that the threshold can be set against the music. A spectrum is not shown
+  on a compressor: it acts on level, not on pitch.
+- **FR-075**: The distortion's plot MUST light the part of its curve that the wave reaches:
+  from the centre mark outward on both sides to the sound's recent peak, so that it is seen at
+  a glance whether the sound reaches the bend. The reverb's and the delay's plots show no live
+  sound: they are pictures of time, not of what comes in.
+- **FR-076**: The pictures of FR-073 to FR-075 are information, as the meter of FR-030 is: they
+  MUST be read along the same per-frame path (012 FR-015), MUST keep moving under the
+  platform's reduce-motion setting (FR-048), MUST NOT be saved, and MUST NOT disturb playback:
+  the audio callback only hands the sound over, and the spectrum is worked out off the
+  callback, at most thirty times a second. A card that does not sound, or is collapsed, costs
+  nothing.
 
 ### Performance instrumentation declared by this feature
 
