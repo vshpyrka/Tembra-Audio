@@ -116,8 +116,17 @@ means the toolkit's through-points builder (curve contract).
 - **Curve.** `x = (in + 1)/2`, `y = (out + 1)/2` for `in` in −1…1 with
   `out = (1 − mix)·in + mix·k·S(g·in)`: per side a line, one `Q` knee and a flat top (or the
   two lines of Clip), exact. Behind it the dashed diagonal and the centre mark.
-- **Handle.** `drive` at `in = 0.7`: the handle sits on the curve there; a vertical drag sets
-  `drive` by bisection on the curve's height (the height falls as Drive rises).
+- **Handle.** `drive` at `in = 0.7`: the handle sits on the curve there, wherever the curve
+  passes. A vertical drag sets `drive` by the finger's travel: the plot's unit height is the
+  whole range, counted from the Drive held when the handle was taken, held at 0 and at 1;
+  down is more Drive, the way the shoulder goes
+  (`DistortionPlot.drag(settings, handle, pressedDrive, pressedY, y)`). Keys, the wheel, the
+  pages and Home are steps of the setting, as before. *(Amended 2026-11-24, T182, the owner's
+  session: until then the drag set `drive` by bisection on the curve's height at the handle.
+  That height stops falling where the −12 dB sample the level is held at has met the ceiling
+  on both sides, at Drive 52 % for Tube, 60 % for Tape and 40 % for Clip, so the handle could
+  set no Drive beyond it; the travel has no such stop. The handle's limit is its vertical
+  line, no longer a box: the travel is read beyond the plot's edges too.)*
 
 ### Parametric EQ
 

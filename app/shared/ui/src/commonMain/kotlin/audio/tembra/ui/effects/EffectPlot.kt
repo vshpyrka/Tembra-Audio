@@ -244,8 +244,8 @@ private fun PlotHandleItem(
     CurveHandle(
         position = { state.pointAt(index) },
         transform = state.canvas.transform,
-        onDrag = { x, y -> state.drag(handle, x, y) },
-        onSettled = { state.settle() },
+        onDrag = { x, y -> state.drag(handle, index, x, y) },
+        onSettled = { state.settle(index) },
         onStep = { dx, dy -> state.step(handle, dx, dy) },
         onPage = { direction -> state.page(handle, direction) },
         onHome = { state.home(handle) },

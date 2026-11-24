@@ -1,8 +1,10 @@
 package audio.tembra.ui.effects
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -12,9 +14,11 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
@@ -106,20 +110,28 @@ class DistortionPlotTest : PlotTest(DistortionSettings(), EffectsCopy.distortion
         assertNoCurveAt(0.9f, 0.9f, image, "the diagonal after Clip")
     }
 
-    /** Spec FR-022: one handle on the curve's upper shoulder sets Drive when dragged up and down, and nothing else. */
+    /** The height at which the Drive handle's node stands in the plot's unit square. */
+    private fun ComposeUiTest.handleHeight(): Float {
+        val node = handle(DistortionPlot.DRIVE).getUnclippedBoundsInRoot()
+        val plot = plot().getUnclippedBoundsInRoot()
+        return 1f - (dp((node.top + node.bottom) / 2 - plot.top) - dp(SPACING.md)) / squareHeight()
+    }
+
+    private val drive: Float get() = (shown as DistortionSettings).drive
+
+    /**
+     * Spec FR-022 (T182): one handle on the curve's upper shoulder sets Drive when dragged up and down, and nothing
+     * else, by how far the finger goes: the plot's height is Drive's whole range, and up the plot is less Drive.
+     */
     @Test
     fun draggingTheHandleUpAndDownSetsDriveAndNothingElse() = runComposeUiTest {
         setPlot()
         val default = DistortionSettings()
-        val drive = DistortionPlot.handles(default).single()
-        val shoulder = height(default, HANDLE_X)
         dragHandle(DistortionPlot.DRIVE, 0f, 0.1f, held = true)
         val raised = adjusted.last() as DistortionSettings
-        // Up the plot is less Drive: the curve's shoulder passes under the finger.
-        assertNear(DistortionPlot.drag(default, drive, HANDLE_X, shoulder + 0.1f).drive, raised.drive, 0.03f, "Drive under a finger a tenth of the plot higher")
-        assertTrue(raised.drive < default.drive, "dragging the shoulder up did not lower Drive: ${raised.drive}")
+        assertNear(default.drive - 0.1f, raised.drive, 0.01f, "Drive with the finger a tenth of the plot higher")
         assertEquals(default.copy(drive = raised.drive), raised, "the drag changed more than Drive")
-        assertNear(shoulder + 0.1f, height(raised, HANDLE_X), 0.01f, "the curve's shoulder under the finger")
+        assertNear(height(raised, HANDLE_X), handleHeight(), 0.02f, "the handle on the curve's shoulder")
         assertEquals(0, settled, "the drag settled while the finger was down")
         assertEquals(listOf(true), heldCalls, "the card was not told that a handle is held")
         letGo(DistortionPlot.DRIVE)
@@ -131,6 +143,76 @@ class DistortionPlotTest : PlotTest(DistortionSettings(), EffectsCopy.distortion
         val reports = adjusted.size
         dragHandle(DistortionPlot.DRIVE, 0.2f, 0f)
         assertEquals(reports, adjusted.size, "a drag sideways changed the settings: ${adjusted.last()}")
+    }
+
+    /**
+     * The owner's session of 2026-11-24 (T182): the drag covers Drive's whole range. Until then it read Drive from the
+     * height of the curve's shoulder, which stops falling at Drive 52 % (Tube): the handle could set no more. A finger
+     * that goes down the plot's whole height takes Drive from nothing to full, the handle on the curve at every step,
+     * and the same way back returns it.
+     */
+    @Test
+    fun aDragOverThePlotsHeightTakesDriveFromNothingToFullAndBack() = runComposeUiTest {
+        show(DistortionSettings(drive = 0f))
+        setPlot(reduceMotion = true)
+        val way = squareHeight()
+        handle(DistortionPlot.DRIVE).performTouchInput {
+            down(center)
+            moveBy(Offset(0f, slopPx))
+        }
+        waitForIdle()
+        assertEquals(emptyList(), adjusted, "the touch slop is not counted")
+        val steps = 10
+        for (step in 1..steps) {
+            handle(DistortionPlot.DRIVE).performTouchInput { moveBy(Offset(0f, way / steps)) }
+            waitForIdle()
+            assertNear(step.toFloat() / steps, drive, 0.01f, "Drive with the finger $step tenths of the plot down")
+            assertNear(height(shown as DistortionSettings, HANDLE_X), handleHeight(), 0.02f, "the handle on the curve at Drive $drive")
+        }
+        assertNear(1f, drive, 0.002f, "Drive with the finger the plot's whole height down")
+        // The shoulder stopped falling on the way: the handle rests while the finger and Drive go on.
+        assertNear(height(DistortionSettings(drive = 0.6f), HANDLE_X), handleHeight(), 0.02f, "the handle at full Drive")
+        handle(DistortionPlot.DRIVE).performTouchInput { moveBy(Offset(0f, -way)) }
+        waitForIdle()
+        assertNear(0f, drive, 0.002f, "Drive with the finger back where it came down")
+        assertNear(height(DistortionSettings(drive = 0f), HANDLE_X), handleHeight(), 0.02f, "the handle back on the diagonal")
+        assertEquals(0, settled, "the drag settled while the finger was down")
+        letGo(DistortionPlot.DRIVE)
+        assertEquals(1, settled, "one drag is one undo step")
+        assertEquals(emptyList(), chosen)
+    }
+
+    /** The drag is held at the ends of Drive's range and counts the finger's way from where it came down. */
+    @Test
+    fun aDragPastAnEndOfTheRangeIsHeldThereAndComesBackWithTheFinger() = runComposeUiTest {
+        show(DistortionSettings(drive = 0.2f))
+        setPlot(reduceMotion = true)
+        // Up by four tenths of the plot from a Drive of 20 %: held at nothing.
+        dragHandle(DistortionPlot.DRIVE, 0f, 0.4f, held = true)
+        assertEquals(0f, drive, "Drive with the finger further up than there is Drive")
+        // A tenth back down the finger is still three tenths above where it came down: nothing yet.
+        handle(DistortionPlot.DRIVE).performTouchInput { moveBy(Offset(0f, 0.1f * squareHeight())) }
+        waitForIdle()
+        assertEquals(0f, drive, "Drive before the finger is back where it came down")
+        handle(DistortionPlot.DRIVE).performTouchInput { moveBy(Offset(0f, 0.4f * squareHeight())) }
+        waitForIdle()
+        assertNear(0.3f, drive, 0.01f, "Drive with the finger a tenth of the plot under where it came down")
+        letGo(DistortionPlot.DRIVE)
+        // A new drag sets out from the Drive it finds.
+        dragHandle(DistortionPlot.DRIVE, 0f, -0.25f)
+        assertNear(0.55f, drive, 0.02f, "Drive after a second drag a quarter of the plot down")
+        assertEquals(2, settled)
+    }
+
+    /** Spec FR-066: a value set through the handle's semantics moves it by as much of the plot, which is as much of Drive's range. */
+    @Test
+    fun aValueSetByAScreenReaderMovesDriveByAsMuchOfItsRange() = runComposeUiTest {
+        setPlot(reduceMotion = true)
+        val standing = handle(DistortionPlot.DRIVE).fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
+        handle(DistortionPlot.DRIVE).performSemanticsAction(SemanticsActions.SetProgress) { it(standing - 0.2f) }
+        waitForIdle()
+        assertNear(0.55f, drive, 0.005f, "Drive after the handle was set a fifth of the plot lower")
+        assertEquals(1, settled, "a set value is a settled gesture")
     }
 
     /** Spec FR-020: a drag that starts on the empty part of the plot scrolls the rack and changes nothing; one on the handle never scrolls it. */
