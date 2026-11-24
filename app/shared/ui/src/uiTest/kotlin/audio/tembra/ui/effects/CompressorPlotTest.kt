@@ -174,6 +174,160 @@ class CompressorPlotTest : PlotTest(CompressorSettings(), EffectsCopy.compressor
         assertTrue(isMarkerAt(0.5f, 0.5f, picture()), "the marker two frames after the reading")
     }
 
+    // --- The level coming in along the input axis (the owner's session of 2026-11-24; spec FR-074, FR-076; T180) ----------
+
+    /** Lets [millis] pass, the plot drawn a few times on the way and at the end, as a screen draws it. */
+    private fun ComposeUiTest.pass(millis: Long) {
+        repeat(4) {
+            mainClock.advanceTimeBy(millis / 4)
+            picture()
+        }
+    }
+
+    /** The rows of the plot's picture the input level's bar lies in: under the unit square's bottom edge, a label's gap away. */
+    private fun ComposeUiTest.barRows(image: PixelMap): IntRange {
+        val top = pixelOf(0f, 0f, image).y + dp(SPACING.xs)
+        return (top.toInt() - 1)..(top + dp(PlotDefaults.BarWidth)).toInt() + 1
+    }
+
+    /** Whether the input level's bar, in the meter's colour, passes the level [inputDb] of the input axis. */
+    private fun ComposeUiTest.isBarAt(inputDb: Float, image: PixelMap): Boolean {
+        val column = pixelOf((inputDb + 60f) / 60f, 0f, image).x.toInt()
+        return barRows(image).any { image[column, it].grid() >= MARKER }
+    }
+
+    /** Whether the held mark, in the bright colour of the mixer's hold marks, stands at the level [inputDb] of the input axis. */
+    private fun ComposeUiTest.isMarkAt(inputDb: Float, image: PixelMap): Boolean {
+        val column = pixelOf((inputDb + 60f) / 60f, 0f, image).x.toInt()
+        val reach = probe()
+        return barRows(image).any { row -> (column - reach..column + reach).any { image[it, row].isInk() } }
+    }
+
+    /** Whether anything is drawn under the unit square, along the input axis: the bar or the mark. */
+    private fun ComposeUiTest.isAnythingAlongTheAxis(image: PixelMap): Boolean {
+        val from = pixelOf(0f, 0f, image).x.toInt()
+        val to = pixelOf(1f, 0f, image).x.toInt()
+        return barRows(image).any { row -> (from..to).any { image[it, row].grid() >= MARKER || image[it, row].isInk() } }
+    }
+
+    /** Spec FR-074: along the input axis a bar runs from the left edge to the level of the sound coming in, and follows it. */
+    @Test
+    fun theInputLevelIsABarAlongTheInputAxisFromTheLeftEdgeToTheLevel() = runComposeUiTest {
+        inputDb = -30f
+        setWatchedPlot()
+        for (level in listOf(-30f, -12f, -3f)) {
+            inputDb = level
+            settle()
+            val image = picture()
+            for (under in listOf(-58f, level - 15f, level - 2f)) assertTrue(isBarAt(under, image), "at $level dB in, no bar at $under dB")
+            assertTrue(!isBarAt(level + 2f, image), "at $level dB in, the bar reaches $level + 2 dB")
+            assertTrue(isMarkAt(level, image), "at $level dB in, no mark at the bar's end")
+            // The marker on the curve stands over the bar's end (spec FR-030).
+            val x = (level + 60f) / 60f
+            assertTrue(isMarkerAt(x, height(shown as CompressorSettings, x), image), "at $level dB in, no marker on the curve over the bar's end")
+        }
+        // The sound grows quieter: the bar's end comes back with it.
+        inputDb = -30f
+        settle()
+        val image = picture()
+        assertTrue(isBarAt(-32f, image), "the bar does not reach −32 dB at −30 dB in")
+        assertTrue(!isBarAt(-28f, image), "the bar stayed beyond −30 dB")
+        // What the plot says is its settings: no reading is part of it.
+        plot().assertContentDescriptionEquals("Compressor: threshold −18 dB, ratio 4 to 1, knee 6 dB")
+    }
+
+    /** Spec FR-074: a mark holds the highest level of the last two seconds, then falls back to the bar's end. */
+    @Test
+    fun theMarkHoldsTheHighestLevelForTwoSecondsThenFallsBack() = runComposeUiTest {
+        inputDb = -12f
+        setWatchedPlot()
+        assertTrue(isMarkAt(-12f, picture()), "no mark at the level of a steady sound")
+        // The clock steps by whole frames: what the mark is held to is counted from the time that has passed.
+        val peakAt = mainClock.currentTime
+        fun sincePeak(): Long = mainClock.currentTime - peakAt
+        inputDb = -30f
+        pass(1000)
+        var image = picture()
+        assertTrue(sincePeak() < 1500, "the clock ran on by ${sincePeak()} ms")
+        assertTrue(isMarkAt(-12f, image), "a second after the peak the mark has left it")
+        assertTrue(!isBarAt(-28f, image), "the bar did not follow the sound down")
+        assertTrue(!isMarkAt(-30f, image), "a second mark stands at the bar's end")
+        pass(800)
+        assertTrue(sincePeak() < 2000, "the clock ran on by ${sincePeak()} ms")
+        assertTrue(isMarkAt(-12f, picture()), "${sincePeak()} ms after the peak the mark has left it")
+        // From two seconds on it falls 20 dB a second.
+        pass(600)
+        image = picture()
+        val fallen = -12f - (sincePeak() - 2000) * 20f / 1000f
+        assertTrue(fallen < -18f && fallen > -27f, "the clock ran on by ${sincePeak()} ms")
+        assertTrue(!isMarkAt(-12f, image), "${sincePeak()} ms after the peak the mark still holds it")
+        assertTrue(isMarkAt(fallen, image), "${sincePeak()} ms after the peak the mark is not at $fallen dB")
+        pass(1200)
+        image = picture()
+        assertTrue(isMarkAt(-30f, image), "the mark did not fall back to the bar's end")
+        assertTrue(!isMarkAt(fallen, image), "the mark stopped on its way down")
+        // A louder sound takes the mark with it at once.
+        inputDb = -6f
+        settle()
+        assertTrue(isMarkAt(-6f, picture()), "the mark did not rise with the sound")
+    }
+
+    /** Spec FR-074, FR-076: without a slot, while the effect does not sound and while no sound passes there is no bar and no mark. */
+    @Test
+    fun withoutASlotOrSoundNothingIsDrawnAlongTheInputAxis() = runComposeUiTest {
+        setWatchedPlot()
+        assertTrue(isAnythingAlongTheAxis(picture()), "no bar while the sound passes")
+        // The engine reports the effect as not sounding.
+        engineSounds = false
+        settle()
+        assertTrue(!isAnythingAlongTheAxis(picture()), "a bar or a mark for an effect the engine does not sound")
+        engineSounds = true
+        settle()
+        assertTrue(isAnythingAlongTheAxis(picture()))
+        // No sound passes: neither the bar nor the mark that held the last peak.
+        inputDb = -120f
+        settle()
+        assertTrue(!isAnythingAlongTheAxis(picture()), "a bar or a mark for silence")
+        inputDb = -12f
+        settle()
+        assertTrue(isAnythingAlongTheAxis(picture()))
+        // The card's effect is switched off, or its rack is.
+        runOnUiThread { effect.value = effect.value.copy(sounds = false) }
+        settle()
+        assertTrue(!isAnythingAlongTheAxis(picture()), "a bar or a mark for an effect that does not sound")
+        runOnUiThread { effect.value = effect.value.copy(sounds = true, watchSlot = EffectUi.NO_WATCH) }
+        settle()
+        assertTrue(!isAnythingAlongTheAxis(picture()), "a bar or a mark for a card without a slot")
+    }
+
+    /** Spec FR-076, FR-048: the bar is information; under reduce motion it stands at the level of the frame. */
+    @Test
+    fun underReduceMotionTheBarStandsAtTheLevelOfTheFrame() = runComposeUiTest {
+        effect.value = effect.value.copy(watchSlot = SLOT)
+        mainClock.autoAdvance = false
+        setPlot(reduceMotion = true, telemetry = readings)
+        repeat(3) { mainClock.advanceTimeByFrame() }
+        inputDb = -30f
+        repeat(2) { mainClock.advanceTimeByFrame() }
+        val image = picture()
+        assertTrue(isBarAt(-32f, image), "no bar up to the level two frames after the reading")
+        assertTrue(!isBarAt(-28f, image), "the bar beyond the level two frames after the reading")
+        // The mark still holds the peak before it.
+        assertTrue(isMarkAt(-12f, image), "under reduce motion the mark does not hold the peak")
+    }
+
+    /** Spec FR-076: the bar and the mark add no read of the engine: one a frame, with the marker and the meter. */
+    @Test
+    fun theInputLevelReadsTheEngineOncePerFrameWithTheMeter() = runComposeUiTest {
+        setWatchedPlot()
+        val frames = readings.frames
+        repeat(10) {
+            mainClock.advanceTimeByFrame()
+            picture()
+        }
+        assertTrue(readings.frames - frames <= 10, "the engine was read for ${readings.frames - frames} frame times in ten frames")
+    }
+
     @Test
     fun describesItsSettingsInWords() = runComposeUiTest {
         setPlot()
