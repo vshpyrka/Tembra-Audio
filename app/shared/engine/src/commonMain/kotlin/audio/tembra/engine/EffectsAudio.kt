@@ -77,7 +77,9 @@ interface EffectsAudio {
 
     /**
      * Names the effect whose readings the callback writes into entry [slot] (0 until [EffectLevels.SLOTS]) of
-     * [readEffects]; [handle] 0 clears the slot. Only a compressor has readings.
+     * [readEffects]; [handle] 0 clears the slot. A compressor has both readings (its gain reduction and the level coming in), a
+     * distortion the level coming in with a reduction of 0; an equaliser has a spectrum instead ([readSpectrum]); the
+     * other effects have none.
      *
      * Any thread, lock-free: an atomic store.
      */
