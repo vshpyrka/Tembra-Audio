@@ -1,15 +1,19 @@
 // The effect pool (feature 013; research R6, R7; contracts/engine-c-abi-v9.md "Engine structures"): everything of the
 // effects that outlives a rack. It owns, for the engine's life, the 520 settings blocks (so a setter never follows a
 // pointer that could be freed), the 520 slots the effects live in, the rack table's triple buffer, the racks' switches,
-// the watch slots and the readings' seqlock. Three kinds of caller:
+// the watch slots, the readings' seqlock and, since revision 10, the eight taps and the analyzer of the spectrum (the
+// sound that enters a watched equaliser; effect_spectrum.h, spectrum_analyzer.h). Four kinds of caller:
 //
 //  - The host's structural calls (open, close, create, destroy, setRack, sweep): one thread at a time, serialised by the
 //    caller (EngineCore::effects_, never the command mutex). They allocate and free, so they live in effect_pool.cpp,
 //    which is not a real-time unit.
 //  - The host's lock-free calls (the switches, the settings, the watch, the read): any thread, atomic stores into
 //    blocks that are never freed. A handle is a slot and its generation; a stale one is refused.
-//  - The audio callback (beginBlock, slot, params, endBlock, all inline here): one triple-buffer read of the table per
-//    render block, no lock, no allocation.
+//  - The audio callback (beginBlock, slot, params, tapInput, endBlock, all inline here): one triple-buffer read of the
+//    table per render block, no lock, no allocation.
+//  - The spectrum's reader (readSpectrum): one host thread at a time, serialised by the caller with a mutex of its own
+//    (EngineCore::spectrum_, which nothing else takes). It is the reader of the taps' triple buffers and the only user
+//    of the analyzer's arrays; it takes nothing the callback or the structural calls wait for.
 //
 // A handle is `generation << 10 | slot`: the slot in the low ten bits (0..519), the generation in the 21 above, odd
 // while the effect lives, so a handle is never 0 and always a positive int32 (the JNI returns it as a Kotlin Int).
@@ -38,6 +42,7 @@
 #include "effects/effect_kinds.h"
 #include "effects/effect_levels.h"
 #include "effects/effect_params.h"
+#include "effects/effect_spectrum.h"
 #include "effects/idle_gate.h"
 #include "effects/presence.h"
 #include "effects/rack_table.h"
@@ -46,6 +51,8 @@
 #include "tuner/seqlock.h"
 
 namespace tembra::fx {
+
+class SpectrumAnalyzer;
 
 /**
  * One effect as the callback holds it. The host fills a slot at create, before the handle exists, and empties it when
@@ -185,16 +192,50 @@ public:
     /** Render blocks ended since the engine started (the clock of the retire rule). */
     uint64_t blocksRendered() const { return blocks_.load(std::memory_order_acquire); }
 
+    // --- Host, the spectrum's one reading thread at a time (EngineCore::spectrum_) -------------------------------------
+
+    /**
+     * The levels in dB of [count] bands, 20 Hz to 20 kHz by equal ratios (spectrum_analyzer.h), of the sound that
+     * enters the equaliser watched in [watchSlot], from the newest window its tap published: -120 everywhere while the
+     * pool is closed, the slot is empty or names another kind of effect, or its equaliser is in no rack that is being
+     * processed. TEMBRA_ERR_ARGUMENT, and nothing written, for a slot past the eighth, a null [outDb] or a count outside
+     * 1..kSpectrumMaxBands. Lock-free towards the callback (a triple-buffer read) and allocates nothing.
+     */
+    int32_t readSpectrum(uint32_t watchSlot, float* outDb, uint32_t count);
+
+#ifdef TEMBRA_BUILD_TESTS
+    /** Test seam: the newest window of [watchSlot]'s tap. The test is the reading thread. */
+    const SpectrumWindow& spectrumWindowForTest(uint32_t watchSlot) { return taps_[watchSlot].latest(); }
+#endif
+
     /** The newest table version the callback has reported itself settled on: no rack holds anything that table does not name. */
     uint64_t settledVersion() const { return settled_.load(std::memory_order_acquire); }
 
     // --- The audio callback -----------------------------------------------------------------------------------------------
 
-    /** The newest rack table: the one triple-buffer read of a render block. */
+    /**
+     * The newest rack table: the one triple-buffer read of a render block. The spectrum's taps are aimed here too
+     * (eight atomic loads): each watch slot's tap at the equaliser the slot names, or at nothing.
+     */
     const RackTable& beginBlock() {
         const RackTable& table = tables_.latest();
         takenVersion_ = table.version;
+        aimTaps();
         return table;
+    }
+
+    /** True when some watch slot names an equaliser in this block: a rack then offers what enters each of its effects. */
+    bool tapping() const { return tapping_; }
+
+    /**
+     * [frames] interleaved stereo frames that are about to enter the effect in pool slot [poolSlot], whatever its
+     * switch or presence: every watch slot that names it as an equaliser takes their mono sum (effect_spectrum.h).
+     * At most eight compares for any other effect.
+     */
+    void tapInput(uint32_t poolSlot, const float* stereo, uint32_t frames) {
+        for (uint32_t n = 0; n < kWatchSlots; ++n) {
+            if (tapSlot_[n] == poolSlot) taps_[n].push(stereo, frames);
+        }
     }
 
     /** A rack bound to this pool began (+1) or ended (-1) a change of order: while any is changing nothing is settled. */
@@ -217,8 +258,9 @@ public:
 
     /**
      * Ends a render block: writes the watched effects' readings (renderer rule 9; one seqlock store while any slot is
-     * watched, one empty record when the last watch ends) stamped with the renderer's [rendererBlock], tells the host
-     * which table the racks have settled on (one store, and only when it changed), and counts the block.
+     * watched, one empty record when the last watch ends) stamped with the renderer's [rendererBlock], ends the picture
+     * of every spectrum tap that got no sound in the block (rule 10), tells the host which table the racks have settled
+     * on (one store, and only when it changed), and counts the block.
      */
     void endBlock(uint64_t rendererBlock) {
         EffectLevelsRecord record{};
@@ -242,6 +284,8 @@ public:
             levels_.store(record);
             levelsPublished_ = watched;
         }
+        // The spectrum: a tap that held sound and was given none in this block publishes its window of zeros.
+        for (uint32_t n = 0; n < kWatchSlots; ++n) taps_[n].endBlock();
         // No rack is on its way from one order to another: what the racks hold is what the taken table names.
         if (changingRacks_ == 0 && takenVersion_ != settledPublished_) {
             settled_.store(takenVersion_, std::memory_order_release);
@@ -260,8 +304,33 @@ private:
         uint64_t retiredVersion = 0;  // the table published at the destroy: it and every later one do not name the slot
     };
 
+    /** No tap takes from this pool slot. */
+    static constexpr uint16_t kNoTap = UINT16_MAX;
+
     int32_t install(std::unique_ptr<Effect> effect, uint32_t kind, const float* params, uint32_t count, uint32_t& outHandle);
     void release(uint32_t index);
+    /** Host, while no callback can run (open, close): every tap aims at nothing and holds nothing. */
+    void clearTaps();
+
+    /** Callback: which pool slot each watch slot's tap takes from in this block (a live equaliser's, or none). */
+    void aimTaps() {
+        bool tapping = false;
+        for (uint32_t n = 0; n < kWatchSlots; ++n) {
+            uint16_t from = kNoTap;
+            uint32_t handle = watch_[n].load(std::memory_order_acquire);
+            // The generation first, as the readings do: a destroyed effect's slot is never looked into.
+            const int32_t index = handle != 0 ? resolve(handle) : -1;
+            if (index >= 0 && kinds_[static_cast<uint32_t>(index)].load(std::memory_order_relaxed) == TEMBRA_EFFECT_EQ) {
+                from = static_cast<uint16_t>(index);
+                tapping = true;
+            } else {
+                handle = 0;
+            }
+            tapSlot_[n] = from;
+            taps_[n].aim(handle);
+        }
+        tapping_ = tapping;
+    }
 
     // Lock-free blocks, never freed.
     EffectParams params_[kSlots];
@@ -282,6 +351,13 @@ private:
     int32_t changingRacks_ = 0;     // callback-owned: racks between two orders
     std::vector<float> rackDry_;
     std::vector<float> effectDry_;
+
+    // The spectrum (revision 10). The taps are the callback's but for their windows' reading side; the analyzer and
+    // that reading side belong to the one thread inside readSpectrum. Allocated once, for the engine's life.
+    std::unique_ptr<SpectrumTap[]> taps_;
+    uint16_t tapSlot_[kWatchSlots];  // callback-owned: the pool slot each tap takes from in this block
+    bool tapping_ = false;           // callback-owned: some tap takes from a slot
+    std::unique_ptr<SpectrumAnalyzer> analyzer_;
 
     // Host-owned, under the caller's mutex.
     HostSlot host_[kSlots];

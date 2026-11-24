@@ -987,6 +987,14 @@ int32_t EngineCore::setRack(uint32_t target, const uint32_t* handles, uint32_t c
     return effectPool_.setRack(target, handles, count);
 }
 
+int32_t EngineCore::readEffectSpectrum(uint32_t slot, float* outDb, uint32_t count) {
+    // spectrum_ only: the reading side of the taps and the analyzer's arrays, one host thread at a time. The pool
+    // answers the floor itself while no transport is open; a close that races the read is harmless (the windows and
+    // the settings blocks live as long as the engine).
+    std::lock_guard<std::mutex> lock(spectrum_);
+    return effectPool_.readSpectrum(slot, outDb, count);
+}
+
 // --- Capture, takes and monitoring (feature 010, contracts/engine-c-abi-v7.md; research R1-R12) ------------------
 
 void EngineCore::waitForCallback() {

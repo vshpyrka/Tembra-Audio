@@ -1,5 +1,5 @@
 /*
- * Tembra Audio engine C ABI, revision 9.
+ * Tembra Audio engine C ABI, revision 10.
  *
  * This header is the only interface the Kotlin side ever sees (JNI shim on Android, cinterop on
  * iOS). Rules: plain C, no C++ types, no callbacks into the host, every returned pointer has static
@@ -27,7 +27,9 @@
  * revision 9 (effects: the pooled tembra_effect_* objects, the racks of the tracks and of the master with tembra_rack_set /
  * set_enabled, the lock-free settings, the tembra_effects_watch / read telemetry and the broken_output field of
  * tembra_audio_health; every revision 8 function unchanged, and a project without effects renders bit for bit as it did)
- * is specs/013-track-effects/contracts/engine-c-abi-v9.md.
+ * is specs/013-track-effects/contracts/engine-c-abi-v9.md; revision 10 (the live spectrum of the sound that enters a
+ * watched equaliser: tembra_effects_read_spectrum and TEMBRA_EFFECT_SPECTRUM_MAX_BANDS; every revision 9 function
+ * unchanged, and no sample of the output changes) is the section "Revision 10" of the same contract.
  */
 #ifndef TEMBRA_ENGINE_H
 #define TEMBRA_ENGINE_H
@@ -39,7 +41,7 @@ extern "C" {
 #endif
 
 /* ABI revision of this header. Incremented whenever a function is added, removed or changed. */
-#define TEMBRA_ENGINE_ABI_VERSION 9u
+#define TEMBRA_ENGINE_ABI_VERSION 10u
 uint32_t tembra_engine_abi_version(void);
 
 /* Human-readable engine name, e.g. "Tembra Engine". Static storage. */
@@ -452,6 +454,27 @@ typedef struct tembra_effect_levels {
 
 int32_t tembra_effects_watch(uint32_t slot, uint32_t handle);  /* slot 0..7; handle 0 clears the slot; any thread, lock-free */
 void    tembra_effects_read(tembra_effect_levels* out);        /* lock-free seqlock read, safe every frame; zeros for an empty slot and while the transport is closed */
+
+/* --- The live spectrum (revision 10, specs/013-track-effects/contracts/engine-c-abi-v9.md "Revision 10"; spec FR-073, FR-076) --- */
+
+/* While the effect watched in a slot (tembra_effects_watch) is an equaliser in a rack that is being processed, the
+   callback hands over the sound that ENTERS it, before the equaliser and whatever its switch: the mono sum (L + R) / 2,
+   as the latest 4 096 samples every 1 024 frames. The callback does nothing else for it: no analysis, no allocation,
+   no lock. A slot that is empty, names another kind of effect, or whose rack is not processed (the transport paused,
+   the track idle, the rack off) hands over nothing, and a picture that stood is ended by one window of zeros. */
+#define TEMBRA_EFFECT_SPECTRUM_MAX_BANDS 256u
+
+int32_t tembra_effects_read_spectrum(uint32_t slot, float* out_db, uint32_t count);
+        /* writes `count` levels in dB (1..TEMBRA_EFFECT_SPECTRUM_MAX_BANDS; the equaliser's plot asks for 96) of slot
+           0..7's newest window: a Hann window, a 4 096-point transform, then band i, which runs from
+           20 * 1000^(i / count) Hz to 20 * 1000^((i + 1) / count) Hz, reads the largest bin in it (a band narrower than
+           one bin reads the bin that holds its centre; a band above half the stream's rate reads the floor) as
+           20 * log10 of its amplitude, where a sine of full scale reads 0 dB, floored at -120. TEMBRA_OK; or
+           TEMBRA_ERR_ARGUMENT for a slot >= 8, a null out_db or a count out of range, and then nothing is written.
+           While the transport is closed, the slot is empty or holds no equaliser, every level is -120 and the result
+           is TEMBRA_OK. Any ONE host thread at a time, never the main thread at the display's rate: the analysis runs
+           on the calling thread (tens of microseconds) under a small mutex of its own that only this function takes;
+           it never takes the command mutex or the effects mutex, never blocks the callback and allocates nothing. */
 
 #ifdef __cplusplus
 }
