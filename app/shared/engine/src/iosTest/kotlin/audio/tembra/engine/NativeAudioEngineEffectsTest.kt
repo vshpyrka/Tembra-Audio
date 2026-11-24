@@ -110,17 +110,26 @@ class NativeAudioEngineEffectsTest {
         return bands
     }
 
-    /** The loudest peak track [track]'s meter shows on either side over [millis], read every 10 ms. */
-    private fun loudestPeak(track: Int, millis: Long): Float {
+    /** The loudest peaks of a stretch: the armed track's meter (either side, after its rack and strip) and the device's input itself. */
+    private class Heard(val track: Float, val input: Float) {
+        override fun toString() = "track $track, input $input"
+    }
+
+    /** What track [track]'s meter and the input's own meter show over [millis], read every 10 ms. */
+    private fun listen(track: Int, millis: Long): Heard {
         val mix = MixSnapshot()
+        val capture = CaptureSnapshot()
         var loudest = 0f
+        var input = 0f
         val started = TimeSource.Monotonic.markNow()
         while (started.elapsedNow().inWholeMilliseconds < millis) {
             engine.readMix(mix)
+            engine.readCapture(capture)
             loudest = maxOf(loudest, mix.peak[track * 2], mix.peak[track * 2 + 1])
+            input = maxOf(input, capture.peak[0], capture.peak[1])
             NSThread.sleepForTimeInterval(0.01)
         }
-        return loudest
+        return Heard(loudest, input)
     }
 
     /** Without a transport the engine refuses by state: a create answers 0, the other calls are harmless, the read is zeros. The seam holds in every process. */
@@ -266,8 +275,10 @@ class NativeAudioEngineEffectsTest {
      * track before its rack, so with a delay on that track what came in comes back as echoes after the input has
      * stopped, and the track's meter shows them. The engine has no synthetic input for the transport (the tuner's
      * test signals feed another path), so the device's own input is the sound, as in the recording test: the room's
-     * noise is enough, and where the input cannot open or is digital silence the check is reported as skipped. The
-     * transport stays stopped throughout: the armed track's rack works on the input alone.
+     * noise is enough, and where the input cannot open or is digital silence while the delay listens (the input's
+     * own meter is read beside the track's to tell) the check is reported as skipped. The transport stays stopped
+     * throughout: the armed track's rack works on the input alone. The same steps with the same delay run on the
+     * host against a scripted input: `engine/tests/monitored_echoes_test.cpp`.
      */
     @Test
     fun theMonitoredInputComesBackAsEchoesThroughTheArmedTracksDelay() = runBlocking {
@@ -295,27 +306,34 @@ class NativeAudioEngineEffectsTest {
 
         // No effect on the track: it sounds while the input is monitored and is silent once the input has stopped.
         engine.setMonitor(true, 0)
-        val heard = loudestPeak(track = 0, millis = 800)
+        val plain = listen(track = 0, millis = 800)
         engine.setMonitor(false, 0)
-        if (heard == 0f) {
-            println("NativeAudioEngineEffectsTest: the input is digital silence here, nothing to echo; the monitored input's echoes skipped")
+        if (plain.input == 0f) {
+            println("NativeAudioEngineEffectsTest: the input is digital silence here, nothing to echo ($plain); the monitored input's echoes skipped")
             return@runBlocking
         }
+        assertTrue(plain.track > 0f, "the monitored input does not reach the armed track's meter ($plain)")
         NSThread.sleepForTimeInterval(AFTER_THE_INPUT_SECONDS)
-        val silent = loudestPeak(track = 0, millis = 600)
-        assertEquals(0f, silent, "the armed track still reads a level after its input stopped, without an effect")
+        val stopped = listen(track = 0, millis = 600)
+        assertEquals(0f, stopped.track, "the armed track still reads a level after its input stopped, without an effect ($stopped)")
 
         // The same with a delay: the echoes of what came in are still on the meter after the input has stopped.
         val delay = create(TestEffects.DELAY, TestEffects.echoes)
         engine.setRack(0, intArrayOf(delay), 1)
         engine.setMonitor(true, 0)
-        val through = loudestPeak(track = 0, millis = 1_200)
+        val through = listen(track = 0, millis = 1_200)
         engine.setMonitor(false, 0)
         NSThread.sleepForTimeInterval(AFTER_THE_INPUT_SECONDS)
-        val echoes = loudestPeak(track = 0, millis = 1_000)
-        println("NativeAudioEngineEffectsTest: monitored input: peak $heard without an effect, $through through the delay, echoes $echoes after the input stopped")
-        assertTrue(through > 0f, "the monitored input does not reach the armed track's meter through its delay")
-        assertTrue(echoes > 0f, "no echo on the armed track's meter after the input stopped (it read $through while monitoring)")
+        val echoes = listen(track = 0, millis = 1_000)
+        val heard = "without an effect: $plain, then $stopped; through the delay: $through; after the input stopped: $echoes; " +
+            "broken blocks ${engine.audioHealth()?.brokenOutput}"
+        println("NativeAudioEngineEffectsTest: monitored input, $heard")
+        if (through.input == 0f) {
+            println("NativeAudioEngineEffectsTest: the input fell to digital silence before the delay could hear it; the monitored input's echoes skipped")
+            return@runBlocking
+        }
+        assertTrue(through.track > 0f, "the monitored input does not reach the armed track's meter through its delay ($heard)")
+        assertTrue(echoes.track > 0f, "no echo on the armed track's meter after the input stopped ($heard)")
     }
 
     @Test
