@@ -32,7 +32,7 @@ void    tembra_effects_read(tembra_effect_levels* out);
 | `tembra_effect_destroy` | as above | allowed only once no published rack names the handle (`TEMBRA_ERR_STATE` otherwise); the memory is freed by a later host call two blocks after the callback last saw it (the rule of clip sources) |
 | `tembra_rack_set` | as above; copies at most 8 handles into the rack table and publishes it through the table's triple buffer | every handle exists and is in no other rack; `count ≤ 8`; the callback applies the change as the renderer rules say |
 | `tembra_rack_set_enabled`, `tembra_effect_set_enabled`, `tembra_effect_set_param`, `tembra_effect_set_params` | any thread, lock-free: atomic stores into the handle's settings block, then its version; under 1 µs | a stale or unknown handle, an index beyond the kind, a value that is not a number: `TEMBRA_ERR_ARGUMENT`, nothing stored; values are clamped to the DSP contract's ranges |
-| `tembra_effects_watch` | any thread, lock-free | the callback writes the readings of the effect in slot `n` into entry `n`; only a compressor has readings |
+| `tembra_effects_watch` | any thread, lock-free | the callback writes the readings of the effect in slot `n` into entry `n`; a compressor has both readings, a distortion its input peak with a reduction of 0 (FR-075; amended 2026-11-24, T175: the card lights the part of its curve the wave reaches), any other kind reads 0 and −120 |
 | `tembra_effects_read` | any thread; a seqlock copy of 80 bytes; never blocks the callback | zeros for an empty slot and while the transport is closed |
 
 Closing the transport destroys every effect and clears every rack and slot; a new transport

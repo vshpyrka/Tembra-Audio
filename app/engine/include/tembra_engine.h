@@ -440,8 +440,9 @@ int32_t tembra_effect_set_enabled(uint32_t handle, uint32_t enabled); /* the eff
 int32_t tembra_effect_set_param(uint32_t handle, uint32_t index, float value);
 int32_t tembra_effect_set_params(uint32_t handle, const float* values, uint32_t count); /* the first `count` settings as one set */
 
-/* Readings: the callback writes, once per block, the readings of the effect watched in slot n into entry n. Only a
-   compressor has readings; any other kind reads 0 and -120. */
+/* Readings: the callback writes, once per block, the readings of the effect watched in slot n into entry n. A
+   compressor has both readings; a distortion has its input peak, with a reduction of 0 (the card lights the part of
+   its curve the wave reaches); any other kind reads 0 and -120. */
 typedef struct tembra_effect_levels {
     uint64_t block;                                   /* the render block that wrote it */
     float    reduction_db[TEMBRA_EFFECT_WATCH_SLOTS]; /* <= 0: the block's deepest gain reduction */

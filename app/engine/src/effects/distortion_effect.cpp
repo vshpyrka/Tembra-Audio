@@ -9,6 +9,10 @@ namespace {
 
 constexpr double kPi = 3.14159265358979323846;
 constexpr float kNepersPerDb = 0.11512925464970229f;  // ln 10 / 20: amplitude = exp(this · dB)
+constexpr float kDbPerNeper = 8.685889638065035f;     // 20 / ln 10: dB = this · ln(amplitude)
+/** The readings' floor: an input whose peak is under a millionth of full scale reads as silence, -120 dB. */
+constexpr float kSilentPeak = 1e-6f;
+constexpr float kSilentDb = -120.0f;
 /** ln(1000): a ring that falls by e per time constant has fallen by 60 dB after this many. */
 constexpr double kSixtyDbConstants = 6.907755278982137;
 /** The Tone filter's corner never reaches half the rate. */
@@ -108,6 +112,7 @@ void DistortionEffect::reset() {
     for (DelayLine& line : delay_) line.reset();
     snapControls();
     findRing();
+    peak_ = 0.0f;
     fresh_ = true;
 }
 
@@ -263,6 +268,10 @@ void DistortionEffect::stepControls() {
 
 void DistortionEffect::process(float* stereo, uint32_t frames) {
     fresh_ = false;
+    // The readings: the louder side's peak of what comes in, before anything is done to it.
+    float peak = peak_;
+    for (size_t i = 0; i < 2 * static_cast<size_t>(frames); ++i) peak = std::max(peak, std::fabs(stereo[i]));
+    peak_ = peak;
     while (frames > 0) {
         if (clock_.atTick()) stepControls();
         const uint32_t n = std::min(frames, clock_.untilTick());
@@ -358,6 +367,13 @@ void DistortionEffect::renderWet(float* stereo, uint32_t frames) {
         stereo[2 * i] = static_cast<float>((dry[0] + mix * (wet[0] - dry[0])) * gain);
         stereo[2 * i + 1] = static_cast<float>((dry[1] + mix * (wet[1] - dry[1])) * gain);
     }
+}
+
+bool DistortionEffect::readings(float& reductionDb, float& inputDb) {
+    reductionDb = 0.0f;
+    inputDb = peak_ > kSilentPeak ? std::max(kSilentDb, kDbPerNeper * std::log(peak_)) : kSilentDb;
+    peak_ = 0.0f;
+    return true;
 }
 
 }  // namespace tembra::fx
