@@ -28,7 +28,7 @@ import audio.tembra.core.effects.EffectId
 import audio.tembra.core.project.TrackId
 import audio.tembra.ui.effects.RackLayout
 import audio.tembra.ui.effects.RackMessage
-import audio.tembra.ui.effects.WatchOpenCompressors
+import audio.tembra.ui.effects.WatchPlayingSound
 import audio.tembra.ui.session.EffectTelemetry
 import audio.tembra.ui.theme.TembraIcon
 import audio.tembra.ui.theme.TembraTheme
@@ -46,8 +46,8 @@ import dev.zacsweers.metrox.viewmodel.metroViewModel
  * answered, so a row that scrolls out of the track list and back is not brought into view a second time.
  *
  * The row has no snackbar of its own: its rack's messages go to [onMessage], which is the Timeline's host (research
- * R22), all but the overload notice, which the Timeline shows by itself. Each open compressor card holds a reading slot
- * while it is composed.
+ * R22), all but the overload notice, which the Timeline shows by itself. Each card that shows the playing sound holds a
+ * reading slot for as long ([WatchPlayingSound]).
  */
 @Composable
 internal fun TrackSettingsInlineRow(
@@ -73,7 +73,7 @@ internal fun TrackSettingsInlineRow(
     }
     // Every row is served by the one ViewModel, which still holds the track of the row before this one until the effect
     // above has pointed it here; its state says so a frame later. Until then the row shows a form of its own track with
-    // nothing in it and no rack yet: never the other track's fields and cards, its compressors' reading slots, the
+    // nothing in it and no rack yet: never the other track's fields and cards, its cards' reading slots, the
     // "rack open" mark on that rack, or its "closed" (a track deleted from the row before would collapse this one). The
     // request for the section is kept as it stands, so the form still tells a new one from the one it found.
     val latest by viewModel.uiState.collectAsStateWithLifecycle()
@@ -94,7 +94,7 @@ internal fun TrackSettingsInlineRow(
     }
     val watch: (EffectId) -> Unit = remember(viewModel) { viewModel::watchEffect }
     val unwatch: (EffectId) -> Unit = remember(viewModel) { viewModel::unwatchEffect }
-    WatchOpenCompressors(state.rack, watch, unwatch)
+    WatchPlayingSound(state.rack, watch, unwatch)
     val callbacks = remember(viewModel) { trackSettingsCallbacks(viewModel) }
     TrackSettingsInlineContent(
         state = state,
