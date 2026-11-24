@@ -160,7 +160,30 @@ enum class SegmentKind(val pointCount: Int) {
         out[outAt] = p0
     }
 
+    /**
+     * The fraction at which the horizontal position of a segment whose `x` only grows is [x]; `coords[at]` is the
+     * segment's start `x`. Exact for a straight segment, by [BISECTION_STEPS] halvings for a curved one; `0` at or
+     * before the segment's start and `1` at or after its end.
+     */
+    internal fun fractionAt(coords: FloatArray, at: Int, x: Float): Float {
+        val startX = coords[at]
+        val endX = coords[at + pointCount * 2]
+        if (x <= startX) return 0f
+        if (x >= endX) return 1f
+        if (this == Line) return (x - startX) / (endX - startX)
+        var low = 0f
+        var high = 1f
+        repeat(BISECTION_STEPS) {
+            val middle = (low + high) * 0.5f
+            if (valueAt(coords, at, middle) < x) low = middle else high = middle
+        }
+        return (low + high) * 0.5f
+    }
+
     internal companion object {
+        /** Bisection steps of [fractionAt]: the fraction is found to 2⁻²⁴, the resolution of a `Float` in `0..1`. */
+        const val BISECTION_STEPS = 24
+
         /** The kind a curve's byte stands for. */
         fun of(code: Byte): SegmentKind = entries[code.toInt()]
     }

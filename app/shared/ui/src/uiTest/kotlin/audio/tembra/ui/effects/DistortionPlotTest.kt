@@ -1,6 +1,8 @@
 package audio.tembra.ui.effects
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -31,6 +33,7 @@ import audio.tembra.core.effects.UnknownEffectSettings
 import audio.tembra.core.effects.plot.DistortionPlot
 import audio.tembra.core.effects.plot.PlotAxis
 import kotlinx.serialization.json.JsonObject
+import kotlin.concurrent.Volatile
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -299,6 +302,182 @@ class DistortionPlotTest : PlotTest(DistortionSettings(), EffectsCopy.distortion
         handle(DistortionPlot.DRIVE).assertHeightIsEqualTo(44.dp).assertWidthIsEqualTo(44.dp)
     }
 
+    // --- The part of the curve the wave reaches (the owner's session of 2026-11-24; spec FR-075, FR-076; T181) -----------
+
+    // Written by the test and read where the plot reads the engine, on the main thread.
+    @Volatile
+    private var inputDb = HALF_SCALE_DB
+
+    @Volatile
+    private var engineSounds = true
+    private val readings = ScriptedEffectTelemetry { _, into ->
+        if (engineSounds) {
+            into.inputDb[SLOT] = inputDb
+            into.activeMask = 1 shl SLOT
+        }
+    }
+
+    /** The plot of a card that watches the engine's readings in [SLOT], under a frozen clock, drawn in and at rest. */
+    private fun ComposeUiTest.setWatchedPlot(reduceMotion: Boolean = false) {
+        effect.value = effect.value.copy(watchSlot = SLOT)
+        mainClock.autoAdvance = false
+        setPlot(reduceMotion = reduceMotion, telemetry = readings)
+        settle()
+    }
+
+    /**
+     * Lets a glide and the reach's fall run on by [millis], the plot drawn a few times on the way and at the end: taking
+     * the picture is what draws it on a device, where a step of the clock draws nothing.
+     */
+    private fun ComposeUiTest.settle(millis: Long = DURATION_MILLIS * 2) {
+        repeat(4) {
+            mainClock.advanceTimeBy(millis / 4)
+            picture()
+        }
+    }
+
+    /** How much of a pixel the lit stroke's colour covers: the theme's `onSurface`, bright in every channel, where the curve's stand-in is pure green. */
+    private fun Color.lit(): Float = minOf(red, green, blue)
+
+    /** Whether the curve of the settings on show is lit where it passes the horizontal position [x]. */
+    private fun ComposeUiTest.isLitAt(x: Float, image: PixelMap): Boolean =
+        image.most(pixelOf(x, height(shown as DistortionSettings, x), image), probe()) { it.lit() } >= STROKE
+
+    /** Whether anything is lit in the unit square, the handle's own bright centre left out. */
+    private fun ComposeUiTest.isLitAnywhere(image: PixelMap): Boolean {
+        val from = pixelOf(0f, 1f, image)
+        val to = pixelOf(1f, 0f, image)
+        val handleFrom = pixelOf(HANDLE_X, 0f, image).x - dp(HANDLE_REACH)
+        val handleTo = pixelOf(HANDLE_X, 0f, image).x + dp(HANDLE_REACH)
+        for (y in from.y.toInt()..to.y.toInt()) {
+            for (x in from.x.toInt()..to.x.toInt()) {
+                if (x >= handleFrom && x <= handleTo) continue
+                if (image[x, y].lit() >= STROKE) return true
+            }
+        }
+        return false
+    }
+
+    /** Spec FR-075: the curve is lit from the centre mark outward on both sides to the sound's peak, and no further. */
+    @Test
+    fun theCurveIsLitFromTheCentreOutwardToTheSoundsPeak() = runComposeUiTest {
+        setWatchedPlot()
+        // A peak of half the full swing reaches from a quarter to three quarters of the way across.
+        var image = picture()
+        for (x in listOf(0.28f, 0.4f, 0.5f, 0.6f, 0.72f)) assertTrue(isLitAt(x, image), "the curve is not lit at $x for a peak of half the swing")
+        for (x in listOf(0.1f, 0.2f, 0.95f)) {
+            assertTrue(!isLitAt(x, image), "the curve is lit at $x, beyond a peak of half the swing")
+            assertCurveAt(x, height(DistortionSettings(), x), image, "the curve beyond the peak")
+        }
+        // Louder: the lit part reaches further at once.
+        inputDb = -3f
+        repeat(2) { mainClock.advanceTimeByFrame() }
+        image = picture()
+        for (x in listOf(0.18f, 0.3f, 0.7f)) assertTrue(isLitAt(x, image), "the curve is not lit at $x two frames after a peak of −3 dB")
+        assertTrue(!isLitAt(0.1f, image), "the curve is lit at 0.1, beyond a peak of −3 dB")
+        // The settings change under the sound: the lit part is the new curve's.
+        runOnUiThread { show(DistortionSettings(character = DistortionCharacter.Clip, drive = 0.75f)) }
+        settle()
+        image = picture()
+        for (x in listOf(0.2f, 0.4f, 0.6f, 0.75f)) assertTrue(isLitAt(x, image), "the new curve is not lit at $x")
+        assertNoCurveAt(0.6f, height(DistortionSettings(), 0.6f), image, "the old curve after the change")
+    }
+
+    /** Spec FR-075, FR-076: the lit part rises with the sound at once and falls back about 20 dB a second, so it does not flicker; it sinks away when the sound stops. */
+    @Test
+    fun theLitPartFallsBackSmoothlyWhenTheSoundGrowsQuieterOrStops() = runComposeUiTest {
+        setWatchedPlot()
+        // The sound stops while the effect still sounds: after a tenth of a second the peak has fallen by 2 dB of its 6.
+        inputDb = -120f
+        settle(100)
+        var image = picture()
+        assertTrue(isLitAt(0.35f, image), "a tenth of a second after the sound stopped the curve is no longer lit at 0.35")
+        assertTrue(isLitAt(0.65f, image), "a tenth of a second after the sound stopped the curve is no longer lit at 0.65")
+        // After a second it has fallen by 22 dB: a twentieth of the swing is left around the centre.
+        settle(1000)
+        image = picture()
+        for (x in listOf(0.3f, 0.4f, 0.6f, 0.7f)) assertTrue(!isLitAt(x, image), "a second after the sound stopped the curve is still lit at $x")
+        assertTrue(isLitAnywhere(image), "a second after the sound stopped nothing is lit: the part fell at once")
+        // And after the three seconds the fall from full scale takes there is nothing lit.
+        settle(2200)
+        assertTrue(!isLitAnywhere(picture()), "the lit part did not sink away when the sound stopped")
+        // The sound returns: lit at once.
+        inputDb = HALF_SCALE_DB
+        repeat(2) { mainClock.advanceTimeByFrame() }
+        assertTrue(isLitAt(0.3f, picture()), "the curve is not lit two frames after the sound returned")
+    }
+
+    /** Spec FR-075, FR-076: nothing is lit without a slot, while the effect does not sound and while none passes from the start. */
+    @Test
+    fun nothingIsLitWithoutASlotOrSound() = runComposeUiTest {
+        setWatchedPlot()
+        assertTrue(isLitAnywhere(picture()), "nothing lit while the sound passes")
+        // The engine reports the effect as not sounding (the transport closed): at once.
+        engineSounds = false
+        repeat(2) { mainClock.advanceTimeByFrame() }
+        var image = picture()
+        assertTrue(!isLitAnywhere(image), "the curve is lit for an effect the engine does not sound")
+        for (x in listOf(0.3f, 0.5f, 0.7f)) assertCurveAt(x, height(DistortionSettings(), x), image, "the plain curve without sound")
+        engineSounds = true
+        repeat(2) { mainClock.advanceTimeByFrame() }
+        assertTrue(isLitAnywhere(picture()))
+        // The card's effect is switched off, or its rack is.
+        runOnUiThread { effect.value = effect.value.copy(sounds = false) }
+        repeat(2) { mainClock.advanceTimeByFrame() }
+        assertTrue(!isLitAnywhere(picture()), "the curve is lit for an effect that does not sound")
+        // A ninth watcher has no slot.
+        runOnUiThread { effect.value = effect.value.copy(sounds = true, watchSlot = EffectUi.NO_WATCH) }
+        repeat(2) { mainClock.advanceTimeByFrame() }
+        assertTrue(!isLitAnywhere(picture()), "the curve is lit for a card without a slot")
+        // With its slot back the card starts from the sound of that moment.
+        inputDb = -120f
+        runOnUiThread { effect.value = effect.value.copy(watchSlot = SLOT) }
+        repeat(2) { mainClock.advanceTimeByFrame() }
+        assertTrue(!isLitAnywhere(picture()), "the curve is lit for silence")
+    }
+
+    /** Spec FR-076, FR-048: the lit part is information and keeps moving under reduce motion. */
+    @Test
+    fun underReduceMotionTheLitPartStillFollowsTheSound() = runComposeUiTest {
+        setWatchedPlot(reduceMotion = true)
+        assertTrue(isLitAt(0.3f, picture()), "the curve is not lit under reduce motion")
+        inputDb = -20f
+        settle(1000)
+        val image = picture()
+        assertTrue(!isLitAt(0.3f, image), "under reduce motion the lit part did not follow the sound down")
+        assertTrue(isLitAt(0.5f, image), "under reduce motion the lit part left the centre")
+    }
+
+    /** Spec FR-075: the lit part is the curve on screen, also in the middle of a glide: no column shows both. */
+    @Test
+    fun inTheMiddleOfAGlideTheLitPartLiesOnTheCurveOnScreen() = runComposeUiTest {
+        // A peak of −1 dB reaches past the handle, to where the two shapes lie far apart.
+        inputDb = -1f
+        setWatchedPlot()
+        val x = 0.92f
+        val from = height(DistortionSettings(), x)
+        val to = height(Clipped, x)
+        assertTrue(abs(to - from) > 0.12f, "the two shapes are too close at $x to tell a glide: $from and $to")
+        runOnUiThread { show(Clipped) }
+        mainClock.advanceTimeBy(DURATION_MILLIS / 2)
+        val image = picture()
+        val column = pixelOf(x, 0f, image).x.toInt()
+        val top = pixelOf(x, 1f, image).y.toInt()
+        val bottom = pixelOf(x, 0f, image).y.toInt()
+        var rows = 0
+        var sum = 0f
+        for (row in top..bottom) {
+            assertTrue(image[column, row].curve() < STROKE, "the unlit curve shows at $x beside the lit part, in row $row")
+            if (image[column, row].lit() < STROKE) continue
+            rows++
+            sum += row + 0.5f
+        }
+        assertTrue(rows > 0, "nothing is lit at $x in the middle of the glide")
+        val lit = (bottom - sum / rows) / (bottom - top)
+        val margin = abs(to - from) * 0.2f
+        assertTrue(lit > minOf(from, to) + margin && lit < maxOf(from, to) - margin, "half way through the glide the lit part at $x is at $lit, not between $from and $to")
+    }
+
     /** Spec FR-044: a jump of the settings (a chip, a preset, a reset, undo) glides from the shape on screen. */
     @Test
     fun aJumpOfTheSettingsGlides() = runComposeUiTest {
@@ -389,5 +568,14 @@ class DistortionPlotTest : PlotTest(DistortionSettings(), EffectsCopy.distortion
 
         /** A jump away from the default: Clip at a low Drive, whose curve runs close under the diagonal. */
         val Clipped = DistortionSettings(character = DistortionCharacter.Clip, drive = 0.05f)
+
+        /** The slot of the engine's readings the card watches. */
+        const val SLOT = 3
+
+        /** A peak of half the wave's full swing, in dBFS. */
+        const val HALF_SCALE_DB = -6.0206f
+
+        /** How far to each side of the handle's place its bright centre may reach. */
+        val HANDLE_REACH = 12.dp
     }
 }

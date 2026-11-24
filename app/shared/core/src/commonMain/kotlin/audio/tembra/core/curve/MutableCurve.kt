@@ -2,6 +2,7 @@ package audio.tembra.core.curve
 
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 
 /**
  * A curve that is built and changed in place: the one scratch type of every path that runs each frame
@@ -132,6 +133,40 @@ class MutableCurve(capacity: Int = DEFAULT_CAPACITY) {
 
     /** An immutable copy of the curve as it is now; later changes here do not reach it. */
     fun toCurve(): Curve = Curve(kinds.copyOf(segmentCount), coords.copyOf(pointCount * 2))
+
+    /**
+     * Writes the part of this curve between the horizontal positions [fromX] and [toX] (in either order) to [into],
+     * replacing what it held: what [Curve.slice] writes for the finished curve, number for number, without a finished
+     * copy being made. For a curve that is redrawn each frame (the one a plot has on screen, in the middle of a glide
+     * too): it allocates nothing once [into] has grown.
+     *
+     * @throws IllegalStateException when the curve does not run from left to right ([isLeftToRight])
+     * @throws IllegalArgumentException when [into] is this curve
+     */
+    fun slice(fromX: Float, toX: Float, into: MutableCurve) {
+        require(into !== this) { "The part needs a curve of its own" }
+        check(isLeftToRight) { "The part between two positions needs a curve that runs from left to right" }
+        into.reset()
+        if (pointCount == 0) return
+        into.moveTo(coords[0], coords[1])
+        if (segmentCount == 0) return
+        val low = min(fromX, toX)
+        val high = max(fromX, toX)
+        val first = segmentAt(low)
+        val last = segmentAt(high)
+        val firstKind = SegmentKind.of(kinds[first])
+        val firstAt = startPoint(first) * 2
+        val firstFraction = firstKind.fractionAt(coords, firstAt, low)
+        if (first == last) {
+            into.appendPart(firstKind, coords, firstAt, firstFraction, firstKind.fractionAt(coords, firstAt, high))
+            return
+        }
+        val lastKind = SegmentKind.of(kinds[last])
+        val lastPoint = startPoint(last)
+        into.appendPart(firstKind, coords, firstAt, firstFraction, 1f)
+        into.append(kinds, coords, first + 1, last, endPoint(first), lastPoint)
+        into.appendPart(lastKind, coords, lastPoint * 2, 0f, lastKind.fractionAt(coords, lastPoint * 2, high))
+    }
 
     /**
      * Makes the join where segment [at] begins smooth: the handle that leaves the join becomes the mirror image,
@@ -284,6 +319,16 @@ class MutableCurve(capacity: Int = DEFAULT_CAPACITY) {
         for (index in from.indices) coords[index] = lerp(from[index], to[index], progress)
         segmentCount = kinds.size
         pointCount = from.size / 2
+    }
+
+    /** The first segment whose end lies at or to the right of [x], the last one when none does: as the finished curve finds it. */
+    private fun segmentAt(x: Float): Int {
+        var end = 0
+        for (segment in 0 until segmentCount - 1) {
+            end += SegmentKind.of(kinds[segment]).pointCount
+            if (coords[end * 2] >= x) return segment
+        }
+        return segmentCount - 1
     }
 
     /** Makes room for a segment of [kind] and returns the index in [coords] of the first of its own points. */

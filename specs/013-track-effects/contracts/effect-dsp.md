@@ -127,6 +127,12 @@ means the toolkit's through-points builder (curve contract).
   on both sides, at Drive 52 % for Tube, 60 % for Tape and 40 % for Clip, so the handle could
   set no Drive beyond it; the travel has no such stop. The handle's limit is its vertical
   line, no longer a box: the travel is read beyond the plot's edges too.)*
+- **Live** *(added 2026-11-24, T181; FR-075).* The engine publishes, for a watched
+  distortion, the block's input peak (reduction 0; ABI contract). The plot lights the part of
+  its curve the wave reaches: with `p = 10^(peak/20)`, at most 1, the curve between
+  `x = (1 − p)/2` and `x = (1 + p)/2` (`DistortionPlot.reachStart`, `reachEnd`), cut from the
+  curve on screen with the toolkit's `slice`. The peak rises at once and falls 20 dB a
+  second; under −60 dB nothing is lit.
 
 ### Parametric EQ
 

@@ -99,8 +99,8 @@ class Curve internal constructor(private val kinds: ByteArray, private val coord
 
     /**
      * The height of a curve that runs from left to right at the horizontal position [x]: the segment is found by
-     * binary search on the segments' end points and the fraction by [BISECTION_STEPS] bisection steps on the
-     * segment's `x`, which only grows. Left of the curve the height is that of its start and right of it that of its
+     * binary search on the segments' end points and the fraction by [SegmentKind.BISECTION_STEPS] bisection steps on
+     * the segment's `x`, which only grows. Left of the curve the height is that of its start and right of it that of its
      * end; at a vertical step it is the height before the step. A curve with no segments has the height of its one
      * point, an empty one `NaN`.
      *
@@ -328,22 +328,7 @@ class Curve internal constructor(private val kinds: ByteArray, private val coord
     }
 
     /** The fraction of [segment] at which its horizontal position is [x], by bisection; `0` or `1` outside it. */
-    internal fun fractionAt(segment: Int, x: Float): Float {
-        val at = starts[segment] * 2
-        val startX = coords[at]
-        val endX = coords[starts[segment + 1] * 2]
-        if (x <= startX) return 0f
-        if (x >= endX) return 1f
-        val kind = SegmentKind.of(kinds[segment])
-        if (kind == SegmentKind.Line) return (x - startX) / (endX - startX)
-        var low = 0f
-        var high = 1f
-        repeat(BISECTION_STEPS) {
-            val middle = (low + high) * 0.5f
-            if (kind.valueAt(coords, at, middle) < x) low = middle else high = middle
-        }
-        return (low + high) * 0.5f
-    }
+    internal fun fractionAt(segment: Int, x: Float): Float = SegmentKind.of(kinds[segment]).fractionAt(coords, starts[segment] * 2, x)
 
     /** Widens [into] to the places inside [segment] where it turns on one axis: the roots of its derivative. */
     private fun includeTurns(segment: Int, axis: Int, into: CurveBounds) {
@@ -595,9 +580,6 @@ class Curve internal constructor(private val kinds: ByteArray, private val coord
         /** The offsets of a point's two coordinates in the interleaved array. */
         const val X = 0
         const val Y = 1
-
-        /** Bisection steps of [yAt]: the fraction is found to 2⁻²⁴, the resolution of a `Float` in `0..1`. */
-        const val BISECTION_STEPS = 24
 
         /** [nearest] narrows its interval of the fraction until it is shorter than this. */
         const val REFINED_INTERVAL = 0.001f

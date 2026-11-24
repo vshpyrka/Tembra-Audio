@@ -75,9 +75,10 @@ import audio.tembra.ui.tuner.LevelSmoother
  * **Pointer.** Under a hovering pointer the plot shows the values at the pointer.
  *
  * **Live.** A compressor's plot keeps a column at its right for the gain-reduction meter, inside the same box, and
- * carries a marker on its curve at the level of the sound coming in. Both read [telemetry] for the card's watch slot
- * in their own draw lambdas, each frame, on layers of their own, and rest while the effect does not sound or the card
- * has no slot (spec FR-030).
+ * carries a marker on its curve at the level of the sound coming in (spec FR-030); a distortion's lights the part of
+ * its curve the wave reaches ([DistortionReach], spec FR-075). Each reads [telemetry] for the card's watch slot in its
+ * own draw lambda, each frame, on a layer of its own over the plot and under the handles, and rests while the effect
+ * does not sound or the card has no slot (spec FR-076).
  *
  * The plot is as wide as it is given and [PlotDefaults.Height] tall where its card sets no height; a card that sets one
  * gives at least [PlotDefaults.MinHeight]. Its unit square lies inside the box as [PlotDefaults] says. An effect of a
@@ -160,18 +161,25 @@ internal fun EffectPlot(
         // The handles and the readouts are laid out from the plot's top left corner, whichever way the text runs.
         contentAlignment = AbsoluteAlignment.TopLeft,
     ) {
-        if (metered) {
-            // The live readings (spec FR-030): none while the effect does not sound or the card has no slot.
-            val slot = if (effect.sounds) effect.watchSlot else EffectUi.NO_WATCH
-            val tick = rememberFrameTick(active = slot >= 0)
-            PlotLevelMarker(state, slot, telemetry, tick, style)
-            ReductionMeter(
-                slot = slot,
-                telemetry = telemetry,
-                tick = tick,
-                modifier = Modifier.align(AbsoluteAlignment.TopRight).fillMaxHeight(),
-                testTag = remember(effect.index) { EffectsTestTags.reduction(effect.index) },
-            )
+        // The playing sound (spec FR-030, FR-073 to FR-076): none while the effect does not sound or the card has no slot.
+        // Each picture reads the telemetry for the slot in its own draw lambda, through a tick that runs only while there
+        // is a slot, on a layer of its own over the plot and under the handles.
+        val slot = if (effect.sounds) effect.watchSlot else EffectUi.NO_WATCH
+        when (type) {
+            EffectType.Compressor -> {
+                val tick = rememberFrameTick(active = slot >= 0)
+                PlotLevelMarker(state, slot, telemetry, tick, style)
+                ReductionMeter(
+                    slot = slot,
+                    telemetry = telemetry,
+                    tick = tick,
+                    modifier = Modifier.align(AbsoluteAlignment.TopRight).fillMaxHeight(),
+                    testTag = remember(effect.index) { EffectsTestTags.reduction(effect.index) },
+                )
+            }
+            EffectType.Distortion -> DistortionReach(state, slot, telemetry, rememberFrameTick(active = slot >= 0), style, Modifier.matchParentSize())
+            // The equaliser holds a slot too (its spectrum, FR-073); the reverb's and the delay's pictures are of time.
+            EffectType.ParametricEq, EffectType.Reverb, EffectType.Delay -> Unit
         }
         val bands = (settings as? EqSettings)?.bands
         val handles = settings.plotHandles(signature)
