@@ -24,7 +24,6 @@ import audio.tembra.ui.effects.MasterEffectsScreen
 import audio.tembra.ui.tracksettings.SettingsSection
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.tracksettings.TrackSettingsKey
-import audio.tembra.ui.tracksettings.TrackSettingsScreen
 
 /**
  * All Navigation 3 wiring in one place (research R2): the derived back stack, the entry decorators (saveable state and
@@ -34,6 +33,11 @@ import audio.tembra.ui.tracksettings.TrackSettingsScreen
  * switch) is instant: the frame changes form in one step and the content is not re-animated (spec edge cases).
  * Feature 009 adds the second key, [TrackSettingsKey], the track settings entry above the Timeline; feature 013 the
  * third, [MasterEffectsKey], the master effects screen in that same place (research R1).
+ *
+ * The track settings follow the window across 840 dp from both forms (spec FR-042; feature 013, FR-006): the settings
+ * entry asks through [onTrackSettingsInline] to move to the Timeline's inline form when the window grows under it
+ * ([TrackSettingsEntry]); the Timeline is then handed [inlineTrackSettings], the track to expand, and answers
+ * [onInlineTrackSettingsTaken]. The master's screen stays a screen at every width.
  */
 @Composable
 internal fun TembraNavDisplay(
@@ -42,8 +46,9 @@ internal fun TembraNavDisplay(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenTrackSettings: (TrackId, SettingsSection) -> Unit = { _, _ -> },
-    nestedTrackSettings: TrackId? = null,
-    onCloseTrackSettings: () -> Unit = {},
+    inlineTrackSettings: TrackId? = null,
+    onTrackSettingsInline: () -> Unit = {},
+    onInlineTrackSettingsTaken: () -> Unit = {},
     onOpenMasterEffects: () -> Unit = {},
     onSelectDestination: (Destination) -> Unit = {},
     onShowShortcuts: () -> Unit = {},
@@ -93,10 +98,10 @@ internal fun TembraNavDisplay(
                     pane + if (key.destination in PreparesItself) fadesItselfIn() else emptyMap()
                 },
             ) { key ->
-                DestinationContent(key.destination, onOpenTrackSettings, nestedTrackSettings, onCloseTrackSettings, onOpenMasterEffects, onSelectDestination, onShowShortcuts)
+                DestinationContent(key.destination, onOpenTrackSettings, inlineTrackSettings, onInlineTrackSettingsTaken, onOpenMasterEffects, onSelectDestination, onShowShortcuts)
             }
             entry<TrackSettingsKey> { key ->
-                TrackSettingsScreen(trackId = key.trackId, section = key.section, onBack = onBack)
+                TrackSettingsEntry(key = key, onBack = onBack, onInline = onTrackSettingsInline)
             }
             entry<MasterEffectsKey> {
                 MasterEffectsScreen(onBack = onBack)

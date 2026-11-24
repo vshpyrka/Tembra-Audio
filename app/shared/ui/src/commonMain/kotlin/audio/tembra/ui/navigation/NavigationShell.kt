@@ -45,7 +45,8 @@ fun NavigationShell(
         dialog = dialog,
         busy = busy,
         onOpenTrackSettings = viewModel::openTrackSettings,
-        onCloseTrackSettings = viewModel::closeNested,
+        onTrackSettingsInline = viewModel::moveTrackSettingsInline,
+        onInlineTrackSettingsTaken = viewModel::inlineTrackSettingsTaken,
         onOpenMasterEffects = viewModel::openMasterEffects,
     )
 }
