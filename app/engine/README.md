@@ -15,7 +15,8 @@ The shared real-time audio engine. One CMake project built three ways:
   header carries `TEMBRA_ENGINE_ABI_VERSION`; every added, removed or changed function bumps it (revision 1:
   descriptor functions, feature 001; revision 2: the tuner's capture, tone and sample functions, feature 003;
   revision 3: the metronome's `tembra_metronome_*` functions, feature 004; revisions 6 to 9 in the sections
-  below). It stands at revision 9, engine version `0.8.0` (feature 013: effects and racks).
+  below). It stands at revision 10, engine version `0.9.0` (feature 013: effects and racks, revision 9; the
+  live spectrum of a watched equaliser's input, `tembra_effects_read_spectrum`, revision 10).
 - Nothing Kotlin runs on the audio thread; Kotlin pushes commands and reads telemetry from ordinary
   threads (Constitution I). The audio callbacks in `src/platform/` only copy frames; no allocation, lock,
   logging or blocking call is allowed there, in `TunerAnalyzer::push`, `ToneGenerator::render`,

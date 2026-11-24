@@ -51,4 +51,10 @@ void tembra_effects_read(tembra_effect_levels* out) {
     tembra::EngineCore::instance().readEffects(*out);
 }
 
+// Revision 10: the spectrum of what enters a watched equaliser. The one function here that works (a 4 096-point
+// transform on the calling thread), under the core's spectrum mutex and nothing else; untraced, like the other read.
+int32_t tembra_effects_read_spectrum(uint32_t slot, float* out_db, uint32_t count) {
+    return tembra::EngineCore::instance().readEffectSpectrum(slot, out_db, count);
+}
+
 }  // extern "C"

@@ -51,6 +51,8 @@ namespace tembra {
  * never `commands_`; the switches, the settings, the watch and the read are lock-free calls into the pool. None of the
  * nine touches anything `commands_` guards: the pool itself knows whether a transport is open (its rate), so a rack
  * edit or a knob never waits behind play or record-stop. `commands_` is taken before `effects_` (open and close).
+ * The spectrum's read (revision 10) takes `spectrum_`, which nothing else takes: it holds neither of the other two
+ * and neither is ever taken under it.
  */
 class EngineCore {
 public:
@@ -138,6 +140,11 @@ public:
     int32_t watchEffect(uint32_t slot, uint32_t handle) { return effectPool_.watch(slot, handle); }
     /** A seqlock copy; zeros while no transport is open. */
     void readEffects(tembra_effect_levels& out) const { effectPool_.readLevels(out); }
+    /**
+     * The spectrum of what enters the equaliser watched in [slot] (revision 10; EffectPool::readSpectrum): takes
+     * spectrum_ and nothing else, so one host thread at a time analyses, and none waits for a command or a rack edit.
+     */
+    int32_t readEffectSpectrum(uint32_t slot, float* outDb, uint32_t count);
 
     uint32_t state() const { return state_.load(std::memory_order_acquire); }
     void read(tembra_pitch_reading& out) const;
@@ -305,6 +312,10 @@ private:
     // rack with each other and with the pool's open and close; it is never held across anything that waits.
     std::mutex effects_;
     fx::EffectPool effectPool_;
+    // The spectrum's readers, one at a time (revision 10): the pool's taps have one reading side and the analyzer one
+    // set of work arrays. Held for one analysis (tens of microseconds); taken by readEffectSpectrum only, never by the
+    // callback, a command or a rack edit, and nothing is taken under it.
+    std::mutex spectrum_;
 };
 
 }  // namespace tembra

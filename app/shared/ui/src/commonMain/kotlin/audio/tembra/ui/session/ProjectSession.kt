@@ -1,6 +1,7 @@
 package audio.tembra.ui.session
 
 import audio.tembra.core.effects.EffectId
+import audio.tembra.core.effects.EffectType
 import audio.tembra.core.metronome.MetronomeSettings
 import audio.tembra.core.project.AddEffect
 import audio.tembra.core.project.AddTrack
@@ -137,7 +138,9 @@ import kotlin.time.TimeSource
  * caller's thread for every edit, arrangement and history step, each a bounded store or create on the engine, and only
  * the bind of a new transport, with its many creates, runs on the engine's blocking dispatcher, inside the transport's
  * own bind. The overload watch has no loop either: the app's one-second health ticker hands each reading in
- * ([audioHealthRead]).
+ * ([audioHealthRead]). The equaliser's live spectrum (FR-073, FR-076) adds one launch site, `spectrumPolling`, in the
+ * [SpectrumPoller] beside this class: it runs only while a watched slot's effect is an equaliser and the transport is
+ * open, and reads the engine on the I/O dispatcher, never on this thread.
  */
 @Inject
 @SingleIn(AppScope::class)
@@ -192,6 +195,13 @@ class ProjectSession(
      */
     val effectTelemetry: EffectTelemetry = EffectTelemetry(::readEffectsFrame)
 
+    /**
+     * Draw-phase handle for the live spectrum of what enters a watched equaliser (feature 013, spec FR-073, FR-076):
+     * `read(slot, into)` copies the latest [SpectrumTelemetry.BANDS] levels the session holds for the slot
+     * [watchEffect] returned and never calls the engine; false, at the floor, for a slot whose effect is no equaliser.
+     */
+    val spectrumTelemetry: SpectrumTelemetry get() = spectrum
+
     private val sources = ClipSourceRegistry(audio)
     private val bridge = MetronomeBridge(metronome, audio)
     private val overviews = OverviewTracker(repository, overviewReader, ioDispatcher, scope, ::onOverview)
@@ -237,6 +247,12 @@ class ProjectSession(
     private val effectsSync = EffectsEngineSync(effects, beforeDestroy = watches::clear)
     /** True while a bind's creates run on [engineDispatcher]: this thread leaves the sync alone until they return. */
     private var effectsBinding = false
+
+    // The live spectrum (feature 013, FR-073, FR-076): which held watch slots are an equaliser's, noted when a card
+    // takes the slot, and the poller that reads those the open transport holds, on the I/O dispatcher (not the
+    // engine's serial one, where a read would queue behind a long command) and at most thirty times a second.
+    private val equaliserSlot = BooleanArray(EffectLevels.SLOTS)
+    private val spectrum = SpectrumPoller(effects, ioDispatcher, scope, clock)
 
     // The overload watch (feature 013, spec FR-056): the stream's under-run count at the last health reading, and the
     // times of the latest under-runs that happened while an effect sounded. One notice per opened project.
@@ -526,15 +542,50 @@ class ProjectSession(
      * when the eight are taken by other effects (the card then shows no live marker). Every call is paired with one
      * [unwatchEffect] of the slot it returned, −1 included. Synchronous: the engine's part is an atomic store, made
      * again by the session whenever a new transport or an undo gives the effect another handle.
+     *
+     * When the effect is an equaliser the slot also carries its live spectrum ([spectrumTelemetry], FR-073): the
+     * session reads it from the engine while the slot is held and the transport is open, and stops with the last
+     * holder.
      */
     fun watchEffect(id: EffectId): Int {
         val slot = watches.take(id)
-        if (slot != EffectWatchSlots.NONE && !effectsBinding) watches.point(effectsSync.handles)
+        if (slot == EffectWatchSlots.NONE) return slot
+        equaliserSlot[slot] = history?.present?.isEqualiser(id) == true
+        if (!effectsBinding) pointWatches()  // a bind in flight ends by pointing them
         return slot
     }
 
     /** One holder of [slot] left; the last one empties the engine's slot. −1 (a card that got no slot) does nothing. */
-    fun unwatchEffect(slot: Int) = watches.release(slot)
+    fun unwatchEffect(slot: Int) {
+        if (watches.release(slot)) equaliserSlot[slot] = false
+        syncSpectrum()
+    }
+
+    /** The engine's watch slots at the handles of now, and the spectrum's loop at the equalisers among them. */
+    private fun pointWatches() {
+        watches.point(effectsSync.handles)
+        syncSpectrum()
+    }
+
+    /**
+     * Tells the spectrum's poller which slots to read: those an equaliser's card holds while the engine's slot names
+     * that equaliser, which is while the open transport holds it. None while the transport is closed or its racks are
+     * still being created (no slot is pointed then: the bind ends by pointing them). A loop over eight flags; the
+     * poller does nothing when the answer is the one it has.
+     */
+    private fun syncSpectrum() {
+        var mask = 0
+        if (transportOpen && !effectsBinding) {
+            for (slot in equaliserSlot.indices) {
+                if (equaliserSlot[slot] && watches.isPointed(slot)) mask = mask or (1 shl slot)
+            }
+        }
+        spectrum.watch(mask)
+    }
+
+    private fun Project.isEqualiser(id: EffectId): Boolean =
+        masterEffects.chain.any { it.id == id && it.type == EffectType.ParametricEq } ||
+            tracks.any { track -> track.effects.chain.any { it.id == id && it.type == EffectType.ParametricEq } }
 
     // --- Overload (feature 013, spec FR-056; contracts/effects-session.md "Overload") ----------------------------------
 
@@ -729,7 +780,7 @@ class ProjectSession(
         }
         val present = history?.present
         if (present != null && present !== project) effectsSync.restore(project, present)
-        watches.point(effectsSync.handles) // the cards on show kept their slots: the new handles go into them
+        pointWatches() // the cards on show kept their slots: the new handles go into them, and an equaliser's spectrum is read again
     }
 
     /** The transport closed or is closing and took the engine's effects and slots with it; a bind in flight sees that when it returns. */
@@ -737,6 +788,7 @@ class ProjectSession(
         if (effectsBinding) return
         effectsSync.unbind()
         watches.transportClosed()
+        syncSpectrum() // no transport, nothing to read: the spectrum's loop ends here
     }
 
     /**
@@ -746,7 +798,7 @@ class ProjectSession(
     private inline fun inStep(step: EffectsEngineSync.() -> Unit) {
         if (effectsBinding) return
         effectsSync.step()
-        watches.point(effectsSync.handles)
+        pointWatches()
     }
 
     // --- Open and close ----------------------------------------------------------------------------------------------
