@@ -52,6 +52,7 @@ add_executable(tembra_engine_tests
     # oracle's fixtures, presence, the idle gate, the fuzz, the timing bound, the settings block, the pool, the ABI,
     # the rack and the renderer's rules.
     biquad_test.cpp
+    delay_line_test.cpp
     eq_effect_test.cpp
     compressor_effect_test.cpp
     distortion_effect_test.cpp

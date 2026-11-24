@@ -80,7 +80,7 @@ Research references: [research.md](research.md); ranges, defaults and formulas:
 | `SettingSmoother` | a one-pole toward a target, stepped every 32 frames across calls | per continuous setting |
 | `IdleGate` | input silence counter against `ringSeconds() + 0.5 s`, a 20 ms fade | per slot |
 | `Biquad` | coefficients and two `double` states per channel; cookbook factories; `interpolateTo(other, frames)` | header-only; replaces neither the tuner's nor the click's private filters |
-| `DelayLine` | a power-of-two ring with linear-interpolated read and a cleared-from watermark | `reset()` is constant time |
+| `DelayLine` | a ring of exactly its longest delay and two samples (not rounded up to a power of two since 2026-11-24: a delay holds 2.4 MB, not 4.2 MB) with linear-interpolated read and a cleared-from watermark | `reset()` is constant time; `prepare()` does not fill the ring, it puts every page in memory |
 | `Oversampler` | two half-band stages up and down, latency `L` reported in frames | the distortion's |
 | `EffectSlot` | the `Effect`, its `EffectParams*`, `Presence`, `IdleGate`, the last version applied | owned by `EffectPool` (host side: create, retire two blocks after the last use, free) |
 | `RackTable` | per target `count` and eight slot numbers (65 targets) | a value; `TripleBuffer<RackTable>`; written under `EngineCore::effects_` |
