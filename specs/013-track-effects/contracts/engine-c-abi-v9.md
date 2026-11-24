@@ -163,3 +163,104 @@ effect set to pass arrives `L` frames (at most 12) after the same click on a pla
 driven hard never pass full scale at the output (SC-008); a reference chain's steady level is
 the constant the device and simulator tests compare with (SC-007). `audio_health_test`, `engine_info_test`
 (9, `0.8.0`), `trace_shim_test` (63 names) and `trace_poison` extended.
+
+## Revision 10: the live spectrum of a watched equaliser
+
+Added 2026-11-24 (spec Clarifications "Session 2026-11-24", FR-073, FR-076; tasks T176, T177).
+`TEMBRA_ENGINE_ABI_VERSION 10u`, engine version `0.9.0`. Nothing of revision 9 changes its signature or
+its behaviour, and no sample of the output changes: the engine only hands a copy of a sound over.
+
+```c
+#define TEMBRA_EFFECT_SPECTRUM_MAX_BANDS 256u
+
+int32_t tembra_effects_read_spectrum(uint32_t slot, float* out_db, uint32_t count);
+```
+
+**Which slots.** There is no new watch call. For each of the eight watch slots
+(`tembra_effects_watch`) whose effect is an equaliser in a rack that is being processed, the callback
+hands over the sound that *enters* that equaliser: before the equaliser, whatever its switch or
+presence, as the mono sum `(L + R) / 2`. What the equaliser does to it is known to the host (its
+settings), which adds the curve to the picture. A slot that is empty or names another kind of effect
+hands over nothing; neither does a slot whose equaliser's rack is not processed (the transport
+stopped without monitoring, renderer rule 7; the track idle, rules 1 and 2; the rack off or empty of
+sounding effects).
+
+| Function | Thread and bound | Rules |
+|---|---|---|
+| `tembra_effects_read_spectrum` | any **one** host thread at a time, off the main thread: the analysis runs on the calling thread under the engine's `spectrum_` mutex, which only this function takes; it never takes `commands_` or `effects_`, never blocks the callback (a triple-buffer read) and allocates nothing. One read with sound in hand measured 22 µs median, 33 µs worst of 400 on the development Mac (`effect_spectrum_test`, printed by the lane), so thirty a second are under 0.1 % of a core there; a read of a slot without sound is a few loads. Returns within 1 ms while another thread holds `commands_` | writes `count` levels in dB, `1 ≤ count ≤ 256` (the equaliser's plot asks for 96); `TEMBRA_ERR_ARGUMENT` for a slot ≥ 8, a null `out_db` or a count out of range, and then nothing is written; while the transport is closed, the slot is empty or holds no equaliser, every level is −120 and the result is `TEMBRA_OK` |
+
+**The levels.** The newest window of 4 096 samples `x[n]` taken at the stream's rate `R`:
+
+1. a Hann window, `w[n] = 0.5 − 0.5·cos(2πn / 4096)`;
+2. a radix-2 transform of 4 096 points written in the engine (no library): `X[k]`, bin `k` at
+   `k·R / 4096` Hz (11.7 Hz apart at 48 kHz);
+3. band `i` of `count` runs from `20·1000^(i/count)` Hz to `20·1000^((i+1)/count)` Hz (the low edge
+   included, the high one not), so the bands span 20 Hz to 20 kHz by equal ratios; it reads the largest
+   `|X[k]|` of the bins whose frequency lies in it. A band that holds no bin, being narrower than one
+   (the lowest bands), reads the bin nearest its centre `20·1000^((i+½)/count)` Hz. Bin 0 and the bins
+   from `R / 2` up are never read: a band wholly above them (a stream below 40 kHz) reads −120;
+4. the level is `20·log10(|X[k]|·4 / 4096)` dB: a sine of full scale at a bin's frequency reads 0 dB
+   (between two bins the window reads up to 1.42 dB less), floored at −120, which silence also reads. A
+   window that holds a value that is not a number reads −120 everywhere.
+
+### Engine structures (`engine/src/effects`)
+
+| Type | Shape | Notes |
+|---|---|---|
+| `SpectrumWindow` | `uint64_t number` (the slot's running window count), `uint32_t handle` (the equaliser whose input it is; 0 for a window of zeros), `float samples[4096]` oldest first | a plain value, published whole |
+| `SpectrumTap` (`effect_spectrum.h`) | a ring of the latest 4 096 mono samples, a `TripleBuffer<SpectrumWindow>` (the callback writes, the reading host thread reads), the frames since the last window | eight live in `EffectPool` for the engine's life (about 0.5 MB, allocated and written by the pool's constructor); callback-only but for the windows' reading side |
+| `SpectrumAnalyzer` (`spectrum_analyzer.{h,cpp}`) | the window, the transform's tables and work arrays, the bins of each band for the layout last asked for | one in `EffectPool`, allocated by its constructor; used under `spectrum_` only; not a real-time unit |
+| `TripleBuffer::writeInPlace` | fills the writer's own slot and publishes it | so the callback never builds a 16 KB window on its stack |
+
+### Renderer rule 10
+
+10. **The spectrum's tap.** Once per render block, with the rack table (rule 6), the callback reads
+    the eight watch slots and aims each slot's tap at the equaliser the slot names, or at nothing. In
+    `EffectRack::process`, while any tap is aimed, every effect's input is offered to the pool before
+    the effect touches it (at most eight compares per effect and stretch); a tap aimed at that effect
+    takes the stretch's mono sum into its ring, and every 1 024 frames copies the ring in order into
+    its triple buffer with the next window number (16 KB about 47 times a second per watched equaliser
+    at 48 kHz). A tap that held sound and was given none in a whole render block, or whose slot now
+    names another effect or none, publishes **one window of zeros** and forgets its ring, so a picture
+    sinks away when its sound ends and the next one starts from nothing. No allocation, no lock, no
+    trace; bounded by the block. Opening and closing the transport clear the taps while no callback
+    runs.
+
+The host's read answers −120 without a transform when the newest window is not of the equaliser the
+slot names now (the callback has not run a block since the watch changed), so a card never shows the
+sound of the effect that held its slot before.
+
+### Bindings and Kotlin seam
+
+- **Android**: `nativeEffectsReadSpectrum(slot, FloatArray): Int`, the array's size being the band
+  count; the shim analyses into a stack array of 256 floats and copies it into the caller's array
+  with `SetFloatArrayRegion` (no allocation, no pinned array).
+- **iOS**: the cinterop call with the caller's array pinned.
+- **Seam**: `EffectsAudio.readSpectrum(slot: Int, into: FloatArray): Boolean` fills `into`, whose
+  size is the band count; false and −120 everywhere when the engine refuses. Any one thread, off the
+  main thread. `FakeAudioEngine` scripts it (`scriptedSpectrum`) and counts the reads
+  (`readSpectrumCount`).
+- **Session** (`ui/session/SpectrumTelemetry.kt`, `SpectrumPoller.kt`): while a watched slot's
+  effect is an equaliser the open transport holds, one named loop (`spectrumPolling`) reads each
+  such slot every 34 ms (at most thirty times a second, also across a release and a new watch) on
+  the I/O dispatcher and swaps the bands in on the session's thread; it ends with the last holder,
+  a removed equaliser, a closed transport or project. Not the engine's serial dispatcher: there a
+  read would queue behind a long command, which the engine's read is built never to wait for.
+  `ProjectSession.spectrumTelemetry.read(slot, into)` copies the latest 96 bands
+  (`SpectrumTelemetry.BANDS`) in the draw phase without an engine call and answers false, at
+  −120, for a slot that has none (012 FR-015; Constitution II: never through `StateFlow`).
+
+### Catch2 tests (first)
+
+`effect_spectrum_test`: a full-scale sine at a bin reads 0 dB; the bands equal the rule above
+worked out by the transform's definition, for four rates and five counts; a 1 kHz tone through a
+watched equaliser peaks in the band that holds 1 kHz and is at least 40 dB lower two octaves away;
+it is the entering sound (the equaliser's cut, its switch and what follows it change nothing, a gain
+before it does; stereo is summed); silence, a compressor's slot, an empty slot and a closed
+transport read the floor; a window every 1 024 frames whatever the block size, the latest 4 096 in
+order; one window of zeros when the rack is not processed or the slot names another effect; the
+arguments (nothing written when refused); the callback's part and the read under the allocation
+hook; a host thread reading while the callback fills; through the ABI with the monitored input as
+the sound, the read within 1 ms while `commands_` is held, and its cost printed.
+`triple_buffer_test` (a value filled in place), `engine_info_test`, `audio_health_test`,
+`mixer_abi_test` and `effects_abi_test` (10, `0.9.0`).

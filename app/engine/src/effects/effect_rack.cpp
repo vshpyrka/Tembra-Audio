@@ -251,6 +251,10 @@ void EffectRack::process(float* stereo, uint32_t frames) {
             if (left > 0 && left < n) n = left;
         }
         if (presence_.atZero()) {
+            // The rack is off and the sound passes it as it is: that sound is what enters each of its effects.
+            if (pool_->tapping()) {
+                for (uint32_t i = 0; i < current_.count; ++i) pool_->tapInput(current_.slot[i], stereo, n);
+            }
             advanceChunk(n);
         } else {
             renderChunk(stereo, n);
@@ -266,8 +270,13 @@ void EffectRack::renderChunk(float* stereo, uint32_t frames) {
     const size_t bytes = static_cast<size_t>(frames) * 2 * sizeof(float);
     const bool rackFades = !presence_.atOne();
     if (rackFades) std::memcpy(pool_->rackDry(), stereo, bytes);
+    // The spectrum's tap (revision 10, renderer rule 10): while a watch slot names an equaliser, each effect's input
+    // is offered to the pool before the effect touches it, whatever the effect's switch or presence; the pool keeps
+    // the mono sum of what enters a watched equaliser and nothing of any other effect.
+    const bool tapping = pool_->tapping();
     for (uint32_t i = 0; i < current_.count; ++i) {
         EffectSlot& slot = pool_->slot(current_.slot[i]);
+        if (tapping) pool_->tapInput(current_.slot[i], stereo, frames);
         if (slot.presence.atZero()) continue;  // off, or gone: not a call
         const bool fades = !slot.presence.atOne();
         if (fades) std::memcpy(pool_->effectDry(), stereo, bytes);

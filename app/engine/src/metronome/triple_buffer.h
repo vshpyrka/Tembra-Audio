@@ -1,4 +1,5 @@
-// Three-slot snapshot buffer from one writer (a host thread) to one reader (the audio callback) (research R2).
+// Three-slot snapshot buffer from one writer to one reader (research R2): a host thread to the audio callback (the grid,
+// the click set, the rack table), or the callback to a host thread (the spectrum's windows, feature 013).
 #ifndef TEMBRA_METRONOME_TRIPLE_BUFFER_H
 #define TEMBRA_METRONOME_TRIPLE_BUFFER_H
 
@@ -24,6 +25,17 @@ public:
     /** Publishes [value]. Writer thread only. */
     void write(const T& value) {
         slots_[back_] = value;
+        back_ = middle_.exchange(back_ | kFresh, std::memory_order_acq_rel) & kIndexMask;
+    }
+
+    /**
+     * Publishes what [fill] makes of the writer's own slot, in place: for a value too large to build on the stack and
+     * copy (the spectrum's windows, feature 013). The slot still holds an older value when [fill] is given it, so
+     * [fill] writes every field. Writer thread only.
+     */
+    template <class Fill>
+    void writeInPlace(Fill&& fill) {
+        fill(slots_[back_]);
         back_ = middle_.exchange(back_ | kFresh, std::memory_order_acq_rel) & kIndexMask;
     }
 

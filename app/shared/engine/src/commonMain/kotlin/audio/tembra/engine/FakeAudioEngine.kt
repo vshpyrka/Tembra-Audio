@@ -19,7 +19,8 @@ import kotlin.math.round
  * "Kotlin seam") scripts the arm result, the capture snapshot, the peak buckets, the take info and a take writer that
  * puts a tiny valid WAV where the engine would, so the adoption path is testable on the JVM. The effects half (feature
  * 013, contracts/engine-c-abi-v9.md "Kotlin seam") keeps the effects, racks, switches and watch slots the calls leave
- * behind, applies a call only when the engine's argument rules would accept it and scripts the readings.
+ * behind, applies a call only when the engine's argument rules would accept it and scripts the readings and, since
+ * ABI revision 10, the spectrum of a watched equaliser's input ([scriptedSpectrum]).
  */
 class FakeAudioEngine(
     private val descriptor: EngineDescriptor = EngineDescriptor(
@@ -40,7 +41,7 @@ class FakeAudioEngine(
      * `previewClick(Click)`, `reportOutputLatencyNanos(5000000)`, `setNoiseGate(-50.0)`, `setNoiseGate(off)`; the
      * effects' as `createEffect(3)=1`, `destroyEffect(1)`, `setRack(0,[1,2])`, `setRackOn(64,false)`,
      * `setEffectOn(1,false)`, `setEffectParam(1,0,-18.0)`, `setEffectParams(1,n=24)`, `watchEffect(0,1)`. The per-frame
-     * reads are counted instead ([readEffectsCount] and its siblings).
+     * reads are counted instead ([readEffectsCount] and its siblings), and so are the spectrum's ([readSpectrumCount]).
      */
     val calls: List<String> get() = _calls
 
@@ -606,6 +607,17 @@ class FakeAudioEngine(
     var readEffectsCount: Int = 0
         private set
 
+    /**
+     * Scripts what [readSpectrum] fills for a slot (ABI revision 10): called with the bands already at the floor;
+     * null leaves them there, as the engine reads while nothing sounds. The fake does not ask what the slot watches:
+     * the script is the engine's whole answer.
+     */
+    var scriptedSpectrum: ((slot: Int, into: FloatArray) -> Unit)? = null
+
+    /** How many times [readSpectrum] was called, the refused calls included. */
+    var readSpectrumCount: Int = 0
+        private set
+
     /** When set, the next [createEffect] is refused (0), creates nothing and clears the flag. */
     var failNextEffectCreate: Boolean = false
 
@@ -683,6 +695,14 @@ class FakeAudioEngine(
         val script = scriptedEffects ?: return
         script(++effectsBlock, into)
         into.block = effectsBlock
+    }
+
+    override fun readSpectrum(slot: Int, into: FloatArray): Boolean {
+        readSpectrumCount++
+        into.fill(EffectsAudio.SPECTRUM_FLOOR_DB)
+        if (slot !in watched.indices || into.size !in 1..EffectsAudio.SPECTRUM_MAX_BANDS) return false
+        scriptedSpectrum?.invoke(slot, into)
+        return true
     }
 
     /** What closing the transport does to the engine's effects: all destroyed, every rack empty and on, every slot empty. */

@@ -72,3 +72,41 @@ TEST_CASE("the reader never sees a torn write and the writer never blocks", "[tr
     const Payload& last = buffer.latest();
     for (uint32_t element : last) REQUIRE(element == kWrites);
 }
+
+TEST_CASE("a value filled in place is published whole, like a written one", "[triplebuffer]") {
+    // The spectrum's windows (feature 013) are 16 KB each: the callback fills its own slot and publishes it, without a
+    // copy on its stack. Run against a reader thread as the written values are above.
+    tembra::TripleBuffer<Payload> buffer;
+    buffer.writeInPlace([](Payload& slot) { slot.fill(5); });
+    REQUIRE(buffer.latest()[0] == 5u);
+    REQUIRE(buffer.latest()[63] == 5u);
+
+    constexpr uint32_t kWrites = 100000;
+    std::atomic<bool> done{false};
+    std::atomic<uint64_t> torn{0};
+    std::atomic<uint64_t> backwards{0};
+    std::thread reader([&] {
+        uint32_t previous = 0;
+        while (!done.load(std::memory_order_acquire)) {
+            const Payload& value = buffer.latest();
+            const uint32_t first = value[0];
+            for (uint32_t element : value) {
+                if (element != first) torn.fetch_add(1);
+            }
+            if (first < previous) backwards.fetch_add(1);
+            previous = first;
+        }
+    });
+    // Every slot holds an older value when it is filled again: the fill overwrites all of it.
+    for (uint32_t i = 6; i <= kWrites; ++i) {
+        buffer.writeInPlace([i](Payload& slot) {
+            for (uint32_t& element : slot) element = i;
+        });
+    }
+    done.store(true, std::memory_order_release);
+    reader.join();
+    REQUIRE(torn.load() == 0u);
+    REQUIRE(backwards.load() == 0u);
+    const Payload& last = buffer.latest();
+    for (uint32_t element : last) REQUIRE(element == kWrites);
+}

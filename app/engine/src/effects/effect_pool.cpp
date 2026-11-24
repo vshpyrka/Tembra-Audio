@@ -11,6 +11,7 @@
 #include "effects/distortion_effect.h"
 #include "effects/eq_effect.h"
 #include "effects/reverb_effect.h"
+#include "effects/spectrum_analyzer.h"
 
 namespace tembra::fx {
 
@@ -30,10 +31,17 @@ std::unique_ptr<Effect> make(uint32_t kind) {
 
 }  // namespace
 
-EffectPool::EffectPool() : rackDry_(static_cast<size_t>(kMaxBlockFrames) * 2, 0.0f), effectDry_(static_cast<size_t>(kMaxBlockFrames) * 2, 0.0f) {
+EffectPool::EffectPool()
+    : rackDry_(static_cast<size_t>(kMaxBlockFrames) * 2, 0.0f),
+      effectDry_(static_cast<size_t>(kMaxBlockFrames) * 2, 0.0f),
+      // The spectrum's memory, for the engine's life: eight taps of a ring and three windows each (half a megabyte,
+      // every page written here by the value-initialisation) and the analyzer's tables and work arrays.
+      taps_(std::make_unique<SpectrumTap[]>(kWatchSlots)),
+      analyzer_(std::make_unique<SpectrumAnalyzer>()) {
     for (auto& kind : kinds_) kind.store(0, std::memory_order_relaxed);
     for (auto& on : rackOn_) on.store(1, std::memory_order_relaxed);
     for (auto& watched : watch_) watched.store(0, std::memory_order_relaxed);
+    for (uint16_t& from : tapSlot_) from = kNoTap;
     for (uint32_t i = 0; i < kSlots; ++i) free_[i] = static_cast<uint16_t>(i);
     freeCount_ = kSlots;
 }
@@ -50,7 +58,18 @@ void EffectPool::open(uint32_t rate) {
     for (auto& watched : watch_) watched.store(0, std::memory_order_release);
     levels_.store(emptyEffectLevels());
     levelsPublished_ = false;
+    clearTaps();
     rate_.store(rate == 0 ? 48000 : rate, std::memory_order_release);
+}
+
+void EffectPool::clearTaps() {
+    // No callback runs (the transport is opening or closing), so this thread is the taps' writer for a moment; the
+    // spectrum's reader may be in readSpectrum meanwhile, which a triple buffer allows.
+    for (uint32_t n = 0; n < kWatchSlots; ++n) {
+        taps_[n].clear();
+        tapSlot_[n] = kNoTap;
+    }
+    tapping_ = false;
 }
 
 void EffectPool::close() {
@@ -72,6 +91,7 @@ void EffectPool::close() {
     for (auto& watched : watch_) watched.store(0, std::memory_order_release);
     levels_.store(emptyEffectLevels());
     levelsPublished_ = false;
+    clearTaps();
 }
 
 void EffectPool::release(uint32_t index) {
@@ -259,6 +279,26 @@ int32_t EffectPool::watch(uint32_t watchSlot, uint32_t handle) {
     if (watchSlot >= kWatchSlots) return TEMBRA_ERR_ARGUMENT;
     if (handle != 0 && resolve(handle) < 0) return TEMBRA_ERR_ARGUMENT;
     watch_[watchSlot].store(handle, std::memory_order_release);
+    return TEMBRA_OK;
+}
+
+// --- Host, the spectrum's one reading thread at a time ---------------------------------------------------------------
+
+int32_t EffectPool::readSpectrum(uint32_t watchSlot, float* outDb, uint32_t count) {
+    if (watchSlot >= kWatchSlots || outDb == nullptr || count == 0 || count > kSpectrumMaxBands) return TEMBRA_ERR_ARGUMENT;
+    SpectrumAnalyzer::fillFloor(outDb, count);
+    const uint32_t rate = rate_.load(std::memory_order_acquire);
+    if (rate == 0) return TEMBRA_OK;  // closed: nothing sounds
+    // What the slot names now, as the callback asks it once per block: an equaliser that lives, or nothing to show.
+    const uint32_t handle = watch_[watchSlot].load(std::memory_order_acquire);
+    if (handle == 0) return TEMBRA_OK;
+    const int32_t index = resolve(handle);
+    if (index < 0 || kinds_[static_cast<uint32_t>(index)].load(std::memory_order_relaxed) != TEMBRA_EFFECT_EQ) return TEMBRA_OK;
+    // The newest window is of that equaliser, or of what the slot named before (the callback has not run a block since
+    // the watch changed) or the zeros that end a picture: only the first is this slot's sound.
+    const SpectrumWindow& window = taps_[watchSlot].latest();
+    if (window.handle != handle) return TEMBRA_OK;
+    analyzer_->analyze(window.samples, rate, outDb, count);
     return TEMBRA_OK;
 }
 

@@ -27,6 +27,11 @@
 // output divided by the same (EffectSlot::reached, and reached_ for the rack's switch). Its lines then never hold a
 // sound that begins in the middle of a wave, which would come back as a click at full presence one echo later. Every
 // other effect, and these once they have been wholly in, hear the sound as it is.
+//
+// The spectrum (revision 10, rule 10): in process(), while some watch slot names an equaliser (EffectPool::tapping),
+// the rack offers the pool what is about to enter each of its effects, whatever that effect's switch or presence; the
+// pool keeps the mono sum for the watched equalisers (effect_spectrum.h). advance() offers nothing: a rack that is not
+// in the sound shows none.
 #ifndef TEMBRA_EFFECTS_EFFECT_RACK_H
 #define TEMBRA_EFFECTS_EFFECT_RACK_H
 
