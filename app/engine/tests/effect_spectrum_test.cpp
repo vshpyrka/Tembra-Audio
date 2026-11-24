@@ -688,6 +688,7 @@ TEST_CASE("a host thread reads the spectrum while the callback fills it: every r
 
 // --- Through the C ABI -----------------------------------------------------------------------------------------------------
 
+
 TEST_CASE("the monitored input through the armed track's equaliser reads its spectrum through the ABI, and the floor once the transport closes", "[effects][spectrum][abi]") {
     tembra::FakeAudioDevice* fake = installFake();
     CHECK(allFloor(readAbi(0)));  // no transport: the floor, not an error

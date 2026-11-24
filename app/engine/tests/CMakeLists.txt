@@ -69,6 +69,8 @@ add_executable(tembra_engine_tests
     # Revision 10 (contracts/engine-c-abi-v9.md "Revision 10"): the spectrum of what enters a watched equaliser, the
     # callback's taps and the host's analysis.
     effect_spectrum_test.cpp
+    # T129's host twin: the device case's steps through the ABI against a scripted input.
+    monitored_echoes_test.cpp
     # The one replacement of operator new and operator delete in this binary (alloc_hook.h): counts while a test arms
     # it on its own thread, around the calls that belong to the audio callback.
     alloc_hook.cpp
