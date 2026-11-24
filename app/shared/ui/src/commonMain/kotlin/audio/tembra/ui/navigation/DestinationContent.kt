@@ -14,14 +14,14 @@ import audio.tembra.ui.tuner.TunerScreen
 fun DestinationContent(
     destination: Destination,
     onOpenTrackSettings: (TrackId, SettingsSection) -> Unit = { _, _ -> },
-    nestedTrackSettings: TrackId? = null,
-    onCloseTrackSettings: () -> Unit = {},
+    inlineTrackSettings: TrackId? = null,
+    onInlineTrackSettingsTaken: () -> Unit = {},
     onOpenMasterEffects: () -> Unit = {},
     onSelectDestination: (Destination) -> Unit = {},
     onShowShortcuts: () -> Unit = {},
 ) {
     when (destination) {
-        Destination.Timeline -> TimelineScreen(onOpenTrackSettings = onOpenTrackSettings, nestedTrackSettings = nestedTrackSettings, onCloseTrackSettings = onCloseTrackSettings, onOpenMasterEffects = onOpenMasterEffects)
+        Destination.Timeline -> TimelineScreen(onOpenTrackSettings = onOpenTrackSettings, inlineTrackSettings = inlineTrackSettings, onInlineTrackSettingsTaken = onInlineTrackSettingsTaken, onOpenMasterEffects = onOpenMasterEffects)
         Destination.Tuner -> TunerScreen()
         Destination.Metronome -> MetronomeScreen()
         Destination.Projects -> ProjectsScreen(onOpenTimeline = { onSelectDestination(Destination.Timeline) })
