@@ -42,12 +42,19 @@ void CompressorEffect::prepare(double rate) {
     slope_.prepare(rate);
     knee_.prepare(rate);
     makeup_.prepare(rate);
-    attack_ = perFrame(attackMs_, rate_);
-    release_ = perFrame(releaseMs_, rate_);
-    releaseSeconds_ = static_cast<double>(releaseMs_) / 1000.0;
-    attackSeconds_ = static_cast<double>(attackMs_) / 1000.0;
+    findBallistics();
     primeFrames_ = static_cast<uint32_t>(std::max(1.0, std::round(kPrimeSeconds * rate_)));
     reset();
+}
+
+void CompressorEffect::findBallistics() {
+    // The gain comes back through the follower and then through the attack's smoothing, and Release is the whole way:
+    // the follower's share of it is what the attack leaves, and never under half (the header, "What Release is").
+    const float followerMs = std::max(kLeastFollower * releaseMs_, releaseMs_ - attackMs_);
+    attack_ = perFrame(attackMs_, rate_);
+    follower_ = perFrame(followerMs, rate_);
+    attackSeconds_ = static_cast<double>(attackMs_) / 1000.0;
+    followerSeconds_ = static_cast<double>(followerMs) / 1000.0;
 }
 
 void CompressorEffect::reset() {
@@ -66,15 +73,10 @@ void CompressorEffect::apply(const float* values) {
     slope_.setTarget(slopeOf(values[compressor::kRatio]));
     knee_.setTarget(values[compressor::kKneeDb]);
     makeup_.setTarget(values[compressor::kMakeupDb]);
-    if (values[compressor::kAttackMs] != attackMs_) {
+    if (values[compressor::kAttackMs] != attackMs_ || values[compressor::kReleaseMs] != releaseMs_) {
         attackMs_ = values[compressor::kAttackMs];
-        attack_ = perFrame(attackMs_, rate_);
-        attackSeconds_ = static_cast<double>(attackMs_) / 1000.0;
-    }
-    if (values[compressor::kReleaseMs] != releaseMs_) {
         releaseMs_ = values[compressor::kReleaseMs];
-        release_ = perFrame(releaseMs_, rate_);
-        releaseSeconds_ = static_cast<double>(releaseMs_) / 1000.0;
+        findBallistics();  // the follower's time constant is made of both
     }
     if (fresh_) snapControls();
 }
@@ -135,7 +137,7 @@ void CompressorEffect::renderChunk(float* stereo, uint32_t frames) {
     const float makeupStep = makeupRamp_.step;
     const float quietBelow = quietBelow_;
     const double attack = attack_;
-    const double release = release_;
+    const double letGo = follower_;
     double held = held_;
     double reduction = reduction_;
     uint32_t priming = priming_;
@@ -167,11 +169,11 @@ void CompressorEffect::renderChunk(float* stereo, uint32_t frames) {
         }
 
         // The peak follower: a frame that asks for more reduction is taken at once; what is held is let go toward a
-        // frame that asks for less with the release.
+        // frame that asks for less with the follower's time constant (Release less the Attack: findBallistics()).
         if (wanted < held) {
             held = wanted;
         } else {
-            held += (wanted - held) * release;
+            held += (wanted - held) * letGo;
             if (wanted == 0.0 && held > -kRestDb) held = 0.0;
         }
         // The attack smooths what is held; the first frames after reset() take it as it is (the primed start).
