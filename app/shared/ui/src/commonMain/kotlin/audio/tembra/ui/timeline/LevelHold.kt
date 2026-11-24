@@ -6,10 +6,14 @@ import kotlin.math.max
 /**
  * The input meter's scale and peak hold (feature 010, spec FR-005; contracts/timeline-recording-ui.md "InputMeter"):
  * a linear peak maps to decibels on the −60 dB (silence) to 0 dB (full scale) scale, and [advance] keeps the highest
- * level seen as the hold mark for [HOLD_NANOS] before letting it fall at [FALL_DB_PER_SECOND] until the level catches
+ * level seen as the hold mark for [holdNanos] before letting it fall at [FALL_DB_PER_SECOND] until the level catches
  * it. Pure and clock-free: the caller passes the frame time, so a test drives it with a virtual clock.
+ *
+ * [holdNanos] is [HOLD_NANOS] for the meters. Feature 013's live pictures take their own: two seconds for the mark of
+ * the level coming into a compressor (spec FR-074), none for the reach of a distortion's wave, which only falls (spec
+ * FR-075).
  */
-internal class LevelHold {
+internal class LevelHold(private val holdNanos: Long = HOLD_NANOS) {
     /** The hold mark in decibels; [FLOOR_DB] until the first level. */
     var holdDb: Float = FLOOR_DB
         private set
@@ -21,11 +25,11 @@ internal class LevelHold {
         if (heldSinceNanos == Long.MIN_VALUE || level >= holdDb) {
             holdDb = level
             heldSinceNanos = frameNanos
-        } else if (frameNanos - heldSinceNanos > HOLD_NANOS) {
-            val falling = (frameNanos - heldSinceNanos - HOLD_NANOS) / 1e9 * FALL_DB_PER_SECOND
+        } else if (frameNanos - heldSinceNanos > holdNanos) {
+            val falling = (frameNanos - heldSinceNanos - holdNanos) / 1e9 * FALL_DB_PER_SECOND
             holdDb = max(level, (holdDb - falling).toFloat())
             // The fall is measured from the moment it begins: the mark keeps the time it started falling.
-            heldSinceNanos = frameNanos - HOLD_NANOS
+            heldSinceNanos = frameNanos - holdNanos
         }
         return holdDb
     }

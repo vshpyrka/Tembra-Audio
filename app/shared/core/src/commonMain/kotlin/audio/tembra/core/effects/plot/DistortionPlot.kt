@@ -4,7 +4,7 @@ import audio.tembra.core.curve.HandleLimit
 import audio.tembra.core.curve.MutableCurve
 import audio.tembra.core.effects.DistortionCharacter
 import audio.tembra.core.effects.DistortionSettings
-import kotlin.math.abs
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /**
@@ -26,18 +26,13 @@ object DistortionPlot {
 
     private const val CENTRE = 0.5f
 
-    /** Two heights of the curve closer than this, in the plot's units, are the same height to a pointer. */
-    private const val SAME_HEIGHT = 1e-6
-
-    /** What the bisection counts as "above": far finer than [SAME_HEIGHT], coarser than the arithmetic's own noise. */
-    private const val ABOVE = 1e-12
-
-    /** Halving Drive's range this often places it to a part in a thousand million. */
-    private const val BISECTION_STEPS = 30
+    /** An amplitude ten times as large is 20 dB more. */
+    private const val DB_PER_DECADE = 20.0
 
     private val HandleX = PlotAxis.sample(HANDLE_INPUT)
 
-    private val DriveHandle = PlotHandle(id = DRIVE, horizontal = null, vertical = DistortionSettings.Drive, limit = HandleLimit.box(HandleX, 0f, HandleX, 1f))
+    /** The handle keeps its place across the plot; how far up or down the finger has gone is left as it is, beyond the plot too ([drag]). */
+    private val DriveHandle = PlotHandle(id = DRIVE, horizontal = null, vertical = DistortionSettings.Drive, limit = HandleLimit.axis(horizontal = false, at = HandleX))
 
     private val Handles: List<PlotHandle> = listOf(DriveHandle)
 
@@ -96,41 +91,47 @@ object DistortionPlot {
         at(Saturator.curve(PlotAxis.sampleAt(x).toDouble(), settings.character, driveOf(settings), mixOf(settings)))
 
     /**
-     * The plot's handles, the same list for every [settings]: `drive`, which moves up and down on the curve at
-     * [HANDLE_INPUT] and sets Drive.
+     * Where the part of the curve begins that a wave reaches whose peak is [peakDb] dBFS (spec FR-075; contracts/
+     * effect-dsp.md "Distortion": Live). The wave swings from −p to p for its peak as a share of full scale,
+     * `p = 10^(peakDb / 20)`, at most 1, so the part runs across the plot from `(1 − p) / 2` here to `(1 + p) / 2`
+     * ([reachEnd]), as far to both sides of the centre mark. A peak that is not a number reaches nothing: both ends are
+     * the centre. Allocates nothing.
+     */
+    fun reachStart(peakDb: Float): Float = PlotAxis.sample(-amplitude(peakDb))
+
+    /** Where the part of the curve ends that a wave with the peak [peakDb] reaches: [reachStart]'s mirror about the centre. */
+    fun reachEnd(peakDb: Float): Float = PlotAxis.sample(amplitude(peakDb))
+
+    /**
+     * The plot's handles, the same list for every [settings]: `drive`, which stands on the curve at [HANDLE_INPUT] and
+     * sets Drive when it is dragged up and down ([drag]).
      */
     fun handles(settings: DistortionSettings): List<PlotHandle> = Handles
 
     /**
-     * [settings] after [handle] was dragged to ([x], [y]) of the plot: the Drive whose curve passes at the height [y]
-     * where the handle sits, found by bisection, since the curve's shoulder falls as Drive rises. Only Drive changes.
+     * [settings] after [handle], taken while Drive was [pressedDrive] and the handle stood at the height [pressedY] of
+     * the plot, was dragged to the height [y]: Drive follows the finger's travel up and down, the plot's whole height
+     * being Drive's whole range, from the Drive it was taken at and held at both ends of the range. Down is more
+     * Drive, which is the way the curve's shoulder goes. Only Drive changes, and what else [settings] hold by now is
+     * kept; a finger back where it took the handle gives [pressedDrive] back exactly. The heights may lie beyond the
+     * plot: the travel is what is read, not the place.
      *
-     * The shoulder falls from the diagonal at Drive 0 down to a lowest height, which it reaches where the −12 dB
-     * sample the level is held at has met the ceiling on both sides (Drive 52 % for Tube, 60 % for Tape, 40 % for
-     * Clip) and keeps from there on. A pointer at or below that height therefore reads the first Drive that reaches
-     * it; a Drive beyond is set with the knob. A drag that leaves the handle at the height it has returns [settings]
-     * themselves, so a press on the handle of a Drive beyond that point does not pull it back; so does a drag at
-     * Mix 0, where the curve does not move with Drive, and one of another plot's handle.
+     * The handle itself stays on the curve at [HANDLE_INPUT] ([fill]), wherever the curve passes there. Its height
+     * tells Drive apart only up to where the shoulder stops falling, which is where the −12 dB sample the level is
+     * held at has met the ceiling on both sides (Drive 52 % for Tube, 60 % for Tape, 40 % for Clip); until 2026-11-24
+     * the drag read Drive from that height, so the handle could set no more than that. Beyond it the handle rests
+     * while the finger goes on and Drive with it.
+     *
+     * A drag that changes nothing returns [settings] themselves, as does one of another plot's handle and one without
+     * a height.
      */
-    fun drag(settings: DistortionSettings, handle: PlotHandle, x: Float, y: Float): DistortionSettings {
-        if (handle.id != DRIVE || y.isNaN()) return settings
-        val character = settings.character
-        val mix = mixOf(settings)
-        val highest = shoulder(character, 0.0, mix)
-        val lowest = shoulder(character, 1.0, mix)
-        if (highest - lowest < SAME_HEIGHT) return settings
-        val wanted = y.toDouble().coerceIn(lowest, highest)
-        val target = if (wanted <= lowest + SAME_HEIGHT) lowest else wanted
-        if (abs(shoulder(character, driveOf(settings), mix) - target) <= SAME_HEIGHT) return settings
-        if (target >= highest - SAME_HEIGHT) return settings.copy(drive = 0f)
-        // The shoulder is above the target at `below` and has reached it at `reached`.
-        var below = 0.0
-        var reached = 1.0
-        repeat(BISECTION_STEPS) {
-            val middle = (below + reached) / 2.0
-            if (shoulder(character, middle, mix) > target + ABOVE) below = middle else reached = middle
-        }
-        return settings.copy(drive = reached.toFloat())
+    fun drag(settings: DistortionSettings, handle: PlotHandle, pressedDrive: Float, pressedY: Float, y: Float): DistortionSettings {
+        if (handle.id != DRIVE || y.isNaN() || pressedY.isNaN()) return settings
+        val setting = DistortionSettings.Drive
+        val pressed = setting.clamp(pressedDrive)
+        val travel = pressedY - y
+        val drive = if (travel == 0f) pressed else setting.valueOf((setting.travelOf(pressed) + travel).coerceIn(0f, 1f))
+        return if (drive == settings.drive) settings else settings.copy(drive = drive)
     }
 
     /**
@@ -170,9 +171,8 @@ object DistortionPlot {
     private fun moved(settings: DistortionSettings, handle: PlotHandle, dy: Int, page: Boolean): DistortionSettings =
         if (handle.id != DRIVE || dy == 0) settings else settings.copy(drive = DriveHandle.upward(settings.drive, -dy, page))
 
-    /** The curve's height where the handle sits, at [drive]. */
-    private fun shoulder(character: DistortionCharacter, drive: Double, mix: Double): Double =
-        (Saturator.curve(HANDLE_INPUT.toDouble(), character, drive, mix) + 1.0) * 0.5
+    /** A peak in dBFS as a share of full scale, 0…1; nothing for one that is not a number. */
+    private fun amplitude(peakDb: Float): Float = if (peakDb.isNaN()) 0f else 10.0.pow(peakDb / DB_PER_DECADE).toFloat().coerceIn(0f, 1f)
 
     /** The sample at [position] of an axis as a signed share of full scale: "70 %", "−50 %". */
     private fun share(position: Float): String {

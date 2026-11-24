@@ -116,8 +116,23 @@ means the toolkit's through-points builder (curve contract).
 - **Curve.** `x = (in + 1)/2`, `y = (out + 1)/2` for `in` in −1…1 with
   `out = (1 − mix)·in + mix·k·S(g·in)`: per side a line, one `Q` knee and a flat top (or the
   two lines of Clip), exact. Behind it the dashed diagonal and the centre mark.
-- **Handle.** `drive` at `in = 0.7`: the handle sits on the curve there; a vertical drag sets
-  `drive` by bisection on the curve's height (the height falls as Drive rises).
+- **Handle.** `drive` at `in = 0.7`: the handle sits on the curve there, wherever the curve
+  passes. A vertical drag sets `drive` by the finger's travel: the plot's unit height is the
+  whole range, counted from the Drive held when the handle was taken, held at 0 and at 1;
+  down is more Drive, the way the shoulder goes
+  (`DistortionPlot.drag(settings, handle, pressedDrive, pressedY, y)`). Keys, the wheel, the
+  pages and Home are steps of the setting, as before. *(Amended 2026-11-24, T182, the owner's
+  session: until then the drag set `drive` by bisection on the curve's height at the handle.
+  That height stops falling where the −12 dB sample the level is held at has met the ceiling
+  on both sides, at Drive 52 % for Tube, 60 % for Tape and 40 % for Clip, so the handle could
+  set no Drive beyond it; the travel has no such stop. The handle's limit is its vertical
+  line, no longer a box: the travel is read beyond the plot's edges too.)*
+- **Live** *(added 2026-11-24, T181; FR-075).* The engine publishes, for a watched
+  distortion, the block's input peak (reduction 0; ABI contract). The plot lights the part of
+  its curve the wave reaches: with `p = 10^(peak/20)`, at most 1, the curve between
+  `x = (1 − p)/2` and `x = (1 + p)/2` (`DistortionPlot.reachStart`, `reachEnd`), cut from the
+  curve on screen with the toolkit's `slice`. The peak rises at once and falls 20 dB a
+  second; under −60 dB nothing is lit.
 
 ### Parametric EQ
 
@@ -174,7 +189,10 @@ means the toolkit's through-points builder (curve contract).
   right end (`in = 0 dB`), dragged up and down, present while `T ≤ −3 dB`.
 - **Live.** The engine publishes, for a watched compressor, the block's deepest reduction and
   its input peak (ABI contract); the meter draws the reduction, the marker sits on the curve
-  at the input peak.
+  at the input peak. Since 2026-11-24 (T180, FR-074) the input peak is also drawn along the
+  input axis under the plot, on the axis' own scale `x = (in + 60)/60`: a bar from the left
+  edge to the level, and a mark that holds the highest level of the last two seconds and then
+  falls 20 dB a second.
 
 ### Reverb
 

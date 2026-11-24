@@ -14,7 +14,7 @@ R2, R4, R20 to R25. State and intents: [effects-session.md](effects-session.md);
 | `EffectRackSection` | `(rack: RackUi, callbacks: RackCallbacks, telemetry: EffectTelemetry, layout: RackLayout, modifier)` | the plain content composable both hosts and every test drive; a `Column`: `RackHeader`, the cards (one or two columns by `layout`), `AddEffectButton`; never scrolls by itself (the settings screen, the master's screen and the track list scroll it); replaces `EffectsPlaceholder` in `TrackSettingsForm` |
 | `RackHeader` | `(title, on, onOn, canUndo, canRedo, onUndo, onRedo, showHistory, modifier)` | the title "Effects", the rack's `TembraToggle`, and Undo and Redo as `TransportButton`s when `showHistory` (the two screens; not inline, where the toolbar's are in view) |
 | `EffectCard` | `(effect: EffectUi, index, callbacks, telemetry, layout, modifier)` | `TembraCard`; `EffectCardHeader` always, the body inside `AnimatedVisibility(expandVertically / shrinkVertically)` so a collapsed card composes no plot and no knob; dimmed through `graphicsLayer { alpha }` when it does not sound |
-| `EffectCardHeader` | `(effect, onToggleCard, onOn, onMenu, onPreset, modifier)` | glyph, name, the preset caption, `EffectMiniature` when collapsed, the `TembraToggle`, the menu `TransportButton`; the row outside the two controls toggles the card |
+| `EffectCardHeader` | `(effect, onToggleCard, onOn, onMenu, onPreset, modifier)` | glyph, name, the preset caption, `EffectMiniature` when collapsed, the `TembraToggle`, the menu `TransportButton`; the row outside the two controls toggles the card. The name is fitted before it is wrapped (amended 2026-11-24, T183, after "Compre/ssor" at 200 %): on one line it shrinks in `stepBasedFitFirst` steps from `labelLarge` down to `labelMedium`'s size; a name that needs two lines even so is written at that size and wraps at spaces only; where a single word cannot fit beside the picture even so, the picture (tag `effects.card.picture.<i>`, a plain tag) is left out at that width and font size and the name is fitted to the row. Nothing changes at the default font size at 360 dp |
 | `EffectMiniature` | `(effect, modifier)` | the effect's curve at 72 × 24 dp through the same plot builder and `CurvePath`, no handles, no grid |
 | `EffectCardMenu` | `(expanded, effect, onDismiss, onSelect, onPreset, anchor)` | `TembraMenu`: Presets ▸ (the type's presets, the current one checked), Move up, Move down, Reset to default, Remove; an unknown effect offers the moves and Remove only. "Presets" opens a second `TembraMenu` on the same anchor in its place (rows `effects.card.presets.<i>.<n>`, the check from `EffectUi.preset`); amended 2026-11-16 in Phase 10 |
 | `EffectPicker` | `(expanded, onDismiss, onPick, anchor)` | `TembraMenu` of the five types, each row its glyph, name and one-line description |
@@ -133,6 +133,24 @@ Where a readout stands (amended 2026-11-23 in Phase 11; SC-010): above its handl
 it, or to its right, or to its left, the first of these that lies inside the plot and over
 no other handle's 44 dp box, held inside the plot's width; where every place covers a handle,
 the one that covers least. A readout takes no pointer: a handle under one is still touched.
+
+## The playing sound on the plots (added 2026-11-24; FR-073 to FR-076)
+
+A card that shows the playing sound (`EffectUi.showsPlayingSound`: open, sounding, and a
+compressor's, an equaliser's or a distortion's) holds a reading slot; the hosts' wiring
+`WatchPlayingSound` takes and gives back the slots. `EffectPlot` hands each picture the slot
+(`EffectUi.NO_WATCH` while the effect does not sound), the `EffectTelemetry` and a frame tick
+(`rememberFrameTick`) that runs only while there is a slot. A picture is a child of the
+plot's box on a `graphicsLayer` of its own, over the plot's drawing and under the handles:
+it reads the telemetry in its `drawBehind` through the tick, so nothing recomposes and the
+plot is not drawn again for it; a frame allocates nothing; it keeps moving under reduce
+motion; without a slot it draws nothing. Colours are the plot's and the meter's tokens,
+none added.
+
+| Picture | Component | Contract |
+|---|---|---|
+| the level coming into the compressor (FR-030, FR-074) | `CompressorInputLevel(state, slot, telemetry, tick, style, modifier)` | one layer for the marker on the curve (as before) and, `spacing.xs` under the unit square's bottom edge on the input axis' scale (`x = (in + 60)/60`), a bar `PlotDefaults.BarWidth` thick from the left edge to the level in `meter_body`, with a mark in `onSurface`, as thick as the mixer's hold marks, that holds the highest level of the last two seconds and then falls 20 dB a second to the bar's end (`LevelHold(holdNanos = 2 s)`); the bar's end and the marker share the 30 ms smoothing, dropped under reduce motion; nothing of it while no sound passes (`EffectLevelMirror.inputOf`); the plot's description says its settings only |
+| the lit part of the distortion's curve (FR-075) | `DistortionReach(state, slot, telemetry, tick, style, modifier)` | the curve on screen between `DistortionPlot.reachStart(peak)` and `reachEnd(peak)`, cut with `MutableCurve.slice` and drawn through `writeTo` in `onSurface` at the curve's stroke; the peak (`EffectLevelMirror.peakOf`) rises at once and falls 20 dB a second (`LevelHold(holdNanos = 0)`), is forgotten when the engine no longer sounds the effect, and lights nothing at −60 dB |
 
 ## Tests (first)
 

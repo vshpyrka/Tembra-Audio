@@ -92,7 +92,12 @@ Research R2, R15 to R18, R21, R22. Types and fields: [data-model.md](../data-mod
 4. **Readings.** `EffectTelemetry` (`fun interface`, `read(frameNanos, into: EffectLevels)`)
    reads the engine at most once per frame time, the pattern of `MixTelemetry`.
    `watchEffect(id): Int` returns a slot (0…7) and counts holders; `unwatchEffect(slot)`
-   releases it; a ninth watcher gets −1 and its card shows no live marker.
+   releases it; a ninth watcher gets −1 and its card shows no live marker. A card holds a
+   slot while it is open, its effect sounds and the effect is a compressor, an equaliser or
+   a distortion (`EffectUi.showsPlayingSound`; the hosts' wiring `WatchPlayingSound` takes
+   and gives back the slots, `RackController` carries them in `EffectUi.watchSlot`); a
+   reverb's and a delay's card, a collapsed card and one that does not sound hold none
+   (amended 2026-11-24, T178: until then an open compressor's card only; FR-073 to FR-076).
 5. **Overload.** The session counts under-runs from the health it already reads once a
    second. Three or more within ten seconds while any effect sounds set
    `SessionState.effectsOverloaded` for the open project; `overloadNoticeShown()` records
@@ -119,7 +124,7 @@ Research R2, R15 to R18, R21, R22. Types and fields: [data-model.md](../data-mod
 | `MasterEffectsViewModel` (new) | `uiState: StateFlow<MasterEffectsUiState>` (`rack`, `transport`, `canUndo`, `canRedo`), `messages`, the transport intents | registered in the Metro map and in `TestViewModelFactory` |
 | `NestedTransport` (plain class) | the `TransportUiState` mapping and the transport intents the track settings ViewModel has today, extracted unchanged so both screens share them | no behaviour change; the existing ViewModel tests stay green |
 | `TimelineViewModel` (extended) | `openTrackEffects(id)` (selects the track; inline: expands it and closes the mixer sheet; otherwise asks the shell for the settings screen with the section in view), `effectCount` on `TrackUi`, `effects`/`effectsSounding` on `MasterUi`, the message for a step that is not on show | |
-| `ShellViewModel` / `ShellUiState` (extended) | `nested: NavKey?` replaces `trackSettings` and holds `TrackSettingsKey(trackId, section)` or `MasterEffectsKey`; `openMasterEffects()`, `closeNested()`; `back()` pops it first | only while Timeline is selected, as today |
+| `ShellViewModel` / `ShellUiState` (extended) | `nested: NavKey?` replaces `trackSettings` and holds `TrackSettingsKey(trackId, section)` or `MasterEffectsKey`; `openMasterEffects()`; `back()` pops it first. Since 2026-11-24 (T184, FR-006): `moveTrackSettingsInline()` closes a track's settings screen and sets `inlineTrackSettings: TrackId?`, the track the Timeline is to expand inline, which the Timeline answers with `inlineTrackSettingsTaken()`; the settings entry (`TrackSettingsEntry`) asks for it when the Timeline's layout for the entry's own size shows settings inline; any other screen or destination ends a hand-over not yet taken; the master's screen is never moved. `closeNested()` is gone: the Timeline, not composed under the screen, never had the chance to call it | only while Timeline is selected, as today |
 
 **Keys.** `ShortcutAction.TrackEffects` (`e`, Timeline scope) joins the catalogue, the copy,
 `TimelineShortcuts`, the dispatcher and the test targets (FR-057). The keys of a focused knob

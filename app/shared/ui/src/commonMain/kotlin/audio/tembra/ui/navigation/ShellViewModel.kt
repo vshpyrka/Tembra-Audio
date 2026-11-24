@@ -109,7 +109,7 @@ class ShellViewModel(
     fun openTrackSettings(trackId: TrackId, section: SettingsSection = SettingsSection.Top) {
         val state = _uiState.value
         if (state.selected != Destination.Timeline) return
-        _uiState.value = state.copy(nested = TrackSettingsKey(trackId, section))
+        _uiState.value = state.copy(nested = TrackSettingsKey(trackId, section), inlineTrackSettings = null)
     }
 
     /**
@@ -120,14 +120,29 @@ class ShellViewModel(
     fun openMasterEffects() {
         val state = _uiState.value
         if (state.selected != Destination.Timeline) return
-        _uiState.value = state.copy(nested = MasterEffectsKey)
+        _uiState.value = state.copy(nested = MasterEffectsKey, inlineTrackSettings = null)
     }
 
-    /** Closes the nested screen, if one is open: the Timeline's own request when a track's settings go inline at 840 dp. */
-    fun closeNested() {
+    /**
+     * A track's settings leave the nested screen for the Timeline's inline form (feature 013, spec FR-006): the window
+     * grew to where the Timeline shows settings inline while the screen was on top. The Timeline, which hands the open
+     * form over the other way, is not composed under the screen, so the screen's own entry asks for this: the screen
+     * closes and the Timeline, shown again, is told the track to expand ([ShellUiState.inlineTrackSettings]) and
+     * answers with [inlineTrackSettingsTaken]. What the form held travels as it does the other way: the open card and
+     * the selected band in the racks' store, a typed name through the session's draft. Nothing happens unless a
+     * track's settings are the nested screen: the master's effects stay a screen at every width (spec FR-004).
+     */
+    fun moveTrackSettingsInline() {
         val state = _uiState.value
-        if (state.nested == null) return
-        _uiState.value = state.copy(nested = null)
+        val settings = state.trackSettings ?: return
+        _uiState.value = state.copy(nested = null, inlineTrackSettings = settings.trackId)
+    }
+
+    /** The Timeline has taken the settings handed over by [moveTrackSettingsInline]: nothing is left to hand over. */
+    fun inlineTrackSettingsTaken() {
+        val state = _uiState.value
+        if (state.inlineTrackSettings == null) return
+        _uiState.value = state.copy(inlineTrackSettings = null)
     }
 
     /**

@@ -6,14 +6,12 @@ import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.LongState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -21,8 +19,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -34,11 +30,9 @@ import androidx.compose.ui.zIndex
 import audio.tembra.core.effects.EffectSettings
 import audio.tembra.core.effects.EffectType
 import audio.tembra.core.effects.EqSettings
-import audio.tembra.core.effects.plot.PlotAxis
 import audio.tembra.core.effects.plot.PlotHandle
 import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.metronome.TimeSignature
-import audio.tembra.engine.EffectLevels
 import audio.tembra.ui.curve.CurveHandle
 import audio.tembra.ui.designsystem.rememberFrameTick
 import audio.tembra.ui.session.EffectTelemetry
@@ -47,7 +41,6 @@ import audio.tembra.ui.shortcuts.LocalShortcutPlatform
 import audio.tembra.ui.shortcuts.ShortcutCatalogue
 import audio.tembra.ui.shortcuts.ShortcutScope
 import audio.tembra.ui.theme.TembraTheme
-import audio.tembra.ui.tuner.LevelSmoother
 
 /**
  * The plot of one effect's card (feature 013, contracts/effects-ui.md "Components", "Gestures", "Keyboard", "Semantics
@@ -75,9 +68,11 @@ import audio.tembra.ui.tuner.LevelSmoother
  * **Pointer.** Under a hovering pointer the plot shows the values at the pointer.
  *
  * **Live.** A compressor's plot keeps a column at its right for the gain-reduction meter, inside the same box, and
- * carries a marker on its curve at the level of the sound coming in. Both read [telemetry] for the card's watch slot
- * in their own draw lambdas, each frame, on layers of their own, and rest while the effect does not sound or the card
- * has no slot (spec FR-030).
+ * shows the level of the sound coming in: a marker on its curve and, along its input axis, a bar with a mark that
+ * holds the recent peak ([CompressorInputLevel], spec FR-030, FR-074); a distortion's lights the part of its curve the
+ * wave reaches ([DistortionReach], spec FR-075). Each reads [telemetry] for the card's watch slot in its own draw
+ * lambda, each frame, on a layer of its own over the plot and under the handles, and rests while the effect does not
+ * sound or the card has no slot (spec FR-076).
  *
  * The plot is as wide as it is given and [PlotDefaults.Height] tall where its card sets no height; a card that sets one
  * gives at least [PlotDefaults.MinHeight]. Its unit square lies inside the box as [PlotDefaults] says. An effect of a
@@ -160,18 +155,25 @@ internal fun EffectPlot(
         // The handles and the readouts are laid out from the plot's top left corner, whichever way the text runs.
         contentAlignment = AbsoluteAlignment.TopLeft,
     ) {
-        if (metered) {
-            // The live readings (spec FR-030): none while the effect does not sound or the card has no slot.
-            val slot = if (effect.sounds) effect.watchSlot else EffectUi.NO_WATCH
-            val tick = rememberFrameTick(active = slot >= 0)
-            PlotLevelMarker(state, slot, telemetry, tick, style)
-            ReductionMeter(
-                slot = slot,
-                telemetry = telemetry,
-                tick = tick,
-                modifier = Modifier.align(AbsoluteAlignment.TopRight).fillMaxHeight(),
-                testTag = remember(effect.index) { EffectsTestTags.reduction(effect.index) },
-            )
+        // The playing sound (spec FR-030, FR-073 to FR-076): none while the effect does not sound or the card has no slot.
+        // Each picture reads the telemetry for the slot in its own draw lambda, through a tick that runs only while there
+        // is a slot, on a layer of its own over the plot and under the handles.
+        val slot = if (effect.sounds) effect.watchSlot else EffectUi.NO_WATCH
+        when (type) {
+            EffectType.Compressor -> {
+                val tick = rememberFrameTick(active = slot >= 0)
+                CompressorInputLevel(state, slot, telemetry, tick, style, Modifier.matchParentSize())
+                ReductionMeter(
+                    slot = slot,
+                    telemetry = telemetry,
+                    tick = tick,
+                    modifier = Modifier.align(AbsoluteAlignment.TopRight).fillMaxHeight(),
+                    testTag = remember(effect.index) { EffectsTestTags.reduction(effect.index) },
+                )
+            }
+            EffectType.Distortion -> DistortionReach(state, slot, telemetry, rememberFrameTick(active = slot >= 0), style, Modifier.matchParentSize())
+            // The equaliser holds a slot too (its spectrum, FR-073); the reverb's and the delay's pictures are of time.
+            EffectType.ParametricEq, EffectType.Reverb, EffectType.Delay -> Unit
         }
         val bands = (settings as? EqSettings)?.bands
         val handles = settings.plotHandles(signature)
@@ -244,8 +246,8 @@ private fun PlotHandleItem(
     CurveHandle(
         position = { state.pointAt(index) },
         transform = state.canvas.transform,
-        onDrag = { x, y -> state.drag(handle, x, y) },
-        onSettled = { state.settle() },
+        onDrag = { x, y -> state.drag(handle, index, x, y) },
+        onSettled = { state.settle(index) },
         onStep = { dx, dy -> state.step(handle, dx, dy) },
         onPage = { direction -> state.page(handle, direction) },
         onHome = { state.home(handle) },
@@ -282,41 +284,6 @@ private fun PlotHandleItem(
             )
         }
     }
-}
-
-/**
- * The marker of the sound coming into a compressor (spec FR-030): a dot on the curve as it is on screen, at the level
- * the engine reports for [slot], in the meter's colour. It is read and drawn each frame through [tick] on a layer of
- * its own over the plot and under the handles, with the 30 ms smoothing of the mixer's meters (dropped under reduce
- * motion), so the plot itself is not drawn again for it; there is none without a slot, while the effect does not
- * sound and while no sound passes.
- */
-@Composable
-private fun BoxScope.PlotLevelMarker(state: PlotState, slot: Int, telemetry: EffectTelemetry, tick: LongState, style: PlotStyle) {
-    val reduceMotion = TembraTheme.motion.reduceMotion
-    val levels = remember { EffectLevels() }
-    val smoother = remember(slot) { LevelSmoother() }
-    Box(
-        Modifier
-            .matchParentSize()
-            .graphicsLayer()
-            .drawBehind {
-                if (slot !in 0 until EffectLevels.SLOTS) return@drawBehind
-                val frameNanos = tick.longValue
-                telemetry.read(frameNanos, levels)
-                val input = EffectLevelMirror.inputOf(levels, slot)
-                if (input.isNaN()) return@drawBehind
-                val level = if (reduceMotion) input else smoother.advance(input, frameNanos)
-                val x = PlotAxis.decibel(level, PlotAxis.LEVEL_LOW_DB, PlotAxis.LEVEL_HIGH_DB).coerceIn(0f, 1f)
-                val y = state.glide.frame().curves[0].heightAt(x)
-                if (y.isNaN()) return@drawBehind
-                val plot = state.canvas.transform
-                val centre = Offset(plot.pixelX(x), plot.pixelY(y.coerceIn(0f, 1f)))
-                // A rim of the plot's ground keeps the dot apart from the curve it sits on.
-                drawCircle(style.background, radius = style.markerRadius + style.lineWidth, center = centre)
-                drawCircle(style.meterBody, radius = style.markerRadius, center = centre)
-            },
-    )
 }
 
 /** No handle's place among a plot's handles: what a pointer's readout leaves out of the handles it keeps clear of. */

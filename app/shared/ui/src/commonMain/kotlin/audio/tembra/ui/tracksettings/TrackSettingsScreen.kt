@@ -12,7 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import audio.tembra.core.effects.EffectId
 import audio.tembra.core.project.TrackId
-import audio.tembra.ui.effects.WatchOpenCompressors
+import audio.tembra.ui.effects.WatchPlayingSound
 import audio.tembra.ui.effects.showRackMessage
 import audio.tembra.ui.transport.TransportCallbacks
 import dev.zacsweers.metrox.viewmodel.metroViewModel
@@ -26,7 +26,7 @@ import kotlinx.coroutines.flow.collectLatest
  * the section into view; without a door (the hand-off from the inline form) the screen starts where the track's rack
  * was last scrolled to (FR-007), which is the top after "Track settings", whose door forgot that offset. The wiring
  * also owns what the rack needs from its host: the ViewModel's messages into the screen's snackbar, and a reading slot
- * for each open compressor card.
+ * for each card that shows the playing sound ([WatchPlayingSound]).
  */
 @Composable
 fun TrackSettingsScreen(
@@ -59,7 +59,7 @@ fun TrackSettingsScreen(
     }
     val watch: (EffectId) -> Unit = remember(viewModel) { viewModel::watchEffect }
     val unwatch: (EffectId) -> Unit = remember(viewModel) { viewModel::unwatchEffect }
-    WatchOpenCompressors(state.rack, watch, unwatch)
+    WatchPlayingSound(state.rack, watch, unwatch)
     val callbacks = remember(viewModel) { trackSettingsCallbacks(viewModel) }
     val transportCallbacks = remember(viewModel) {
         TransportCallbacks(

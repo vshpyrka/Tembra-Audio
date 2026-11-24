@@ -31,7 +31,10 @@ data class EffectUi(
     val settings: EffectSettings,
     /** The equaliser band the chips and knobs edit, from 0; null when none is selected or the effect has no bands. */
     val selectedBand: Int? = null,
-    /** The slot of the engine's readings this card's meter and marker read, from 0; [NO_WATCH] when it has none. */
+    /**
+     * The slot of the engine's readings this card's live pictures read, from 0 (a compressor's meter, marker and input
+     * level, an equaliser's spectrum, the lit part of a distortion's curve); [NO_WATCH] when it has none.
+     */
     val watchSlot: Int = NO_WATCH,
     /** The first card offers no "Move up", the last no "Move down" (spec FR-012). */
     val isFirst: Boolean,
@@ -52,8 +55,27 @@ data class EffectUi(
      */
     val held: Boolean = false,
 ) {
+    /**
+     * Whether this card shows the sound that plays through its effect (spec FR-030, FR-073 to FR-076): it is open, its
+     * effect sounds, and the effect is one whose plot has such a picture ([EffectType.showsPlayingSound]). Such a card
+     * holds one of the engine's reading slots for as long, and [watchSlot] carries it.
+     */
+    val showsPlayingSound: Boolean get() = open && sounds && type?.showsPlayingSound == true
+
     companion object {
-        /** [watchSlot] of a card that reads nothing from the engine: not an open compressor's, or a ninth watcher's. */
+        /** [watchSlot] of a card that reads nothing from the engine: one that does not show the playing sound, or a ninth watcher's. */
         const val NO_WATCH = -1
     }
 }
+
+/**
+ * Whether an open card of this effect shows the sound playing through it (the owner's session of 2026-11-24): the
+ * compressor its reduction and the level coming in (spec FR-030, FR-074), the equaliser the spectrum behind its curve
+ * (FR-073), the distortion the part of its curve the wave reaches (FR-075). The reverb's and the delay's plots are
+ * pictures of time and show nothing live.
+ */
+internal val EffectType.showsPlayingSound: Boolean
+    get() = when (this) {
+        EffectType.Compressor, EffectType.ParametricEq, EffectType.Distortion -> true
+        EffectType.Reverb, EffectType.Delay -> false
+    }

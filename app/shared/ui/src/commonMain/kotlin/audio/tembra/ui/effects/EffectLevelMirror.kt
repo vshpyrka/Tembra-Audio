@@ -71,6 +71,18 @@ internal class EffectLevelMirror {
             return if (input.isNaN() || input <= PlotAxis.LEVEL_LOW_DB) Float.NaN else input.coerceAtMost(PlotAxis.LEVEL_HIGH_DB)
         }
 
+        /**
+         * The peak of the sound coming into the effect watched in [slot], in dB from the plots' −60 dB floor to 0: the
+         * floor while no sound passes; not a number for a card without a slot and while the effect does not sound.
+         * For a picture that sinks away smoothly when the sound stops (the lit part of a distortion's curve, spec
+         * FR-075), which needs a level to fall to; [inputOf] has none at silence.
+         */
+        fun peakOf(levels: EffectLevels, slot: Int): Float {
+            if (!sounds(levels, slot)) return Float.NaN
+            val input = levels.inputDb[slot]
+            return if (input.isNaN()) PlotAxis.LEVEL_LOW_DB else input.coerceIn(PlotAxis.LEVEL_LOW_DB, PlotAxis.LEVEL_HIGH_DB)
+        }
+
         private fun sounds(levels: EffectLevels, slot: Int): Boolean = slot in 0 until EffectLevels.SLOTS && (levels.activeMask shr slot) and 1 == 1
     }
 }
