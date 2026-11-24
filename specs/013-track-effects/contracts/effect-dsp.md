@@ -140,9 +140,33 @@ means the toolkit's through-points builder (curve contract).
 - **Gain computer** (levels in dB; `T` threshold, `R` ratio, `W` knee, `M` make-up):
   `out(x) = x` for `x ≤ T − W/2`; `x + (1/R − 1)·(x − T + W/2)² / (2W)` inside the knee;
   `T + (x − T)/R` above; plus `M`.
-- **Detector.** `x = 20·log10(max(|L|, |R|, 10⁻⁶))` per frame; the reduction `out(x) − x` is
-  smoothed with the attack coefficient when it deepens and the release coefficient when it
-  recovers (`α = exp(−1 / (τ·rate))`); both sides are multiplied by the same gain.
+- **Detector.** `x = 20·log10(max(|L|, |R|, 10⁻⁶))` per frame; `r = out(x) − x` is the
+  reduction that frame asks for (≤ 0). Its peaks are followed first: `h = r` when `r < h`,
+  otherwise `h += (1 − α_release)·(r − h)`; then what is held is smoothed with the attack:
+  `g += (1 − α_attack)·(h − g)` (`α = exp(−1 / (τ·rate))`; the decoupled smooth peak
+  detector of Giannoulis, Massberg and Reiss, "Digital Dynamic Range Compressor Design",
+  JAES 2012). Both sides are multiplied by the same gain, `10^((g + M) / 20)`. A steady tone
+  therefore rests on the curve at its PEAK level whatever its waveform: a 1 kHz sine within
+  0.02 dB at a release of 60 ms or more and 0.12 dB at the 10 ms release, more only where the
+  release is short beside the tone's period (0.28 dB at 41 Hz over the fixtures), never by
+  more than the part `1 − e^(−half a cycle / release)` of the reduction. Attack is the time
+  the gain takes to cover 63 % of the way to a deeper reduction; Release is the time constant
+  with which the detector lets go of a peak, and since the same smoothing follows it, the
+  gain's way back reaches 63 % after about Release + Attack (two one-poles in series: 11 ms
+  at 10 ms and 1 ms, 115 ms at "Punchy"). `ringSeconds()` is four times their sum.
+  *(Amended 2026-11-24, T173, by the owner's decision of that day: until then the reduction
+  of every frame was smoothed, with the attack coefficient when it deepened and the release
+  coefficient when it recovered, and a steady sine rested 0.1 to 2.7 dB shallower than the
+  drawn curve, 1.0 dB at the defaults; SC-003's 0.5 dB held for a square wave only.)*
+- **Primed start.** For the first 10 ms after `reset()` the smoothing is left out, `g = h`:
+  a compressor that starts in the middle of a sound (switched on, added, moved, the transport
+  started inside a clip) is at the reduction that sound asks for by its first peak, and its
+  make-up gain is never heard alone for the length of its attack (FR-051). 10 ms is the
+  rack's own fade of a starting effect, and holds the peak of every pitch above 50 Hz (all
+  but 0.4 dB of a 41 Hz tone's). A −6 dB tone met at Make-up +24 dB never leaves more than
+  0.3 dB above its settled level (9 dB before). A sound that itself begins inside those
+  10 ms, a note that wakes an idle compressor, is met by its reduction at once as well: the
+  first 10 ms of that one note do not get the attack's overshoot. *(Added 2026-11-24, T173.)*
 - **Curve.** `x = (in + 60)/60`, `y = (out + 60)/60` cut at the top edge: a line, the knee as
   one `Q` segment with its control point at (`T`, `T + M`), a line; exact. Behind it the
   dashed diagonal.
@@ -156,11 +180,35 @@ means the toolkit's through-points builder (curve contract).
 
 - **Network.** Mono sum → pre-delay line (smoothed, 0…200 ms) → four series all-pass
   diffusers → a feedback delay network of eight lines (mutually prime lengths between 29 and
-  56 ms, Householder feedback) with one absorption filter per line: a one-pole low-pass whose
-  gain at 0 Hz is `10^(−3·d/(rate·decay))` for a line of `d` frames and whose gain at 6 kHz
-  gives the highs' decay `decayHigh = decay·(1 − 0.85·damping)` (never under 0.1 s). Left
-  and right are taken from alternate lines; the diffusers' direct path is part of the wet
-  output, so the ring begins at the pre-delay. `out = (1 − mix)·dry + mix·wet`.
+  56 ms, Householder feedback) with one absorption filter per line (below). Left and right
+  are taken from alternate lines; the diffusers' direct path is part of the wet output, so
+  the ring begins at the pre-delay. `out = (1 − mix)·dry + mix·wet`.
+- **Absorption.** One pass of a line of `d` frames costs `low = −60·d/(rate·decay)` dB at
+  low and middle pitches and `high = −60·d/(rate·decayHigh)` dB at 6 kHz, with the highs'
+  decay `decayHigh = decay·(1 − 0.85·damping)` (never under 0.1 s). The filter is the gain
+  `10^(low/20)` times a second-order high shelf, state in `double`: the cookbook's, with its
+  midpoint at 3 kHz, the shelf slope `S = 1/(1 − m)` and the gain `20·log10(x)` dB, where
+  `m = (tan(π·1 kHz/rate) / tan(π·3 kHz/rate))²`, `v = (tan(π·6 kHz/rate) / tan(π·3 kHz/rate))²`,
+  `P = 10^((high − low)/10)` and `x` is the positive root of
+  `v(v − m)·x² + (1 − m·v)(1 − P)·x − P·v(v − m) = 0`. That slope puts the shelf's level at
+  1 kHz on 0 dB for every gain, and that gain puts its level at 6 kHz on `high − low`: a
+  pass costs exactly `low` at 0 Hz and at 1 kHz and exactly `high` at 6 kHz at every Decay,
+  every Damping and every rate, so Damping shortens the high pitches only. Around and above
+  6 kHz the shelf is all but through: a sixth of an octave under 6 kHz a pass costs at most
+  5.4 % less than `high`, anywhere above at most 13 % more. Between 0 Hz and 1 kHz the shelf
+  has a shoulder (about 700 Hz) where a pass costs a little less than `low`: at most 9.7 %
+  less at 48 kHz (10.7 % at 96 kHz), at Decay 0.65 s and Damping 1 on the longest line, where
+  the cut at 6 kHz is its deepest (28 dB a pass); the filter stays under unity at every
+  pitch. Decay and Damping are smoothed, the five coefficients recomputed once per control
+  period while either moves and interpolated linearly in between. Measured (impulse,
+  Schroeder's curve, a line fitted from −5 to −35 dB) over Decay 0.5, 1.8 and 10 s at
+  Damping 0, 0.4 and 1 and the four presets: the 1 kHz octave band within 3.5 % of Decay,
+  the 6 kHz third-octave band within 3.7 % of `decayHigh`, but 16 % long where `decayHigh`
+  is at its floor of 0.1 s (Decay 0.5 s, Damping 1: two passes of the lines, of which the
+  fit sees the diffusers' burst and the first). *(Amended 2026-11-24, T174, by the owner's
+  decision of that day: until then the filter was a one-pole low-pass with the same two
+  levels at 0 Hz and at 6 kHz, which took 1 kHz with it: the 1 kHz octave band fell 28 %
+  sooner than Decay at Damping 1 and 6.8 % sooner for "Small Room", against SC-003's 15 %.)*
 - **Curve.** `x = sqrt(t / 12 s)`; `y` is linear level. The plain sound: a bar at `x = 0` of
   height `1 − mix`. The ring: `mix·10^(−3·(t − pre)/decay)` from `t = pre` to `pre + decay`,
   24 points, through points, falling; the highs the same with `decayHigh`, fainter. The
@@ -227,9 +275,9 @@ setting) and writes two checked-in files: `engine/tests/fixtures/effect_fixtures
 | What is compared | Kotlin (`commonTest`, JVM and simulator) | Engine (Catch2, rendered without a device) |
 |---|---|---|
 | EQ level at 31 third-octave frequencies | plot within 0.05 dB of the oracle | swept-sine response within 0.5 dB |
-| Compressor level out for −60…0 dB in 6 dB steps | within 0.01 dB | steady tone after 2 s within 0.5 dB; attack and release reach 63 % within 15 % of their times |
+| Compressor level out for −60…0 dB in 6 dB steps | within 0.01 dB | a steady 1 kHz sine's peak after 2 s within 0.5 dB (a square wave as the second check); the attack reaches 63 % within 15 % of its time, and the release within 15 % of its time at an attack of 1 ms (elsewhere within 2 % of the two one-poles' time, about Release + Attack); a compressor that starts from `reset()` in the middle of a −6 dB tone at Make-up +24 dB passes no sample above the settled level plus 1 dB (amended 2026-11-24, T173) |
 | Distortion output for a ramp of 41 inputs | within 10⁻⁴ | slow ramp, Tone 20 kHz, within 2 % of full scale |
-| Reverb | ring's start and end times exact | 60 dB fall within 15 % of decay (octave band at 1 kHz); first wet frame within 2 ms of pre-delay |
+| Reverb | ring's start and end times exact | 60 dB fall within 15 % of decay (octave band at 1 kHz) at Damping 0, 0.4 and 1 for Decay 0.5, 1.8 and 10 s and for the four presets, and of `decayHigh` in the 6 kHz third-octave band (20 % where it is at its floor of 0.1 s); a pass of every line exact at 0 Hz, 1 kHz and 6 kHz over the whole of both ranges at three rates; first wet frame within 2 ms of pre-delay (amended 2026-11-24, T174) |
 | Delay | echo times and heights exact | echo times within 1 ms; echo-to-echo drop within 0.5 dB at damping 0 |
 | Presets | every preset equals the oracle's table | the same table drives one render per preset: no value that is not a number, no sample above 4.0 |
 

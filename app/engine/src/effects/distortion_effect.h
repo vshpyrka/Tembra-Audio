@@ -30,6 +30,9 @@
 //    out the output is the input delayed by exactly L frames, bit for bit when Output is 0 dB. A stage that comes in
 //    while sound passes runs unheard for one control period first, until its filters hold the sound.
 //
+// readings() gives the louder side's peak of what ENTERED the effect in the frames processed since it was last asked,
+// and no reduction: the card lights the part of its curve the wave reaches (FR-075; T175, 2026-11-24).
+//
 // latencyFrames() is L = 11 at any rate (0.23 ms at 48 kHz, 0.25 ms at 44.1 kHz). Real-time code but for prepare(), which allocates the two
 // delay lines: no allocation, no lock, no I/O, no trace anywhere else.
 #ifndef TEMBRA_EFFECTS_DISTORTION_EFFECT_H
@@ -73,6 +76,11 @@ public:
     /** The delay and the oversampling filters' length, the Tone filter's settling, Tube's blocker: under 70 ms. */
     double ringSeconds() const override { return ring_; }
     uint32_t latencyFrames() const override { return Oversampler::kLatencyFrames; }
+    /**
+     * The input's peak (dB, -120 at silence) over the frames processed since the last call, at the frame it entered
+     * and before any stage; the reduction is 0, a distortion has none. Always true.
+     */
+    bool readings(float& reductionDb, float& inputDb) override;
 
     /**
      * One character's curve at one Drive, as the numbers the inner loop needs: g, k, and per side where the knee
@@ -182,6 +190,8 @@ private:
     double dc_[2] = {0.0, 0.0};
     double dcCoefficient_ = 0.0;
     Biquad toneFilter_;
+
+    float peak_ = 0.0f;  // the readings: the highest input sample since the last call
 
     ControlClock clock_;
     double rate_ = 48000.0;

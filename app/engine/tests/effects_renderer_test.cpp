@@ -1516,9 +1516,12 @@ TEST_CASE("a distortion at Output +12 dB and a compressor at Make-up +24 dB on e
 // seconds into a 220 Hz tone at -12 dB through one of each effect at the presets Warm Tube, Vocal Presence, Punchy,
 // Small Room and Slapback. The device and simulator tests (NativeAudioEngineEffectsTest in :shared:engine's
 // androidDeviceTest and iosTest) build the same chain through the JNI and cinterop bindings and hold their reading to
-// this figure within 0.1 dB, so it is copied there whenever it changes here. Measured: -17.6295 dBFS in blocks of 96
-// frames, -17.6296 in blocks of 256 and -17.6297 in blocks of 1024, the same within 0.0003 dB from 4.5 s to 5.5 s.
-constexpr float REFERENCE_CHAIN_RMS_DB = -17.63f;
+// this figure within 0.1 dB, so it is copied there whenever it changes here. Measured: -19.1895 dBFS in blocks of 96
+// frames, -19.1896 in blocks of 256 and -19.1897 in blocks of 1024, the same within 0.0002 dB from 4.5 s to 5.5 s.
+// (-17.63 until T173, 2026-11-24: the compressor's detector then smoothed every frame's reduction, and "Punchy"
+// rested 1.56 dB shallower than its curve on this tone; it now follows the tone's peaks and rests on the curve.
+// T174's absorption shelf in the reverb, the same day, moved it by 0.0006 dB: from -19.1889.)
+constexpr float REFERENCE_CHAIN_RMS_DB = -19.19f;
 
 TEST_CASE("the reference chain reaches a steady level after 5 s: REFERENCE_CHAIN_RMS_DB", "[effects][renderer][real][reference]") {
     const float tonePeak = 0.251188643f;  // -12 dB, as TestEffects.REFERENCE_TONE_PEAK

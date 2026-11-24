@@ -10,6 +10,8 @@ namespace {
 constexpr double kPi = 3.14159265358979323846;
 /** ln(1000): the fall of an amplitude by 60 dB. */
 constexpr double kLn1000 = 6.907755278982137;
+/** 20 / ln(10): the shelf's gain in dB, 40 log10(A), from the logarithm of its energy gain A^2. */
+constexpr double kDbPerNeperOfEnergy = 8.685889638065035;
 /** The highs' decay is never shorter (contract "Reverb"). */
 constexpr double kShortestHighsSeconds = 0.1;
 /** How much of the decay Damping takes from the highs at 100 %. */
@@ -23,6 +25,18 @@ constexpr double kDiffuserSeconds[ReverbEffect::kDiffusers] = {0.00131, 0.00227,
 constexpr float kDiffusion = 0.5f;
 
 constexpr float kStepPerFrame = 1.0f / static_cast<float>(ControlClock::kStride);
+
+/** The highs' decay in seconds for a ring that falls at [fall] = 1 / Decay (contract "Reverb"). */
+double highsSecondsFor(double fall, double damping) {
+    return std::max(kShortestHighsSeconds, (1.0 - kDampingDepth * damping) / fall);
+}
+
+/** A section's five numbers as a move of nothing. */
+BiquadCoefficients noStep() {
+    BiquadCoefficients none;
+    none.b0 = 0.0;
+    return none;
+}
 
 bool isPrime(uint32_t n) {
     if (n < 2) return false;
@@ -105,8 +119,20 @@ void ReverbEffect::prepare(double rate) {
         outGain_[side] = static_cast<float>(std::sqrt(2.0 * kLn1000 / (kUnitySeconds * passesPerSecond)));
     }
 
-    const double highsHz = std::min(kHighsHz, 0.4 * rate);
-    highsTerm_ = 1.0 - std::cos(2.0 * kPi * highsHz / rate);
+    // The absorption's shelf (the header): its midpoint an octave under the pitch where the highs' decay is held, and
+    // the two pitches the filter is exact at as the cookbook's prototype sees them, squared: m for the middle (1 kHz)
+    // and v for the highs (6 kHz), both over the midpoint. The slope S = 1 / (1 - m) leaves the middle at the low
+    // pitches' level for every gain; the gain for a cut at the highs is absorptionFor()'s to find.
+    highsHz_ = std::min(kHighsHz, 0.4 * rate);
+    shelfHz_ = highsHz_ / kShelfBelowHighs;
+    const double shelfTan = std::tan(kPi * shelfHz_ / rate);
+    const double mids = std::tan(kPi * highsHz_ / (kMidsBelowHighs * rate)) / shelfTan;
+    const double highs = std::tan(kPi * highsHz_ / rate) / shelfTan;
+    const double m = mids * mids;
+    const double v = highs * highs;
+    shelfSlope_ = 1.0 / (1.0 - m);
+    shelfSquare_ = v * (v - m);
+    shelfLinear_ = 1.0 - m * v;
 
     reset();
 }
@@ -116,7 +142,8 @@ void ReverbEffect::reset() {
     for (DelayLine& diffuser : diffuser_) diffuser.reset();
     lastRight_.reset();
     for (DelayLine& line : line_) line.reset();
-    low_.fill(0.0);
+    state1_.fill(0.0);
+    state2_.fill(0.0);
     settle();
     clock_.restart();
     fresh_ = true;
@@ -135,28 +162,49 @@ double ReverbEffect::ringSeconds() const {
     return static_cast<double>(preDelayMs_.target()) * 0.001 + static_cast<double>(decaySeconds_);
 }
 
+BiquadCoefficients ReverbEffect::absorptionFor(double seconds, double fall, double highsSeconds) const {
+    // What a pass costs the highs more than the lows, as a ratio of energies: 10^(-6 d / rate * (1 / decayHigh -
+    // 1 / decay)). The shelf's energy gain x = A^2 for which its level at the highs' pitch is that ratio P solves
+    // v (v - m) x^2 + (1 - m v) (1 - P) x - P v (v - m) = 0 (the header); written so that nothing is lost where P is
+    // small. No cut is no shelf.
+    const double more = 1.0 / highsSeconds - fall;
+    double shelfDb = 0.0;
+    if (more > 0.0) {
+        const double power = std::exp(-2.0 * kLn1000 * seconds * more);
+        const double linear = shelfLinear_ * (1.0 - power);
+        const double x = 2.0 * shelfSquare_ * power / (linear + std::sqrt(linear * linear + 4.0 * shelfSquare_ * shelfSquare_ * power));
+        shelfDb = std::max(kDbPerNeperOfEnergy * std::log(x), -kDeepestShelfDb);
+    }
+    BiquadCoefficients filter = BiquadCoefficients::highShelf(shelfHz_, shelfDb, rate_, shelfSlope_);
+    // The lows' and the middle's share: 10^(-3 d / (rate decay)).
+    const double gain = std::exp(-kLn1000 * seconds * fall);
+    filter.b0 *= gain;
+    filter.b1 *= gain;
+    filter.b2 *= gain;
+    return filter;
+}
+
 ReverbEffect::Design ReverbEffect::designFor(double fall, double damping) const {
-    const double highsSeconds = std::max(kShortestHighsSeconds, (1.0 - kDampingDepth * damping) / fall);
+    const double highsSeconds = highsSecondsFor(fall, damping);
     Design design;
     double share = 0.0;
     for (uint32_t i = 0; i < kLines; ++i) {
         const double seconds = static_cast<double>(lineFrames_[i]) / rate_;
-        // One pass through the line costs this much energy, in nepers: the gain at 0 Hz is 10^(-3 d / (rate decay)).
+        design.absorption[i] = absorptionFor(seconds, fall, highsSeconds);
+        // One pass through the line costs this much energy at the low pitches, in nepers; the energy the line owes
+        // its side before its first pass has come round, under the same fall.
         const double loss = 2.0 * kLn1000 * seconds * fall;
-        const double gain = std::exp(-0.5 * loss);
-        // (gain at 0 Hz / gain at 6 kHz)^2 - 1, which a one-pole low-pass of pole p gives as 2 p (1 - cos w) / (1 - p)^2.
-        const double ratio = std::expm1(2.0 * kLn1000 * seconds * (1.0 / highsSeconds - fall));
-        const double pole =
-            ratio > 0.0 ? ratio / ((ratio + highsTerm_) + std::sqrt(highsTerm_ * (2.0 * ratio + highsTerm_))) : 0.0;
-        design.gain[i] = static_cast<float>(gain * (1.0 - pole));
-        design.pole[i] = static_cast<float>(pole);
-        // The energy the line owes its side before its first pass has come round, under the same fall.
         const double owed = -std::expm1(-loss) / loss;
         const double out = static_cast<double>(outGain_[i & 1u]);
         share += out * out * owed;
     }
     design.direct = static_cast<float>(std::sqrt(0.5 * share));
     return design;
+}
+
+BiquadCoefficients ReverbEffect::absorption(uint32_t line, double decaySeconds, double damping) const {
+    const double fall = 1.0 / decaySeconds;
+    return absorptionFor(static_cast<double>(lineFrames_[line]) / rate_, fall, highsSecondsFor(fall, damping));
 }
 
 void ReverbEffect::settle() {
@@ -166,7 +214,9 @@ void ReverbEffect::settle() {
     mix_.finish();
     end_ = designFor(static_cast<double>(fall_.value()), static_cast<double>(damping_.value()));
     now_ = end_;
-    step_ = Design{};
+    absorptionStep_.fill(noStep());
+    directStep_ = 0.0f;
+    gliding_ = false;
     preEnd_ = static_cast<double>(preDelayMs_.value()) * 0.001 * rate_;
     preNow_ = preEnd_;
     preStep_ = 0.0;
@@ -176,23 +226,34 @@ void ReverbEffect::settle() {
 }
 
 void ReverbEffect::stepControls() {
-    now_ = end_;
+    if (gliding_) now_ = end_;  // the last period's walk lands exactly
     preNow_ = preEnd_;
     mixNow_ = mixEnd_;
 
     const bool fallMoved = fall_.step();
     const bool dampingMoved = damping_.step();
     if (fallMoved || dampingMoved) {
+        // The absorption for where the two smoothers stand now, and a straight walk to it over this period.
         end_ = designFor(static_cast<double>(fall_.value()), static_cast<double>(damping_.value()));
+        const double perFrame = static_cast<double>(kStepPerFrame);
+        for (uint32_t i = 0; i < kLines; ++i) {
+            const BiquadCoefficients& from = now_.absorption[i];
+            const BiquadCoefficients& to = end_.absorption[i];
+            BiquadCoefficients& step = absorptionStep_[i];
+            step.b0 = (to.b0 - from.b0) * perFrame;
+            step.b1 = (to.b1 - from.b1) * perFrame;
+            step.b2 = (to.b2 - from.b2) * perFrame;
+            step.a1 = (to.a1 - from.a1) * perFrame;
+            step.a2 = (to.a2 - from.a2) * perFrame;
+        }
+        directStep_ = (end_.direct - now_.direct) * kStepPerFrame;
+        gliding_ = true;
+    } else {
+        gliding_ = false;  // at rest on end_: nothing is added to the numbers
     }
     if (preDelayMs_.step()) preEnd_ = static_cast<double>(preDelayMs_.value()) * 0.001 * rate_;
     if (mix_.step()) mixEnd_ = mix_.value();
 
-    for (uint32_t i = 0; i < kLines; ++i) {
-        step_.gain[i] = (end_.gain[i] - now_.gain[i]) * kStepPerFrame;
-        step_.pole[i] = (end_.pole[i] - now_.pole[i]) * kStepPerFrame;
-    }
-    step_.direct = (end_.direct - now_.direct) * kStepPerFrame;
     preStep_ = (preEnd_ - preNow_) * static_cast<double>(kStepPerFrame);
     mixStep_ = (mixEnd_ - mixNow_) * kStepPerFrame;
 }
@@ -213,6 +274,7 @@ void ReverbEffect::renderChunk(float* stereo, uint32_t frames) {
     // A Mix resting on 0 leaves the samples as they are; the network still hears the sound, so that turning Mix up
     // finds the ring of what was just played.
     const bool dryOnly = mixNow_ == 0.0f && mixStep_ == 0.0f;
+    const bool gliding = gliding_;
     constexpr float kHouseholder = 2.0f / static_cast<float>(kLines);
 
     for (uint32_t frame = 0; frame < frames; ++frame) {
@@ -241,16 +303,18 @@ void ReverbEffect::renderChunk(float* stereo, uint32_t frames) {
         lastRight_.write(fedRight);
         const float side[2] = {delayedLeft - kDiffusion * fedLeft, delayedRight + kDiffusion * fedRight};
 
-        // The network: each line's return through its absorption filter, the returns mixed by I - (2/N) 1 1^T.
+        // The network: each line's return through its absorption filter (a section in transposed direct form II), the
+        // returns mixed by I - (2/N) 1 1^T.
         float returned[kLines];
         float sum = 0.0f;
         for (uint32_t i = 0; i < kLines; ++i) {
             const double tap = static_cast<double>(line_[i].read(lineFrames_[i]));
-            low_[i] = static_cast<double>(now_.gain[i]) * tap + static_cast<double>(now_.pole[i]) * low_[i];
-            returned[i] = static_cast<float>(low_[i]);
+            const BiquadCoefficients& filter = now_.absorption[i];
+            const double out = filter.b0 * tap + state1_[i];
+            state1_[i] = filter.b1 * tap - filter.a1 * out + state2_[i];
+            state2_[i] = filter.b2 * tap - filter.a2 * out;
+            returned[i] = static_cast<float>(out);
             sum += returned[i];
-            now_.gain[i] += step_.gain[i];
-            now_.pole[i] += step_.pole[i];
         }
         const float shared = kHouseholder * sum;
         for (uint32_t i = 0; i < kLines; ++i) line_[i].write(side[i & 1u] + returned[i] - shared);
@@ -263,7 +327,19 @@ void ReverbEffect::renderChunk(float* stereo, uint32_t frames) {
             stereo[2 * frame] = (1.0f - mixNow_) * dryLeft + mixNow_ * wetLeft;
             stereo[2 * frame + 1] = (1.0f - mixNow_) * dryRight + mixNow_ * wetRight;
         }
-        now_.direct += step_.direct;
+        if (gliding) {
+            // Decay or Damping is on its way: the absorption's numbers and the diffusers' share walk on by one frame.
+            for (uint32_t i = 0; i < kLines; ++i) {
+                BiquadCoefficients& filter = now_.absorption[i];
+                const BiquadCoefficients& step = absorptionStep_[i];
+                filter.b0 += step.b0;
+                filter.b1 += step.b1;
+                filter.b2 += step.b2;
+                filter.a1 += step.a1;
+                filter.a2 += step.a2;
+            }
+            now_.direct += directStep_;
+        }
         mixNow_ += mixStep_;
     }
 }
