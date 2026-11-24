@@ -6,6 +6,8 @@
 // (effect_rack_test proves that with a real rack).
 #include <catch2/catch_test_macros.hpp>
 
+#include <unistd.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -123,9 +125,12 @@ TEST_CASE("create has touched every page of a delay's lines before the handle ex
         SUCCEED("no way to ask this platform's kernel about a page; the case above shows prepare() running on the calling thread, and DelayLine::prepare writes every element");
         return;
     }
-    // A line holds 6.2 s and one frame more, 297 601 floats at 48 kHz, in a ring of the next power of two.
-    const size_t lineFloats = size_t{1} << 19;
-    const size_t lineBytes = lineFloats * sizeof(float);  // 2 MiB
+    // A line holds 6.2 s and one frame more, 297 601 floats at 48 kHz, in a ring of exactly that and two samples for
+    // the read between samples: 1.19 MB a line, 2.38 MB a delay (research R12's 2.4 MB). The ring is not rounded up to
+    // a power of two (it was until 2026-11-24, 4.19 MB a delay): every page is paid for on the thread that creates
+    // the effect, which for one added effect is the main thread.
+    const size_t lineFloats = 297603;
+    const size_t lineBytes = lineFloats * sizeof(float);
 
     // The instrument first: memory that was only allocated is not there, and exactly the pages written to are.
     {
@@ -138,9 +143,11 @@ TEST_CASE("create has touched every page of a delay's lines before the handle ex
         REQUIRE(region.pages > 1);
         CHECK(region.touched == 0);
         volatile float* written = control.get();  // volatile: the stores are made, whatever the optimiser thinks of them
-        for (size_t i = 0; i < lineFloats / 2; ++i) written[i] = 0.0f;  // zeros, as a fill writes them
+        const size_t pageFloats = static_cast<size_t>(sysconf(_SC_PAGESIZE)) / sizeof(float);
+        const size_t half = region.pages / 2;
+        for (size_t i = 0; i < half * pageFloats; ++i) written[i] = 0.0f;  // the first half of the pages, to the last float
         region = fresh.region(0);
-        CHECK(region.touched == region.pages / 2);
+        CHECK(region.touched == half);
         control.reset();
         CHECK_FALSE(fresh.region(0).alive);
     }

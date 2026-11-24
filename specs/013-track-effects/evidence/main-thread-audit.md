@@ -62,7 +62,7 @@ device in this run:
 
 - Undo or redo of a step that brings effects back (`EffectsEngineSync.restore`, called at `ProjectSession.kt:970`):
   a deleted track that returns creates its whole rack, up to eight effects, on the main thread. At the contract's
-  bound that is under 8 ms; with eight delays it is eight allocations of 4.19 MB.
+  bound that is under 8 ms; with eight delays it is eight allocations of 4.19 MB (2.38 MB since 2026-11-24, below).
 - The end of a bind (`ProjectSession.kt:731`): the effects added while the bind ran on the blocking dispatcher are
   created on the main thread when it returns. A handful at most.
 
@@ -132,3 +132,22 @@ mutex wait is not a disk or network violation.
 **Open.** No labelled round has been run on this build (`screenshots/NOTES.md`, "Not run: … the perf rounds"), so
 the query of contracts/perf-instrumentation.md (no main-thread slice over 8 ms from this feature's sections) has
 nothing to run against. T172 fills it after the sessions.
+
+## 2026-11-24: the create of a delay, measured on a device
+
+The facade test (`NativeAudioEngineEffectsCostTest.tenDelaysAreCreatedOnTheMainThreadWithinTheBounds`) ran on a
+physical device for the first time, the Pixel Tablet (Android 17, kernel 6.1), and failed: a median of 4.8 ms for
+one create of a delay on the main thread, against the contract's 1 ms. The emulator had passed it. The cost was the
+kernel's: two rings rounded up to a power of two, 4.19 MB, filled with zeros page by page.
+
+Changed in `engine/src/effects/delay_line.h` (T186): the ring has its exact length (2.38 MB a delay), is not filled (a
+read never reaches behind the watermark, so nothing unwritten is read), and asks the kernel for all its pages in one
+call where there is one (`MADV_POPULATE_WRITE`, Linux 5.14 and later), before the store per page that remains the
+guarantee. On the tablet, outside the app: 2.2 ms as before, 1.0 ms at the exact length written page by page, 0.6 ms
+in one call. Through the facade test afterwards: median 0.90 ms, worst 2.3 ms over ten creates; a thousand settings
+and reads on the main thread: median 1.5 µs, worst 57 µs.
+
+What stays true: one page costs the kernel about a microsecond on these phones, so a create of a delay cannot be much
+under 0.6 ms on the calling thread whatever the code does. Kernels older than 5.14 (the OPPO's and the Redmi's)
+refuse the one call and pay page by page.
+
