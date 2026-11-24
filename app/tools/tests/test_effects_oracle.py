@@ -271,6 +271,40 @@ class ReverbTest(unittest.TestCase):
         self.assertEqual(0.1, oracle.decay_high(0.2, 1.0))
         self.assertEqual(oracle.ring_curve(20.0, 1.8, 0.25), oracle.ring_curve(20.0, oracle.decay_high(1.8, 0.0), 0.25))
 
+    def test_a_pass_of_a_line_costs_decays_level_at_0_hz_and_1_khz_and_the_highs_at_6_khz(self):
+        # T174: Damping shortens the high pitches only. Over both ranges, the shortest and the longest line, three rates.
+        worst_shoulder = 0.0
+        for rate in (44100.0, 48000.0, 96000.0):
+            pitches = [20.0 * (0.49 * rate / 20.0) ** (i / 60.0) for i in range(61)]
+            for line_seconds in (0.029, 0.042, 0.056):
+                for step in range(13):
+                    decay = 0.2 * 50.0 ** (step / 12.0)
+                    for damping in (0.0, 0.2, 0.4, 0.55, 0.8, 0.95, 1.0):
+                        low = oracle.pass_db(line_seconds, decay)
+                        high = oracle.pass_db(line_seconds, oracle.decay_high(decay, damping))
+                        section = oracle.absorption(line_seconds, decay, damping, rate)
+                        where = f"rate {rate}, line {line_seconds} s, decay {decay} s, damping {damping}"
+                        self.assertTrue(abs(section.a2) < 1.0 and abs(section.a1) < 1.0 + section.a2, where)  # stable
+                        self.assertAlmostEqual(low, oracle.level_db([section], 0.0, rate), delta=1e-9, msg=where)
+                        self.assertAlmostEqual(low, oracle.level_db([section], 1000.0, rate), delta=1e-9, msg=where)
+                        self.assertAlmostEqual(high, oracle.level_db([section], 6000.0, rate), delta=1e-9, msg=where)
+                        levels = [oracle.level_db([section], hz, rate) for hz in pitches]
+                        self.assertLess(max(levels), 0.0, where)  # under unity at every pitch: the ring falls everywhere
+                        worst_shoulder = max(worst_shoulder, (max(levels) - low) / -low)
+                        for hz, level in zip(pitches, levels):
+                            if hz > 6000.0:  # the highs share one decay: never slower than at 6 kHz, at most 15 % faster
+                                self.assertLessEqual(level, high + 1e-9, where)
+                                self.assertGreaterEqual(level, 1.15 * high, where)
+        # The shoulder under 1 kHz, where a pass costs a little less than decay's level: inside SC-003's 15 %.
+        self.assertLess(worst_shoulder, 0.12)
+        self.assertGreater(worst_shoulder, 0.05)  # and it is there: the price of the slope above 1
+
+    def test_without_damping_the_absorption_is_a_gain(self):
+        section = oracle.absorption(0.04, 1.8, 0.0)
+        for hz in (0.0, 100.0, 1000.0, 6000.0, 20000.0):
+            self.assertAlmostEqual(oracle.pass_db(0.04, 1.8), oracle.level_db([section], hz), delta=1e-9)
+        self.assertAlmostEqual(-60.0 * 0.04 / 1.8, oracle.pass_db(0.04, 1.8), delta=1e-15)
+
 
 class DelayTest(unittest.TestCase):
     def test_echo_n_is_mix_times_feedback_to_the_n_minus_1(self):

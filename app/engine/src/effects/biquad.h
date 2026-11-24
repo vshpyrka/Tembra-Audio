@@ -76,11 +76,15 @@ struct BiquadCoefficients {
                           -2.0 * ((a - 1.0) + (a + 1.0) * w.cosine), (a + 1.0) + (a - 1.0) * w.cosine - beta);
     }
 
-    /** The cookbook's high shelf at shelf slope 1. */
-    static BiquadCoefficients highShelf(double hz, double gainDb, double rate) {
+    /**
+     * The cookbook's high shelf at shelf slope [slope]: 1 for the equaliser's band, the steepest that does not
+     * overshoot. The reverb's absorption asks for a little more (ReverbEffect, T174), which is only defined while
+     * (A + 1/A)·(1/slope − 1) + 2 > 0, A = 10^(gainDb/40): the caller keeps the gain inside that.
+     */
+    static BiquadCoefficients highShelf(double hz, double gainDb, double rate, double slope = kShelfSlope) {
         const double a = std::pow(10.0, gainDb / 40.0);
         const Angle w(hz, rate);
-        const double beta = 2.0 * std::sqrt(a) * shelfAlpha(a, w.sine);
+        const double beta = 2.0 * std::sqrt(a) * shelfAlpha(a, w.sine, slope);
         return normalised(a * ((a + 1.0) + (a - 1.0) * w.cosine + beta), -2.0 * a * ((a - 1.0) + (a + 1.0) * w.cosine),
                           a * ((a + 1.0) + (a - 1.0) * w.cosine - beta), (a + 1.0) - (a - 1.0) * w.cosine + beta,
                           2.0 * ((a - 1.0) - (a + 1.0) * w.cosine), (a + 1.0) - (a - 1.0) * w.cosine - beta);
@@ -108,8 +112,8 @@ private:
         }
     };
 
-    static double shelfAlpha(double a, double sine) {
-        return sine / 2.0 * std::sqrt((a + 1.0 / a) * (1.0 / kShelfSlope - 1.0) + 2.0);
+    static double shelfAlpha(double a, double sine, double slope = kShelfSlope) {
+        return sine / 2.0 * std::sqrt((a + 1.0 / a) * (1.0 / slope - 1.0) + 2.0);
     }
 
     static BiquadCoefficients normalised(double b0, double b1, double b2, double a0, double a1, double a2) {
