@@ -44,6 +44,7 @@ import audio.tembra.ui.tracksettings.TrackSettingsTestTags
 import audio.tembra.ui.tracksettings.TrackSettingsUiState
 import audio.tembra.ui.transport.TransportCallbacks
 import audio.tembra.ui.transport.TransportUiState
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertTrue
 
@@ -220,11 +221,107 @@ class EffectsLargeFontTest {
         assertEveryOpenCardIsWhole(fontScale = LARGEST)
     }
 
+    /** The name in the header of the card at 0, as the unmerged tree has it. */
+    private fun ComposeUiTest.nameOf(type: EffectType): SemanticsNode =
+        textsUnder(EffectsTestTags.cardHeader(0)).single { it.words() == RackFixtures.nameOf(type) }
+
+    /** The size the name is written in, in pixels. */
+    private fun TextLayoutResult.fontPx(): Float = with(layoutInput.density) { layoutInput.style.fontSize.toPx() }
+
+    /** No line of [layout] but the last ends inside a word of [name]: where the name goes on, a space was left behind. */
+    private fun assertNoWordIsBroken(layout: TextLayoutResult, name: String, what: String) {
+        for (line in 0 until layout.lineCount - 1) {
+            val end = layout.getLineEnd(line)
+            assertTrue(
+                name[end - 1].isWhitespace(),
+                "$what: \"$name\" is broken inside a word: \"${name.substring(layout.getLineStart(line), end)}\" and \"${name.substring(end)}\"",
+            )
+        }
+    }
+
+    /** Whether the collapsed card at 0 shows the small picture of its curve. */
+    private fun ComposeUiTest.showsPicture(): Boolean =
+        onAllNodes(hasTestTag(EffectsTestTags.cardPicture(0)), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
+    /**
+     * The owner's session of 2026-11-24 (T183; spec FR-017, FR-064): at the largest font a collapsed card's name is
+     * fitted before it is wrapped and never broken inside a word. Until then a name of ten letters went onto two lines
+     * inside the word beside the 72 dp picture ("Compre", "ssor"; "Distorti", "on"; "Parame", "tric EQ"). Now the name
+     * is made smaller first, down to the size of the medium label, which is still read; a name that then needs two
+     * lines goes on at a space; and where a single word cannot fit beside the picture even so, the picture gives up
+     * its place at that font size and the name has the row.
+     */
+    @Test
+    fun atTheLargestFontACollapsedCardsNameIsFittedAndNeverBrokenInsideAWord() = runComposeUiTest {
+        setScreen(rack(effect(EffectType.Distortion, open = false)), LARGEST)
+        val full = with(density) { 14.dp.toPx() } * LARGEST
+        val floor = with(density) { 12.dp.toPx() } * LARGEST
+        for (type in EffectType.entries) {
+            shown.value = rack(RackFixtures.effect(0, type, open = false))
+            waitForIdle()
+            val name = RackFixtures.nameOf(type)
+            val what = "the collapsed ${type.wire} card at the largest font"
+            val layout = nameOf(type).layout() ?: error("$what: the name has no layout")
+            assertNoWordIsBroken(layout, name, what)
+            if (' ' !in name) assertTrue(layout.lineCount == 1, "$what: \"$name\" is on ${layout.lineCount} lines")
+            assertTrue(!layout.didOverflowWidth && !layout.didOverflowHeight, "$what: \"$name\" does not fit the ${layout.size} it is given")
+            assertTrue(layout.fontPx() >= floor - 0.5f && layout.fontPx() <= full + 0.5f, "$what: \"$name\" is written at ${layout.fontPx()} px, outside $floor to $full")
+            // Nothing is cut or covered, the picture where it is shown included.
+            val picture = if (showsPicture()) listOf(EffectsTestTags.cardPicture(0)) else emptyList()
+            assertWhole(EffectsTestTags.card(0), listOf(EffectsTestTags.cardOn(0), EffectsTestTags.cardMenu(0)) + picture, what)
+            // The picture keeps its size wherever it is shown: it gives up its place whole, never a part of it.
+            if (picture.isNotEmpty()) {
+                val bounds = onNodeWithTag(EffectsTestTags.cardPicture(0), useUnmergedTree = true).getUnclippedBoundsInRoot()
+                assertTrue(bounds.right - bounds.left >= 72.dp - 0.5.dp && bounds.bottom - bounds.top >= 24.dp - 0.5.dp, "$what: the picture is $bounds")
+            }
+        }
+        // A short name fits beside its picture at every font size: the picture stays.
+        for (type in listOf(EffectType.Reverb, EffectType.Delay)) {
+            shown.value = rack(RackFixtures.effect(0, type, open = false))
+            waitForIdle()
+            assertTrue(showsPicture(), "the collapsed ${type.wire} card lost its picture at the largest font")
+        }
+    }
+
+    /** T183: nothing changes at the default font size: every name on one line at the large label's size, beside its picture. */
+    @Test
+    fun atTheDefaultFontACollapsedCardsNameAndPictureAreAsTheyWere() = runComposeUiTest {
+        setScreen(rack(effect(EffectType.Distortion, open = false)), fontScale = 1f)
+        val full = with(density) { 14.dp.toPx() }
+        for (type in EffectType.entries) {
+            shown.value = rack(RackFixtures.effect(0, type, open = false))
+            waitForIdle()
+            val name = RackFixtures.nameOf(type)
+            val what = "the collapsed ${type.wire} card at the default font"
+            val layout = nameOf(type).layout() ?: error("$what: the name has no layout")
+            assertTrue(layout.lineCount == 1, "$what: \"$name\" is on ${layout.lineCount} lines")
+            assertTrue(abs(layout.fontPx() - full) < 0.01f, "$what: \"$name\" is written at ${layout.fontPx()} px, not $full")
+            assertTrue(showsPicture(), "$what: no picture")
+            val bounds = onNodeWithTag(EffectsTestTags.cardPicture(0), useUnmergedTree = true).getUnclippedBoundsInRoot()
+            assertTrue(abs((bounds.right - bounds.left - 72.dp).value) < 0.5f && abs((bounds.bottom - bounds.top - 24.dp).value) < 0.5f, "$what: the picture is $bounds")
+            assertWhole(EffectsTestTags.card(0), listOf(EffectsTestTags.cardOn(0), EffectsTestTags.cardMenu(0), EffectsTestTags.cardPicture(0)), what)
+            val header = onNodeWithTag(EffectsTestTags.cardHeader(0)).getUnclippedBoundsInRoot()
+            assertTrue(abs((header.bottom - header.top - 56.dp).value) < 0.5f, "$what: the row is ${header.bottom - header.top} tall")
+        }
+    }
+
+    /** T183: an open card's name is fitted the same way, so a card's row does not change its name's size as it opens. */
+    @Test
+    fun atTheLargestFontAnOpenCardsNameIsNeverBrokenInsideAWordEither() = runComposeUiTest {
+        setScreen(rack(effect(EffectType.Distortion)), LARGEST)
+        for (type in EffectType.entries) {
+            shown.value = rack(effect(type))
+            waitForIdle()
+            val name = RackFixtures.nameOf(type)
+            val layout = nameOf(type).layout() ?: error("the open ${type.wire} card's name has no layout")
+            assertNoWordIsBroken(layout, name, "the open ${type.wire} card at the largest font")
+            assertTrue(!showsPicture(), "the open ${type.wire} card shows the small picture")
+        }
+    }
+
     /**
      * Spec FR-017 at the largest font: a collapsed card's name and caption, its small picture, its switch and its menu
-     * keep clear of one another. What this does not ask: beside the 72 dp picture the name has 108 dp, and at 200 % a
-     * name of ten letters goes onto two lines inside the word ("Compre", "ssor"; "Distorti", "on"; "Parame", "tric EQ").
-     * Nothing is cut or covered, so the rule holds; whether the picture should give way there is a question of the look.
+     * keep clear of one another, with the longest caption a preset gives the effect.
      */
     @Test
     fun atTheLargestFontACollapsedCardsRowIsWhole() = runComposeUiTest {
