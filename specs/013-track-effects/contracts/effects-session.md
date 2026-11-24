@@ -92,7 +92,12 @@ Research R2, R15 to R18, R21, R22. Types and fields: [data-model.md](../data-mod
 4. **Readings.** `EffectTelemetry` (`fun interface`, `read(frameNanos, into: EffectLevels)`)
    reads the engine at most once per frame time, the pattern of `MixTelemetry`.
    `watchEffect(id): Int` returns a slot (0…7) and counts holders; `unwatchEffect(slot)`
-   releases it; a ninth watcher gets −1 and its card shows no live marker.
+   releases it; a ninth watcher gets −1 and its card shows no live marker. A card holds a
+   slot while it is open, its effect sounds and the effect is a compressor, an equaliser or
+   a distortion (`EffectUi.showsPlayingSound`; the hosts' wiring `WatchPlayingSound` takes
+   and gives back the slots, `RackController` carries them in `EffectUi.watchSlot`); a
+   reverb's and a delay's card, a collapsed card and one that does not sound hold none
+   (amended 2026-11-24, T178: until then an open compressor's card only; FR-073 to FR-076).
 5. **Overload.** The session counts under-runs from the health it already reads once a
    second. Three or more within ten seconds while any effect sounds set
    `SessionState.effectsOverloaded` for the open project; `overloadNoticeShown()` records

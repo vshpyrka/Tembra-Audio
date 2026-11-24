@@ -495,12 +495,51 @@ class RackControllerTest {
         assertEquals("watchEffect(0,0)", engine.calls.last(), "the engine's slot is emptied")
     }
 
+    /**
+     * The owner's session of 2026-11-24 (spec FR-073 to FR-076; T178): the equaliser's spectrum and the lit part of the
+     * distortion's curve read the engine as the compressor's meter does, so an open card of any of the three that sounds
+     * carries the slot it took, and gives it up as a compressor's does.
+     */
     @Test
-    fun onlyACompressorsCardHasASlot() = test {
-        val delay = added(EffectType.Delay)
-        controller.watch(delay)
-        assertEquals(EffectUi.NO_WATCH, card(0).watchSlot)
-        controller.unwatch(delay)
+    fun anOpenEqualiserOrDistortionThatSoundsReadsTheSlotItsCardTook() = test {
+        for (type in listOf(EffectType.ParametricEq, EffectType.Distortion)) {
+            val id = added(type)
+            val place = chain().lastIndex
+            assertEquals(EffectUi.NO_WATCH, card(place).watchSlot, "$type: no slot until its card takes one")
+
+            controller.watch(id)
+            assertEquals(place, card(place).watchSlot, "$type")
+
+            controller.toggleCard(id)
+            assertEquals(EffectUi.NO_WATCH, card(place).watchSlot, "$type: a collapsed card reads nothing")
+            controller.toggleCard(id)
+            controller.setOn(id, false)
+            assertEquals(EffectUi.NO_WATCH, card(place).watchSlot, "$type: nor does one that does not sound")
+            controller.setOn(id, true)
+            controller.setRackOn(false)
+            assertEquals(EffectUi.NO_WATCH, card(place).watchSlot, "$type: nor one in a rack that is off")
+            controller.setRackOn(true)
+            assertEquals(place, card(place).watchSlot, "$type")
+        }
+    }
+
+    /** The reverb's and the delay's pictures are of time: they show nothing of the sound that plays (spec FR-075). */
+    @Test
+    fun aReverbsOrADelaysCardHasNoSlot() = test {
+        for (type in listOf(EffectType.Reverb, EffectType.Delay)) {
+            val id = added(type)
+            controller.watch(id)
+            assertEquals(EffectUi.NO_WATCH, card(chain().lastIndex).watchSlot, "$type")
+            controller.unwatch(id)
+        }
+    }
+
+    @Test
+    fun theEffectsWhoseCardsShowThePlayingSoundAreTheCompressorTheEqualiserAndTheDistortion() {
+        assertEquals(
+            setOf(EffectType.Compressor, EffectType.ParametricEq, EffectType.Distortion),
+            EffectType.entries.filter { it.showsPlayingSound }.toSet(),
+        )
     }
 
     @Test

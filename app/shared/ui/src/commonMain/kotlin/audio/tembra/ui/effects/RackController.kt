@@ -173,10 +173,12 @@ class RackController(
     fun scrolled(offset: Int) = changeView { it.copy(scroll = offset) }
 
     /**
-     * The card of [id] shows live readings from now on (a compressor's reduction meter and the marker on its curve):
+     * The card of [id] shows the sound playing through its effect from now on (a compressor's reduction meter, marker
+     * and input level, an equaliser's spectrum, the lit part of a distortion's curve; spec FR-030, FR-073 to FR-075):
      * it takes one of the engine's eight slots through the session, and [EffectUi.watchSlot] carries it while the card
-     * is open and its effect sounds. Called by the card as it enters composition and paired with one [unwatch] as it
-     * leaves; a ninth watched effect gets no slot and its card shows no live marker.
+     * is open, its effect sounds and is one of those three. Called by the host's wiring when the card comes to show
+     * the sound ([WatchPlayingSound]) and paired with one [unwatch] when it no longer does; a ninth watched effect gets
+     * no slot and its card shows nothing live.
      */
     fun watch(id: EffectId) {
         val slot = session.watchEffect(id)
@@ -404,7 +406,8 @@ class RackController(
         val open = effect.id in view.openCards
         // As `EffectRack.sounding` counts: an effect of an unknown type never changes the sound (spec FR-038).
         val sounds = rack.on && effect.on && type != null
-        val reads = open && sounds && type == EffectType.Compressor
+        // As `EffectUi.showsPlayingSound` says of the card being built: only such a card carries the slot it took.
+        val reads = open && sounds && type.showsPlayingSound
         return EffectUi(
             id = effect.id,
             index = index,

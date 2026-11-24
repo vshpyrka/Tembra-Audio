@@ -22,7 +22,8 @@ import kotlinx.coroutines.flow.collectLatest
  *
  * The wiring owns what the rack needs from its host: the screen opens where the master's rack was last scrolled to
  * (the offset the racks' store keeps while the project is open); the ViewModel's messages go into the screen's
- * snackbar, a newer one taking the place of the one on show; each open compressor card holds a reading slot. The
+ * snackbar, a newer one taking the place of the one on show; each card that shows the playing sound holds a reading
+ * slot ([WatchPlayingSound]). The
  * `timeline.masterRackOpen` section is the first draw of the section's header, which the section marks for the
  * master's rack itself.
  */
@@ -47,7 +48,7 @@ fun MasterEffectsScreen(
     }
     val watch: (EffectId) -> Unit = remember(viewModel) { viewModel::watchEffect }
     val unwatch: (EffectId) -> Unit = remember(viewModel) { viewModel::unwatchEffect }
-    WatchOpenCompressors(state.rack, watch, unwatch)
+    WatchPlayingSound(state.rack, watch, unwatch)
     val transportCallbacks = remember(viewModel) {
         TransportCallbacks(
             onPlayPause = viewModel::playPause,
