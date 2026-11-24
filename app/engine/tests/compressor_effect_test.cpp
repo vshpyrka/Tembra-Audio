@@ -4,20 +4,24 @@
 //
 // The steady tone of SC-003 is a sine (the owner's reading of 2026-11-24, T173). The detector follows the PEAKS of
 // the reduction before the attack smooths them: the reduction a frame asks for is taken at once when it is deeper
-// than the one held and let go with the release when it is shallower, and what is held is smoothed with the attack.
-// A tone's peaks come round long before the release has let go of the last one, so the reduction rests on the gain
-// computer's curve at the tone's PEAK level whatever its waveform, and a sine can be held to the oracle's figures as
-// a square wave can. What is left is the little the release lets go between two peaks. Measured for a 1 kHz sine:
-// 0.015 dB at the worst fixture with a release of 60 ms or more, 0.12 dB at the 10 ms release; for a 41 Hz sine up
-// to 0.28 dB (the last case puts the figures of five pitches on record and holds them to their bound).
+// than the one held and let go with the follower's time constant when it is shallower, and what is held is smoothed
+// with the attack. A tone's peaks come round long before the follower has let go of the last one, so the reduction
+// rests on the gain computer's curve at the tone's PEAK level whatever its waveform, and a sine can be held to the
+// oracle's figures as a square wave can. What is left is the little the follower lets go between two peaks.
+// Measured for a 1 kHz sine: 0.021 dB at the worst fixture with a release of 60 ms or more, 0.12 dB at the 10 ms
+// release; for a 41 Hz sine up to 0.41 dB (the last case puts the figures of five pitches on record and holds them
+// to their bound).
 //
 // What "attack" and "release" measure in this arrangement (the cases say it again where they measure):
 //  - Attack: a level that steps up is taken by the peak follower at once, and the smoothing covers 63 % of the way to
 //    the new reduction in the Attack time. As before.
-//  - Release: the peak follower lets go with the Release time constant, and the SAME smoothing follows it, so the
-//    gain's way back is two one-poles in series and its 63 % point lies at about Release + Attack. The case measures
-//    it at an attack of 1 ms, where that is within 15 % of Release (11.05 ms at 10 ms, the worst), and at four other
-//    pairs against the two-pole formula (115 ms at "Punchy", attack 30 ms and release 80 ms).
+//  - Release: the GAIN's way back after the sound falls, which is the follower's letting go seen through the same
+//    smoothing: two one-poles in series. The follower's time constant is therefore Release less the Attack, and
+//    never under half of Release, so that the gain is back by 63 % in the Release time: within 15 % for every
+//    preset and every pair of the grid whose attack is no longer than half its release (6.7 % at the worst, an
+//    attack of 100 ms with a release of 250 ms). Where the attack is longer than that the way back is the two
+//    one-poles' time of Release / 2 and Attack, which is the Attack time where the attack is several times the
+//    release: held against that formula.
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -118,6 +122,12 @@ double steadyOutDb(CompressorEffect& effect, double inDb, Wave wave, double hz =
     }
     return decibels(peak);
 }
+
+/**
+ * The peak follower's time constant for an Attack and a Release, in seconds, as the contract has it: Release less the
+ * Attack, and never under half of Release.
+ */
+double followerSeconds(double attackMs, double releaseMs) { return std::max(0.5 * releaseMs, releaseMs - attackMs) / 1000.0; }
 
 /**
  * The time at which two one-poles in series, of time constants [first] and [second], have covered 63.2 % of the way
@@ -241,61 +251,82 @@ TEST_CASE("attack and release reach 63 % within 15 % of their times", "[effects]
             REQUIRE(seconds < 1.15 * attackMs / 1000.0);
         }
     }
-    // Release: the peak follower lets go of the reduction with the Release time constant and the smoothing follows
-    // it, so the gain's way back is the release seen through the attack. With the attack at 1 ms, as here, the gain's
-    // 63 % point is the Release time within 15 % (1 ms late: 11 ms at a release of 10 ms).
+    // Release: what the user hears as the release is the GAIN's way back after the sound falls, and that is the peak
+    // follower's letting go seen through the attack's smoothing: two one-poles in series. The follower's own time
+    // constant is therefore made shorter than Release by the Attack, max(Release / 2, Release - Attack), so that the
+    // two together bring the gain back by 63 % in the Release time. Held for every preset and for a grid of attacks
+    // against releases, wherever the attack is no longer than half the release.
+    const auto wayBack = [&](float attackMs, float releaseMs) {
+        CompressorEffect effect;
+        effect.prepare(kRate);
+        effect.apply(settings(-18.0f, 4.0f, attackMs, releaseMs).data());
+        const size_t loud = std::max(lead, static_cast<size_t>(kRate * 12.0 * attackMs / 1000.0));
+        const size_t frames = loud + static_cast<size_t>(kRate * (0.05 + 4.0 * (attackMs + releaseMs) / 1000.0));
+        std::vector<float> in(2 * frames);
+        fillSquare(in.data(), loud, loudDb);
+        fillSquare(in.data() + 2 * loud, frames - loud, quietDb, loud);
+        std::vector<float> out = in;
+        render(effect, out, 256);
+        const std::vector<double> gain = gainDb(in, out);
+        REQUIRE(std::fabs(gain[loud - 1] - reduction) < 0.05);  // on the curve when the sound falls
+        return framesTo63(gain, loud, reduction, 0.0) / kRate;
+    };
+    struct Times {
+        std::string name;
+        float attackMs;
+        float releaseMs;
+    };
     SECTION("release") {
-        for (const float releaseMs : {10.0f, 60.0f, 150.0f, 2000.0f}) {
-            INFO("release " << releaseMs << " ms");
-            CompressorEffect effect;
-            effect.prepare(kRate);
-            effect.apply(settings(-18.0f, 4.0f, 1.0f, releaseMs).data());
-            const size_t frames = lead + static_cast<size_t>(kRate * (0.05 + 3.0 * releaseMs / 1000.0));
-            std::vector<float> in(2 * frames);
-            fillSquare(in.data(), lead, loudDb);
-            fillSquare(in.data() + 2 * lead, frames - lead, quietDb, lead);
-            std::vector<float> out = in;
-            render(effect, out, 256);
-            const std::vector<double> gain = gainDb(in, out);
-            REQUIRE(std::fabs(gain[lead - 1] - reduction) < 0.05);  // 100 ms at 1 ms attack: on the curve
-            const double seconds = framesTo63(gain, lead, reduction, 0.0) / kRate;
-            INFO("measured " << seconds * 1000.0 << " ms");
-            REQUIRE(seconds > 0.85 * releaseMs / 1000.0);
-            REQUIRE(seconds < 1.15 * releaseMs / 1000.0);
+        std::vector<Times> cases;
+        for (const auto& preset : fixtures::kCompressorPresets) {
+            cases.push_back({std::string(preset.name), preset.values[compressor::kAttackMs], preset.values[compressor::kReleaseMs]});
         }
+        REQUIRE(cases.size() == 5);
+        for (const float attackMs : {0.1f, 1.0f, 10.0f, 30.0f, 100.0f}) {
+            for (const float releaseMs : {10.0f, 50.0f, 85.0f, 250.0f, 1000.0f}) {
+                if (attackMs <= 0.5f * releaseMs) cases.push_back({"grid", attackMs, releaseMs});
+            }
+        }
+        REQUIRE(cases.size() == 5 + 19);
+        double worst = 0.0;
+        std::string worstCase;
+        for (const Times& times : cases) {
+            INFO(times.name << ": attack " << times.attackMs << " ms, release " << times.releaseMs << " ms");
+            REQUIRE(times.attackMs <= 0.5f * times.releaseMs);  // the presets too
+            const double seconds = wayBack(times.attackMs, times.releaseMs);
+            const double release = static_cast<double>(times.releaseMs) / 1000.0;
+            INFO("the gain is back by 63 % after " << seconds * 1000.0 << " ms");
+            REQUIRE(std::fabs(seconds - release) <= 0.15 * release);
+            if (std::fabs(seconds / release - 1.0) > std::fabs(worst)) {
+                worst = seconds / release - 1.0;
+                worstCase = times.name + ", attack " + std::to_string(times.attackMs) + " ms, release " + std::to_string(times.releaseMs) + " ms";
+            }
+        }
+        WARN("compressor, the gain's 63 % point after the sound falls, 5 presets and 19 pairs of attack and release: at worst "
+             << worst * 100.0 << " % from Release (" << worstCase << "); bound 15 %");
     }
-    // With a longer attack the same smoothing delays the way back by about the Attack time: two one-poles in series,
-    // whose 63 % point twoPole63() gives. Held here so that the figure is the arrangement's and not an accident:
-    // "Punchy" (attack 30 ms, release 80 ms) is back by 63 % after 115 ms, and the slowest attack with the fastest
-    // release (200 ms, 10 ms) after 210 ms. Release is the time the detector takes to let go of a peak; the gain
-    // cannot come back faster than the attack lets it move.
-    SECTION("the way back is the release seen through the attack") {
-        struct Times {
-            float attackMs;
-            float releaseMs;
-        };
-        for (const Times times : {Times{30.0f, 80.0f}, Times{10.0f, 150.0f}, Times{200.0f, 10.0f}, Times{50.0f, 50.0f}}) {
-            INFO("attack " << times.attackMs << " ms, release " << times.releaseMs << " ms");
-            CompressorEffect effect;
-            effect.prepare(kRate);
-            effect.apply(settings(-18.0f, 4.0f, times.attackMs, times.releaseMs).data());
-            const size_t loud = static_cast<size_t>(kRate * 12.0 * times.attackMs / 1000.0);
-            const size_t frames = loud + static_cast<size_t>(kRate * 4.0 * (times.attackMs + times.releaseMs) / 1000.0);
-            std::vector<float> in(2 * frames);
-            fillSquare(in.data(), loud, loudDb);
-            fillSquare(in.data() + 2 * loud, frames - loud, quietDb, loud);
-            std::vector<float> out = in;
-            render(effect, out, 256);
-            const std::vector<double> gain = gainDb(in, out);
-            REQUIRE(std::fabs(gain[loud - 1] - reduction) < 0.05);
-            const double seconds = framesTo63(gain, loud, reduction, 0.0) / kRate;
-            const double expected = twoPole63(times.releaseMs / 1000.0, times.attackMs / 1000.0);
-            INFO("measured " << seconds * 1000.0 << " ms, two one-poles in series " << expected * 1000.0 << " ms, release + attack "
-                             << times.releaseMs + times.attackMs << " ms");
-            REQUIRE(std::fabs(seconds - expected) < 0.02 * expected);
-            // And the rule of thumb: release + attack within a tenth.
-            REQUIRE(std::fabs(seconds - (times.releaseMs + times.attackMs) / 1000.0) < 0.10 * (times.releaseMs + times.attackMs) / 1000.0);
+    // Where the attack is longer than half the release the follower is not made shorter than half the release (it
+    // would let go of a tone's peaks between them), and the smoothing cannot bring the gain back faster than the
+    // attack moves it: the way back is then the two one-poles' time of Release / 2 and Attack, never less than the
+    // Attack time and, where the attack is several times the release, the Attack time itself. Stated in the contract
+    // and held here: 1.07 times Release at an attack of half the release, 1.59 times at an attack equal to it, 205 ms
+    // at the slowest attack with the fastest release (200 ms, 10 ms).
+    SECTION("where the attack is longer than half the release, the way back is the attack's") {
+        for (const Times& times : {Times{"half", 25.0f, 50.0f}, Times{"over half", 30.0f, 50.0f}, Times{"equal", 50.0f, 50.0f},
+                                   Times{"longer", 100.0f, 85.0f}, Times{"ten times", 100.0f, 10.0f}, Times{"the extreme", 200.0f, 10.0f}}) {
+            INFO(times.name << ": attack " << times.attackMs << " ms, release " << times.releaseMs << " ms");
+            const double seconds = wayBack(times.attackMs, times.releaseMs);
+            const double attack = static_cast<double>(times.attackMs) / 1000.0;
+            const double release = static_cast<double>(times.releaseMs) / 1000.0;
+            const double expected = twoPole63(0.5 * release, attack);
+            INFO("the gain is back by 63 % after " << seconds * 1000.0 << " ms; two one-poles of Release / 2 and Attack: " << expected * 1000.0 << " ms");
+            REQUIRE(std::fabs(seconds - expected) <= 0.02 * expected);
+            REQUIRE(seconds >= attack);                             // never faster than the attack moves the gain
+            REQUIRE(seconds <= 1.08 * (attack + 0.5 * release));    // and no slower than the two together, to 8 %
+            if (times.attackMs >= 4.0f * times.releaseMs) REQUIRE(std::fabs(seconds - attack) <= 0.15 * attack);  // the attack's time
         }
+        REQUIRE(std::fabs(twoPole63(0.025, 0.025) / 0.050 - 1.073) < 0.001);
+        REQUIRE(std::fabs(twoPole63(0.025, 0.050) / 0.050 - 1.585) < 0.001);
     }
     SECTION("the times follow the transport's rate") {
         const double rate = 44100.0;
@@ -626,17 +657,19 @@ TEST_CASE("a compressor's ring is its release and its attack, and the reduction 
         float attackMs;
         float releaseMs;
     };
-    for (const Times times : {Times{1.0f, 10.0f}, Times{1.0f, 150.0f}, Times{1.0f, 2000.0f}, Times{200.0f, 10.0f}, Times{200.0f, 2000.0f}}) {
+    for (const Times times : {Times{1.0f, 10.0f}, Times{1.0f, 150.0f}, Times{1.0f, 2000.0f}, Times{30.0f, 80.0f}, Times{200.0f, 10.0f},
+                              Times{200.0f, 250.0f}, Times{200.0f, 2000.0f}}) {
         const float releaseMs = times.releaseMs;
         INFO("attack " << times.attackMs << " ms, release " << releaseMs << " ms");
         CompressorEffect effect;
         effect.prepare(kRate);
         effect.apply(settings(-60.0f, 20.0f, times.attackMs, releaseMs, 0.0f).data());
         const double ring = effect.ringSeconds();
-        // A few times the way back: not the half second a reverb needs, not nothing.
-        const double wayBack = (static_cast<double>(releaseMs) + static_cast<double>(times.attackMs)) / 1000.0;
-        REQUIRE(ring >= 3.0 * wayBack);
-        REQUIRE(ring <= 6.0 * wayBack);
+        // Four times the two time constants the gain comes back through, the follower's and the attack's: four times
+        // Release where the attack is no longer than half of it. Not the half second a reverb needs, not nothing.
+        const double wayBack = followerSeconds(times.attackMs, releaseMs) + static_cast<double>(times.attackMs) / 1000.0;
+        REQUIRE(std::fabs(ring - 4.0 * wayBack) <= 1e-9 * wayBack);
+        if (times.attackMs <= 0.5f * releaseMs) REQUIRE(std::fabs(ring - 4.0 * releaseMs / 1000.0) <= 1e-6 * releaseMs);
         // The deepest reduction these settings can make (57 dB), then silence for the ring's time: under 2 dB is left.
         std::vector<float> loud(2 * 24000);
         fillSquare(loud.data(), 24000, 0.0);
@@ -654,10 +687,11 @@ TEST_CASE("a compressor's ring is its release and its attack, and the reduction 
 
 TEST_CASE("a sine of any pitch rests on the curve but for what the release lets go between two peaks", "[effects][compressor]") {
     // On record (see the file comment): a sine whose peak is at 0 dB, at five pitches, through every fixture. Between
-    // two peaks, half a cycle apart, the peak follower lets go of at most the part 1 - e^(-half cycle / release) of
-    // the reduction it holds, and the smoothing rests inside that: so the level out is never under the curve and
-    // above it by no more than that part of the reduction. Where the release is long beside the cycle that is
-    // nothing; a release of 10 ms under a 41 Hz tone follows the wave itself, as any compressor set so does.
+    // two peaks, half a cycle apart, the peak follower lets go of at most the part 1 - e^(-half cycle / follower) of
+    // the reduction it holds (follower: its time constant, Release less the Attack and never under half of
+    // Release), and the smoothing rests inside that: so the level out is never under the curve and above it by no
+    // more than that part of the reduction. Where the release is long beside the cycle that is nothing; a release
+    // of 10 ms under a 41 Hz tone follows the wave itself, as any compressor set so does.
     for (const double hz : {41.2, 110.0, 440.0, 1000.0, 4000.0}) {
         double largest = 0.0;
         std::string largestCase;
@@ -669,8 +703,8 @@ TEST_CASE("a sine of any pitch rests on the curve but for what the release lets 
             const double outDb = steadyOutDb(effect, 0.0, Wave::Sine, hz, 2.0, 0.050);
             const double above = outDb - expected.outputDb[10];  // the fixture's level out for 0 dB in
             const double reduction = expected.outputDb[10] - static_cast<double>(expected.values[compressor::kMakeupDb]);  // <= 0
-            const double release = static_cast<double>(expected.values[compressor::kReleaseMs]) / 1000.0;
-            const double letGo = -reduction * (1.0 - std::exp(-0.5 / (hz * release)));
+            const double follower = followerSeconds(expected.values[compressor::kAttackMs], expected.values[compressor::kReleaseMs]);
+            const double letGo = -reduction * (1.0 - std::exp(-0.5 / (hz * follower)));
             INFO(hz << " Hz, " << std::string(expected.name) << ": " << above << " dB above the curve, at most " << letGo << " dB let go");
             REQUIRE(above > -0.05);  // never deeper than the curve
             REQUIRE(above <= letGo + 0.05);
