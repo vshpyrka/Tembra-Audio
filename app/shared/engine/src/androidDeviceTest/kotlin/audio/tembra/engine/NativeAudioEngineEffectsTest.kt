@@ -161,11 +161,11 @@ class NativeAudioEngineEffectsTest {
          * constant of the same name that the Catch2 case "the reference chain reaches a steady level after 5 s:
          * REFERENCE_CHAIN_RMS_DB" of `engine/tests/effects_renderer_test.cpp` prints and holds (T026), copied here and
          * into the simulator's test. That case builds the chain this test builds (the same tone, track and presets)
-         * and measured −19.1895 to −19.1897 dBFS in blocks of 96 to 1024 frames, the same from 4.5 s to 5.5 s; copy
+         * and measured −19.1559 to −19.1561 dBFS in blocks of 96 to 1024 frames, the same from 4.5 s to 5.5 s; copy
          * it again whenever it changes there (−17.63 until T173, 2026-11-24, when the compressor's detector began to
-         * follow the tone's peaks; T174's reverb moved it by 0.0006 dB).
+         * follow the tone's peaks: −19.19; −19.16 since its release is the gain's whole way back).
          */
-        const val REFERENCE_CHAIN_RMS_DB: Float = -19.19f
+        const val REFERENCE_CHAIN_RMS_DB: Float = -19.16f
         const val REFERENCE_TOLERANCE_DB = 0.1f
         const val SETTLE_MILLIS = 5_000L
         const val LEFT = 0
