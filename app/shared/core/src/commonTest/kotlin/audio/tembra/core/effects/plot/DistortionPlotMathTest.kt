@@ -2,6 +2,7 @@ package audio.tembra.core.effects.plot
 
 import audio.tembra.core.curve.Curve
 import audio.tembra.core.curve.CurvePoint
+import audio.tembra.core.curve.MutableCurve
 import audio.tembra.core.curve.SegmentKind
 import audio.tembra.core.effects.CompressorSettings
 import audio.tembra.core.effects.DistortionCharacter
@@ -181,6 +182,62 @@ class DistortionPlotMathTest {
         assertEquals(0f, frame.baseline)
     }
 
+    // --- The part of the curve the wave reaches (contracts/effect-dsp.md "Live"; spec FR-075; T181) ---------------------
+
+    @Test
+    fun theWaveReachesFromTheCentreOutwardToItsPeakOnBothSides() {
+        // A peak at full scale swings over the whole plot, one of −6.02 dB over half of it, one of −20 dB over a tenth.
+        assertEquals(0f, DistortionPlot.reachStart(0f))
+        assertEquals(1f, DistortionPlot.reachEnd(0f))
+        assertEquals(0.25f, DistortionPlot.reachStart(-6.0206f), 1e-5f)
+        assertEquals(0.75f, DistortionPlot.reachEnd(-6.0206f), 1e-5f)
+        assertEquals(0.45f, DistortionPlot.reachStart(-20f), 1e-6f)
+        assertEquals(0.55f, DistortionPlot.reachEnd(-20f), 1e-6f)
+        // x = (∓p + 1) / 2: the two ends lie as far from the centre mark as each other, and as far as the peak's sample.
+        for (db in listOf(-60f, -33f, -12f, -3f, 0f)) {
+            val start = DistortionPlot.reachStart(db)
+            val end = DistortionPlot.reachEnd(db)
+            assertEquals(1f, start + end, 1e-6f, "at $db dB")
+            assertEquals(-PlotAxis.sampleAt(start), PlotAxis.sampleAt(end), 1e-6f, "at $db dB")
+            assertTrue(start <= 0.5f && end >= 0.5f, "at $db dB")
+        }
+        assertTrue(DistortionPlot.reachEnd(-12f) < DistortionPlot.reachEnd(-3f), "a louder sound reaches further")
+    }
+
+    @Test
+    fun aPeakAboveFullScaleReachesThePlotsEdgesAndNoPeakReachesNothing() {
+        assertEquals(0f, DistortionPlot.reachStart(6f))
+        assertEquals(1f, DistortionPlot.reachEnd(6f))
+        for (none in listOf(Float.NaN, Float.NEGATIVE_INFINITY)) {
+            assertEquals(0.5f, DistortionPlot.reachStart(none), "$none")
+            assertEquals(0.5f, DistortionPlot.reachEnd(none), "$none")
+        }
+    }
+
+    /** The lit part is the curve between the two ends: cut out of the drawn curve it is the curve there, and nothing else. */
+    @Test
+    fun thePartTheWaveReachesIsTheCurveBetweenItsTwoEnds() {
+        val part = MutableCurve()
+        for (case in EffectFixtures.distortionCases) {
+            val settings = PlotFixtures.distortion(case.values)
+            val curve = drawn(settings)
+            for (db in listOf(-30f, -12f, -3f, 0f)) {
+                val start = DistortionPlot.reachStart(db)
+                val end = DistortionPlot.reachEnd(db)
+
+                curve.slice(start, end, part)
+
+                val lit = part.toCurve()
+                assertEquals(start, lit.x(0), 1e-5f, "${case.name} at $db dB")
+                assertEquals(end, lit.x(lit.pointCount - 1), 1e-5f, "${case.name} at $db dB")
+                for (step in 0..20) {
+                    val x = start + (end - start) * step / 20f
+                    assertEquals(DistortionPlot.heightAt(settings, x), lit.yAt(x), 5e-5f, "${case.name} at $db dB, at $x")
+                }
+            }
+        }
+    }
+
     // --- The handle (contracts/effect-dsp.md "Handle"; spec FR-019, FR-022, FR-046, FR-066) ----------------------------
 
     private val drive: PlotHandle get() = DistortionPlot.handles(DistortionSettings()).single()
@@ -193,74 +250,146 @@ class DistortionPlotMathTest {
         assertEquals(DistortionPlot.DRIVE, drive.id)
         assertEquals(null, drive.horizontal)
         assertSame(DistortionSettings.Drive, drive.vertical)
+        // The handle stays at its input; how far up or down the finger has gone is the drag's to read, beyond the plot too.
         assertEquals(CurvePoint(0.85f, 0.4f), drive.limit.apply(0.2f, 0.4f))
-        assertEquals(CurvePoint(0.85f, 1f), drive.limit.apply(0.99f, 1.6f))
-        assertEquals(CurvePoint(0.85f, 0f), drive.limit.apply(0.85f, -0.3f))
+        assertEquals(CurvePoint(0.85f, 1.6f), drive.limit.apply(0.99f, 1.6f))
+        assertEquals(CurvePoint(0.85f, -0.3f), drive.limit.apply(0.85f, -0.3f))
         assertSame(handles, DistortionPlot.handles(DistortionSettings(drive = 0.9f)))
     }
 
+    // The drag (the owner's session of 2026-11-24, T182): the finger's travel up and down sets Drive over its whole
+    // range, the plot's height being the whole range, from the Drive held when the handle was taken.
+
+    /** Where the handle of [settings] stands on its curve: the height a drag sets out from. */
+    private fun shoulder(settings: DistortionSettings): Float = DistortionPlot.heightAt(settings, 0.85f)
+
     @Test
-    fun aDragSetsTheDriveWhoseCurvePassesUnderThePointer() {
+    fun aDragOverThePlotsHeightCoversDrivesWholeRange() {
         for (character in DistortionCharacter.entries) {
             for (mix in listOf(1f, 0.5f)) {
-                for (wanted in listOf(0.03f, 0.1f, 0.2f, 0.3f)) {
-                    val y = DistortionPlot.heightAt(DistortionSettings(character = character, drive = wanted, mix = mix), 0.85f)
-                    val before = DistortionSettings(character = character, drive = 0.6f, toneHz = 5000f, mix = mix, outputDb = -2f)
+                val pressed = DistortionSettings(character = character, drive = 0f, toneHz = 5000f, mix = mix, outputDb = -2f)
+                val from = shoulder(pressed)
 
-                    val after = DistortionPlot.drag(before, drive, 0.1f, y)
-
-                    assertEquals(wanted, after.drive, 1e-3f, "$character at Mix $mix")
-                    assertEquals(before.copy(drive = after.drive), after, "only Drive changes")
-                    assertEquals(y, DistortionPlot.heightAt(after, 0.85f), 1e-5f, "the handle is under the pointer")
+                // Down the plot is more Drive, which flattens the shoulder.
+                val full = DistortionPlot.drag(pressed, drive, pressed.drive, from, from - 1f)
+                assertEquals(1f, full.drive, "$character at Mix $mix: the plot's whole height down")
+                assertEquals(pressed.copy(drive = 1f), full, "only Drive changes")
+                for (travel in listOf(0.1f, 0.35f, 0.52f, 0.6f, 0.75f, 0.9f)) {
+                    assertEquals(travel, DistortionPlot.drag(pressed, drive, pressed.drive, from, from - travel).drive, 1e-6f, "$character at Mix $mix, $travel of the height down")
                 }
             }
         }
     }
 
-    @Test
-    fun aDragToTheDiagonalOrAboveSetsDriveToZero() {
-        val before = DistortionSettings(drive = 0.4f)
-
-        assertEquals(0f, DistortionPlot.drag(before, drive, 0.85f, 0.85f).drive)
-        assertEquals(0f, DistortionPlot.drag(before, drive, 0.85f, 1.3f).drive)
-    }
-
     /**
-     * The shoulder stops falling where the fixed point's sample has reached the ceiling (Drive 52 % for Tube, 60 % for
-     * Tape, 40 % for Clip): from there the handle's height tells no Drive apart, and a drag below it stays at the
-     * first Drive that reaches the lowest height.
+     * Until 2026-11-24 the drag read Drive from the height of the curve's shoulder under the finger, which stops falling
+     * at Drive 52 % (Tube), 60 % (Tape) and 40 % (Clip): the handle could set no more. The travel has no such stop.
      */
     @Test
-    fun aDragBelowTheLowestTheCurveGoesStopsWhereTheShoulderStopsFalling() {
-        val expected = mapOf(DistortionCharacter.Tube to 0.519f, DistortionCharacter.Tape to 0.602f, DistortionCharacter.Clip to 0.401f)
-        for ((character, stop) in expected) {
-            val before = DistortionSettings(character = character, drive = 0.2f)
-            val lowest = DistortionPlot.heightAt(before.copy(drive = 1f), 0.85f)
+    fun aDragReachesTheDrivesAtWhichTheShoulderNoLongerFalls() {
+        for (character in DistortionCharacter.entries) {
+            val pressed = DistortionSettings(character = character, drive = 0.2f)
+            val from = shoulder(pressed)
 
-            val after = DistortionPlot.drag(before, drive, 0.85f, 0.1f)
+            val after = DistortionPlot.drag(pressed, drive, pressed.drive, from, from - 0.7f)
 
-            assertEquals(stop, after.drive, 2e-3f, "$character")
-            assertEquals(lowest, DistortionPlot.heightAt(after, 0.85f), 1e-6f, "$character")
-            assertEquals(after, DistortionPlot.drag(before, drive, 0.85f, lowest), "$character: at the lowest height itself")
+            assertEquals(0.9f, after.drive, 1e-6f, "$character")
+            assertEquals(shoulder(pressed.copy(drive = 1f)), shoulder(after), 1e-6f, "$character: the shoulder is as low as it goes")
         }
+    }
+
+    @Test
+    fun aDragBackReturnsExactlyToTheDriveTheHandleWasTakenAt() {
+        for (pressedDrive in listOf(0f, 0.137f, 0.35f, 0.8f, 1f)) {
+            val pressed = DistortionSettings(drive = pressedDrive)
+            val from = shoulder(pressed)
+            var latest = pressed
+            // Down, further down, past the end of the range and back up to where the finger came down.
+            for (y in listOf(from - 0.2f, from - 0.55f, from - 1.4f, from - 0.3f, from + 0.05f, from)) {
+                latest = DistortionPlot.drag(latest, drive, pressed.drive, from, y)
+            }
+
+            assertEquals(pressedDrive, latest.drive, "from $pressedDrive")
+        }
+    }
+
+    @Test
+    fun aDragIsHeldAtBothEndsOfTheRangeAndComesBackFromThereWithTheFinger() {
+        val pressed = DistortionSettings(drive = 0.4f)
+        val from = shoulder(pressed)
+
+        assertEquals(0f, DistortionPlot.drag(pressed, drive, pressed.drive, from, from + 0.4f).drive, 1e-6f, "up by all the Drive there is")
+        assertEquals(0f, DistortionPlot.drag(pressed, drive, pressed.drive, from, from + 0.9f).drive, "further up")
+        assertEquals(1f, DistortionPlot.drag(pressed, drive, pressed.drive, from, from - 0.6f).drive, 1e-6f, "down to the full Drive")
+        assertEquals(1f, DistortionPlot.drag(pressed, drive, pressed.drive, from, from - 2f).drive, "further down")
+        // The travel is counted from the press, not from the end it was held at: the finger has to come back first.
+        val held = DistortionPlot.drag(pressed, drive, pressed.drive, from, from - 2f)
+        assertEquals(1f, DistortionPlot.drag(held, drive, pressed.drive, from, from - 0.8f).drive)
+        assertEquals(0.9f, DistortionPlot.drag(held, drive, pressed.drive, from, from - 0.5f).drive, 1e-6f)
+    }
+
+    @Test
+    fun theHandleIsOnTheCurveAtEveryStepOfADrag() {
+        for (character in DistortionCharacter.entries) {
+            val pressed = DistortionSettings(character = character, drive = 0f)
+            val from = shoulder(pressed)
+            for (step in 0..20) {
+                val after = DistortionPlot.drag(pressed, drive, pressed.drive, from, from - step / 20f)
+                val curve = drawn(after)
+
+                assertEquals(step / 20f, after.drive, 1e-6f, "$character")
+                assertEquals(PlotAxis.sample(0.7f), frame.pointX(0), 1e-6f, "$character at Drive ${after.drive}")
+                assertEquals(curve.yAt(frame.pointX(0)), frame.pointY(0), 2e-5f, "$character at Drive ${after.drive}")
+            }
+        }
+    }
+
+    /** What else changed while the handle was held (a knob under another finger) is kept: the drag sets Drive alone. */
+    @Test
+    fun aDragKeepsWhatElseTheSettingsHoldNow() {
+        val pressed = DistortionSettings(drive = 0.3f, mix = 1f)
+        val from = shoulder(pressed)
+        val latest = pressed.copy(drive = 0.42f, mix = 0.6f, toneHz = 3000f)
+
+        val after = DistortionPlot.drag(latest, drive, pressed.drive, from, from - 0.2f)
+
+        assertEquals(0.5f, after.drive, 1e-6f, "from the Drive at the press, not from the latest")
+        assertEquals(latest.copy(drive = after.drive), after, "only Drive changes")
     }
 
     @Test
     fun aDragThatLeavesTheHandleWhereItIsKeepsTheSettings() {
         for (settings in listOf(DistortionSettings(drive = 0.2f), DistortionSettings(drive = 0.8f), DistortionSettings(character = DistortionCharacter.Clip, drive = 1f))) {
-            val y = DistortionPlot.heightAt(settings, 0.85f)
+            val y = shoulder(settings)
 
-            assertSame(settings, DistortionPlot.drag(settings, drive, 0.85f, y), "$settings")
-            // A Drive past the point where the shoulder stops falling is not pulled back by a press below the handle.
-            if (settings.drive > 0.7f) assertSame(settings, DistortionPlot.drag(settings, drive, 0.85f, y - 0.2f), "$settings")
+            assertSame(settings, DistortionPlot.drag(settings, drive, settings.drive, y, y), "$settings")
         }
+        // Held at an end of the range, a finger that goes on changes nothing more.
+        val full = DistortionSettings(drive = 1f)
+        assertSame(full, DistortionPlot.drag(full, drive, 0.5f, 0.6f, -0.3f))
+    }
+
+    /** At Mix 0 the curve is the diagonal at every Drive and the handle does not move; the drag sets Drive all the same, as the knob does. */
+    @Test
+    fun atMixZeroTheCurveDoesNotMoveWithDriveAndADragStillSetsIt() {
+        val settings = DistortionSettings(drive = 0.5f, mix = 0f)
+        val from = shoulder(settings)
+
+        val after = DistortionPlot.drag(settings, drive, settings.drive, from, from - 0.25f)
+
+        assertEquals(0.75f, after.drive, 1e-6f)
+        assertEquals(settings.copy(drive = after.drive), after, "only Drive changes")
+        assertEquals(from, shoulder(after), "the handle stays on the diagonal")
     }
 
     @Test
-    fun atMixZeroTheCurveDoesNotMoveWithDriveAndADragChangesNothing() {
-        val settings = DistortionSettings(drive = 0.5f, mix = 0f)
+    fun aDragWithoutAHeightOrFromAPressWithoutOneChangesNothing() {
+        val settings = DistortionSettings(drive = 0.5f)
 
-        assertSame(settings, DistortionPlot.drag(settings, drive, 0.85f, 0.4f))
+        assertSame(settings, DistortionPlot.drag(settings, drive, 0.5f, 0.6f, Float.NaN))
+        assertSame(settings, DistortionPlot.drag(settings, drive, 0.5f, Float.NaN, 0.4f))
+        // A Drive that is not a number, which a document may hold, is taken at its default.
+        assertEquals(0.45f, DistortionPlot.drag(settings, drive, Float.NaN, 0.6f, 0.5f).drive, 1e-6f)
     }
 
     @Test
@@ -268,19 +397,20 @@ class DistortionPlotMathTest {
         val settings = DistortionSettings()
         val other = CompressorPlot.handles(CompressorSettings()).first()
 
-        assertSame(settings, DistortionPlot.drag(settings, other, 0.5f, 0.5f))
+        assertSame(settings, DistortionPlot.drag(settings, other, settings.drive, 0.5f, 0.2f))
         assertSame(settings, DistortionPlot.step(settings, other, 1, 1))
         assertSame(settings, DistortionPlot.page(settings, other, 1, 1))
         assertEquals("", DistortionPlot.readout(settings, other))
     }
 
     @Test
-    fun theLimitHoldsAPositionAsTheDragReadsIt() {
+    fun theLimitLeavesTheHeightsTheDragReads() {
         val settings = DistortionSettings(drive = 0.3f, mix = 0.8f)
         for (x in listOf(-0.4f, 0.2f, 0.85f, 1.3f)) {
             for (y in listOf(-0.3f, 0.1f, 0.62f, 0.8f, 1.4f)) {
                 val held = drive.limit.apply(x, y)
-                assertEquals(DistortionPlot.drag(settings, drive, held.x, held.y), DistortionPlot.drag(settings, drive, x, y), "at $x, $y")
+                assertEquals(y, held.y, "at $x, $y")
+                assertEquals(DistortionPlot.drag(settings, drive, settings.drive, 0.62f, held.y), DistortionPlot.drag(settings, drive, settings.drive, 0.62f, y), "at $x, $y")
             }
         }
     }

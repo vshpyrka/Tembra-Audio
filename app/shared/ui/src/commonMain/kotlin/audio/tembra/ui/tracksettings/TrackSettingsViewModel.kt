@@ -126,10 +126,10 @@ class TrackSettingsViewModel(private val session: ProjectSession, store: RackVie
     /** The settings screen came to rest [offset] pixels down. */
     fun rackScrolled(offset: Int) = rack.scrolled(offset)
 
-    /** A compressor's card entered composition: it takes a reading slot, which its [EffectUi.watchSlot] then carries. */
+    /** A card came to show the playing sound (`EffectUi.showsPlayingSound`): it takes a reading slot, which its [EffectUi.watchSlot] then carries. */
     fun watchEffect(id: EffectId) = rack.watch(id)
 
-    /** That card left composition: the slot is given back. */
+    /** That card no longer shows it, or left composition: the slot is given back. */
     fun unwatchEffect(id: EffectId) = rack.unwatch(id)
 
     // --- Fields ------------------------------------------------------------------------------------------------------

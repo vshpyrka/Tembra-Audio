@@ -73,6 +73,10 @@ internal class PlotState(motion: TembraMotion) {
     private val pressed = BooleanArray(PlotFrame.MAX_POINTS)
     private var holds = 0
 
+    /** What the drag of each handle set out from: the settings when it was taken and the height it stood at; null between drags. */
+    private val taken = arrayOfNulls<EffectSettings>(PlotFrame.MAX_POINTS)
+    private val takenY = FloatArray(PlotFrame.MAX_POINTS)
+
     /** A return home is an undo step by itself: the settle that follows it closes nothing. */
     private var wentHome = false
     private var pinchBand = NO_BAND
@@ -146,17 +150,26 @@ internal class PlotState(motion: TembraMotion) {
         private fun placeOf(index: Int): Int = if (own in 0..index) index + 1 else index
     }
 
-    /** [handle] was dragged to ([x], [y]) of the unit square. */
-    fun drag(handle: PlotHandle, x: Float, y: Float) {
+    /**
+     * [handle], the one at [index] of the plot's handles, was dragged to ([x], [y]) of the unit square. The first report
+     * of a drag also notes what the drag set out from, until [settle]: the settings then and the height the handle
+     * stood at on screen, which a handle that reads the finger's travel counts from (the distortion's).
+     */
+    fun drag(handle: PlotHandle, index: Int, x: Float, y: Float) {
         val from = latest ?: return
         dragging = true
-        val next = from.dragged(handle, x, y, signature)
+        val pressed = taken[index] ?: from.also {
+            taken[index] = it
+            takenY[index] = glide.frame().pointY(index)
+        }
+        val next = from.dragged(handle, x, y, signature, pressed, takenY[index])
         if (next != from) adjust(next, jumps = false)
     }
 
-    /** A gesture on a handle ended: a drag was released, a double tap done, a value set by a screen reader. */
-    fun settle() {
+    /** A gesture on the handle at [index] ended: a drag was released, a double tap done, a value set by a screen reader. */
+    fun settle(index: Int) {
         dragging = false
+        taken[index] = null
         if (wentHome) {
             wentHome = false
             return

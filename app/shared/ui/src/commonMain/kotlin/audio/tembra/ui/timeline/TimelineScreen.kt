@@ -26,14 +26,19 @@ import dev.zacsweers.metrox.viewmodel.metroViewModel
  * asks for the nested entry through its one-shot requests, which this wiring hands to the shell (feature 013, the
  * menu's "Effects" and the key "E" included). First content is reported once every visible overview is drawn
  * (feature 007).
+ *
+ * The open form moves with the window across 840 dp (spec FR-042; feature 013, FR-006). Shrinking, the Timeline is on
+ * show: it collapses its inline row and asks the shell for the screen. Growing, the screen is on top and the Timeline
+ * is not composed, so the shell closes the screen and names the track here as [inlineTrackSettings]; the Timeline
+ * expands it and answers [onInlineTrackSettingsTaken].
  */
 @Composable
 fun TimelineScreen(
     modifier: Modifier = Modifier,
     viewModel: TimelineViewModel = metroViewModel(),
     onOpenTrackSettings: (TrackId, SettingsSection) -> Unit = { _, _ -> },
-    nestedTrackSettings: TrackId? = null,
-    onCloseTrackSettings: () -> Unit = {},
+    inlineTrackSettings: TrackId? = null,
+    onInlineTrackSettingsTaken: () -> Unit = {},
     onOpenMasterEffects: () -> Unit = {},
 ) {
     DisposableEffect(viewModel) {
@@ -70,10 +75,16 @@ fun TimelineScreen(
         LaunchedEffect(maxWidth) { viewModel.barWidthMeasured(maxWidth) }
         // The hand-off across 840 dp (spec FR-042): the open form moves between the nested entry and the inline row;
         // the typed draft travels through the session, so nothing is lost either way.
-        LaunchedEffect(layout.inlineSettings, nestedTrackSettings, state.expandedTrack) {
-            if (layout.inlineSettings && nestedTrackSettings != null) {
-                viewModel.expandTrack(nestedTrackSettings)
-                onCloseTrackSettings()
+        LaunchedEffect(layout.inlineSettings, inlineTrackSettings, state.expandedTrack) {
+            if (inlineTrackSettings != null) {
+                // From the settings screen (feature 013, spec FR-006): the shell closed it because the window grew and
+                // names the track here. A window that shrank again on the way gets the screen back, as below.
+                if (layout.inlineSettings) {
+                    viewModel.expandTrack(inlineTrackSettings)
+                } else {
+                    onOpenTrackSettings(inlineTrackSettings, SettingsSection.Top)
+                }
+                onInlineTrackSettingsTaken()
             } else if (!layout.inlineSettings && state.expandedTrack != null) {
                 val id = state.expandedTrack
                 viewModel.expandTrack(null)

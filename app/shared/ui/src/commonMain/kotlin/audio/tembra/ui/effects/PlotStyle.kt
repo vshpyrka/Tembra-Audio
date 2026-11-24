@@ -21,7 +21,8 @@ import kotlin.math.round
  * FR-067), resolved once per theme and density so that a frame allocates nothing: the colours in their roles, the
  * strokes as objects, every size in pixels. Tokens only: the plot's ground is `canvasLevel0`, the grid the two grid
  * tints, the curve `lavenderPrimary`, the second curve and every reference `outline`, the equaliser's area the curve's
- * colour at the faint grid tint's opacity.
+ * colour at the faint grid tint's opacity. The pictures of the playing sound (spec FR-030, FR-074, FR-075) take the
+ * mixer's meter colours and `onSurface`, the handles' centre: no token is added for them.
  */
 internal class PlotStyle(
     val background: Color,
@@ -61,11 +62,15 @@ internal class PlotStyle(
     val meterBody: Color,
     val meterWarning: Color,
     val reading: Color,
+    /** The part of a distortion's curve the playing wave reaches (spec FR-075): `onSurface`, the handles' bright centre, over the curve's lavender. */
+    val lit: Color,
     val meterBarWidth: Float,
     /** From the meter's right edge to its bar, and the length of a mark beside the bar. */
     val meterInset: Float,
     val meterTick: Float,
     val markerRadius: Float,
+    /** How wide the mark is that holds a compressor's recent input peak on its bar (spec FR-074): as thick as the mixer's hold marks. */
+    val meterMark: Float,
 )
 
 /** The plot style of the current theme and density. */
@@ -108,10 +113,12 @@ internal fun rememberPlotStyle(): PlotStyle {
                 meterBody = daw.meterBody,
                 meterWarning = daw.meterWarning,
                 reading = colors.onSurface,
+                lit = colors.onSurface,
                 meterBarWidth = wholePixels(LevelMeterDefaults.BarWidth.toPx()),
                 meterInset = spacing.sm.toPx(),
                 meterTick = PlotDefaults.MeterTick.toPx(),
                 markerRadius = PlotDefaults.MarkerRadius.toPx(),
+                meterMark = wholePixels(LevelMeterDefaults.MarkHeight.toPx()),
             )
         }
     }

@@ -46,6 +46,12 @@ object EffectsTestTags {
     /** The card's header row, which opens and collapses it; a heading for screen readers. */
     fun cardHeader(index: Int): String = PerfAnchors.effectsCardHeader(index)
 
+    /**
+     * The small picture of the curve in a collapsed card's row, where the row shows it: a plain tag, as
+     * [MASTER_TITLE] is, and no journey's anchor.
+     */
+    fun cardPicture(index: Int): String = "effects.card.picture.$index"
+
     /** The effect's own switch. */
     fun cardOn(index: Int): String = PerfAnchors.effectsCardOn(index)
 

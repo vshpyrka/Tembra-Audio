@@ -146,14 +146,73 @@ class ShellViewModelTest {
         assertSame(before, viewModel.uiState.value)
     }
 
+    // --- Feature 013, spec FR-006 (T184): a window that grows past 840 dp while a track's settings screen is on top
+    // moves the settings to the Timeline's inline form. The Timeline, which makes the hand-off the other way, is not
+    // composed under the screen, so the shell closes the screen and tells the Timeline the track to expand. ---
+
     @Test
-    fun closeNestedClosesWhicheverScreenIsOpen() = runTest {
-        viewModel.openMasterEffects()
-        viewModel.closeNested()
-        assertNull(viewModel.uiState.value.nested)
+    fun aTracksSettingsLeaveTheirScreenForTheTimelinesInlineForm() = runTest {
+        val track = TrackId("t2")
+        viewModel.openTrackSettings(track, SettingsSection.Effects)
+
+        viewModel.moveTrackSettingsInline()
+
+        val moved = viewModel.uiState.value
+        assertNull(moved.nested, "the settings screen closes")
+        assertEquals(listOf<NavKey>(DestinationKey(Destination.Timeline)), moved.backStack, "the Timeline is on top again")
+        assertEquals(track, moved.inlineTrackSettings, "the Timeline is told the track whose settings it shows inline")
+
+        viewModel.inlineTrackSettingsTaken()
+
+        assertEquals(ShellUiState(), viewModel.uiState.value, "once the Timeline has taken them nothing is left to hand over")
         val before = viewModel.uiState.value
-        viewModel.closeNested()
-        assertSame(before, viewModel.uiState.value, "with nothing nested there is nothing to close")
+        viewModel.inlineTrackSettingsTaken()
+        assertSame(before, viewModel.uiState.value, "with nothing handed over there is nothing to take")
+    }
+
+    /** Spec FR-004: the master's effects are a screen at every window width. */
+    @Test
+    fun theMastersEffectsStayAScreenWhenTheWindowGrows() = runTest {
+        viewModel.openMasterEffects()
+        val before = viewModel.uiState.value
+
+        viewModel.moveTrackSettingsInline()
+
+        assertSame(before, viewModel.uiState.value)
+        assertNull(viewModel.uiState.value.inlineTrackSettings)
+    }
+
+    @Test
+    fun withNoSettingsScreenOpenNothingMovesInline() = runTest {
+        val before = viewModel.uiState.value
+        viewModel.moveTrackSettingsInline()
+        assertSame(before, viewModel.uiState.value)
+    }
+
+    /** A hand-over the Timeline has not taken ends with whatever the shell shows next: it is never left to act later. */
+    @Test
+    fun aHandOverEndsWithTheNextScreenOrDestination() = runTest {
+        val track = TrackId("t2")
+        val other = TrackId("t3")
+        fun handOver() {
+            viewModel.openTrackSettings(track)
+            viewModel.moveTrackSettingsInline()
+            assertEquals(track, viewModel.uiState.value.inlineTrackSettings)
+        }
+
+        // The window shrank again on the way and the Timeline asks for the screen back, or another door opens one.
+        handOver()
+        viewModel.openTrackSettings(other)
+        assertEquals(ShellUiState(nested = TrackSettingsKey(other)), viewModel.uiState.value)
+
+        handOver()
+        viewModel.openMasterEffects()
+        assertEquals(ShellUiState(nested = MasterEffectsKey), viewModel.uiState.value)
+
+        handOver()
+        viewModel.select(Destination.Tuner)
+        viewModel.select(Destination.Timeline)
+        assertEquals(ShellUiState(), viewModel.uiState.value)
     }
 
     /** Spec FR-059 (T125): the mixer window's "FX" reaches the shell as a request, which shows the master's screen on the Timeline whatever the window showed. */
