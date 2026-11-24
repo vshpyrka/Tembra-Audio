@@ -15,6 +15,12 @@ import kotlin.test.assertTrue
  * 50 µs and never a millisecond, because each is an atomic store or an 80-byte seqlock copy through the JNI shim; ten
  * creates of a delay, the largest effect, cost a median under a millisecond and none over 8 ms, because a create takes
  * the engine's effects mutex and never its command mutex. That is what lets one rack edit run on the main thread.
+ *
+ * What a create of a delay costs is the kernel's work of giving its two lines (2.4 MB) their pages. Where the kernel
+ * hands them over in one call (Linux 5.14 and later: the reference phones, `delay_line.h`) the median is under a
+ * millisecond: 0.90 ms on the Pixel Tablet on 2026-11-24. An older kernel pays for them page by page (2.3 ms on the
+ * Redmi Note 5's 4.4, 3.8 ms on the OPPO's 4.19 that day), so there the bounds are a median under 6 ms and no create
+ * over a 60 Hz frame, which a wait behind play's prime would still fail.
  */
 class NativeAudioEngineEffectsCostTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -79,8 +85,21 @@ class NativeAudioEngineEffectsCostTest {
         val median = samples[samples.size / 2]
         val max = samples.last()
         println("NativeAudioEngineEffectsCostTest: creates of a delay median ${median / 1_000.0} µs, max ${max / 1_000.0} µs over ${samples.size} creates")
-        assertTrue(median < CREATE_MEDIAN_BOUND_NANOS, "median $median ns is not under 1 ms")
-        assertTrue(max < CREATE_MAX_BOUND_NANOS, "max $max ns is not under 8 ms: a create waited on the engine")
+        val oneCall = kernelGivesPagesInOneCall()
+        val medianBound = if (oneCall) CREATE_MEDIAN_BOUND_NANOS else OLD_KERNEL_CREATE_MEDIAN_BOUND_NANOS
+        val maxBound = if (oneCall) CREATE_MAX_BOUND_NANOS else OLD_KERNEL_CREATE_MAX_BOUND_NANOS
+        assertTrue(median < medianBound, "median $median ns is not under ${medianBound / 1_000_000} ms (kernel ${kernelVersion()})")
+        assertTrue(max < maxBound, "max $max ns is not under ${maxBound / 1_000_000} ms: a create waited on the engine (kernel ${kernelVersion()})")
+    }
+
+    private fun kernelVersion(): String = System.getProperty("os.version").orEmpty()
+
+    /** True from Linux 5.14, where `MADV_POPULATE_WRITE` gives a delay line its pages in one call (`delay_line.h`). */
+    private fun kernelGivesPagesInOneCall(): Boolean {
+        val parts = kernelVersion().split('.', '-')
+        val major = parts.getOrNull(0)?.toIntOrNull() ?: return false
+        val minor = parts.getOrNull(1)?.toIntOrNull() ?: 0
+        return major > 5 || (major == 5 && minor >= 14)
     }
 
     /** One round of a thousand settings and a thousand reads on the main thread, timed one call at a time; sorted ascending. */
@@ -114,5 +133,11 @@ class NativeAudioEngineEffectsCostTest {
         const val MAX_BOUND_NANOS = 10_000_000L
         const val CREATE_MEDIAN_BOUND_NANOS = 1_000_000L
         const val CREATE_MAX_BOUND_NANOS = 8_000_000L
+
+        /** A kernel before 5.14 gives a delay's pages one by one: the slowest device measured took a median of 3.8 ms. */
+        const val OLD_KERNEL_CREATE_MEDIAN_BOUND_NANOS = 6_000_000L
+
+        /** One frame at 60 Hz. */
+        const val OLD_KERNEL_CREATE_MAX_BOUND_NANOS = 16_000_000L
     }
 }
