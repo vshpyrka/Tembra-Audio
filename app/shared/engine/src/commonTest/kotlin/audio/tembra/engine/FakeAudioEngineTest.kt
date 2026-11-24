@@ -15,6 +15,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -828,6 +829,42 @@ class FakeAudioEngineTest {
         assertEquals(-12f, levels.reductionDb[0])
         assertEquals(3, engine.readEffectsCount)
         assertEquals(emptyList(), engine.calls)
+    }
+
+    /** The spectrum of a watched equaliser's input (ABI revision 10, `tembra_effects_read_spectrum`; feature 013, T177). */
+    @Test
+    fun readSpectrumFillsTheFloorFollowsTheScriptCountsItsReadsAndStaysOutOfTheCalls() {
+        val engine = FakeAudioEngine()
+        val bands = FloatArray(96) { 7f }
+        assertTrue(engine.readSpectrum(0, bands))
+        assertTrue(bands.all { it == EffectsAudio.SPECTRUM_FLOOR_DB }, "no script: the floor, as while nothing sounds")
+        engine.scriptedSpectrum = { slot, into -> into[into.lastIndex] = -6f * (slot + 1) }
+        assertTrue(engine.readSpectrum(2, bands))
+        assertEquals(-18f, bands.last())
+        assertEquals(EffectsAudio.SPECTRUM_FLOOR_DB, bands[0], "every read starts from the floor")
+        val one = FloatArray(1)
+        assertTrue(engine.readSpectrum(7, one))
+        assertEquals(-48f, one[0])
+        assertTrue(engine.readSpectrum(0, FloatArray(EffectsAudio.SPECTRUM_MAX_BANDS)))
+        assertEquals(4, engine.readSpectrumCount)
+        assertEquals(emptyList(), engine.calls)
+    }
+
+    @Test
+    fun readSpectrumRefusesWhatTheEngineRefusesAndLeavesTheFloor() {
+        val engine = FakeAudioEngine()
+        engine.scriptedSpectrum = { _, into -> into.fill(-3f) }
+        val bands = FloatArray(96) { 7f }
+        assertFalse(engine.readSpectrum(EffectLevels.SLOTS, bands), "a slot past the eighth")
+        assertTrue(bands.all { it == EffectsAudio.SPECTRUM_FLOOR_DB })
+        bands.fill(7f)
+        assertFalse(engine.readSpectrum(-1, bands))
+        assertTrue(bands.all { it == EffectsAudio.SPECTRUM_FLOOR_DB })
+        assertFalse(engine.readSpectrum(0, FloatArray(0)), "no band asked for")
+        val tooMany = FloatArray(EffectsAudio.SPECTRUM_MAX_BANDS + 1) { 7f }
+        assertFalse(engine.readSpectrum(0, tooMany), "more bands than the engine gives")
+        assertTrue(tooMany.all { it == EffectsAudio.SPECTRUM_FLOOR_DB })
+        assertEquals(4, engine.readSpectrumCount, "a refused read is still a call")
     }
 
     @Test

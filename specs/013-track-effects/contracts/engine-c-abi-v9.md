@@ -240,11 +240,15 @@ sound of the effect that held its slot before.
   size is the band count; false and −120 everywhere when the engine refuses. Any one thread, off the
   main thread. `FakeAudioEngine` scripts it (`scriptedSpectrum`) and counts the reads
   (`readSpectrumCount`).
-- **Session** (`ui/session/SpectrumTelemetry.kt`): while a watched slot's effect is an equaliser and
-  the transport is open, one named loop (`spectrumPolling`) reads each such slot at most thirty
-  times a second on the engine's dispatcher and swaps the bands in on the session's thread;
-  `ProjectSession.spectrumTelemetry.read(slot, into)` copies the latest bands in the draw phase
-  without an engine call (012 FR-015, Constitution II: never through `StateFlow`).
+- **Session** (`ui/session/SpectrumTelemetry.kt`, `SpectrumPoller.kt`): while a watched slot's
+  effect is an equaliser the open transport holds, one named loop (`spectrumPolling`) reads each
+  such slot every 34 ms (at most thirty times a second, also across a release and a new watch) on
+  the I/O dispatcher and swaps the bands in on the session's thread; it ends with the last holder,
+  a removed equaliser, a closed transport or project. Not the engine's serial dispatcher: there a
+  read would queue behind a long command, which the engine's read is built never to wait for.
+  `ProjectSession.spectrumTelemetry.read(slot, into)` copies the latest 96 bands
+  (`SpectrumTelemetry.BANDS`) in the draw phase without an engine call and answers false, at
+  −120, for a slot that has none (012 FR-015; Constitution II: never through `StateFlow`).
 
 ### Catch2 tests (first)
 
