@@ -11,6 +11,9 @@ package audio.tembra.engine
  * switches and settings are atomic stores; the read is a seqlock copy. One edit may therefore call them from the main
  * thread; only a bind's many creates belong on [EngineDispatchers.blocking]. Nothing here runs on the audio callback,
  * which applies every change at its next block.
+ *
+ * The tenth, [readSpectrum] (ABI revision 10), does not suspend either but is the one that works on its caller's
+ * thread: it belongs off the main thread, on one thread at a time.
  */
 interface EffectsAudio {
     /**
@@ -89,6 +92,27 @@ interface EffectsAudio {
      */
     fun readEffects(into: EffectLevels)
 
+    /**
+     * Fills [into] with the live spectrum of the sound that enters the equaliser watched in [slot]
+     * ([watchEffect]; 0 until [EffectLevels.SLOTS]), without allocating: `into.size` levels in dB, the size being the
+     * band count (1 to [SPECTRUM_MAX_BANDS]; the equaliser's plot asks for 96). Band `i` of `n` covers the pitches from
+     * `20·1000^(i/n)` Hz to `20·1000^((i+1)/n)` Hz, 20 Hz to 20 kHz by equal ratios, and reads the loudest pitch in
+     * it: 0 dB is a sine of full scale, [SPECTRUM_FLOOR_DB] the floor and silence. It is the sound before the
+     * equaliser, whatever its switch, as the mono sum of the two sides; the engine hands it over while the equaliser's
+     * rack is processed (the project plays, or the armed track's input is monitored), 4 096 samples of it every 1 024
+     * frames.
+     *
+     * Returns true when the engine answered; the levels are then all at the floor while the transport is closed, the
+     * slot is empty or names another kind of effect, or its sound has stopped. Returns false, with the floor
+     * everywhere, when the engine refuses: a slot outside the eight, or a size outside 1…[SPECTRUM_MAX_BANDS].
+     *
+     * Any ONE thread at a time, and never the main thread: the engine works the spectrum out on the calling thread (a
+     * 4 096-point transform under a small mutex of its own, tens of microseconds; it never takes the command mutex or
+     * the effects mutex and never blocks the callback), so a caller asks at most thirty times a second from a
+     * background dispatcher. The project session does that and hands the latest bands to the draw phase.
+     */
+    fun readSpectrum(slot: Int, into: FloatArray): Boolean
+
     companion object {
         /** The master's rack (`TEMBRA_RACK_MASTER_INDEX`, the same index as [MixSnapshot.MASTER_INDEX]); tracks are 0…63. */
         const val MASTER_TARGET = 64
@@ -101,5 +125,11 @@ interface EffectsAudio {
 
         /** `TEMBRA_EFFECT_MAX_HANDLES`: 65 racks of eight. */
         const val MAX_HANDLES = 520
+
+        /** `TEMBRA_EFFECT_SPECTRUM_MAX_BANDS`: the most bands one [readSpectrum] gives. */
+        const val SPECTRUM_MAX_BANDS = 256
+
+        /** What a band of [readSpectrum] reads at silence, and the least it ever reads, in dB. */
+        const val SPECTRUM_FLOOR_DB = -120f
     }
 }

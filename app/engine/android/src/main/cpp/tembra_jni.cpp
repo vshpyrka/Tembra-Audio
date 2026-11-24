@@ -639,4 +639,18 @@ Java_audio_tembra_engine_NativeAudioEngine_nativeEffectsRead(JNIEnv* env, jobjec
     env->SetLongArrayRegion(longs, 0, 1, l);
 }
 
+JNIEXPORT jint JNICALL
+Java_audio_tembra_engine_NativeAudioEngine_nativeEffectsReadSpectrum(JNIEnv* env, jobject, jint slot, jfloatArray bands) {
+    // Revision 10 ("Revision 10" of the contract): the caller's array is the band count. The engine analyses into an
+    // array on this stack (1 KB) and the levels are copied into the caller's, so nothing is allocated and no Java array
+    // is pinned while the transform runs. Returns TEMBRA_OK or the negative error; a refusal writes nothing.
+    if (bands == nullptr) return TEMBRA_ERR_ARGUMENT;
+    const jsize count = env->GetArrayLength(bands);
+    if (slot < 0 || count < 1 || count > static_cast<jsize>(TEMBRA_EFFECT_SPECTRUM_MAX_BANDS)) return TEMBRA_ERR_ARGUMENT;
+    jfloat levels[TEMBRA_EFFECT_SPECTRUM_MAX_BANDS];
+    const int32_t result = tembra_effects_read_spectrum(static_cast<uint32_t>(slot), levels, static_cast<uint32_t>(count));
+    if (result == TEMBRA_OK) env->SetFloatArrayRegion(bands, 0, count, levels);
+    return static_cast<jint>(result);
+}
+
 }  // extern "C"

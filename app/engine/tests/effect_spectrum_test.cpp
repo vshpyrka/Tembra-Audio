@@ -668,9 +668,11 @@ TEST_CASE("a host thread reads the spectrum while the callback fills it: every r
             reads.fetch_add(1);
         }
     });
-    // The callback: three seconds of the tone in blocks of 256, the watch taken away and given back every so often.
+    // The callback: the tone in blocks of 256, the watch taken away and given back every so often, for at least three
+    // seconds of sound and until the reader has seen the tone twenty times (it is given ten seconds on any machine).
+    const Clock::time_point deadline = Clock::now() + std::chrono::seconds(10);
     for (uint32_t round = 0; round < 30 || tones.load() < 20; ++round) {
-        REQUIRE(round < 3000);  // the reader thread is given time on any machine
+        REQUIRE(Clock::now() < deadline);
         if (round % 5 == 4) REQUIRE(bench.pool->watch(0, 0) == TEMBRA_OK);
         bench.run(256, 256, sine(1000.0, 0.5f));
         if (round % 5 == 4) REQUIRE(bench.pool->watch(0, eq) == TEMBRA_OK);

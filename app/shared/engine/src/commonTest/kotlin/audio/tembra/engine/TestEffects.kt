@@ -1,5 +1,8 @@
 package audio.tembra.engine
 
+import kotlin.math.floor
+import kotlin.math.ln
+
 /**
  * The effect kinds and settings the device and simulator tests send through the real engine (feature 013), each array
  * in its kind's own order (specs/013-track-effects/contracts/effect-dsp.md "Settings" and "Presets"). Written out as
@@ -62,4 +65,23 @@ internal object TestEffects {
         // Slapback: free 110 ms (the unused time in beats left at a quarter note), no feedback, damping 20 %, ping-pong off, mix 35 %
         DELAY to floatArrayOf(0f, 110f, 1f, 0f, 0.2f, 0f, 0.35f),
     )
+
+    /**
+     * The delay of the monitored-input tests (T129): free, 250 ms, feedback 80 %, no damping, ping-pong off, mix 50 %.
+     * Its echoes go on for seconds after what fed them has stopped.
+     */
+    val echoes: FloatArray = floatArrayOf(0f, 250f, 1f, 0.8f, 0f, 0f, 0.5f)
+
+    /** The bands the equaliser's plot asks the spectrum for (ABI revision 10; `SpectrumTelemetry.BANDS` in the UI). */
+    const val SPECTRUM_BANDS = 96
+
+    /** The tone of the spectrum tests, and its amplitude: 1 kHz at half of full scale, −6 dB. */
+    const val SPECTRUM_TONE_HZ = 1000.0
+    const val SPECTRUM_TONE_DB = -6.02f
+
+    /** The band of [bands] that holds [hz]: band `i` runs from `20·1000^(i/bands)` Hz to `20·1000^((i+1)/bands)` Hz. */
+    fun spectrumBandOf(hz: Double, bands: Int = SPECTRUM_BANDS): Int = floor(bands * ln(hz / 20.0) / ln(1000.0)).toInt()
+
+    /** The loudest band of a spectrum. */
+    fun loudestBand(bands: FloatArray): Int = bands.indices.maxBy { bands[it] }
 }

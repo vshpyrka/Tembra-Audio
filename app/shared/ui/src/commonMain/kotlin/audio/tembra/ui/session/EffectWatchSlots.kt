@@ -33,13 +33,20 @@ internal class EffectWatchSlots(private val audio: EffectsAudio) {
         return slot
     }
 
-    /** One holder of [slot] let go; the last one empties the engine's slot. [NONE] and a slot nobody holds are left alone. */
-    fun release(slot: Int) {
-        if (slot !in holders.indices || holders[slot] == 0) return
-        if (--holders[slot] > 0) return
+    /**
+     * One holder of [slot] let go; the last one empties the engine's slot. [NONE] and a slot nobody holds are left alone.
+     * True when that was the last holder: the slot is free again.
+     */
+    fun release(slot: Int): Boolean {
+        if (slot !in holders.indices || holders[slot] == 0) return false
+        if (--holders[slot] > 0) return false
         watched[slot] = null
         point(slot, EMPTY)
+        return true
     }
+
+    /** True while the engine's [slot] names an effect: a card holds the slot and the open transport holds its effect. */
+    fun isPointed(slot: Int): Boolean = slot in pointed.indices && pointed[slot] != EMPTY
 
     /** Every held slot at its effect's handle in [handles]; an effect the engine does not hold leaves its slot empty. */
     fun point(handles: Map<EffectId, Int>) {

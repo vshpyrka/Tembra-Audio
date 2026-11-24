@@ -580,6 +580,16 @@ actual class NativeAudioEngine(
         into.block = effectLongs[0]
     }
 
+    /**
+     * ABI revision 10. The shim analyses into an array on its stack and copies the levels into [into], so nothing is
+     * allocated and no Java array is pinned; a refusal writes nothing there, and the floor is filled in here.
+     */
+    override fun readSpectrum(slot: Int, into: FloatArray): Boolean {
+        if (nativeEffectsReadSpectrum(slot, into) == 0) return true
+        into.fill(EffectsAudio.SPECTRUM_FLOOR_DB)
+        return false
+    }
+
     override suspend fun inspect(path: String): AudioInfo? = withContext(Dispatchers.IO) {
         val ints = IntArray(CLIP_INFO_INTS)
         val longs = LongArray(CLIP_INFO_LONGS)
@@ -668,6 +678,7 @@ actual class NativeAudioEngine(
     private external fun nativeEffectSetParams(handle: Int, values: FloatArray, count: Int): Int
     private external fun nativeEffectsWatch(slot: Int, handle: Int): Int
     private external fun nativeEffectsRead(reduction: FloatArray, input: FloatArray, ints: IntArray, longs: LongArray)
+    private external fun nativeEffectsReadSpectrum(slot: Int, bands: FloatArray): Int
 
     private companion object {
         const val READING_FIELDS = 9

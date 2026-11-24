@@ -54,6 +54,7 @@ import audio.tembra.engine.cinterop.tembra_effect_set_enabled
 import audio.tembra.engine.cinterop.tembra_effect_set_param
 import audio.tembra.engine.cinterop.tembra_effect_set_params
 import audio.tembra.engine.cinterop.tembra_effects_read
+import audio.tembra.engine.cinterop.tembra_effects_read_spectrum
 import audio.tembra.engine.cinterop.tembra_effects_watch
 import audio.tembra.engine.cinterop.tembra_engine_abi_version
 import audio.tembra.engine.cinterop.tembra_engine_describe
@@ -798,6 +799,17 @@ actual class NativeAudioEngine internal constructor(
             into.inputDb[slot] = input[slot]
         }
         into.activeMask = effectLevels.active_mask.toInt()
+    }
+
+    /**
+     * ABI revision 10. The engine writes the levels straight into [into], pinned for the call; an empty array has no
+     * element to pin, so the sizes the engine would refuse are refused here, and a refusal leaves the floor.
+     */
+    override fun readSpectrum(slot: Int, into: FloatArray): Boolean {
+        val answered = slot >= 0 && into.size in 1..EffectsAudio.SPECTRUM_MAX_BANDS &&
+            into.usePinned { tembra_effects_read_spectrum(slot.toUInt(), it.addressOf(0), into.size.toUInt()) } == 0
+        if (!answered) into.fill(EffectsAudio.SPECTRUM_FLOOR_DB)
+        return answered
     }
 
     override suspend fun inspect(path: String): AudioInfo? = withContext(Dispatchers.IO) {
