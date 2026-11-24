@@ -11,8 +11,9 @@ constexpr float kDbPerNeper = 8.685889638065035f;     // 20 / ln 10: dB = this Â
 constexpr float kNepersPerDb = 0.11512925464970229f;  // ln 10 / 20: amplitude = exp(this Â· dB)
 constexpr float kSilentDb = -120.0f;
 /**
- * A release that has come within this of 0 dB while nothing asks for reduction is over: the state rests on exactly 0,
- * the meter with it, and no sample is multiplied any more (a ten-thousandth of a decibel is a factor of 1.00001).
+ * A release that has come within this of 0 dB while nothing asks for reduction is over: the peak follower and, once
+ * it has, the smoothed reduction rest on exactly 0, the meter with them, and no sample is multiplied any more (a
+ * ten-thousandth of a decibel is a factor of 1.00001).
  */
 constexpr double kRestDb = 1e-4;
 
@@ -44,13 +45,17 @@ void CompressorEffect::prepare(double rate) {
     attack_ = perFrame(attackMs_, rate_);
     release_ = perFrame(releaseMs_, rate_);
     releaseSeconds_ = static_cast<double>(releaseMs_) / 1000.0;
+    attackSeconds_ = static_cast<double>(attackMs_) / 1000.0;
+    primeFrames_ = static_cast<uint32_t>(std::max(1.0, std::round(kPrimeSeconds * rate_)));
     reset();
 }
 
 void CompressorEffect::reset() {
     clock_.restart();
     snapControls();
+    held_ = 0.0;
     reduction_ = 0.0;
+    priming_ = primeFrames_;  // the first frames that pass prime the detector
     deepest_ = 0.0;
     peak_ = 0.0f;
     fresh_ = true;
@@ -64,6 +69,7 @@ void CompressorEffect::apply(const float* values) {
     if (values[compressor::kAttackMs] != attackMs_) {
         attackMs_ = values[compressor::kAttackMs];
         attack_ = perFrame(attackMs_, rate_);
+        attackSeconds_ = static_cast<double>(attackMs_) / 1000.0;
     }
     if (values[compressor::kReleaseMs] != releaseMs_) {
         releaseMs_ = values[compressor::kReleaseMs];
@@ -130,7 +136,9 @@ void CompressorEffect::renderChunk(float* stereo, uint32_t frames) {
     const float quietBelow = quietBelow_;
     const double attack = attack_;
     const double release = release_;
+    double held = held_;
     double reduction = reduction_;
+    uint32_t priming = priming_;
     double deepest = deepest_;
     float peakSeen = peak_;
 
@@ -158,9 +166,22 @@ void CompressorEffect::renderChunk(float* stereo, uint32_t frames) {
             }
         }
 
-        // The ballistics: attack while the reduction deepens, release while it recovers.
-        reduction += (wanted - reduction) * (wanted < reduction ? attack : release);
-        if (wanted == 0.0 && reduction > -kRestDb) reduction = 0.0;
+        // The peak follower: a frame that asks for more reduction is taken at once; what is held is let go toward a
+        // frame that asks for less with the release.
+        if (wanted < held) {
+            held = wanted;
+        } else {
+            held += (wanted - held) * release;
+            if (wanted == 0.0 && held > -kRestDb) held = 0.0;
+        }
+        // The attack smooths what is held; the first frames after reset() take it as it is (the primed start).
+        if (priming > 0) {
+            --priming;
+            reduction = held;
+        } else {
+            reduction += (held - reduction) * attack;
+            if (held == 0.0 && reduction > -kRestDb) reduction = 0.0;
+        }
         if (reduction < deepest) deepest = reduction;
 
         const float totalDb = static_cast<float>(reduction) + makeup;
@@ -175,7 +196,9 @@ void CompressorEffect::renderChunk(float* stereo, uint32_t frames) {
     slopeRamp_.value = slope;
     kneeRamp_.value = knee;
     makeupRamp_.value = makeup;
+    held_ = held;
     reduction_ = reduction;
+    priming_ = priming;
     deepest_ = deepest;
     peak_ = peakSeen;
 }

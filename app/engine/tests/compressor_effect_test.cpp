@@ -1,13 +1,23 @@
-// The compressor (feature 013, T016; contracts/effect-dsp.md "Compressor"; SC-003): the steady level against the oracle,
-// attack and release times, the stereo link, ratio 1 as the identity, the readings.
+// The compressor (feature 013, T016 and T173; contracts/effect-dsp.md "Compressor"; SC-003, FR-051): the steady level
+// against the oracle, attack and release times, the primed start, the stereo link, ratio 1 as the identity, the
+// readings.
 //
-// The steady tone of these tests is a square wave. The contract's detector reads the level of every frame,
-// 20·log10(max(|L|, |R|)), and a square wave is the tone whose frames all have its level, so the reduction comes to
-// rest on the gain computer's curve and can be held to the oracle's figures. A sine's frames lie under its peak for
-// most of each cycle and the reduction rests between the cycle's levels, shallower than the curve at the peak: the
-// last case measures by how much (1.0 dB at a new compressor's settings; 0.1 to 2.7 dB over the fixtures, most where
-// the attack is long beside the release) so that the figure is on record. It is the contract's detector, not an
-// error of this implementation, and it means SC-003's 0.5 dB holds for a level that is steady frame by frame.
+// The steady tone of SC-003 is a sine (the owner's reading of 2026-11-24, T173). The detector follows the PEAKS of
+// the reduction before the attack smooths them: the reduction a frame asks for is taken at once when it is deeper
+// than the one held and let go with the release when it is shallower, and what is held is smoothed with the attack.
+// A tone's peaks come round long before the release has let go of the last one, so the reduction rests on the gain
+// computer's curve at the tone's PEAK level whatever its waveform, and a sine can be held to the oracle's figures as
+// a square wave can. What is left is the little the release lets go between two peaks. Measured for a 1 kHz sine:
+// 0.015 dB at the worst fixture with a release of 60 ms or more, 0.12 dB at the 10 ms release; for a 41 Hz sine up
+// to 0.28 dB (the last case puts the figures of five pitches on record and holds them to their bound).
+//
+// What "attack" and "release" measure in this arrangement (the cases say it again where they measure):
+//  - Attack: a level that steps up is taken by the peak follower at once, and the smoothing covers 63 % of the way to
+//    the new reduction in the Attack time. As before.
+//  - Release: the peak follower lets go with the Release time constant, and the SAME smoothing follows it, so the
+//    gain's way back is two one-poles in series and its 63 % point lies at about Release + Attack. The case measures
+//    it at an attack of 1 ms, where that is within 15 % of Release (11.05 ms at 10 ms, the worst), and at four other
+//    pairs against the two-pole formula (115 ms at "Punchy", attack 30 ms and release 80 ms).
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -65,6 +75,19 @@ void fillSquare(float* stereo, size_t frames, double db, size_t phase = 0) {
     }
 }
 
+/**
+ * A sine of [hz] whose PEAK is at [db], both sides alike, from [phase] (radians) on. At 1 kHz and 48 kHz the frames
+ * fall on the wave's peaks and on its zeros exactly.
+ */
+void fillSine(float* stereo, size_t frames, double db, double hz = 1000.0, double phase = 0.0) {
+    const double amplitude = linear(db);
+    for (size_t i = 0; i < frames; ++i) {
+        const float sample = static_cast<float>(amplitude * std::sin(phase + 2.0 * kPi * hz * static_cast<double>(i) / kRate));
+        stereo[2 * i] = sample;
+        stereo[2 * i + 1] = sample;
+    }
+}
+
 void render(CompressorEffect& effect, std::vector<float>& stereo, uint32_t block, size_t fromFrame = 0) {
     const size_t frames = stereo.size() / 2;
     for (size_t at = fromFrame; at < frames;) {
@@ -74,15 +97,44 @@ void render(CompressorEffect& effect, std::vector<float>& stereo, uint32_t block
     }
 }
 
-/** The level that leaves after [seconds] of a steady square tone at [inDb], in dB. */
-double steadyOutDb(CompressorEffect& effect, double inDb, double seconds = 2.0) {
+enum class Wave { Sine, Square };
+
+/**
+ * The level that leaves after [seconds] of a steady tone whose peak is at [inDb], in dB: the largest sample of the
+ * last [window] seconds (ten cycles of the 1 kHz the fixtures are measured with).
+ */
+double steadyOutDb(CompressorEffect& effect, double inDb, Wave wave, double hz = 1000.0, double seconds = 2.0, double window = 0.010) {
     const size_t frames = static_cast<size_t>(seconds * kRate);
     std::vector<float> sound(2 * frames);
-    fillSquare(sound.data(), frames, inDb);
+    if (wave == Wave::Sine) {
+        fillSine(sound.data(), frames, inDb, hz);
+    } else {
+        fillSquare(sound.data(), frames, inDb);
+    }
     render(effect, sound, 512);
     double peak = 0.0;
-    for (size_t i = frames - 480; i < frames; ++i) peak = std::max(peak, std::fabs(static_cast<double>(sound[2 * i])));
+    for (size_t i = frames - static_cast<size_t>(window * kRate); i < frames; ++i) {
+        peak = std::max(peak, std::fabs(static_cast<double>(sound[2 * i])));
+    }
     return decibels(peak);
+}
+
+/**
+ * The time at which two one-poles in series, of time constants [first] and [second], have covered 63.2 % of the way
+ * after a step: where (first·e^(−t/first) − second·e^(−t/second)) / (first − second) = 1/e. By bisection.
+ */
+double twoPole63(double first, double second) {
+    const auto left = [&](double t) {
+        if (std::fabs(first - second) < 1e-12 * first) return (1.0 + t / first) * std::exp(-t / first);
+        return (first * std::exp(-t / first) - second * std::exp(-t / second)) / (first - second);
+    };
+    double low = 0.0;
+    double high = 10.0 * (first + second);
+    for (int i = 0; i < 200; ++i) {
+        const double middle = 0.5 * (low + high);
+        (left(middle) > std::exp(-1.0) ? low : high) = middle;
+    }
+    return 0.5 * (low + high);
 }
 
 /** The gain of every frame of [out] against [in] on [side], in dB (the input is never zero in these tests). */
@@ -129,26 +181,34 @@ TEST_CASE("a compressor is the compressor kind and adds no latency", "[effects][
     REQUIRE(effect.latencyFrames() == 0);
 }
 
-TEST_CASE("a steady tone after 2 s is within 0.5 dB of every compressor fixture", "[effects][compressor]") {
-    double worst = 0.0;
-    std::string worstCase;
-    for (const fixtures::CompressorCase& expected : fixtures::kCompressorCases) {
-        for (size_t level = 0; level < fixtures::kCompressorInputDb.size(); ++level) {
-            const double inDb = fixtures::kCompressorInputDb[level];
-            CompressorEffect effect;
-            effect.prepare(kRate);
-            effect.apply(fromFixture(expected.values).data());
-            const double outDb = steadyOutDb(effect, inDb);
-            INFO(std::string(expected.name) << ", " << inDb << " dB in: " << outDb << " dB out against " << expected.outputDb[level]);
-            const double error = std::fabs(outDb - expected.outputDb[level]);
-            if (error > worst) {
-                worst = error;
-                worstCase = std::string(expected.name) + " at " + std::to_string(static_cast<int>(inDb)) + " dB";
+TEST_CASE("a steady sine after 2 s is within 0.5 dB of every compressor fixture", "[effects][compressor]") {
+    // SC-003 as the owner read it on 2026-11-24 (T173): the tone is a 1 kHz sine whose PEAK is at the input level, and
+    // the level out is its largest sample once it is steady. A square wave, whose every frame has the tone's level,
+    // is the second check: the detector must not have traded one waveform for the other.
+    for (const Wave wave : {Wave::Sine, Wave::Square}) {
+        const char* const name = wave == Wave::Sine ? "sine" : "square";
+        double worst = 0.0;
+        std::string worstCase;
+        for (const fixtures::CompressorCase& expected : fixtures::kCompressorCases) {
+            for (size_t level = 0; level < fixtures::kCompressorInputDb.size(); ++level) {
+                const double inDb = fixtures::kCompressorInputDb[level];
+                CompressorEffect effect;
+                effect.prepare(kRate);
+                effect.apply(fromFixture(expected.values).data());
+                const double outDb = steadyOutDb(effect, inDb, wave);
+                INFO(name << ", " << std::string(expected.name) << ", " << inDb << " dB in: " << outDb << " dB out against "
+                          << expected.outputDb[level]);
+                const double error = std::fabs(outDb - expected.outputDb[level]);
+                if (error > worst) {
+                    worst = error;
+                    worstCase = std::string(expected.name) + " at " + std::to_string(static_cast<int>(inDb)) + " dB";
+                }
+                REQUIRE(error <= 0.5);
             }
-            REQUIRE(error <= 0.5);
         }
+        WARN("compressor steady level against the oracle, a 1 kHz " << name << ", worst of 16 cases x 11 levels: " << worst << " dB ("
+                                                                    << worstCase << ")");
     }
-    WARN("compressor steady level against the oracle, worst of 16 cases x 11 levels: " << worst << " dB (" << worstCase << ")");
 }
 
 TEST_CASE("attack and release reach 63 % within 15 % of their times", "[effects][compressor]") {
@@ -156,8 +216,10 @@ TEST_CASE("attack and release reach 63 % within 15 % of their times", "[effects]
     const double quietDb = -40.0;
     const double loudDb = -6.0;
     const double reduction = -9.0;
-    const size_t lead = 4800;
+    const size_t lead = 4800;  // 100 ms: the primed start (10 ms) is long over when the level steps
 
+    // What is measured is the GAIN, frame by frame, on a square tone whose level steps. Attack: the peak follower
+    // takes the louder level at once, so the gain's 63 % point is the smoothing's alone, the Attack time.
     SECTION("attack") {
         for (const float attackMs : {0.1f, 1.0f, 10.0f, 50.0f, 200.0f}) {
             INFO("attack " << attackMs << " ms");
@@ -179,6 +241,9 @@ TEST_CASE("attack and release reach 63 % within 15 % of their times", "[effects]
             REQUIRE(seconds < 1.15 * attackMs / 1000.0);
         }
     }
+    // Release: the peak follower lets go of the reduction with the Release time constant and the smoothing follows
+    // it, so the gain's way back is the release seen through the attack. With the attack at 1 ms, as here, the gain's
+    // 63 % point is the Release time within 15 % (1 ms late: 11 ms at a release of 10 ms).
     SECTION("release") {
         for (const float releaseMs : {10.0f, 60.0f, 150.0f, 2000.0f}) {
             INFO("release " << releaseMs << " ms");
@@ -197,6 +262,39 @@ TEST_CASE("attack and release reach 63 % within 15 % of their times", "[effects]
             INFO("measured " << seconds * 1000.0 << " ms");
             REQUIRE(seconds > 0.85 * releaseMs / 1000.0);
             REQUIRE(seconds < 1.15 * releaseMs / 1000.0);
+        }
+    }
+    // With a longer attack the same smoothing delays the way back by about the Attack time: two one-poles in series,
+    // whose 63 % point twoPole63() gives. Held here so that the figure is the arrangement's and not an accident:
+    // "Punchy" (attack 30 ms, release 80 ms) is back by 63 % after 115 ms, and the slowest attack with the fastest
+    // release (200 ms, 10 ms) after 210 ms. Release is the time the detector takes to let go of a peak; the gain
+    // cannot come back faster than the attack lets it move.
+    SECTION("the way back is the release seen through the attack") {
+        struct Times {
+            float attackMs;
+            float releaseMs;
+        };
+        for (const Times times : {Times{30.0f, 80.0f}, Times{10.0f, 150.0f}, Times{200.0f, 10.0f}, Times{50.0f, 50.0f}}) {
+            INFO("attack " << times.attackMs << " ms, release " << times.releaseMs << " ms");
+            CompressorEffect effect;
+            effect.prepare(kRate);
+            effect.apply(settings(-18.0f, 4.0f, times.attackMs, times.releaseMs).data());
+            const size_t loud = static_cast<size_t>(kRate * 12.0 * times.attackMs / 1000.0);
+            const size_t frames = loud + static_cast<size_t>(kRate * 4.0 * (times.attackMs + times.releaseMs) / 1000.0);
+            std::vector<float> in(2 * frames);
+            fillSquare(in.data(), loud, loudDb);
+            fillSquare(in.data() + 2 * loud, frames - loud, quietDb, loud);
+            std::vector<float> out = in;
+            render(effect, out, 256);
+            const std::vector<double> gain = gainDb(in, out);
+            REQUIRE(std::fabs(gain[loud - 1] - reduction) < 0.05);
+            const double seconds = framesTo63(gain, loud, reduction, 0.0) / kRate;
+            const double expected = twoPole63(times.releaseMs / 1000.0, times.attackMs / 1000.0);
+            INFO("measured " << seconds * 1000.0 << " ms, two one-poles in series " << expected * 1000.0 << " ms, release + attack "
+                             << times.releaseMs + times.attackMs << " ms");
+            REQUIRE(std::fabs(seconds - expected) < 0.02 * expected);
+            // And the rule of thumb: release + attack within a tenth.
+            REQUIRE(std::fabs(seconds - (times.releaseMs + times.attackMs) / 1000.0) < 0.10 * (times.releaseMs + times.attackMs) / 1000.0);
         }
     }
     SECTION("the times follow the transport's rate") {
@@ -342,11 +440,21 @@ TEST_CASE("reset forgets the reduction and keeps the settings", "[effects][compr
     REQUIRE(effect.readings(reduction, input));
     REQUIRE(reduction == 0.0f);
     REQUIRE(input == -120.0f);
-    // The same tone again: the attack starts from no reduction and ends on the same curve.
+    // Nothing of before is held: a quiet tone passes untouched from its first frame, although the release of 2 s
+    // would have kept most of the 9 dB for it.
+    std::vector<float> quiet(2 * 480);
+    fillSquare(quiet.data(), 480, -40.0);
+    const std::vector<float> quietIn = quiet;
+    render(effect, quiet, 256);
+    REQUIRE(std::memcmp(quiet.data(), quietIn.data(), quiet.size() * sizeof(float)) == 0);
+
+    // The same loud tone after a reset: its first frames prime the detector (the next case), so the reduction it
+    // asks for is there from the first frame, and it ends on the same curve.
+    effect.reset();
     std::vector<float> again = in;
     render(effect, again, 256);
     const std::vector<double> gain = gainDb(in, again);
-    REQUIRE(gain[0] > -0.1);
+    REQUIRE(std::fabs(gain[0] - -9.0) < 0.05);
     REQUIRE(std::fabs(gain[23999] - -9.0) < 0.05);
     // First settings after a reset are taken at once: 12 dB of make-up from the first frame.
     effect.reset();
@@ -354,6 +462,94 @@ TEST_CASE("reset forgets the reduction and keeps the settings", "[effects][compr
     std::vector<float> lifted = in;
     render(effect, lifted, 256);
     REQUIRE(std::fabs(gainDb(in, lifted)[0] - 12.0) < 0.01);
+}
+
+TEST_CASE("a compressor that starts in the middle of a tone starts at the reduction the tone asks for", "[effects][compressor]") {
+    // FR-051 as decided on 2026-11-24 (T173). Threshold -18 dB, 4:1, knee 6 dB, Make-up +24 dB: a tone whose peak is
+    // at -6 dB asks for 9 dB of reduction and settles with its peak at +9 dB. A detector that started from nothing
+    // would pass the tone at its make-up gain alone, +18 dB, until the attack had come round: a burst of 9 dB, for
+    // as long as the attack is. The first 10 ms after reset() (CompressorEffect::kPrimeSeconds) prime the detector
+    // instead: what the peak follower holds is the reduction, unsmoothed.
+    const double settledDb = -6.0 - 9.0 + 24.0;
+    const double ceiling = linear(settledDb + 1.0);
+    const size_t frames = 72000;  // 1.5 s: seven times the slowest attack
+
+    double highest = 0.0;
+    std::string highestCase;
+    // From the low E of a bass up: a 10 ms window sees the peak of every pitch above 50 Hz and all but 0.4 dB of this one.
+    for (const double hz : {41.2, 82.4, 110.0, 440.0, 1000.0, 5000.0}) {
+        for (const float attackMs : {0.1f, 10.0f, 200.0f}) {
+            for (int step = 0; step < 16; ++step) {
+                const double phase = 2.0 * kPi * static_cast<double>(step) / 16.0;
+                INFO(hz << " Hz, attack " << attackMs << " ms, starting at " << step << "/16 of a cycle");
+                CompressorEffect effect;
+                effect.prepare(kRate);
+                effect.apply(settings(-18.0f, 4.0f, attackMs, 150.0f, 6.0f, 24.0f).data());
+                // It has sounded before, was switched off (the rack resets it at zero presence) and comes back while the tone passes.
+                std::vector<float> before(2 * 4800);
+                fillSine(before.data(), 4800, -6.0, hz);
+                render(effect, before, 256);
+                effect.reset();
+
+                std::vector<float> sound(2 * frames);
+                fillSine(sound.data(), frames, -6.0, hz, phase);
+                render(effect, sound, 64);
+                double peak = 0.0;
+                for (const float sample : sound) peak = std::max(peak, std::fabs(static_cast<double>(sample)));
+                if (peak > highest) {
+                    highest = peak;
+                    highestCase = std::to_string(hz) + " Hz, attack " + std::to_string(attackMs) + " ms, phase " + std::to_string(step) + "/16";
+                }
+                INFO("highest sample " << decibels(peak) << " dB, the settled level is " << settledDb << " dB");
+                REQUIRE(peak <= ceiling);
+                // And it is the compressor it would have been: the same steady level in the end.
+                double late = 0.0;
+                for (size_t i = frames - 2400; i < frames; ++i) late = std::max(late, std::fabs(static_cast<double>(sound[2 * i])));
+                REQUIRE(std::fabs(decibels(late) - settledDb) <= 0.5);
+            }
+        }
+    }
+    WARN("compressor started in the middle of a -6 dB tone at Make-up +24 dB: the highest sample of 6 pitches x 3 attacks x 16 phases is "
+         << decibels(highest) - settledDb << " dB above the settled level (" << highestCase << "); unprimed it would be 9 dB");
+}
+
+TEST_CASE("the compressor's primed start is its first 10 ms and no more", "[effects][compressor]") {
+    // A level that steps up inside them is taken at once, one that steps up after them is met by the attack.
+    SECTION("a step inside the first 10 ms is taken at once") {
+        CompressorEffect effect;
+        effect.prepare(kRate);
+        effect.apply(settings(-18.0f, 4.0f, 50.0f, 150.0f).data());
+        const size_t lead = 240;
+        std::vector<float> in(2 * 4800);
+        fillSquare(in.data(), lead, -40.0);
+        fillSquare(in.data() + 2 * lead, 4800 - lead, -6.0, lead);
+        std::vector<float> out = in;
+        render(effect, out, 64);
+        const std::vector<double> gain = gainDb(in, out);
+        REQUIRE(std::fabs(gain[lead - 1]) < 0.01);
+        REQUIRE(std::fabs(gain[lead] - -9.0) < 0.05);
+    }
+    SECTION("a step after them is met by the attack") {
+        REQUIRE(static_cast<size_t>(std::llround(CompressorEffect::kPrimeSeconds * kRate)) == 480);
+        for (const double rate : {kRate, 44100.0}) {
+            INFO("rate " << rate);
+            CompressorEffect effect;
+            effect.prepare(rate);
+            effect.apply(settings(-18.0f, 4.0f, 50.0f, 150.0f).data());
+            const size_t lead = static_cast<size_t>(std::llround(CompressorEffect::kPrimeSeconds * rate));
+            const size_t total = lead + static_cast<size_t>(0.5 * rate);
+            std::vector<float> in(2 * total);
+            fillSquare(in.data(), lead, -40.0);
+            fillSquare(in.data() + 2 * lead, total - lead, -6.0, lead);
+            std::vector<float> out = in;
+            render(effect, out, 64);
+            const std::vector<double> gain = gainDb(in, out);
+            REQUIRE(gain[lead] > -0.1);  // one frame of a 50 ms attack
+            const double seconds = framesTo63(gain, lead, 0.0, -9.0) / rate;
+            REQUIRE(seconds > 0.85 * 0.050);
+            REQUIRE(seconds < 1.15 * 0.050);
+        }
+    }
 }
 
 TEST_CASE("a change of threshold, ratio, knee or make-up is smoothed and heard within 20 ms", "[effects][compressor]") {
@@ -423,16 +619,24 @@ TEST_CASE("cutting the blocks anywhere changes no sample of the compressor", "[e
     }
 }
 
-TEST_CASE("a compressor's ring is its release, and the reduction has gone within it", "[effects][compressor]") {
-    for (const float releaseMs : {10.0f, 150.0f, 2000.0f}) {
-        INFO("release " << releaseMs << " ms");
+TEST_CASE("a compressor's ring is its release and its attack, and the reduction has gone within it", "[effects][compressor]") {
+    // The gain comes back as the release seen through the attack (the attack and release case), so the ring is a few
+    // times their sum: with a short attack a few release times, as before.
+    struct Times {
+        float attackMs;
+        float releaseMs;
+    };
+    for (const Times times : {Times{1.0f, 10.0f}, Times{1.0f, 150.0f}, Times{1.0f, 2000.0f}, Times{200.0f, 10.0f}, Times{200.0f, 2000.0f}}) {
+        const float releaseMs = times.releaseMs;
+        INFO("attack " << times.attackMs << " ms, release " << releaseMs << " ms");
         CompressorEffect effect;
         effect.prepare(kRate);
-        effect.apply(settings(-60.0f, 20.0f, 1.0f, releaseMs, 0.0f).data());
+        effect.apply(settings(-60.0f, 20.0f, times.attackMs, releaseMs, 0.0f).data());
         const double ring = effect.ringSeconds();
-        // A few release times: not the half second a reverb needs, not nothing.
-        REQUIRE(ring >= 3.0 * releaseMs / 1000.0);
-        REQUIRE(ring <= 6.0 * releaseMs / 1000.0);
+        // A few times the way back: not the half second a reverb needs, not nothing.
+        const double wayBack = (static_cast<double>(releaseMs) + static_cast<double>(times.attackMs)) / 1000.0;
+        REQUIRE(ring >= 3.0 * wayBack);
+        REQUIRE(ring <= 6.0 * wayBack);
         // The deepest reduction these settings can make (57 dB), then silence for the ring's time: under 2 dB is left.
         std::vector<float> loud(2 * 24000);
         fillSquare(loud.data(), 24000, 0.0);
@@ -448,30 +652,37 @@ TEST_CASE("a compressor's ring is its release, and the reduction has gone within
     }
 }
 
-TEST_CASE("a sine rests shallower than the curve at its peak: the detector reads every frame", "[effects][compressor]") {
-    // On record, not a tolerance to aim for (see the file comment): a 1 kHz sine whose peak is at 0 dB.
-    double largest = 0.0;
-    for (const fixtures::CompressorCase& expected : fixtures::kCompressorCases) {
-        CompressorEffect effect;
-        effect.prepare(kRate);
-        effect.apply(fromFixture(expected.values).data());
-        const size_t frames = 96000;
-        std::vector<float> sound(2 * frames);
-        for (size_t i = 0; i < frames; ++i) {
-            const float sample = static_cast<float>(std::sin(2.0 * kPi * 1000.0 * static_cast<double>(i) / kRate));
-            sound[2 * i] = sample;
-            sound[2 * i + 1] = sample;
+TEST_CASE("a sine of any pitch rests on the curve but for what the release lets go between two peaks", "[effects][compressor]") {
+    // On record (see the file comment): a sine whose peak is at 0 dB, at five pitches, through every fixture. Between
+    // two peaks, half a cycle apart, the peak follower lets go of at most the part 1 - e^(-half cycle / release) of
+    // the reduction it holds, and the smoothing rests inside that: so the level out is never under the curve and
+    // above it by no more than that part of the reduction. Where the release is long beside the cycle that is
+    // nothing; a release of 10 ms under a 41 Hz tone follows the wave itself, as any compressor set so does.
+    for (const double hz : {41.2, 110.0, 440.0, 1000.0, 4000.0}) {
+        double largest = 0.0;
+        std::string largestCase;
+        double largestAtDefaultRelease = 0.0;
+        for (const fixtures::CompressorCase& expected : fixtures::kCompressorCases) {
+            CompressorEffect effect;
+            effect.prepare(kRate);
+            effect.apply(fromFixture(expected.values).data());
+            const double outDb = steadyOutDb(effect, 0.0, Wave::Sine, hz, 2.0, 0.050);
+            const double above = outDb - expected.outputDb[10];  // the fixture's level out for 0 dB in
+            const double reduction = expected.outputDb[10] - static_cast<double>(expected.values[compressor::kMakeupDb]);  // <= 0
+            const double release = static_cast<double>(expected.values[compressor::kReleaseMs]) / 1000.0;
+            const double letGo = -reduction * (1.0 - std::exp(-0.5 / (hz * release)));
+            INFO(hz << " Hz, " << std::string(expected.name) << ": " << above << " dB above the curve, at most " << letGo << " dB let go");
+            REQUIRE(above > -0.05);  // never deeper than the curve
+            REQUIRE(above <= letGo + 0.05);
+            if (above > largest) {
+                largest = above;
+                largestCase = std::string(expected.name);
+            }
+            if (expected.values[compressor::kReleaseMs] >= 60.0f) largestAtDefaultRelease = std::max(largestAtDefaultRelease, above);
         }
-        render(effect, sound, 512);
-        double peak = 0.0;
-        for (size_t i = frames - 480; i < frames; ++i) peak = std::max(peak, std::fabs(static_cast<double>(sound[2 * i])));
-        const double above = decibels(peak) - expected.outputDb[10];  // the fixture's level out for 0 dB in
-        INFO(std::string(expected.name) << ": " << above << " dB above the curve");
-        REQUIRE(above > -0.05);  // never deeper than the curve
-        REQUIRE(above < 4.0);    // measured: 2.7 dB at "Punchy" (attack 30 ms, release 80 ms, 5:1)
-        largest = std::max(largest, above);
+        WARN("compressor, a 0 dB sine of " << hz << " Hz against the curve at its peak, 16 fixtures: up to " << largest << " dB shallower ("
+                                            << largestCase << "); with a release of 60 ms or more up to " << largestAtDefaultRelease << " dB");
     }
-    WARN("compressor, a 0 dB sine against the curve at its peak: up to " << largest << " dB shallower (a square tone: exact)");
 }
 
 TEST_CASE("every compressor preset renders a finite sound, no sample above 4.0", "[effects][compressor]") {

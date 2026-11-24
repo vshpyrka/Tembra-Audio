@@ -262,6 +262,8 @@ TEST_CASE("each effect held at the loudest end of its settings stays within 4.0 
         uint32_t kind;
         const char* what;
         std::vector<float> values;
+        /** False for the one case that is held to leaving QUIETER than it came in (the compressor's, below). */
+        bool louder = true;
     };
     std::vector<Loud> cases;
     for (const uint32_t character : {distortion::kTube, distortion::kTape, distortion::kClip}) {
@@ -283,7 +285,11 @@ TEST_CASE("each effect held at the loudest end of its settings stays within 4.0 
     cases.push_back({TEMBRA_EFFECT_EQ, "four bells at 1 kHz, Q 0.3, +18 dB each", fourBands(eq::kBell, 1000.0f, 0.3f)});
     cases.push_back({TEMBRA_EFFECT_EQ, "four bells at 100 Hz, Q 12, +18 dB each", fourBands(eq::kBell, 100.0f, 12.0f)});
     cases.push_back({TEMBRA_EFFECT_COMPRESSOR, "never reducing, Make-up +24 dB", {0.0f, 1.0f, 10.0f, 150.0f, 0.0f, 24.0f}});
-    cases.push_back({TEMBRA_EFFECT_COMPRESSOR, "the slowest attack over the deepest reduction, Make-up +24 dB", {-60.0f, 20.0f, 200.0f, 10.0f, 0.0f, 24.0f}});
+    // Until T173 (2026-11-24) this was a loud case: the detector smoothed every frame's reduction, and with the slowest
+    // attack beside the fastest release it never came near the curve, so the noise left at most of its make-up gain.
+    // The detector now follows the peaks before the attack smooths them: the reduction is there whatever the attack,
+    // and the noise leaves quieter than it came in. Kept, and held to that.
+    cases.push_back({TEMBRA_EFFECT_COMPRESSOR, "the slowest attack over the deepest reduction, Make-up +24 dB", {-60.0f, 20.0f, 200.0f, 10.0f, 0.0f, 24.0f}, false});
     cases.push_back({TEMBRA_EFFECT_REVERB, "Decay 10 s, no damping, all wet", {10.0f, 0.0f, 0.0f, 1.0f}});
     cases.push_back({TEMBRA_EFFECT_REVERB, "Decay 10 s, Pre-delay 200 ms, all wet", {10.0f, 200.0f, 0.0f, 1.0f}});
     cases.push_back({TEMBRA_EFFECT_DELAY, "1 ms at 95 %, no damping, all wet", {0.0f, 1.0f, 1.0f, 0.95f, 0.0f, 0.0f, 1.0f}});
@@ -309,7 +315,12 @@ TEST_CASE("each effect held at the loudest end of its settings stays within 4.0 
         CAPTURE(largest);
         CHECK(std::isfinite(largest));
         CHECK(largest <= kBound);
-        CHECK(largest > noisePeakFor(loud.kind));  // and it is loud: more than what went in
+        if (loud.louder) {
+            CHECK(largest > noisePeakFor(loud.kind));  // and it is loud: more than what went in
+        } else {
+            CHECK(largest > 0.0f);
+            CHECK(largest < noisePeakFor(loud.kind));
+        }
         if (largest > largestPerKind[loud.kind]) {
             largestPerKind[loud.kind] = largest;
             loudest[loud.kind] = loud.what;

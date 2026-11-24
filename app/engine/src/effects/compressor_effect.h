@@ -1,11 +1,26 @@
-// The compressor (feature 013, T049; contracts/effect-dsp.md "Compressor"; research R9): feed-forward in the log
-// domain, no look-ahead, no latency.
+// The compressor (feature 013, T049 and T173; contracts/effect-dsp.md "Compressor"; research R9): feed-forward in the
+// log domain, no look-ahead, no latency.
 //
 //  - Detector, per frame: x = 20·log10(max(|L|, |R|, 1e-6)), the louder side's level.
 //  - Gain computer (T threshold, R ratio, W knee, all in dB): the reduction out(x) − x is 0 up to T − W/2,
 //    (1/R − 1)·(x − T + W/2)² / (2W) across the knee and (1/R − 1)·(x − T) above it.
-//  - Ballistics: the reduction is smoothed with the attack coefficient while it deepens and with the release
-//    coefficient while it recovers, α = exp(−1 / (τ·rate)), in double precision.
+//  - Ballistics, in two steps (the decoupled smooth peak detector of Giannoulis, Massberg and Reiss, "Digital Dynamic
+//    Range Compressor Design", JAES 2012; T173, 2026-11-24). First the PEAKS of that reduction are followed: a frame
+//    that asks for more is taken at once, and what is held is let go toward a frame that asks for less with the
+//    release coefficient. Then what is held is smoothed with the attack coefficient. α = exp(−1 / (τ·rate)), both
+//    states in double precision. A tone's peaks come round before the release has let go of the last one, so a steady
+//    tone rests on the curve at its peak level whatever its waveform (SC-003). The arrangement before it smoothed the
+//    reduction of every frame, attack down and release up, and a sine rested 0.1 to 2.7 dB shallower than the curve.
+//    What it costs: the gain's way back after a sound is the release seen through the attack, two one-poles in
+//    series, about Release + Attack to its 63 % point; the attack is the Attack time, as before.
+//  - The primed start (FR-051). For kPrimeSeconds after reset() the reduction is what the peak follower holds,
+//    unsmoothed: a compressor that starts in the middle of a sound (switched on, added, moved, the transport started
+//    inside a clip) is at the reduction that sound asks for by its first peak, and its make-up gain is never heard
+//    alone for the length of its attack. 10 ms: the time the rack takes to fade a starting effect in, and long
+//    enough to hold the peak of every pitch above 50 Hz (and all but 0.4 dB of a bass's low E at 41 Hz). The price:
+//    reset() cannot tell the middle of a sound from its beginning, so a note that begins inside those 10 ms (the
+//    one that wakes a compressor the rack's idle gate had reset, or the first of a clip the transport starts on) is
+//    met by its reduction at once as well and does not get the attack's overshoot on its first 10 ms.
 //  - Both sides are multiplied by the same gain, 10^((reduction + make-up) / 20), so the image does not move (FR-028).
 //
 // Threshold, knee and make-up, and the ratio as the slope 1/R − 1 the reduction is linear in, are smoothed
@@ -33,8 +48,13 @@ class CompressorEffect final : public Effect {
 public:
     /** The detector's floor: a frame quieter than this reads as -120 dB. */
     static constexpr float kFloor = 1e-6f;
-    /** The release times after which the reduction left by a sound that stopped is under 2 % of what it was. */
+    /**
+     * The ring in times of release + attack: the reduction left by a sound that stopped comes back through both
+     * (two one-poles in series), and after four times their sum under 2 % of it is left whatever their ratio.
+     */
     static constexpr double kRingReleases = 4.0;
+    /** The primed start: for this long after reset() the reduction is what the peak follower holds, unsmoothed. */
+    static constexpr double kPrimeSeconds = 0.010;
 
     /** A new compressor's settings, until settings arrive. */
     CompressorEffect();
@@ -46,9 +66,9 @@ public:
     void process(float* stereo, uint32_t frames) override;
     /**
      * Silence in is silence out at once; what takes time is the reduction's way back, and a sound that returns before
-     * it has gone must meet what is left of it. Four release times: under 2 % is left.
+     * it has gone must meet what is left of it. Four times release + attack: under 2 % is left.
      */
-    double ringSeconds() const override { return kRingReleases * releaseSeconds_; }
+    double ringSeconds() const override { return kRingReleases * (releaseSeconds_ + attackSeconds_); }
     bool readings(float& reductionDb, float& inputDb) override;
 
 private:
@@ -91,10 +111,14 @@ private:
     double attack_ = 1.0;   // 1 − α of the attack
     double release_ = 1.0;  // 1 − α of the release
     double releaseSeconds_ = 0.15;
+    double attackSeconds_ = 0.01;
     float attackMs_ = 10.0f;
     float releaseMs_ = 150.0f;
 
-    double reduction_ = 0.0;  // dB, <= 0: the detector's state
+    double held_ = 0.0;       // dB, <= 0: the peak follower's state, the deepest reduction asked for and not yet let go
+    double reduction_ = 0.0;  // dB, <= 0: that, smoothed by the attack; the gain's
+    uint32_t primeFrames_ = 480;  // kPrimeSeconds at the prepared rate
+    uint32_t priming_ = 0;        // frames of the primed start still to come
     double deepest_ = 0.0;    // the readings: the lowest reduction and
     float peak_ = 0.0f;       // the highest input sample since the last call
 

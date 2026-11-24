@@ -140,9 +140,33 @@ means the toolkit's through-points builder (curve contract).
 - **Gain computer** (levels in dB; `T` threshold, `R` ratio, `W` knee, `M` make-up):
   `out(x) = x` for `x ≤ T − W/2`; `x + (1/R − 1)·(x − T + W/2)² / (2W)` inside the knee;
   `T + (x − T)/R` above; plus `M`.
-- **Detector.** `x = 20·log10(max(|L|, |R|, 10⁻⁶))` per frame; the reduction `out(x) − x` is
-  smoothed with the attack coefficient when it deepens and the release coefficient when it
-  recovers (`α = exp(−1 / (τ·rate))`); both sides are multiplied by the same gain.
+- **Detector.** `x = 20·log10(max(|L|, |R|, 10⁻⁶))` per frame; `r = out(x) − x` is the
+  reduction that frame asks for (≤ 0). Its peaks are followed first: `h = r` when `r < h`,
+  otherwise `h += (1 − α_release)·(r − h)`; then what is held is smoothed with the attack:
+  `g += (1 − α_attack)·(h − g)` (`α = exp(−1 / (τ·rate))`; the decoupled smooth peak
+  detector of Giannoulis, Massberg and Reiss, "Digital Dynamic Range Compressor Design",
+  JAES 2012). Both sides are multiplied by the same gain, `10^((g + M) / 20)`. A steady tone
+  therefore rests on the curve at its PEAK level whatever its waveform: a 1 kHz sine within
+  0.02 dB at a release of 60 ms or more and 0.12 dB at the 10 ms release, more only where the
+  release is short beside the tone's period (0.28 dB at 41 Hz over the fixtures), never by
+  more than the part `1 − e^(−half a cycle / release)` of the reduction. Attack is the time
+  the gain takes to cover 63 % of the way to a deeper reduction; Release is the time constant
+  with which the detector lets go of a peak, and since the same smoothing follows it, the
+  gain's way back reaches 63 % after about Release + Attack (two one-poles in series: 11 ms
+  at 10 ms and 1 ms, 115 ms at "Punchy"). `ringSeconds()` is four times their sum.
+  *(Amended 2026-11-24, T173, by the owner's decision of that day: until then the reduction
+  of every frame was smoothed, with the attack coefficient when it deepened and the release
+  coefficient when it recovered, and a steady sine rested 0.1 to 2.7 dB shallower than the
+  drawn curve, 1.0 dB at the defaults; SC-003's 0.5 dB held for a square wave only.)*
+- **Primed start.** For the first 10 ms after `reset()` the smoothing is left out, `g = h`:
+  a compressor that starts in the middle of a sound (switched on, added, moved, the transport
+  started inside a clip) is at the reduction that sound asks for by its first peak, and its
+  make-up gain is never heard alone for the length of its attack (FR-051). 10 ms is the
+  rack's own fade of a starting effect, and holds the peak of every pitch above 50 Hz (all
+  but 0.4 dB of a 41 Hz tone's). A −6 dB tone met at Make-up +24 dB never leaves more than
+  0.3 dB above its settled level (9 dB before). A sound that itself begins inside those
+  10 ms, a note that wakes an idle compressor, is met by its reduction at once as well: the
+  first 10 ms of that one note do not get the attack's overshoot. *(Added 2026-11-24, T173.)*
 - **Curve.** `x = (in + 60)/60`, `y = (out + 60)/60` cut at the top edge: a line, the knee as
   one `Q` segment with its control point at (`T`, `T + M`), a line; exact. Behind it the
   dashed diagonal.
@@ -227,7 +251,7 @@ setting) and writes two checked-in files: `engine/tests/fixtures/effect_fixtures
 | What is compared | Kotlin (`commonTest`, JVM and simulator) | Engine (Catch2, rendered without a device) |
 |---|---|---|
 | EQ level at 31 third-octave frequencies | plot within 0.05 dB of the oracle | swept-sine response within 0.5 dB |
-| Compressor level out for −60…0 dB in 6 dB steps | within 0.01 dB | steady tone after 2 s within 0.5 dB; attack and release reach 63 % within 15 % of their times |
+| Compressor level out for −60…0 dB in 6 dB steps | within 0.01 dB | a steady 1 kHz sine's peak after 2 s within 0.5 dB (a square wave as the second check); the attack reaches 63 % within 15 % of its time, and the release within 15 % of its time at an attack of 1 ms (elsewhere within 2 % of the two one-poles' time, about Release + Attack); a compressor that starts from `reset()` in the middle of a −6 dB tone at Make-up +24 dB passes no sample above the settled level plus 1 dB (amended 2026-11-24, T173) |
 | Distortion output for a ramp of 41 inputs | within 10⁻⁴ | slow ramp, Tone 20 kHz, within 2 % of full scale |
 | Reverb | ring's start and end times exact | 60 dB fall within 15 % of decay (octave band at 1 kHz); first wet frame within 2 ms of pre-delay |
 | Delay | echo times and heights exact | echo times within 1 ms; echo-to-echo drop within 0.5 dB at damping 0 |
