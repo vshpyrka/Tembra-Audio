@@ -1,7 +1,8 @@
 // The live readings of the watched effects (feature 013; research R15; contracts/engine-c-abi-v9.md "Structs added"):
 // the 80-byte record the callback publishes once per render block through one Seqlock while any slot is watched, and
-// tembra_effects_read copies out. Entry n holds the readings of the effect watched in slot n; only a compressor has
-// any (its deepest gain reduction and its input peak over the block).
+// tembra_effects_read copies out. Entry n holds the readings of the effect watched in slot n: a compressor's deepest
+// gain reduction and its input peak over the block, a distortion's input peak with a reduction of 0 (T175,
+// 2026-11-24); the other kinds have none.
 #ifndef TEMBRA_EFFECTS_EFFECT_LEVELS_H
 #define TEMBRA_EFFECTS_EFFECT_LEVELS_H
 

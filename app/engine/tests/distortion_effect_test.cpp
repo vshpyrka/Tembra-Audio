@@ -325,8 +325,70 @@ TEST_CASE("a distortion is the distortion kind and is late by L frames, at most 
     effect.prepare(kRate);
     REQUIRE(effect.latencyFrames() == kL);
     REQUIRE(effect.latencyFrames() <= 12);
+}
+
+TEST_CASE("a distortion's readings give the input's peak since the last call and no reduction", "[effects][distortion]") {
+    // T175 (FR-075): the card lights the part of its curve the wave reaches, so what is read is what ENTERS the
+    // effect, the louder side's largest sample, whatever Drive, Mix and Output make of it.
+    DistortionEffect effect;
+    effect.prepare(kRate);
+    effect.apply(settings(distortion::kTube, 0.6f, 4000.0f, 0.8f, -6.0f).data());
     float reduction = 1.0f, input = 1.0f;
-    REQUIRE_FALSE(effect.readings(reduction, input));
+
+    // Nothing has passed yet.
+    REQUIRE(effect.readings(reduction, input));
+    REQUIRE(reduction == 0.0f);
+    REQUIRE(input == -120.0f);
+
+    // A -12 dB tone: its peak, not what the shaper and the output gain made of it, and never a reduction.
+    std::vector<float> tone = stereoSine(4800, 1000.0, 0.25);
+    render(effect, tone, 256);
+    reduction = 1.0f;
+    REQUIRE(effect.readings(reduction, input));
+    REQUIRE(reduction == 0.0f);
+    REQUIRE(std::fabs(input - static_cast<float>(decibels(0.25))) < 0.01f);
+
+    // The call started a new measurement: with no frames since, there is nothing to report.
+    REQUIRE(effect.readings(reduction, input));
+    REQUIRE(reduction == 0.0f);
+    REQUIRE(input == -120.0f);
+
+    // The louder side's, and the largest of several blocks, at the frame it entered (not L frames later).
+    std::vector<float> block(2 * 256, 0.0f);
+    for (size_t i = 0; i < 256; ++i) {
+        block[2 * i] = 0.01f;
+        block[2 * i + 1] = i == 255 ? -0.5f : 0.02f;
+    }
+    effect.process(block.data(), 256);
+    std::vector<float> quiet(2 * 64, 0.001f);
+    effect.process(quiet.data(), 64);
+    REQUIRE(effect.readings(reduction, input));
+    REQUIRE(reduction == 0.0f);
+    REQUIRE(std::fabs(input - static_cast<float>(decibels(0.5))) < 0.01f);
+
+    // Silence reads the floor, and so does the first call after reset().
+    std::vector<float> silence(2 * 256, 0.0f);
+    effect.process(silence.data(), 256);
+    REQUIRE(effect.readings(reduction, input));
+    REQUIRE(input == -120.0f);
+    std::vector<float> again = stereoSine(256, 1000.0, 0.25);
+    effect.process(again.data(), 256);
+    effect.reset();
+    REQUIRE(effect.readings(reduction, input));
+    REQUIRE(reduction == 0.0f);
+    REQUIRE(input == -120.0f);
+
+    // With every stage out of the path (Drive 0, Mix 0) the input is read all the same.
+    for (const Settings& values : {settings(distortion::kClip, 0.0f), settings(distortion::kTape, 0.7f, 20000.0f, 0.0f)}) {
+        DistortionEffect plain;
+        plain.prepare(kRate);
+        plain.apply(values.data());
+        std::vector<float> loud = stereoSine(960, 1000.0, 1.0);
+        render(plain, loud, 96);
+        REQUIRE(plain.readings(reduction, input));
+        REQUIRE(reduction == 0.0f);
+        REQUIRE(std::fabs(input - 0.0f) < 0.01f);
+    }
 }
 
 TEST_CASE("a slow ramp of 41 inputs is within 2 % of full scale of the fixtures", "[effects][distortion]") {

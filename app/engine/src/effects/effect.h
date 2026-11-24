@@ -85,8 +85,9 @@ public:
 
     /**
      * Callback, once per render block for a watched effect: the deepest gain reduction (<= 0 dB) and the input peak
-     * (dB, -120 at silence) over the frames processed since the last call, which starts a new measurement. Only a
-     * compressor has readings; the default answers false and leaves 0 and -120.
+     * (dB, -120 at silence) over the frames processed since the last call, which starts a new measurement. A
+     * compressor gives both; a distortion gives its input peak and a reduction of 0 (T175, 2026-11-24); the default,
+     * for the kinds without readings, answers false and leaves 0 and -120.
      */
     virtual bool readings(float& reductionDb, float& inputDb) {
         reductionDb = 0.0f;
