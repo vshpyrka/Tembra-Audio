@@ -1,5 +1,6 @@
-// The reverb (feature 013, T018; contracts/effect-dsp.md "Reverb"; SC-003): the 60 dB fall against Decay, the highs under
-// Damping, the first wet frame at the pre-delay, the spread between left and right, mix 0 as the dry signal.
+// The reverb (feature 013, T018 and T174; contracts/effect-dsp.md "Reverb"; SC-003): the 60 dB fall against Decay at
+// every Damping, the highs under Damping, what a pass of each line costs at 0 Hz, 1 kHz and 6 kHz over the whole of
+// both ranges, the first wet frame at the pre-delay, the spread between left and right, mix 0 as the dry signal.
 //
 // How the fall is measured: the response to one impulse is filtered into a band (two band-pass sections in series: an
 // octave wide at 1 kHz, a third of an octave at 6 kHz, where the contract pins the highs' decay to one frequency), its
@@ -11,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <complex>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -19,6 +21,7 @@
 #include <string_view>
 #include <vector>
 
+#include "effects/biquad.h"
 #include "effects/effect_kinds.h"
 #include "effects/flush_denormals.h"
 #include "effects/reverb_effect.h"
@@ -116,15 +119,27 @@ Sides wetOf(const std::vector<float>& out, const std::vector<float>& dry, double
     return wet;
 }
 
-/** The ring of one fixture case after an impulse: the wet part of [seconds] of output. */
-Sides ringOf(const ReverbCase& fixture, double seconds, double rate = kRate) {
+/** The ring of a reverb at [values] after an impulse: the wet part of [seconds] of output. */
+Sides ringOf(const Settings& values, double seconds, double rate = kRate) {
     ReverbEffect reverb;
     reverb.prepare(rate);
-    applyTo(reverb, fixture.values);
+    applyTo(reverb, values);
     const std::vector<float> dry = impulse(static_cast<size_t>(std::llround(seconds * rate)));
     std::vector<float> out = dry;
     render(reverb, out);
-    return wetOf(out, dry, static_cast<double>(fixture.values[tembra::fx::reverb::kMix]));
+    return wetOf(out, dry, static_cast<double>(values[tembra::fx::reverb::kMix]));
+}
+
+/** The ring of one fixture case. */
+Sides ringOf(const ReverbCase& fixture, double seconds, double rate = kRate) { return ringOf(fixture.values, seconds, rate); }
+
+/** The highs' decay of the contract: decay·(1 − 0.85·damping), never under 0.1 s. */
+double highsOf(double decay, double damping) { return std::max(0.1, decay * (1.0 - 0.85 * damping)); }
+
+/** The level of a second-order section at [hz], in dB. */
+double levelDb(const tembra::fx::BiquadCoefficients& c, double hz, double rate) {
+    const std::complex<double> z1 = std::polar(1.0, -2.0 * kPi * hz / rate);
+    return 20.0 * std::log10(std::abs((c.b0 + c.b1 * z1 + c.b2 * z1 * z1) / (1.0 + c.a1 * z1 + c.a2 * z1 * z1)));
 }
 
 /** [signal] through two band-pass sections in series (Audio EQ Cookbook, 0 dB at the centre). */
@@ -270,6 +285,148 @@ TEST_CASE("the 1 kHz octave band of the ring falls by 60 dB within 15 % of Decay
         INFO(std::string(name) << ": Decay " << decay << " s, the 1 kHz octave band fell by 60 dB in " << measured << " s");
         CHECK(std::fabs(measured - decay) <= 0.15 * decay);
     }
+}
+
+TEST_CASE("the 1 kHz band keeps Decay's time at every Damping, and the 6 kHz band falls in the highs' time", "[effects][reverb]") {
+    // T174 (SC-003 as the owner read it on 2026-11-24): Damping shortens the high pitches only. The one-pole low-pass
+    // each line carried until then gave the highs' decay at 6 kHz and took the 1 kHz band with it: measured by this
+    // case 49 % short of Decay at Decay 0.5 s and Damping 1, 28 % at 1.8 s, 16 % at 10 s. The second-order shelf
+    // leaves 1 kHz at Decay's rate.
+    //
+    // One setting of the nine has its highs' decay at the floor of 0.1 s (Decay 0.5 s, Damping 1). The lines, 29 to
+    // 56 ms long, come round twice in that time: what the fit finds there is the diffusers' burst and one pass, not
+    // a slope the absorption sets, and it reads 16 % long (15 % with the one-pole). It is held to 20 %; the next
+    // case holds the absorption itself at that setting, a pass at a time.
+    struct Setting {
+        std::string name;
+        Settings values;
+    };
+    std::vector<Setting> settings;
+    for (const float decay : {0.5f, 1.8f, 10.0f}) {
+        for (const float damping : {0.0f, 0.4f, 1.0f}) {
+            settings.push_back({"Decay " + std::to_string(decay) + " s, Damping " + std::to_string(damping), {decay, 20.0f, damping, 1.0f}});
+        }
+    }
+    for (const auto& preset : kReverbPresets) {
+        if (preset.name != "Default") settings.push_back({std::string(preset.name), preset.values});
+    }
+    REQUIRE(settings.size() == 13);
+
+    double worstMids = 0.0;
+    double worstHighs = 0.0;
+    double highsAtFloor = 0.0;
+    std::string worstMidsAt;
+    std::string worstHighsAt;
+    for (const Setting& setting : settings) {
+        const double decay = static_cast<double>(setting.values[tembra::fx::reverb::kDecaySeconds]);
+        const double damping = static_cast<double>(setting.values[tembra::fx::reverb::kDamping]);
+        const double preDelay = 0.001 * static_cast<double>(setting.values[tembra::fx::reverb::kPreDelayMs]);
+        const double highs = highsOf(decay, damping);
+        const Sides ring = ringOf(setting.values, preDelay + decay * 1.05 + 0.1);
+        const double mids = fallSeconds(ring, 1000.0, kOctaveQ);
+        const double measuredHighs = fallSeconds(ring, 6000.0, kThirdOctaveQ);
+        INFO(setting.name << ": the 1 kHz octave band fell by 60 dB in " << mids << " s (Decay " << decay << " s), the 6 kHz band in "
+                          << measuredHighs << " s (the highs' decay " << highs << " s)");
+        CHECK(std::fabs(mids - decay) <= 0.15 * decay);
+        const bool atFloor = highs < 0.2;
+        CHECK(std::fabs(measuredHighs - highs) <= (atFloor ? 0.20 : 0.15) * highs);
+        if (std::fabs(mids / decay - 1.0) > std::fabs(worstMids)) {
+            worstMids = mids / decay - 1.0;
+            worstMidsAt = setting.name;
+        }
+        if (atFloor) {
+            highsAtFloor = measuredHighs / highs - 1.0;
+        } else if (std::fabs(measuredHighs / highs - 1.0) > std::fabs(worstHighs)) {
+            worstHighs = measuredHighs / highs - 1.0;
+            worstHighsAt = setting.name;
+        }
+    }
+    WARN("reverb, the measured 60 dB fall over 9 settings and 4 presets: the 1 kHz octave band is at worst " << worstMids * 100.0
+         << " % from Decay (" << worstMidsAt << "), the 6 kHz band " << worstHighs * 100.0 << " % from the highs' decay (" << worstHighsAt
+         << "), bound 15 %; where the highs' decay is at its floor of 0.1 s the 6 kHz band reads " << highsAtFloor * 100.0
+         << " %, bound 20 %");
+}
+
+TEST_CASE("one pass of a line costs Decay's level at 0 Hz and at 1 kHz and the highs' at 6 kHz, at every Decay and Damping",
+          "[effects][reverb]") {
+    // The absorption filter of every line over the whole of both ranges (61 Decays from 0.2 to 10 s by equal ratios,
+    // 41 Dampings from 0 to 1), at three rates: a line of d frames costs -60·d/(rate·decay) dB at 0 Hz and at 1 kHz
+    // and -60·d/(rate·decayHigh) dB at 6 kHz, to the last digits; it is stable; it is under unity at every pitch (the
+    // network's mixing keeps the energy, so the ring falls everywhere); above 6 kHz it never costs less than at 6 kHz
+    // and at most 15 % more (the highs share one decay), and a sixth of an octave under 6 kHz at most 6 % less; and
+    // the little it costs LESS than Decay's level somewhere under 1 kHz (the shelf's shoulder, at about 700 Hz)
+    // stays inside SC-003's 15 %.
+    double worstMids = 0.0;
+    double worstHighs = 0.0;
+    double worstShoulder = 0.0;
+    std::string worstShoulderAt;
+    double worstAbove = 0.0;
+    double worstUnder = 0.0;
+    double deepestCutDb = 0.0;
+    double deepestFloorDb = 0.0;
+    double leastHeadroomDb = 1e9;
+    for (const double rate : {44100.0, 48000.0, 96000.0}) {
+        ReverbEffect reverb;
+        reverb.prepare(rate);
+        std::vector<double> pitches;
+        for (int i = 0; i <= 120; ++i) pitches.push_back(20.0 * std::pow(0.49 * rate / 20.0, static_cast<double>(i) / 120.0));
+        for (int d = 0; d <= 60; ++d) {
+            const double decay = 0.2 * std::pow(50.0, static_cast<double>(d) / 60.0);
+            for (int k = 0; k <= 40; ++k) {
+                const double damping = static_cast<double>(k) / 40.0;
+                const double highs = highsOf(decay, damping);
+                for (uint32_t line = 0; line < ReverbEffect::kLines; ++line) {
+                    const double passSeconds = static_cast<double>(reverb.lineFrames(line)) / rate;
+                    const double lowDb = -60.0 * passSeconds / decay;
+                    const double highDb = -60.0 * passSeconds / highs;
+                    const tembra::fx::BiquadCoefficients filter = reverb.absorption(line, decay, damping);
+                    INFO("rate " << rate << ", Decay " << decay << " s, Damping " << damping << ", line " << line << " of "
+                                 << reverb.lineFrames(line) << " frames: " << lowDb << " dB a pass, " << highDb << " dB at 6 kHz");
+                    REQUIRE(filter.stable());
+                    const double atZero = levelDb(filter, 0.0, rate);
+                    const double atMids = levelDb(filter, 1000.0, rate);
+                    const double atHighs = levelDb(filter, 6000.0, rate);
+                    REQUIRE(std::fabs(atZero - lowDb) <= 1e-6 * std::fabs(lowDb));
+                    REQUIRE(std::fabs(atMids - lowDb) <= 1e-6 * std::fabs(lowDb));
+                    REQUIRE(std::fabs(atHighs - highDb) <= 1e-6 * std::fabs(highDb));
+                    double top = -1e9;
+                    double bottom = 0.0;
+                    for (const double hz : pitches) {
+                        const double level = levelDb(filter, hz, rate);
+                        top = std::max(top, level);
+                        bottom = std::min(bottom, level);
+                        if (hz > 6000.0) {
+                            REQUIRE(level <= highDb + 1e-9);
+                            REQUIRE(level >= 1.15 * highDb);
+                            worstAbove = std::max(worstAbove, level / highDb - 1.0);
+                        }
+                    }
+                    REQUIRE(top < 0.0);
+                    const double shoulder = (top - lowDb) / -lowDb;  // the part of a pass's cost the slowest pitch is spared
+                    REQUIRE(shoulder <= 0.12);
+                    const double under = levelDb(filter, 6000.0 * std::pow(2.0, -1.0 / 6.0), rate);
+                    REQUIRE(under <= 0.94 * highDb + 1e-9);
+                    worstUnder = std::max(worstUnder, 1.0 - under / highDb);
+                    worstMids = std::max(worstMids, std::fabs(atMids - lowDb) / -lowDb);
+                    worstHighs = std::max(worstHighs, std::fabs(atHighs - highDb) / -highDb);
+                    leastHeadroomDb = std::min(leastHeadroomDb, -top);
+                    deepestCutDb = std::min(deepestCutDb, highDb - lowDb);
+                    deepestFloorDb = std::min(deepestFloorDb, bottom - lowDb);
+                    if (shoulder > worstShoulder) {
+                        worstShoulder = shoulder;
+                        worstShoulderAt = "Decay " + std::to_string(decay) + " s, Damping " + std::to_string(damping) + ", the line of " +
+                                          std::to_string(reverb.lineFrames(line)) + " frames at " + std::to_string(static_cast<int>(rate)) + " Hz";
+                    }
+                }
+            }
+        }
+    }
+    WARN("reverb, the absorption a pass over 61 Decays x 41 Dampings x 8 lines x 3 rates: 1 kHz is off Decay's level by at most "
+         << worstMids * 100.0 << " %, 6 kHz off the highs' by at most " << worstHighs * 100.0 << " %; the shoulder under 1 kHz spares at most "
+         << worstShoulder * 100.0 << " % of a pass's cost (" << worstShoulderAt << "); above 6 kHz a pass costs at most " << worstAbove * 100.0
+         << " % more than at 6 kHz, a sixth of an octave under it at most " << worstUnder * 100.0 << " % less; the deepest cut at 6 kHz is "
+         << deepestCutDb << " dB a pass and the deepest anywhere " << deepestFloorDb << " dB; the least any pitch loses a pass is "
+         << leastHeadroomDb << " dB");
 }
 
 TEST_CASE("the 6 kHz band falls sooner as Damping grows and at the ring's own rate at Damping 0", "[effects][reverb]") {

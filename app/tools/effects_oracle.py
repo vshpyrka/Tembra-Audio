@@ -441,8 +441,8 @@ def peaking(hz: float, gain_db: float, q: float, rate: float = RATE) -> Biquad:
     return _normalised(1.0 + alpha * a, -2.0 * cos_w0, 1.0 - alpha * a, 1.0 + alpha / a, -2.0 * cos_w0, 1.0 - alpha / a)
 
 
-def _shelf_alpha(a: float, w0: float) -> float:
-    return math.sin(w0) / 2.0 * math.sqrt((a + 1.0 / a) * (1.0 / SHELF_SLOPE - 1.0) + 2.0)
+def _shelf_alpha(a: float, w0: float, slope: float = SHELF_SLOPE) -> float:
+    return math.sin(w0) / 2.0 * math.sqrt((a + 1.0 / a) * (1.0 / slope - 1.0) + 2.0)
 
 
 def low_shelf(hz: float, gain_db: float, rate: float = RATE) -> Biquad:
@@ -461,12 +461,13 @@ def low_shelf(hz: float, gain_db: float, rate: float = RATE) -> Biquad:
     )
 
 
-def high_shelf(hz: float, gain_db: float, rate: float = RATE) -> Biquad:
-    """The cookbook's high shelf at shelf slope 1."""
+def high_shelf(hz: float, gain_db: float, rate: float = RATE, slope: float = SHELF_SLOPE) -> Biquad:
+    """The cookbook's high shelf at shelf slope [slope]: 1 for the equaliser's band; the reverb's absorption asks for
+    a little more ([absorption])."""
     a = 10.0 ** (gain_db / 40.0)
     w0 = 2.0 * math.pi * hz / rate
     cos_w0 = math.cos(w0)
-    beta = 2.0 * math.sqrt(a) * _shelf_alpha(a, w0)
+    beta = 2.0 * math.sqrt(a) * _shelf_alpha(a, w0, slope)
     return _normalised(
         a * ((a + 1.0) + (a - 1.0) * cos_w0 + beta),
         -2.0 * a * ((a - 1.0) + (a + 1.0) * cos_w0),
@@ -602,15 +603,46 @@ def compressor_out_db(in_db: float, threshold: float, ratio: float, knee: float,
 
 
 # ----------------------------------------------------------------------------------------------------------------------
-# Reverb ("Reverb": Network for the highs' decay, Curve)
+# Reverb ("Reverb": Absorption for the highs' decay and the lines' filter, Curve)
 # ----------------------------------------------------------------------------------------------------------------------
 
 RING_POINTS = 24
+ABSORPTION_HIGHS_HZ = 6000.0  # where a pass of a line costs the highs' level
+ABSORPTION_MIDS_HZ = 1000.0  # where it costs the low pitches' level, as at 0 Hz
+ABSORPTION_SHELF_HZ = 3000.0  # the midpoint of the absorption's shelf
 
 
 def decay_high(decay: float, damping: float) -> float:
     """The highs' decay in seconds: decay·(1 − 0.85·damping), never under 0.1 s."""
     return max(0.1, decay * (1.0 - 0.85 * damping))
+
+
+def pass_db(line_seconds: float, decay: float) -> float:
+    """What one pass of a line of [line_seconds] costs a sound that is to fall by 60 dB in [decay]: −60·d/(rate·decay)
+    dB for a line of d frames."""
+    return -60.0 * line_seconds / decay
+
+
+def absorption(line_seconds: float, decay: float, damping: float, rate: float = RATE) -> Biquad:
+    """The absorption filter of a line of [line_seconds] (amended 2026-11-24, T174; a one-pole low-pass with the same
+    levels at 0 Hz and 6 kHz stood here in the engine until then and shortened 1 kHz with the highs): the gain
+    10^(low/20) times the cookbook's high shelf with its midpoint at 3 kHz, the slope S = 1/(1 − m) and the gain
+    20·log10(x) dB, where low and high are [pass_db] for decay and for [decay_high], m and v are the squares of 1 kHz
+    and of 6 kHz over the midpoint as the cookbook's prototype sees them (tan(π·f/rate)), P = 10^((high − low)/10)
+    and x is the positive root of v(v − m)·x² + (1 − m·v)(1 − P)·x − P·v(v − m) = 0. A pass then costs exactly low at
+    0 Hz and at 1 kHz and exactly high at 6 kHz."""
+    low = pass_db(line_seconds, decay)
+    high = pass_db(line_seconds, decay_high(decay, damping))
+    shelf_tan = math.tan(math.pi * ABSORPTION_SHELF_HZ / rate)
+    m = (math.tan(math.pi * ABSORPTION_MIDS_HZ / rate) / shelf_tan) ** 2
+    v = (math.tan(math.pi * ABSORPTION_HIGHS_HZ / rate) / shelf_tan) ** 2
+    power = 10.0 ** ((high - low) / 10.0)
+    square = v * (v - m)
+    linear = (1.0 - m * v) * (1.0 - power)
+    x = 2.0 * square * power / (linear + math.sqrt(linear * linear + 4.0 * square * square * power))
+    shelf = high_shelf(ABSORPTION_SHELF_HZ, 20.0 * math.log10(x), rate, slope=1.0 / (1.0 - m))
+    gain = 10.0 ** (low / 20.0)
+    return Biquad(gain * shelf.b0, gain * shelf.b1, gain * shelf.b2, shelf.a1, shelf.a2)
 
 
 def ring_start(pre_delay_ms: float) -> float:
