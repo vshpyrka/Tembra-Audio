@@ -62,8 +62,11 @@ internal fun DistortionReach(
                 val reach = peak.advance(input, frameNanos)
                 if (reach <= LevelHold.FLOOR_DB) return@drawBehind
                 val frame = state.glide.frame()
-                if (frame.curveCount == 0) return@drawBehind
-                frame.curves[0].slice(DistortionPlot.reachStart(reach), DistortionPlot.reachEnd(reach), part)
+                val curve = frame.curves[0]
+                // A distortion's curve runs from left to right, in a glide too. Should the rounding of a blend ever cost a
+                // frame that order, the frame goes unlit: the toolkit refuses to cut such a curve, and drawing never throws.
+                if (frame.curveCount == 0 || !curve.isLeftToRight) return@drawBehind
+                curve.slice(DistortionPlot.reachStart(reach), DistortionPlot.reachEnd(reach), part)
                 part.writeTo(path, state.canvas.transform)
                 drawPath(path, style.lit, style = style.curveStroke)
             },
