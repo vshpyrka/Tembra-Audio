@@ -149,6 +149,7 @@ none added.
 
 | Picture | Component | Contract |
 |---|---|---|
+| the level coming into the compressor (FR-030, FR-074) | `CompressorInputLevel(state, slot, telemetry, tick, style, modifier)` | one layer for the marker on the curve (as before) and, `spacing.xs` under the unit square's bottom edge on the input axis' scale (`x = (in + 60)/60`), a bar `PlotDefaults.BarWidth` thick from the left edge to the level in `meter_body`, with a mark in `onSurface`, as thick as the mixer's hold marks, that holds the highest level of the last two seconds and then falls 20 dB a second to the bar's end (`LevelHold(holdNanos = 2 s)`); the bar's end and the marker share the 30 ms smoothing, dropped under reduce motion; nothing of it while no sound passes (`EffectLevelMirror.inputOf`); the plot's description says its settings only |
 | the lit part of the distortion's curve (FR-075) | `DistortionReach(state, slot, telemetry, tick, style, modifier)` | the curve on screen between `DistortionPlot.reachStart(peak)` and `reachEnd(peak)`, cut with `MutableCurve.slice` and drawn through `writeTo` in `onSurface` at the curve's stroke; the peak (`EffectLevelMirror.peakOf`) rises at once and falls 20 dB a second (`LevelHold(holdNanos = 0)`), is forgotten when the engine no longer sounds the effect, and lights nothing at −60 dB |
 
 ## Tests (first)

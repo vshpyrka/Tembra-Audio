@@ -69,6 +69,8 @@ internal class PlotStyle(
     val meterInset: Float,
     val meterTick: Float,
     val markerRadius: Float,
+    /** How wide the mark is that holds a compressor's recent input peak on its bar (spec FR-074): as thick as the mixer's hold marks. */
+    val meterMark: Float,
 )
 
 /** The plot style of the current theme and density. */
@@ -116,6 +118,7 @@ internal fun rememberPlotStyle(): PlotStyle {
                 meterInset = spacing.sm.toPx(),
                 meterTick = PlotDefaults.MeterTick.toPx(),
                 markerRadius = PlotDefaults.MarkerRadius.toPx(),
+                meterMark = wholePixels(LevelMeterDefaults.MarkHeight.toPx()),
             )
         }
     }

@@ -165,7 +165,10 @@ means the toolkit's through-points builder (curve contract).
   right end (`in = 0 dB`), dragged up and down, present while `T ≤ −3 dB`.
 - **Live.** The engine publishes, for a watched compressor, the block's deepest reduction and
   its input peak (ABI contract); the meter draws the reduction, the marker sits on the curve
-  at the input peak.
+  at the input peak. Since 2026-11-24 (T180, FR-074) the input peak is also drawn along the
+  input axis under the plot, on the axis' own scale `x = (in + 60)/60`: a bar from the left
+  edge to the level, and a mark that holds the highest level of the last two seconds and then
+  falls 20 dB a second.
 
 ### Reverb
 

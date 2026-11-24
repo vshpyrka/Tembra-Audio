@@ -37,7 +37,10 @@ internal object PlotDefaults {
     /** The dashes of the diagonal and of a marker, and the gaps between them. */
     val Dash: Dp = 4.dp
 
-    /** The plain sound's bar and an echo's. */
+    /**
+     * The plain sound's bar and an echo's, and the bar of the level coming into a compressor, which lies along its input
+     * axis `spacing.xs` under the unit square's bottom edge (spec FR-074).
+     */
     val BarWidth: Dp = 3.dp
 
     /** From the middle of a mark that nothing drags (the distortion's centre) to the end of each of its four arms. */
