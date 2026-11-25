@@ -12,6 +12,10 @@ root; no Boolean shape flags), `compose-ui-testing-patterns` (hover and press st
   `timeline/components/TrackLane.kt:224-228`.
 - `PointerShapes` (`expect object`): `grab`, `grabbing`. Common code uses `PointerIcon.Hand` and `PointerIcon.Text`.
 - `TembraMenu` gains `offset: DpOffset = DpOffset.Zero` so a menu opened by a secondary click drops at the pointer.
+  Amended 2026-11-25 (found by feature 013 on a 393 dp phone): "at the pointer" is a corner of the list at the pointer
+  whichever way it opens. To the pointer's right and below it where the window has the room; to its left or above it
+  where it has not; never outside the window. The list drops from the pointer's point, not from the menu button's box
+  moved by the offset, which left it a button's width or height off the pointer whenever it had to turn.
 - `TembraSlider` gains wheel stepping: one notch = one step, up/away increases (as `TempoDial` already does).
 - `scrollNotches(delta)` (`expect fun`): Android passes deltas through; iOS divides by the 0.01 pan multiplier.
 - `TembraScrollbar` (`UI/designsystem/TembraScrollbar.kt`, research R18): `modifier` first; takes a scroll position and
