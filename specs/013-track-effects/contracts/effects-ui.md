@@ -78,7 +78,11 @@ gesture is carried from one form to the other.
   outside the window. On a phone the card's switch and its right-hand knobs are nearer the
   edge than the list is wide, so the list opens to their left (amended 2026-11-25: the design
   system's `TembraMenu` dropped the list from its button's box, which left it a button's
-  width or height off the pointer whenever it had to turn; seen on the Redmi Note 5).
+  width or height off the pointer whenever it had to turn; seen on the Redmi Note 5). One
+  exception, Material's own for every dropdown: a list keeps 48 dp from the top and the foot
+  of the room the system's bars leave in the window, so a pointer nearer the window's edge
+  than that has the list resting against that limit, as near it as it may be (amended
+  2026-11-26; on the Android desktop window the band at the foot is 96 dp, on the fold 136 dp).
 
 ## Keyboard (FR-065)
 
