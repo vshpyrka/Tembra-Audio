@@ -416,10 +416,11 @@ _DETACHED_BEACON = "TRACEPULSE_ATTEMPT_START"
 _DETACHED_POLL_INTERVAL_S = 10
 # One class, phase or comparison state: 20 iterations of the longest journey. The mixer journey runs about 50 s an
 # iteration fully compiled and close to 80 s in the comparison's JIT-only and profile states (2026-11-09: the profile
-# state hit the old 1500 s at iteration 18). The first phase of the effects journey is about twice the mixer's taps
-# and drags (an estimate from its steps, 2026-11-23: no round has timed it yet), so the window is 60 minutes; the wall
-# cap below still bounds an unreachable device.
-_DETACHED_TIMEOUT_S = 3600
+# state hit the old 1500 s at iteration 18). The first phase of the effects journey takes 53 min 40 s on the Pixel 6
+# Pro fully compiled (2026-11-26: about 150 s an iteration, some 100 s of them the journey's own steps), which the
+# 60 minutes estimated before any round had timed it left six minutes for; the window is 90 minutes, and the wall cap
+# below still bounds an unreachable device.
+_DETACHED_TIMEOUT_S = 5400
 _DETACHED_WALL_CAP_S = 3 * 3600
 COOLDOWN_BETWEEN_CLASSES_S = 120
 
