@@ -1,8 +1,12 @@
 package audio.tembra.perf.journeys
 
+import android.graphics.Rect
+import android.os.SystemClock
+import android.util.Log
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Direction
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
@@ -193,6 +197,12 @@ object Anchors {
      * grid does not hold fails in [tap], as before.
      */
     fun UiDevice.tapProjectCard(tag: String) {
+        showProjectCard(tag)
+        tap(tag)
+    }
+
+    /** The scrolling half of [tapProjectCard]: the library's grid moved until the card [tag] is on screen, where it holds one. */
+    fun UiDevice.showProjectCard(tag: String) {
         val card = selector(tag)
         anchor(PROJECTS_GRID)
         wait(Until.hasObject(By.res(ANY_PROJECT_CARD)), TIMEOUT_MS)
@@ -201,7 +211,6 @@ object Anchors {
             grid.scrollUntil(Direction.DOWN, Until.findObject(card)) ?: grid.scrollUntil(Direction.UP, Until.findObject(card))
             waitForIdle()
         }
-        tap(tag)
     }
 
     /** A card's own tag, `projects.card.<id>`, not its children's (`.open`, `.menu`, `.overview`). */
@@ -212,5 +221,104 @@ object Anchors {
         val target = wait(Until.findObject(selector(tag)), timeoutMs) ?: return
         target.click()
         waitForIdle()
+    }
+
+    // Taps that follow an animation (feature 013's effects journey; the Pixel 6 Pro, 2026-11-26). The mixer sheet
+    // slides up over 300 ms, and UiAutomator reports the master strip's "FX" button from the slide's first frame:
+    // present, enabled, clickable, 245 px below where it comes to rest. A tap in those 300 ms does not reach the button
+    // and changes nothing else: four taps of four were lost up to 265 ms after the Mixer button's click, each aimed
+    // inside the button's resting bounds, and ten of ten landed from 306 ms on (the round of 2026-11-25 lost one in
+    // three passes that way). It is what Compose's `anchoredDraggable` does by default: while its animation runs it
+    // starts a drag on any touch (`startDragImmediately`), so that a moving sheet can be caught, and the press never
+    // becomes a click. A finger waits for the thing to stand still; so do these.
+
+    /** How long an anchor's bounds must stay the same to count as at rest: half of the app's 300 ms motion, whose last pixel takes its last 40 ms. */
+    const val STILL_MS = 150L
+    private const val STILL_POLL_MS = 30L
+
+    /** How long a tap's result may take before the tap counts as not having landed. */
+    const val RESULT_MS = 3_000L
+
+    /** The journeys' own lines in the device log (`adb logcat -s TembraJourney`): a second tap, what a journey found left behind. */
+    const val LOG_TAG = "TembraJourney"
+
+    /**
+     * The anchor [tag] once it stands still: found, enabled, and its bounds unchanged over [STILL_MS]. Fails the
+     * journey loudly when it never appears or never rests within [timeoutMs].
+     */
+    fun UiDevice.anchorAtRest(tag: String, timeoutMs: Long = TIMEOUT_MS): UiObject2 {
+        val deadline = SystemClock.uptimeMillis() + timeoutMs
+        var last: Rect? = null
+        var since = 0L
+        while (SystemClock.uptimeMillis() < deadline) {
+            val found = findObject(selector(tag))
+            val bounds = try {
+                found?.takeIf { it.isEnabled }?.visibleBounds?.takeUnless { it.isEmpty }
+            } catch (_: StaleObjectException) {
+                null
+            }
+            val now = SystemClock.uptimeMillis()
+            when {
+                found == null || bounds == null -> last = null
+                bounds != last -> {
+                    last = bounds
+                    since = now
+                }
+                now - since >= STILL_MS -> return found
+            }
+            SystemClock.sleep(STILL_POLL_MS)
+        }
+        throw AssertionError("perf anchor '$tag' not found at rest within $timeoutMs ms")
+    }
+
+    /** A tap on the anchor once it stands still. */
+    fun UiDevice.tapAtRest(tag: String) {
+        anchorAtRest(tag).click()
+        waitForIdle()
+    }
+
+    /**
+     * Taps [tag] once it stands still and waits for what the tap is for: [result] on show, or with [gone] no longer on
+     * show. The wait for rest is what makes the tap land. The second tap is for a first one that demonstrably did not:
+     * after [RESULT_MS] the result has not come and the control still stands there, enabled, as before the tap; it is
+     * made once, written to the log, and the journey fails loudly when the result does not follow it either. One case
+     * of it is known (the Pixel 6 Pro, 2026-11-26): a run killed in the middle of a drag leaves its injected finger
+     * down, and the input dispatcher refuses the next run's first touch ("Inconsistent event … Invalid DOWN event -
+     * pointers already down for device DeviceId(-1)"), which clears it; four first taps of four were lost so, and
+     * each second one landed.
+     */
+    fun UiDevice.tapFor(tag: String, result: BySelector, gone: Boolean = false, timeoutMs: Long = TIMEOUT_MS) {
+        fun arrived(within: Long): Boolean = wait(if (gone) Until.gone(result) else Until.hasObject(result), within)
+        anchorAtRest(tag).click()
+        if (arrived(RESULT_MS)) return
+        if (hasObject(selector(tag))) {
+            Log.w(LOG_TAG, "a tap on '$tag' at rest did not land within $RESULT_MS ms: tapping once more")
+            anchorAtRest(tag).click()
+            if (arrived(timeoutMs)) return
+        }
+        throw AssertionError("tapping perf anchor '$tag' did not ${if (gone) "dismiss" else "bring"} $result within ${RESULT_MS + timeoutMs} ms")
+    }
+
+    /**
+     * Taps the switch or chip [tag] once it stands still and waits for its own state to turn ([state] reads it: checked,
+     * selected). One more tap only when the state still reads as before the first, which then did not land.
+     */
+    fun UiDevice.tapToTurn(tag: String, state: (UiObject2) -> Boolean) {
+        val before = state(anchorAtRest(tag))
+        repeat(2) { attempt ->
+            if (attempt > 0) Log.w(LOG_TAG, "a tap on '$tag' at rest did not turn it within $RESULT_MS ms: tapping once more")
+            anchorAtRest(tag).click()
+            val deadline = SystemClock.uptimeMillis() + RESULT_MS
+            while (SystemClock.uptimeMillis() < deadline) {
+                val now = try {
+                    findObject(selector(tag))?.let(state)
+                } catch (_: StaleObjectException) {
+                    null
+                }
+                if (now != null && now != before) return
+                SystemClock.sleep(STILL_POLL_MS)
+            }
+        }
+        throw AssertionError("tapping perf anchor '$tag' twice did not turn it")
     }
 }
