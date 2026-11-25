@@ -57,7 +57,6 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
@@ -68,6 +67,7 @@ import audio.tembra.ui.designsystem.averageColorAt
 import audio.tembra.ui.designsystem.isCloserTo
 import audio.tembra.ui.designsystem.luminance
 import audio.tembra.ui.designsystem.violetness
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.LocalTembraMotion
 import audio.tembra.ui.theme.TembraMotion
 import audio.tembra.ui.theme.TembraTheme

@@ -18,11 +18,11 @@ import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Dp
 import audio.tembra.core.effects.CompressorSettings
 import audio.tembra.core.effects.EffectSettings
 import audio.tembra.core.effects.plot.CompressorPlot
+import audio.tembra.ui.testing.runComposeUiTest
 import kotlin.concurrent.Volatile
 import kotlin.math.abs
 import kotlin.test.Test

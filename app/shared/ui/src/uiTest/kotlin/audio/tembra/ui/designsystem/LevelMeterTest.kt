@@ -19,9 +19,9 @@ import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import audio.tembra.engine.MixSnapshot
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.DawColors
 import audio.tembra.ui.theme.LocalDawColors
 import audio.tembra.ui.theme.LocalTembraMotion

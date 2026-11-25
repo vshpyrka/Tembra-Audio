@@ -32,12 +32,12 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.metronome.TimeSignature
 import audio.tembra.ui.designsystem.distanceTo
 import audio.tembra.ui.designsystem.enterKeyboardMode
 import audio.tembra.ui.metronome.components.TimeSignatureMenu
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals

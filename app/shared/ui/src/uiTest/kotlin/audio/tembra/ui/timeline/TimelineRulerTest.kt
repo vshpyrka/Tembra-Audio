@@ -27,7 +27,6 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.metronome.TimeSignature
@@ -38,6 +37,7 @@ import audio.tembra.ui.designsystem.approximately
 import audio.tembra.ui.designsystem.averageColorAt
 import audio.tembra.ui.designsystem.containsColor
 import audio.tembra.ui.designsystem.isCloserTo
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.components.RULER_DESCRIPTION
 import audio.tembra.ui.timeline.components.TimelineRuler

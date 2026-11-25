@@ -38,7 +38,6 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.curve.Curve
@@ -58,6 +57,7 @@ import audio.tembra.core.effects.plot.PlotFrame
 import audio.tembra.core.effects.plot.ReverbPlot
 import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.metronome.TimeSignature
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.DawColors
 import audio.tembra.ui.theme.LocalDawColors
 import audio.tembra.ui.theme.LocalTembraMotion

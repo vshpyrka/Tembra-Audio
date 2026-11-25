@@ -22,7 +22,6 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.effects.EffectPresets
@@ -34,6 +33,7 @@ import audio.tembra.core.project.TrackId
 import audio.tembra.ui.designsystem.assertDisplayedWithin
 import audio.tembra.ui.designsystem.largeFonts
 import audio.tembra.ui.perf.PerfAnchors
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.LocalTembraMotion
 import audio.tembra.ui.theme.TembraMotion
 import audio.tembra.ui.theme.TembraTheme

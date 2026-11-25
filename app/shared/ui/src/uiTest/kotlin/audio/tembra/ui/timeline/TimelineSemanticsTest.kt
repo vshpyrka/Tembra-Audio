@@ -17,7 +17,6 @@ import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.metronome.TimeSignature
@@ -27,6 +26,7 @@ import audio.tembra.core.project.InstrumentLabel
 import audio.tembra.core.project.TrackId
 import audio.tembra.core.timeline.TimelineViewport
 import audio.tembra.ui.perf.PerfAnchors
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.transport.MASTER_BUTTON_TAG
 import audio.tembra.ui.transport.MASTER_POPUP_TAG

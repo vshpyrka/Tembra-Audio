@@ -18,7 +18,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.semantics.SemanticsProperties
 import audio.tembra.core.project.LibraryFilter
 import audio.tembra.core.project.LibraryQuery
@@ -28,6 +27,7 @@ import audio.tembra.core.project.ProjectId
 import audio.tembra.data.projects.CardOverview
 import audio.tembra.ui.projects.components.MENU_RENAME
 import audio.tembra.ui.projects.components.MENU_RESTORE
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraTheme
 import kotlinx.collections.immutable.persistentListOf
 import kotlin.test.Test

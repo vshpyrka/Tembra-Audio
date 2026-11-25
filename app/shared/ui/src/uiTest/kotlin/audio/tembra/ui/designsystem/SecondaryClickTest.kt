@@ -15,7 +15,6 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.rightClick
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.metronome.TimeSignature
 import audio.tembra.core.project.AudioAssetId
@@ -32,6 +31,7 @@ import audio.tembra.ui.projects.ProjectsCallbacks
 import audio.tembra.ui.projects.ProjectsLayout
 import audio.tembra.ui.projects.ProjectsTestTags
 import audio.tembra.ui.projects.components.ProjectCard
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.ClipUi
 import audio.tembra.ui.timeline.Selection
