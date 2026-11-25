@@ -153,6 +153,13 @@ enum Anchors {
 
     /// Generous for a cold process on a cool phone.
     static let timeout: TimeInterval = 10
+
+    /// Between two readings of a frame that must agree for a control to count as at rest (a reading itself takes
+    /// longer than a frame of the app's 300 ms motion).
+    static let stillPause: TimeInterval = 0.1
+
+    /// How long a tap's result may take before the tap counts as not having landed.
+    static let resultTimeout: TimeInterval = 3
 }
 
 extension XCUIApplication {
@@ -179,18 +186,17 @@ extension XCUIApplication {
         coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y))
     }
 
-    /// Taps the Projects card `tag`, swiping the grid to it first when it is off screen: the grid composes only the
-    /// cards on screen, and the load project of feature 013, edited last, sorts above the demo. A card the grid does
-    /// not hold fails in `tapAnchor`, as before. Used by the effects journey; the older journeys open the demo with
+    /// Brings the Projects card `tag` on screen, swiping the grid to it when it is off screen: the grid composes only
+    /// the cards on screen, and the load project of feature 013, edited last, sorts above the demo. A card the grid
+    /// does not hold fails in the tap that follows. Used by the effects journey; the older journeys open the demo with
     /// `tapAnchor`, so their durations stay what they were.
-    func tapProjectCard(_ tag: String, file: StaticString = #filePath, line: UInt = #line) {
+    func showProjectCard(_ tag: String) {
         let card = anchor(tag)
         if !card.exists && !card.waitForExistence(timeout: 3) {
             let grid = anchor(Anchors.projectsGrid)
             for _ in 0..<4 where !card.exists { grid.swipeUp() }
             for _ in 0..<8 where !card.exists { grid.swipeDown() }
         }
-        tapFound(tag, file: file, line: line)
     }
 
     /// The anchor's element, found at once when it is on screen and waited for otherwise: `waitForExistence` alone
@@ -208,5 +214,70 @@ extension XCUIApplication {
 
     func tapFound(_ tag: String, file: StaticString = #filePath, line: UInt = #line) {
         findAnchor(tag, file: file, line: line).tap()
+    }
+
+    // Taps that follow an animation (the effects journey; the same care as `Anchors.kt`, where the Pixel 6 Pro showed
+    // the fault on 2026-11-26). A control is reported from the first frame of the motion that brings it (the mixer
+    // sheet sliding up with the master strip's "FX" button on it, a menu growing, a card travelling), and a touch on
+    // a sheet that is still moving is taken by the sheet as a drag and never becomes a tap. The fault was not seen on
+    // iOS, where the element queries between a toggle and the next tap take longer than the motion; but nothing in
+    // this driver waited for the motion either. A finger waits for the thing to stand still; so do these.
+
+    /// The frame of `element` once it stands still: two readings, `Anchors.stillPause` apart, that agree. `first` is a
+    /// reading the caller already holds. Fails the journey loudly when the element never rests.
+    func frameAtRest(_ element: XCUIElement, _ tag: String, first: CGRect? = nil,
+                     file: StaticString = #filePath, line: UInt = #line) -> CGRect {
+        var last = first ?? element.frame
+        let deadline = Date().addingTimeInterval(Anchors.timeout)
+        while Date() < deadline {
+            Thread.sleep(forTimeInterval: Anchors.stillPause)
+            let now = element.frame
+            if now == last && !now.isEmpty { return now }
+            last = now
+        }
+        XCTFail("perf anchor '\(tag)' did not come to rest within \(Anchors.timeout) s", file: file, line: line)
+        return last
+    }
+
+    /// The anchor's frame once it is found and stands still.
+    func frameAtRest(_ tag: String, file: StaticString = #filePath, line: UInt = #line) -> CGRect {
+        frameAtRest(findAnchor(tag, file: file, line: line), tag, file: file, line: line)
+    }
+
+    /// A tap on the anchor once it stands still, at its place on the screen.
+    func tapAtRest(_ tag: String, file: StaticString = #filePath, line: UInt = #line) {
+        let frame = frameAtRest(tag, file: file, line: line)
+        screenPoint(frame.midX, frame.midY).tap()
+    }
+
+    /// Taps `tag` once it stands still and waits for what the tap is for: the anchor `result` on show, or with `gone`
+    /// no longer on show. The wait for rest is what makes the tap land. The second tap is for a first one that
+    /// demonstrably did not: after `Anchors.resultTimeout` the result has not come and the control still stands
+    /// there; it is made once, written to the log, and the journey fails loudly when the result does not follow it
+    /// either. `place` gives the control's frame at rest where finding it takes more than a look (a rack's host
+    /// scrolls to it).
+    func tapFor(_ tag: String, _ result: String, gone: Bool = false, place: (() -> CGRect)? = nil,
+                file: StaticString = #filePath, line: UInt = #line) {
+        func tapOnce() {
+            let frame = place?() ?? frameAtRest(tag, file: file, line: line)
+            screenPoint(frame.midX, frame.midY).tap()
+        }
+        func arrived(within seconds: TimeInterval) -> Bool {
+            let element = anchor(result)
+            let deadline = Date().addingTimeInterval(seconds)
+            repeat {
+                if element.exists != gone { return true }
+                Thread.sleep(forTimeInterval: Anchors.stillPause)
+            } while Date() < deadline
+            return false
+        }
+        tapOnce()
+        if arrived(within: Anchors.resultTimeout) { return }
+        if anchor(tag).exists {
+            NSLog("TembraJourney: a tap on '%@' at rest did not land within %.0f s: tapping once more", tag, Anchors.resultTimeout)
+            tapOnce()
+            if arrived(within: Anchors.timeout) { return }
+        }
+        XCTFail("tapping perf anchor '\(tag)' did not \(gone ? "dismiss" : "bring") '\(result)'", file: file, line: line)
     }
 }

@@ -184,7 +184,13 @@ recorded as the journey `effects-load`: the 26-effect load project the measureme
 request, `tembra.effects.load=1` on Android and `--tembra-effects-load=1` on iOS, once per install, opened from its
 card; play, the first track's effects, the equaliser's second node dragged out and back for thirty seconds, pause; the
 demo is then opened again, outside the measurement, so the journeys after it start on the project every journey
-starts on. A build that builds no load project, the release baseline, skips the second phase) and `stress` (since feature 012 on the 24-track stress
+starts on. A build that builds no load project, the release baseline, skips the second phase. An attempt can follow
+one that died half-way: before its first pass each phase puts its project as it needs it, removing through the
+cards' menus whatever effects it finds on the demo's first track and on the master, or re-applying the load project's
+first equaliser preset, and a pass that fails clears up after itself (on Android before it reports, by undoing its
+steps; on iOS after the class's last test, through the cards' menus, since XCTest lets a stopped test drive the app
+no further); the journey's taps wait for their control to stand still and check what they were for, see the note
+in `journeys/Anchors.kt`) and `stress` (since feature 012 on the 24-track stress
 project the measurement build builds on the journey's request, `tembra.stress.tracks=24` on Android and
 `--tembra-stress-tracks=24` on iOS, the demo's loops imported six times over through the import path, once per
 install; on the demo when the launch built none: the project plays with the click on while the lane scrolls for

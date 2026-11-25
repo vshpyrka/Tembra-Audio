@@ -19,27 +19,54 @@ import XCTest
 /// document holds the same values after every iteration; `reopenDemo` then puts the demo back as the open project,
 /// outside the measurement.
 ///
-/// On a compact window one card is open at a time, so each added card is the open one; the journey waits for the
-/// card's plot before it touches the card. The rack stands in a screen that scrolls (the track settings, the master's
-/// screen; the track list around the inline row on an expanded window), so every control of a rack is brought inside
-/// what shows (`reveal`) and then tapped or dragged at its place on the screen: a tap at a point costs no element
-/// query, where each query of the Compose tree costs about a second on a phone.
-struct EffectsJourney {
+/// **Repeatable.** A pass that dies half-way leaves effects on the demo, and the cards are addressed by place. So each
+/// phase first puts things as it needs them (`prepare`, `prepareLoad`): once per journey, before the first pass's
+/// measurement starts, and again after a pass that did not end; and after a test that failed its class clears what
+/// the pass left (`noteIfUnfinished`, `leaveUnfinished`), so the classes after it (the cold launches among them) find
+/// the demo as a good pass leaves it. Every pass begins right after a launch, with the Timeline in front and nothing
+/// over it.
+///
+/// **Taps wait for rest.** On a compact window one card is open at a time, so each added card is the open one; the
+/// journey waits for the card's plot before it touches the card. The rack stands in a screen that scrolls (the track
+/// settings, the master's screen; the track list around the inline row on an expanded window), so every control of a
+/// rack is brought inside what shows (`reveal`) and then tapped or dragged at its place on the screen: a tap at a
+/// point costs no element query. Every control is read at rest before it is touched, and a tap that opens or closes
+/// something checks that it did (`tapFor`); see the note in `Anchors.swift`. The switches and chips are tapped at rest
+/// and not read back: a reading costs a query each, and a switch that missed a tap costs the pass one undo step, not
+/// its end state.
+final class EffectsJourney {
     /// The launch argument that makes a debug or measurement build build the load project (`ContentView.swift`).
     static let loadArgument = "--tembra-effects-load=1"
 
     /// With true, each phase taps the measurement build's "write engine health" control while its project still plays
     /// and fails without one: `EffectsHealthPass`, after which the pipeline pulls `engine-health.json`.
-    var writesHealth = false
+    let writesHealth: Bool
+
+    /// Whether the demo is known to stand as `run` needs it: after `prepare`, or a pass of this journey that ended well.
+    private var demoReady = false
+    /// The same for the load project and `runLoad`.
+    private var loadReady = false
+    /// The phase a pass has begun and not ended: what `leaveIfUnfinished` has to clear away.
+    private var unfinished: Phase?
+
+    private enum Phase { case demo, load }
+
+    init(writesHealth: Bool = false) {
+        self.writesHealth = writesHealth
+    }
+
+    // MARK: The phases
 
     func run(_ app: XCUIApplication) {
+        prepare(app)
+        demoReady = false
+        unfinished = .demo
+
         // 1. Projects, the demo, play.
-        openProject(app, Anchors.projectsCardDemo)
+        openFromLibrary(app, Anchors.projectsCardDemo)
+        playFromStart(app)
         // 2. The first track's "…" → "Effects".
         openTrackEffects(app)
-        // The cards are addressed by place from 0: an effect an earlier, broken run left behind would shift them all.
-        XCTAssertFalse(app.anchor(Anchors.effectsCard(0)).exists,
-                       "the demo's first track already holds effects: the journey needs the demo as a fresh install leaves it")
         let host = Host(app)
 
         // 3. A Distortion: Drive up and back, Clip, then Tube.
@@ -72,54 +99,45 @@ struct EffectsJourney {
         // 7. A Delay: its first echo across three note values and back; then the Delay up and down again.
         addEffect(app, host, Self.delay, place: 4)
         dragHandleAndBack(app, host, place: 4, handle: Self.time, share: -Self.threeNotesShare)
-        host.tap(Anchors.effectsCardMenu(4))
-        app.tapFound(Anchors.effectsCardMenuEntry(4, Self.moveUp))
-        Self.settle()
-        host.tap(Anchors.effectsCardMenu(3))
-        app.tapFound(Anchors.effectsCardMenuEntry(3, Self.moveDown))
-        Self.settle()
+        chooseInCardMenu(app, host, place: 4, entry: Self.moveUp)
+        chooseInCardMenu(app, host, place: 3, entry: Self.moveDown)
 
         // 8. Each effect off and on; the rack off and on.
         for place in 0..<Self.trackEffects { host.tap(Anchors.effectsCardOn(place), times: 2) }
         host.tap(Anchors.effectsRackOn, times: 2)
 
-        // 9. Back; the mixer; "FX" on the master strip; a Compressor; Back; the mixer closed.
+        // 9. Back; the mixer; "FX" on the master strip; a Compressor; Back; the mixer closed. The "FX" button stands
+        // in the toggles' row, which every form of the sheet shows, the half sheet a phone opens included: the sheet's
+        // height is left alone (the mixer's journey raises it for the pan knob only).
         closeTrackEffects(app, host)
-        toggleMixer(app)
-        app.findAnchor(Anchors.mixerSheet)
-        // The master strip's "FX" button stands in the toggles' row: a tap on the handle raises a sheet that does not
-        // show it yet, and the sheet goes back to that height before it closes, as in the mixer's journey.
-        let raised = !app.anchor(Anchors.mixerMasterFx).waitForExistence(timeout: 1)
-        if raised { app.tapFound(Anchors.mixerHandle); sleep(1) }
-        app.tapFound(Anchors.mixerMasterFx)
-        app.findAnchor(Anchors.masterEffectsRoot)
-        app.findAnchor(Anchors.effectsSection)
-        let master = Host(app)
-        addEffect(app, master, Self.compressor, place: 0)
-        app.tapFound(Anchors.masterEffectsClose)
-        app.findAnchor(Anchors.timelineRoot)
-        if app.anchor(Anchors.mixerSheet).waitForExistence(timeout: 1) {
-            if raised, app.anchor(Anchors.mixerHandle).exists { app.tapFound(Anchors.mixerHandle); sleep(1) }
-            toggleMixer(app)
-            let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.anchor(Anchors.mixerSheet))
-            XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed, "the mixer sheet did not close")
-        }
+        toggleMixer(app, open: true)
+        openMasterEffects(app)
+        addEffect(app, Host(app), Self.compressor, place: 0)
+        closeMasterEffects(app)
+        closeMixerIfOpen(app)
 
         // 10. Undo until nothing is left; pause; skip to start.
         undoAll(app)
         if writesHealth { writeHealth(app) }
         app.tapFound(Anchors.transportPlay)
         app.tapFound(Anchors.transportSkipStart)
+
+        unfinished = nil
+        demoReady = true
     }
 
     func runLoad(_ app: XCUIApplication) {
-        openProject(app, Anchors.projectsCardEffectsLoad)
+        prepareLoad(app)
+        loadReady = false
+        unfinished = .load
+
+        openFromLibrary(app, Anchors.projectsCardEffectsLoad)
+        playFromStart(app)
         openTrackEffects(app)
         let host = Host(app)
         // The first track's rack is an equaliser, a compressor and a reverb; a compact window shows them collapsed.
         if !app.anchor(Anchors.effectsPlot(0)).waitForExistence(timeout: 1) {
-            host.tap(Anchors.effectsCardHeader(0))
-            app.findAnchor(Anchors.effectsPlot(0))
+            host.tap(Anchors.effectsCardHeader(0), for: Anchors.effectsPlot(0))
             Self.settle()
         }
         let reach = host.reveal(Anchors.effectsPlot(0)).width * Self.loadShare
@@ -133,14 +151,16 @@ struct EffectsJourney {
         }
         if writesHealth { writeHealth(app) }
         app.tapFound(Anchors.transportPlay)
+
+        unfinished = nil
+        loadReady = true
     }
 
     /// Whether the launch built the load project: opens Projects, waits for the project's card (the first launch after
     /// an install imports its eight loops) and returns to the Timeline, where every journey starts. Never part of a
     /// measurement.
     func loadProjectIsBuilt(_ app: XCUIApplication) -> Bool {
-        app.tapFound(Anchors.navProjects)
-        app.findAnchor(Anchors.projectsRoot)
+        app.tapFor(Anchors.navProjects, Anchors.projectsRoot)
         let card = app.anchor(Anchors.projectsCardEffectsLoad)
         var found = card.waitForExistence(timeout: Self.loadCardTimeout)
         if !found {
@@ -148,8 +168,7 @@ struct EffectsJourney {
             let grid = app.anchor(Anchors.projectsGrid)
             if grid.exists { grid.swipeUp(); found = card.waitForExistence(timeout: 2); grid.swipeDown() }
         }
-        app.tapFound(Anchors.navTimeline)
-        app.findAnchor(Anchors.timelineRoot)
+        app.tapFor(Anchors.navTimeline, Anchors.timelineRoot)
         return found
     }
 
@@ -157,26 +176,126 @@ struct EffectsJourney {
     /// at launch, and the tests that follow (the cold launches among them) start on the demo. After the load phase's
     /// measurement.
     func reopenDemo(_ app: XCUIApplication) {
-        if app.anchor(Anchors.effectsSection).exists {
-            let host = Host(app)
-            closeTrackEffects(app, host)
+        if app.anchor(Anchors.effectsSection).exists { closeTrackEffects(app, nil) }
+        openFromLibrary(app, Anchors.projectsCardDemo)
+    }
+
+    // MARK: Before a first pass, after a failed one
+
+    /// The demo as `run` needs it, whatever an earlier pass or an earlier run left behind: the demo open and stopped,
+    /// no effect on its first track and none on the master. Each effect found is removed through its card's menu, as
+    /// a user would. `run` then opens the demo from its card again, and an open starts the undo history anew, so these
+    /// removals are not among what the pass undoes at its end. Called right after a launch and before a pass's
+    /// measurement starts; does nothing once the journey knows the demo stands so.
+    func prepare(_ app: XCUIApplication) {
+        if demoReady { return }
+        closeWhatALaunchKeeps(app)
+        openFromLibrary(app, Anchors.projectsCardDemo)
+        pauseIfPlaying(app)
+        openTrackEffects(app)
+        removeEveryEffect(app)
+        closeTrackEffects(app, nil)
+        toggleMixer(app, open: true)
+        openMasterEffects(app)
+        removeEveryEffect(app)
+        closeMasterEffects(app)
+        closeMixerIfOpen(app)
+        demoReady = true
+    }
+
+    /// The load project as `runLoad` needs it: stopped, and the first track's equaliser at the preset the seeder gave
+    /// it (`EffectsLoadProject`: the type's first after "Default"), which puts back a node that a drag cut short left
+    /// off its place. Called right after a launch and before a pass's measurement starts.
+    func prepareLoad(_ app: XCUIApplication) {
+        if loadReady { return }
+        closeWhatALaunchKeeps(app)
+        openFromLibrary(app, Anchors.projectsCardEffectsLoad)
+        pauseIfPlaying(app)
+        openTrackEffects(app)
+        let host = Host(app)
+        host.tap(Anchors.effectsCardMenu(0), for: Anchors.effectsCardMenuEntry(0, Self.presets))
+        app.tapFor(Anchors.effectsCardMenuEntry(0, Self.presets), Anchors.effectsCardPreset(0, Self.loadPreset))
+        app.tapFor(Anchors.effectsCardPreset(0, Self.loadPreset), Anchors.effectsCardPreset(0, Self.loadPreset), gone: true)
+        Self.settle()
+        closeTrackEffects(app, host)
+        loadReady = true
+    }
+
+    /// The journeys whose test stopped inside a pass, until `leaveUnfinished` has cleared up after them.
+    private static var left: [EffectsJourney] = []
+
+    /// From a test's `tearDown`: notes a journey whose pass did not end. A failed assertion stops a test where it
+    /// stands, and XCTest lets a stopped test drive the app no further: the first event its `tearDown` sent, the
+    /// app's termination, ended the `tearDown` (the simulator, 2026-11-26). So the clearing waits for the class's own
+    /// `tearDown`, which belongs to no test.
+    func noteIfUnfinished() {
+        if unfinished != nil { Self.left.append(self) }
+    }
+
+    /// From a test class's `tearDown`, after its last test: for each journey noted, a launch puts the Timeline in
+    /// front with nothing over it, whatever menu or screen the pass stopped on, and the phase's own preparation
+    /// clears what the pass left, so the classes that follow find the demo as a good pass leaves it. A launch starts
+    /// the undo history anew, so what was added is removed through the cards' menus.
+    static func leaveUnfinished() {
+        guard !left.isEmpty else { return }
+        let app = XCUIApplication()
+        app.launchArguments = ["-perf"]
+        for journey in left {
+            guard let phase = journey.unfinished else { continue }
+            journey.unfinished = nil
+            journey.demoReady = false
+            journey.loadReady = false
+            app.terminate()
+            app.launch()
+            app.findAnchor(Anchors.startRoot)
+            switch phase {
+            case .demo:
+                journey.prepare(app)
+            case .load:
+                journey.prepareLoad(app)
+                journey.openFromLibrary(app, Anchors.projectsCardDemo)
+            }
         }
-        app.tapFound(Anchors.navProjects)
-        app.findAnchor(Anchors.projectsRoot)
-        app.tapProjectCard(Anchors.projectsCardDemo)
-        waitReady(app)
+        left.removeAll()
+    }
+
+    /// What a launch brings back with the Timeline: the mixer sheet, when it was open. (A menu, a picker and the
+    /// nested screens are gone with the process.)
+    private func closeWhatALaunchKeeps(_ app: XCUIApplication) {
+        app.findAnchor(Anchors.timelineRoot)
+        closeMixerIfOpen(app)
+    }
+
+    /// Every effect of the rack on show, removed through its card's menu; the next card takes the first place.
+    private func removeEveryEffect(_ app: XCUIApplication) {
+        let host = Host(app)
+        for removed in 0..<Self.maxEffects {
+            guard app.anchor(Anchors.effectsCard(0)).exists else {
+                if removed > 0 { NSLog("TembraJourney: removed %d effect(s) an earlier pass left on this rack", removed) }
+                return
+            }
+            chooseInCardMenu(app, host, place: 0, entry: Self.remove)
+        }
+    }
+
+    private func pauseIfPlaying(_ app: XCUIApplication) {
+        let play = app.findAnchor(Anchors.transportPlay)
+        if play.label == Self.pauseLabel { play.tap() }
     }
 
     // MARK: Steps
 
-    /// Projects, the card `card`, the Timeline with its overviews built, then play from the start.
-    private func openProject(_ app: XCUIApplication, _ card: String) {
-        app.tapFound(Anchors.navProjects)
-        app.findAnchor(Anchors.projectsRoot)
-        app.tapProjectCard(card)
+    /// Projects, the card `card`, the Timeline with its overviews built. An open starts the project's undo history anew.
+    private func openFromLibrary(_ app: XCUIApplication, _ card: String) {
+        app.tapFor(Anchors.navProjects, Anchors.projectsRoot)
+        app.showProjectCard(card)
+        app.tapFor(card, Anchors.projectsRoot, gone: true)
         waitReady(app)
-        // From the start: the playhead stays where the last iteration paused, and a start in the project's last seconds is refused.
-        app.tapFound(Anchors.transportSkipStart)
+    }
+
+    /// From the start: the playhead stays where the last iteration paused, and a start in the project's last seconds is refused.
+    private func playFromStart(_ app: XCUIApplication) {
+        app.tapAtRest(Anchors.transportSkipStart)
         app.tapFound(Anchors.transportPlay)
     }
 
@@ -190,28 +309,47 @@ struct EffectsJourney {
 
     /// The first track's menu → "Effects": the track's settings at their rack, a screen or the inline row.
     private func openTrackEffects(_ app: XCUIApplication) {
-        app.tapFound(Anchors.timelineTrackMenuFirst)
-        app.tapFound(Anchors.timelineTrackEffects)
-        app.findAnchor(Anchors.effectsSection)
+        app.tapFor(Anchors.timelineTrackMenuFirst, Anchors.timelineTrackEffects)
+        app.tapFor(Anchors.timelineTrackEffects, Anchors.effectsSection)
         Self.settle()
     }
 
     /// Back from a track's rack: the settings screen's back button, which stands above what scrolls, or the inline
-    /// row's collapse control, which scrolls with the row.
-    private func closeTrackEffects(_ app: XCUIApplication, _ host: Host) {
+    /// row's collapse control, which scrolls with the row (`host`, read here when the caller holds none).
+    private func closeTrackEffects(_ app: XCUIApplication, _ host: Host?) {
         if app.anchor(Anchors.trackSettingsRoot).exists {
-            app.tapFound(Anchors.timelineSettingsClose)
+            app.tapFor(Anchors.timelineSettingsClose, Anchors.effectsSection, gone: true)
         } else {
-            host.tap(Anchors.timelineSettingsClose)
+            (host ?? Host(app)).tap(Anchors.timelineSettingsClose, for: Anchors.effectsSection, gone: true)
         }
+        app.findAnchor(Anchors.timelineRoot)
+    }
+
+    /// "FX" on the master strip → the master's screen. The sheet has just slid up, or the Timeline has just come back
+    /// from a nested screen: the button is tapped once it stands still.
+    private func openMasterEffects(_ app: XCUIApplication) {
+        app.tapFor(Anchors.mixerMasterFx, Anchors.masterEffectsRoot)
+        app.findAnchor(Anchors.effectsSection)
+        Self.settle()
+    }
+
+    private func closeMasterEffects(_ app: XCUIApplication) {
+        app.tapFor(Anchors.masterEffectsClose, Anchors.masterEffectsRoot, gone: true)
         app.findAnchor(Anchors.timelineRoot)
     }
 
     /// "Add effect" → `type`; then the new card's plot at `place`, which its host brings into view once the card has grown.
     private func addEffect(_ app: XCUIApplication, _ host: Host, _ type: String, place: Int) {
-        host.tap(Anchors.effectsAdd)
-        app.tapFound(Anchors.effectsPicker(type))
-        app.findAnchor(Anchors.effectsPlot(place))
+        host.tap(Anchors.effectsAdd, for: Anchors.effectsPicker(type))
+        app.tapFor(Anchors.effectsPicker(type), Anchors.effectsPlot(place))
+        Self.settle()
+    }
+
+    /// The card's menu button at `place`, then the row `entry` of the menu it opens; the rack then moves or closes a card.
+    private func chooseInCardMenu(_ app: XCUIApplication, _ host: Host, place: Int, entry: String) {
+        let row = Anchors.effectsCardMenuEntry(place, entry)
+        host.tap(Anchors.effectsCardMenu(place), for: row)
+        app.tapFor(row, row, gone: true)
         Self.settle()
     }
 
@@ -224,19 +362,24 @@ struct EffectsJourney {
         let tag = Anchors.effectsHandle(place, handle)
         let at = host.reveal(tag).centre
         drag(app, from: at, by: CGVector(dx: distance, dy: 0), seconds: 0.5)
-        let moved = app.anchor(tag).frame.centre
+        let moved = app.frameAtRest(tag).centre
         drag(app, from: moved, by: CGVector(dx: at.x - moved.x, dy: 0), seconds: 0.5)
     }
 
-    /// The Mixer control sits in the toolbar on a wide bar and in the overflow menu on a compact one.
-    private func toggleMixer(_ app: XCUIApplication) {
-        let button = app.anchor(Anchors.timelineMixer)
-        if button.exists {
-            button.tap()
+    /// The Mixer control, in the toolbar on a wide bar and in the overflow menu on a compact one, tapped at rest (the
+    /// Timeline may just have come back from a nested screen) until the sheet is `open` or gone.
+    private func toggleMixer(_ app: XCUIApplication, open: Bool) {
+        if app.anchor(Anchors.timelineMixer).exists {
+            app.tapFor(Anchors.timelineMixer, Anchors.mixerSheet, gone: !open)
         } else {
-            app.tapFound(Anchors.timelineOverflowButton)
-            app.tapFound(Anchors.timelineOverflowMixer)
+            app.tapFor(Anchors.timelineOverflowButton, Anchors.timelineOverflowMixer)
+            app.tapFor(Anchors.timelineOverflowMixer, Anchors.mixerSheet, gone: !open)
         }
+    }
+
+    private func closeMixerIfOpen(_ app: XCUIApplication) {
+        let sheet = app.anchor(Anchors.mixerSheet)
+        if sheet.exists || sheet.waitForExistence(timeout: 1) { toggleMixer(app, open: false) }
     }
 
     /// Undo on the Timeline's toolbar until the button disables. The journey makes thirty-four steps (six adds, the
@@ -245,7 +388,7 @@ struct EffectsJourney {
     /// taps only while it is still available. A tap on the disabled button does nothing.
     private func undoAll(_ app: XCUIApplication) {
         let undo = app.findAnchor(Anchors.timelineUndo)
-        let frame = undo.frame
+        let frame = app.frameAtRest(undo, Anchors.timelineUndo)
         let point = app.screenPoint(frame.midX, frame.midY)
         for _ in 0..<Self.undoSteps {
             point.tap()
@@ -298,14 +441,15 @@ struct EffectsJourney {
             bottom = app.findAnchor(Anchors.transportPlay).frame.minY - EffectsJourney.barInset
         }
 
-        /// The frame of the anchor `tag` once all of it shows: the host is scrolled, by a held drag along its page
-        /// margin (where no knob, handle or slider takes the drag), until the control's centre is as near the middle
-        /// of what shows as the content allows. Fails the journey loudly when the control never shows.
+        /// The frame of the anchor `tag` once all of it shows and it stands still: the host is scrolled, by a held
+        /// drag along its page margin (where no knob, handle or slider takes the drag), until the control's centre is
+        /// as near the middle of what shows as the content allows; then the frame is read until two readings agree
+        /// (a card may still be growing, closing or travelling). Fails the journey loudly when the control never shows.
         func reveal(_ tag: String, file: StaticString = #filePath, line: UInt = #line) -> CGRect {
             let element = app.findAnchor(tag, file: file, line: line)
             var frame = element.frame
             for _ in 0..<EffectsJourney.maxScrolls {
-                if frame.minY >= top && frame.maxY <= bottom { return frame }
+                if frame.minY >= top && frame.maxY <= bottom { break }
                 let middle = (top + bottom) / 2
                 let span = (bottom - top) * 0.7
                 let wanted = max(-span, min(span, frame.midY - middle))
@@ -321,6 +465,7 @@ struct EffectsJourney {
                 if abs(moved.midY - frame.midY) < 1 { frame = moved; break }
                 frame = moved
             }
+            frame = app.frameAtRest(element, tag, first: frame, file: file, line: line)
             XCTAssertTrue(frame.midY > top && frame.midY < bottom, "perf anchor '\(tag)' could not be scrolled into view", file: file, line: line)
             return frame
         }
@@ -333,6 +478,11 @@ struct EffectsJourney {
                 if index > 0 { Thread.sleep(forTimeInterval: 0.3) }
                 point.tap()
             }
+        }
+
+        /// `reveal`, a tap, and the wait for what the tap is for (`XCUIApplication.tapFor`).
+        func tap(_ tag: String, for result: String, gone: Bool = false, file: StaticString = #filePath, line: UInt = #line) {
+            app.tapFor(tag, result, gone: gone, place: { reveal(tag, file: file, line: line) }, file: file, line: line)
         }
     }
 
@@ -352,6 +502,12 @@ struct EffectsJourney {
     private static let loadCardTimeout: TimeInterval = 30
     /// The five effects a track's rack holds after step 7.
     private static let trackEffects = 5
+    /// A rack holds eight effects.
+    private static let maxEffects = 8
+    /// The preset `EffectsLoadProject` gives its equalisers: the type's first after "Default".
+    private static let loadPreset = 1
+    /// The play button's name while the project plays (`TransportCopy.pause`).
+    private static let pauseLabel = "Pause"
     private static let undoSteps = 34
     private static let maxScrolls = 6
     /// Inside the screens' 16 pt page margin.
@@ -375,8 +531,10 @@ struct EffectsJourney {
     private static let threshold = "threshold"
     private static let decay = "decay"
     private static let time = "time"
+    private static let presets = "presets"
     private static let moveUp = "moveUp"
     private static let moveDown = "moveDown"
+    private static let remove = "remove"
 }
 
 private extension CGRect {
