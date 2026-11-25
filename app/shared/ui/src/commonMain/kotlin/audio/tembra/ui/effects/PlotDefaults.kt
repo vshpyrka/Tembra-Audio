@@ -46,6 +46,13 @@ internal object PlotDefaults {
     /** From the middle of a mark that nothing drags (the distortion's centre) to the end of each of its four arms. */
     val MarkArm: Dp = 4.dp
 
+    /**
+     * How much of the curve's colour the fill of the live spectrum behind an equaliser's curve has (spec FR-073): faint,
+     * a little over the tint of the area between the curve and the 0 dB line, so that the shape is seen where the two
+     * overlap and the curve, the nodes and the grid stay what the eye goes to.
+     */
+    const val SpectrumAlpha: Float = 0.16f
+
     /** The small picture of a collapsed card's row (spec FR-017), the padding around its curve and its strokes. */
     val MiniatureWidth: Dp = 72.dp
     val MiniatureHeight: Dp = 24.dp

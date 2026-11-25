@@ -99,6 +99,7 @@ class EffectCardTest {
                             index = shown.value.index,
                             callbacks = recorder.callbacks,
                             telemetry = RackFixtures.NoTelemetry,
+                            spectrum = RackFixtures.NoSpectrum,
                             layout = layout,
                             tempo = Tempo.Default,
                             signature = TimeSignature.Default,

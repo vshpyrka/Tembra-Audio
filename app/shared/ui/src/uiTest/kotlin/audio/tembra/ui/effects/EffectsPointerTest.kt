@@ -77,7 +77,7 @@ class EffectsPointerTest {
             TembraTheme {
                 CompositionLocalProvider(LocalTembraMotion provides TembraMotion(reduceMotion = true)) {
                     Column(Modifier.requiredWidth(width).height(VIEWPORT).verticalScroll(scroll).testTag(HOST)) {
-                        EffectRackSection(rack = shown.value, callbacks = recorder.callbacks, telemetry = RackFixtures.NoTelemetry, layout = layout, showHistory = true)
+                        EffectRackSection(rack = shown.value, callbacks = recorder.callbacks, telemetry = RackFixtures.NoTelemetry, spectrum = RackFixtures.NoSpectrum, layout = layout, showHistory = true)
                         Spacer(Modifier.height(VIEWPORT))
                     }
                 }

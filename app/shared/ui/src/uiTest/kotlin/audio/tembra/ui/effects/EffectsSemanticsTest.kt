@@ -86,7 +86,7 @@ class EffectsSemanticsTest {
                 CompositionLocalProvider(LocalTembraMotion provides TembraMotion(reduceMotion = true)) {
                     manager = LocalInputModeManager.current
                     Column(Modifier.requiredWidth(width).testTag(HOST).focusRestoringRoot(memory).focusable()) {
-                        EffectRackSection(rack = shown.value, callbacks = recorder.callbacks, telemetry = telemetry, layout = SEVERAL_OPEN, showHistory = true)
+                        EffectRackSection(rack = shown.value, callbacks = recorder.callbacks, telemetry = telemetry, spectrum = RackFixtures.NoSpectrum, layout = SEVERAL_OPEN, showHistory = true)
                     }
                 }
             }
