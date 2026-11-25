@@ -38,7 +38,6 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.rightClick
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
@@ -53,6 +52,7 @@ import audio.tembra.ui.designsystem.enterKeyboardMode
 import audio.tembra.ui.designsystem.rememberFrameTick
 import audio.tembra.ui.effects.EffectsTestTags
 import audio.tembra.ui.session.InputTelemetry
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.DawColors
 import audio.tembra.ui.theme.LocalDawColors
 import audio.tembra.ui.theme.LocalTembraMotion

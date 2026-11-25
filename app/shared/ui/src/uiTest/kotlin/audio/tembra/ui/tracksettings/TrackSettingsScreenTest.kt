@@ -39,7 +39,6 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
@@ -67,6 +66,7 @@ import audio.tembra.ui.perf.PerfAnchors
 import audio.tembra.ui.shortcuts.LocalShortcutPlatform
 import audio.tembra.ui.shortcuts.PrimaryModifier
 import audio.tembra.ui.shortcuts.ShortcutPlatform
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.ScriptedTransportTelemetry
 import audio.tembra.ui.timeline.components.DELETE_CONFIRM_TAG

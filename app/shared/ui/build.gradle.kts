@@ -59,4 +59,9 @@ compose.resources {
 // ThemeJsonParityTest reads design/stitch/theme.json from the repository root.
 tasks.withType<Test>().configureEach {
     systemProperty("tembra.repoRoot", rootDir.parentFile.absolutePath)
+    // UiTestEntryPointTest reads every source set of the module, the ones the host lane does not compile among them:
+    // a change to any of them runs the host tests again instead of leaving them up to date.
+    inputs.dir(layout.projectDirectory.dir("src"))
+        .withPropertyName("moduleSources")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
 }

@@ -17,13 +17,13 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.metronome.TimeSignature
 import audio.tembra.core.project.Beats
 import audio.tembra.core.timeline.TimelineViewport
 import audio.tembra.ui.designsystem.averageColorAt
 import audio.tembra.ui.designsystem.distanceTo
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.components.PlayheadMask
 import audio.tembra.ui.timeline.components.PlayheadOverlay

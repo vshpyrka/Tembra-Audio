@@ -33,7 +33,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.rightClick
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.effects.EffectType
 import audio.tembra.core.effects.EqSettings
@@ -42,6 +41,7 @@ import audio.tembra.core.project.TrackId
 import audio.tembra.ui.designsystem.MenuLimitsProbe
 import audio.tembra.ui.designsystem.assertMenuAtPointer
 import audio.tembra.ui.designsystem.onScreen
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.LocalTembraMotion
 import audio.tembra.ui.theme.TembraMotion
 import audio.tembra.ui.theme.TembraTheme

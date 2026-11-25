@@ -24,7 +24,6 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.effects.DistortionCharacter
 import audio.tembra.core.effects.DistortionSettings
@@ -32,6 +31,7 @@ import audio.tembra.core.effects.EffectSettings
 import audio.tembra.core.effects.UnknownEffectSettings
 import audio.tembra.core.effects.plot.DistortionPlot
 import audio.tembra.core.effects.plot.PlotAxis
+import audio.tembra.ui.testing.runComposeUiTest
 import kotlinx.serialization.json.JsonObject
 import kotlin.concurrent.Volatile
 import kotlin.math.abs

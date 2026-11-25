@@ -3,9 +3,9 @@ package audio.tembra.ui.effects
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.v2.runComposeUiTest
 import audio.tembra.core.effects.EffectId
 import audio.tembra.core.effects.EffectType
+import audio.tembra.ui.testing.runComposeUiTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
