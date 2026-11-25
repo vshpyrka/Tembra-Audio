@@ -134,7 +134,7 @@ class EffectsKeyboardTest {
                 CompositionLocalProvider(LocalTembraMotion provides TembraMotion(reduceMotion = true)) {
                     manager = LocalInputModeManager.current
                     Column(Modifier.requiredWidth(width).testTag(HOST).focusable().verticalScroll(rememberScrollState())) {
-                        EffectRackSection(rack = shown.value, callbacks = answering, telemetry = RackFixtures.NoTelemetry, layout = layout, showHistory = true)
+                        EffectRackSection(rack = shown.value, callbacks = answering, telemetry = RackFixtures.NoTelemetry, spectrum = RackFixtures.NoSpectrum, layout = layout, showHistory = true)
                     }
                 }
             }

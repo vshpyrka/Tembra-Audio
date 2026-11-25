@@ -101,6 +101,7 @@ class EffectCardPlotTest : PlotTest(DistortionSettings(), EffectsCopy.distortion
                         index = INDEX,
                         callbacks = callbacks,
                         telemetry = RackFixtures.NoTelemetry,
+                        spectrum = RackFixtures.NoSpectrum,
                         layout = form,
                         tempo = Tempo.Default,
                         signature = TimeSignature.Default,

@@ -164,7 +164,7 @@ class EffectsNarrowWindowTest {
                 CompositionLocalProvider(LocalTembraMotion provides TembraMotion(reduceMotion = true)) {
                     Box(Modifier.fillMaxSize().wrapContentSize(Alignment.TopStart, unbounded = true)) {
                         Column(Modifier.requiredSize(PHONE_WIDTH, PHONE_HEIGHT).padding(horizontal = MARGIN)) {
-                            EffectRackSection(rack = tall, callbacks = recorder.callbacks, telemetry = RackFixtures.NoTelemetry, layout = SEVERAL_OPEN, showHistory = true)
+                            EffectRackSection(rack = tall, callbacks = recorder.callbacks, telemetry = RackFixtures.NoTelemetry, spectrum = RackFixtures.NoSpectrum, layout = SEVERAL_OPEN, showHistory = true)
                         }
                     }
                 }

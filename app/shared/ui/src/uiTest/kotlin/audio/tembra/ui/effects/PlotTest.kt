@@ -41,6 +41,7 @@ import audio.tembra.core.effects.plot.PlotFrame
 import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.metronome.TimeSignature
 import audio.tembra.ui.session.EffectTelemetry
+import audio.tembra.ui.session.SpectrumTelemetry
 import audio.tembra.ui.theme.DawColors
 import audio.tembra.ui.theme.LocalDawColors
 import audio.tembra.ui.theme.LocalTembraMotion
@@ -146,6 +147,7 @@ abstract class PlotTest(initial: EffectSettings, effectName: String) {
         tempo: Tempo = Tempo.Default,
         signature: TimeSignature = TimeSignature.Default,
         telemetry: EffectTelemetry = EffectTelemetry { _, into -> into.clear() },
+        spectrum: SpectrumTelemetry = SpectrumTelemetry.None,
     ) {
         setContent {
             Themed(reduceMotion) {
@@ -155,6 +157,7 @@ abstract class PlotTest(initial: EffectSettings, effectName: String) {
                         effect = effect.value,
                         callbacks = callbacks,
                         telemetry = telemetry,
+                        spectrum = spectrum,
                         modifier = if (height == null) Modifier else Modifier.height(height),
                         owner = OWNER,
                         tempo = tempo,
