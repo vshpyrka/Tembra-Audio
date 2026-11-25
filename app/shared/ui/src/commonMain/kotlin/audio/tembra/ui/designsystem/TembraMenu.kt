@@ -6,7 +6,9 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -32,6 +35,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.dp
 import audio.tembra.ui.perf.anchorRoot
 import audio.tembra.ui.theme.TembraIcon
 import audio.tembra.ui.theme.TembraIcons
@@ -46,9 +50,13 @@ import audio.tembra.ui.shortcuts.RegisterOverlay
  * `primary` focus ring on keyboard focus); choosing a row calls [onSelect] with its id and the caller closes the
  * menu through [onDismiss]. Disabled rows stay listed in `onSurfaceVariant` at the disabled alpha and select nothing.
  * A choice row ([MenuItemSpec.selected] not null) reads selected or not; the current one is drawn in `primary` with a
- * trailing check (`<testTag>.<id>.check`). The menu carries [testTag] and each row `<testTag>.<id>`. [offset] moves it from
- * the anchor's bottom-left: a menu opened by a secondary click drops at the pointer (feature 011, FR-012), use
- * [menuOffsetAt] to turn a pointer position into it.
+ * trailing check (`<testTag>.<id>.check`). The menu carries [testTag] and each row `<testTag>.<id>`.
+ *
+ * [offset] is where a pointer opened the menu, counted from the anchor's bottom-left ([menuOffsetAt] turns a pointer
+ * position into it): a menu opened by a secondary click has a corner at the pointer (feature 011, FR-012). The list
+ * opens to the pointer's right and below it where the window has the room, to its left where it would pass the
+ * window's right edge and above it where it would pass the foot, that corner at the pointer either way, and it never
+ * leaves the window. Without an offset the list drops from the anchor.
  */
 @Composable
 fun TembraMenu(
@@ -67,25 +75,35 @@ fun TembraMenu(
         anchor()
         // Escape's close-overlay action closes it (feature 011, contracts/keyboard-shortcuts.md rule 4).
         if (expanded) RegisterOverlay(onDismiss)
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = onDismiss,
-            offset = offset,
-            modifier = Modifier.anchorRoot().testTagIfSet(testTag).widthIn(min = spacing.soundMenuWidth).heightIn(max = MenuMaxHeight),
-            shape = RoundedCornerShape(TembraShapes.medium),
-            containerColor = colors.surfaceContainerHighest,
-        ) {
-            for (item in items) {
-                val rowTag = testTag?.let { "$it.${item.id}" }
-                TembraMenuRow(
-                    item = item,
-                    onClick = {
-                        onDismiss()
-                        onSelect(item.id)
-                    },
-                    checkTag = rowTag?.let { "$it.check" },
-                    modifier = Modifier.testTagIfSet(rowTag),
-                )
+        // What the list drops from: its control, or, opened at a pointer, that one point. Material places a dropdown
+        // from the four edges of what it drops from, so only something without a size keeps a corner of the list at
+        // the pointer when the list has to open leftward or upward; from the control's own box it ended a control's
+        // width or height off the pointer, and lay that much over it.
+        val from = if (offset == DpOffset.Zero) {
+            Modifier.matchParentSize()
+        } else {
+            Modifier.align(AbsoluteAlignment.BottomLeft).absoluteOffset(offset.x, offset.y).requiredSize(0.dp)
+        }
+        Box(modifier = from) {
+            DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = onDismiss,
+                modifier = Modifier.anchorRoot().testTagIfSet(testTag).widthIn(min = spacing.soundMenuWidth).heightIn(max = MenuMaxHeight),
+                shape = RoundedCornerShape(TembraShapes.medium),
+                containerColor = colors.surfaceContainerHighest,
+            ) {
+                for (item in items) {
+                    val rowTag = testTag?.let { "$it.${item.id}" }
+                    TembraMenuRow(
+                        item = item,
+                        onClick = {
+                            onDismiss()
+                            onSelect(item.id)
+                        },
+                        checkTag = rowTag?.let { "$it.check" },
+                        modifier = Modifier.testTagIfSet(rowTag),
+                    )
+                }
             }
         }
     }
