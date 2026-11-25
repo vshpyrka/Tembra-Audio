@@ -112,6 +112,7 @@ class EffectRackSectionTest {
                             rack = shown.value,
                             callbacks = callbacks,
                             telemetry = RackFixtures.NoTelemetry,
+                            spectrum = RackFixtures.NoSpectrum,
                             layout = form.value,
                             showHistory = showHistory,
                             viewportHeight = viewportHeight,

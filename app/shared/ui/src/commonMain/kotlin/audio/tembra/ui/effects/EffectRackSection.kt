@@ -43,6 +43,7 @@ import audio.tembra.engine.perf.PerfSection
 import audio.tembra.engine.perf.PerfTrace
 import audio.tembra.ui.perf.traceFirstDraw
 import audio.tembra.ui.session.EffectTelemetry
+import audio.tembra.ui.session.SpectrumTelemetry
 import audio.tembra.ui.theme.TembraTheme
 import kotlinx.coroutines.flow.first
 
@@ -75,6 +76,7 @@ internal fun EffectRackSection(
     rack: RackUi,
     callbacks: RackCallbacks,
     telemetry: EffectTelemetry,
+    spectrum: SpectrumTelemetry,
     layout: RackLayout,
     modifier: Modifier = Modifier,
     showHistory: Boolean = false,
@@ -124,6 +126,7 @@ internal fun EffectRackSection(
                 rack = rack,
                 callbacks = callbacks,
                 telemetry = telemetry,
+                spectrum = spectrum,
                 layout = layout,
                 viewportHeight = viewportHeight,
                 picked = picked,
@@ -158,6 +161,7 @@ private fun RackCards(
     rack: RackUi,
     callbacks: RackCallbacks,
     telemetry: EffectTelemetry,
+    spectrum: SpectrumTelemetry,
     layout: RackLayout,
     viewportHeight: Dp,
     picked: BooleanArray,
@@ -206,6 +210,7 @@ private fun RackCards(
                     rack = rack,
                     callbacks = callbacks,
                     telemetry = telemetry,
+                    spectrum = spectrum,
                     layout = layout,
                     viewportHeight = viewportHeight,
                     picked = picked,
@@ -230,6 +235,7 @@ private fun RackCard(
     rack: RackUi,
     callbacks: RackCallbacks,
     telemetry: EffectTelemetry,
+    spectrum: SpectrumTelemetry,
     layout: RackLayout,
     viewportHeight: Dp,
     picked: BooleanArray,
@@ -278,6 +284,7 @@ private fun RackCard(
                 index = effect.index,
                 callbacks = callbacks,
                 telemetry = telemetry,
+                spectrum = spectrum,
                 layout = layout,
                 tempo = rack.tempo,
                 signature = rack.signature,

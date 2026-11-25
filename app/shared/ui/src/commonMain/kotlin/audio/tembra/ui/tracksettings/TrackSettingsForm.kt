@@ -30,6 +30,7 @@ import audio.tembra.ui.designsystem.TembraTextField
 import audio.tembra.ui.effects.EffectRackSection
 import audio.tembra.ui.effects.RackLayout
 import audio.tembra.ui.session.EffectTelemetry
+import audio.tembra.ui.session.SpectrumTelemetry
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.components.DeleteTrackDialog
 import audio.tembra.ui.timeline.components.GainReadout
@@ -44,7 +45,8 @@ import audio.tembra.ui.timeline.components.MuteSoloButton
  *
  * The "Effects" section is the track's rack (feature 013, spec FR-002, FR-003), in [rackLayout], the form its host
  * derives from its own size; [showHistory] puts Undo and Redo in the section's header where Timeline's toolbar is not
- * on show, and [effectTelemetry] feeds a compressor card's meter. [viewportHeight] is the height of the host's viewport
+ * on show, [effectTelemetry] feeds a compressor card's meter and [spectrumTelemetry] an equaliser card's spectrum.
+ * [viewportHeight] is the height of the host's viewport
  * where the host scrolls the form (the settings screen): a card that puts its plot beside its knobs fits into it, and
  * settings opened at the section ([TrackSettingsUiState.showSection]) keep at least that much from the section's header
  * down, so that the header can stand at the top of what is visible however short the rack is (spec FR-058).
@@ -57,6 +59,7 @@ internal fun TrackSettingsForm(
     rackLayout: RackLayout,
     modifier: Modifier = Modifier,
     effectTelemetry: EffectTelemetry = EffectTelemetry { _, _ -> },
+    spectrumTelemetry: SpectrumTelemetry = SpectrumTelemetry.None,
     showHistory: Boolean = false,
     viewportHeight: Dp = Dp.Unspecified,
     sectionModifier: Modifier = Modifier,
@@ -128,6 +131,7 @@ internal fun TrackSettingsForm(
                     rack = rack,
                     callbacks = callbacks.rack,
                     telemetry = effectTelemetry,
+                    spectrum = spectrumTelemetry,
                     layout = rackLayout,
                     modifier = sectionModifier,
                     showHistory = showHistory,

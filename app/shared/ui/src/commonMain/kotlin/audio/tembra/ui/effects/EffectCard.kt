@@ -37,6 +37,7 @@ import audio.tembra.ui.designsystem.onSecondaryClick
 import audio.tembra.ui.designsystem.pointerMenuItem
 import audio.tembra.ui.designsystem.verticalScrollWithScrollbar
 import audio.tembra.ui.session.EffectTelemetry
+import audio.tembra.ui.session.SpectrumTelemetry
 import audio.tembra.ui.theme.TembraTheme
 
 /**
@@ -69,6 +70,7 @@ internal fun EffectCard(
     index: Int,
     callbacks: RackCallbacks,
     telemetry: EffectTelemetry,
+    spectrum: SpectrumTelemetry,
     layout: RackLayout,
     tempo: Tempo,
     signature: TimeSignature,
@@ -133,6 +135,7 @@ internal fun EffectCard(
                     effect = effect,
                     callbacks = callbacks,
                     telemetry = telemetry,
+                    spectrum = spectrum,
                     layout = layout,
                     owner = owner,
                     tempo = tempo,
@@ -166,6 +169,7 @@ private fun EffectCardBody(
     effect: EffectUi,
     callbacks: RackCallbacks,
     telemetry: EffectTelemetry,
+    spectrum: SpectrumTelemetry,
     layout: RackLayout,
     owner: String,
     tempo: Tempo,
@@ -186,6 +190,7 @@ private fun EffectCardBody(
                 effect = effect,
                 callbacks = plotCallbacks,
                 telemetry = telemetry,
+                spectrum = spectrum,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
                 owner = owner,
                 tempo = tempo,
@@ -213,6 +218,7 @@ private fun EffectCardBody(
                 effect = effect,
                 callbacks = plotCallbacks,
                 telemetry = telemetry,
+                spectrum = spectrum,
                 modifier = Modifier.fillMaxWidth().height(EffectCardDefaults.PlotHeight),
                 owner = owner,
                 tempo = tempo,

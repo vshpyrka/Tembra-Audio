@@ -66,6 +66,7 @@ fun MasterEffectsScreen(
         transportCallbacks = transportCallbacks,
         telemetry = viewModel.telemetry,
         effectTelemetry = viewModel.effectTelemetry,
+        spectrumTelemetry = viewModel.spectrumTelemetry,
         onBack = onBack,
         modifier = modifier,
         onRackLayout = viewModel::rackLayout,

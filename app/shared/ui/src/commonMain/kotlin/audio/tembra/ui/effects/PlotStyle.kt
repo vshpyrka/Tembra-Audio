@@ -22,7 +22,8 @@ import kotlin.math.round
  * strokes as objects, every size in pixels. Tokens only: the plot's ground is `canvasLevel0`, the grid the two grid
  * tints, the curve `lavenderPrimary`, the second curve and every reference `outline`, the equaliser's area the curve's
  * colour at the faint grid tint's opacity. The pictures of the playing sound (spec FR-030, FR-074, FR-075) take the
- * mixer's meter colours and `onSurface`, the handles' centre: no token is added for them.
+ * mixer's meter colours and `onSurface`, the handles' centre, and the spectrum behind an equaliser's curve (spec
+ * FR-073) the curve's colour at [PlotDefaults.SpectrumAlpha]: no token is added for them.
  */
 internal class PlotStyle(
     val background: Color,
@@ -33,6 +34,8 @@ internal class PlotStyle(
     /** The second curve, the dashed diagonal, a marker, the plain sound's bar and a mark that nothing drags. */
     val reference: Color,
     val area: Color,
+    /** The fill of the live spectrum behind an equaliser's curve (spec FR-073): the curve's colour, faint; a fill only, no line along its top. */
+    val spectrum: Color,
     val label: Color,
     val corner: CornerRadius,
     val curveStroke: Stroke,
@@ -91,6 +94,7 @@ internal fun rememberPlotStyle(): PlotStyle {
                 curve = daw.lavenderPrimary,
                 reference = colors.outline,
                 area = daw.lavenderPrimary.copy(alpha = daw.gridOverlayFaint.alpha),
+                spectrum = daw.lavenderPrimary.copy(alpha = PlotDefaults.SpectrumAlpha),
                 label = colors.onSurfaceVariant,
                 corner = CornerRadius(TembraShapes.default.toPx()),
                 curveStroke = Stroke(PlotDefaults.CurveStroke.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),

@@ -37,6 +37,7 @@ import audio.tembra.ui.designsystem.verticalScrollWithScrollbar
 import audio.tembra.ui.effects.RackLayout
 import audio.tembra.ui.effects.ScrollAtRestEffect
 import audio.tembra.ui.session.EffectTelemetry
+import audio.tembra.ui.session.SpectrumTelemetry
 import audio.tembra.ui.session.TransportTelemetry
 import audio.tembra.ui.shortcuts.NestedTimelineAvailability
 import audio.tembra.ui.shortcuts.NestedTimelineShortcuts
@@ -74,6 +75,7 @@ internal fun TrackSettingsScreenContent(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     effectTelemetry: EffectTelemetry = EffectTelemetry { _, _ -> },
+    spectrumTelemetry: SpectrumTelemetry = SpectrumTelemetry.None,
     scrollState: ScrollState = rememberScrollState(),
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
@@ -140,6 +142,7 @@ internal fun TrackSettingsScreenContent(
                 rackLayout = rackLayout,
                 modifier = Modifier.weight(1f).onPlaced { viewport.value = it }.verticalScrollWithScrollbar(scrollState),
                 effectTelemetry = effectTelemetry,
+                spectrumTelemetry = spectrumTelemetry,
                 showHistory = true,
                 viewportHeight = viewportHeight,
                 sectionModifier = Modifier.onPlaced { section.value = it },
