@@ -149,6 +149,10 @@ means the toolkit's through-points builder (curve contract).
 - **Handles.** One node per band at (`frequency`, `gain`); a band without a gain keeps
   `y = 0.5`. Drag sets both, limited to the plot; pinch or wheel sets `width` (one wheel
   notch = a twelfth of its travel) or flips `slope`.
+- **Live** *(added 2026-11-24, T179; FR-073).* Behind the curve the plot shows the spectrum
+  of the playing sound, the bands the engine reads of what enters the equaliser (ABI
+  contract, revision 10) lifted by this curve at each band; its scale, tilt, fall and cost
+  are the display's and stand in [effects-ui.md](effects-ui.md), "The equaliser's spectrum".
 
 ### Compressor
 

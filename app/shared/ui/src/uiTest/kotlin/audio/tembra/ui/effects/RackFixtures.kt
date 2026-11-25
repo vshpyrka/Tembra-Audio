@@ -10,6 +10,7 @@ import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.metronome.TimeSignature
 import audio.tembra.core.project.TrackId
 import audio.tembra.ui.session.EffectTelemetry
+import audio.tembra.ui.session.SpectrumTelemetry
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 
@@ -23,6 +24,9 @@ internal object RackFixtures {
 
     /** No readings: the cards under test here draw none. */
     val NoTelemetry = EffectTelemetry { _, _ -> }
+
+    /** No bands: the equalisers under test here show no spectrum. */
+    val NoSpectrum: SpectrumTelemetry = SpectrumTelemetry.None
 
     fun id(index: Int): EffectId = EffectId("e$index")
 

@@ -84,7 +84,7 @@ class EffectsPointerTest {
                     // The target's own window, which a menu is placed in, around the section at its top left.
                     Box(Modifier.fillMaxSize().testTag(WINDOW)) {
                         Column(Modifier.requiredWidth(width).height(VIEWPORT).verticalScroll(scroll).testTag(HOST)) {
-                            EffectRackSection(rack = shown.value, callbacks = recorder.callbacks, telemetry = RackFixtures.NoTelemetry, layout = layout, showHistory = true)
+                            EffectRackSection(rack = shown.value, callbacks = recorder.callbacks, telemetry = RackFixtures.NoTelemetry, spectrum = RackFixtures.NoSpectrum, layout = layout, showHistory = true)
                             Spacer(Modifier.height(VIEWPORT))
                         }
                     }

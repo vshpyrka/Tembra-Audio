@@ -27,6 +27,7 @@ import audio.tembra.ui.effects.RackMessage
 import audio.tembra.ui.effects.RackUi
 import audio.tembra.ui.effects.RackViewStore
 import audio.tembra.ui.session.EffectTelemetry
+import audio.tembra.ui.session.SpectrumTelemetry
 import audio.tembra.ui.session.ProjectSession
 import audio.tembra.ui.session.SessionState
 import audio.tembra.ui.session.TransportTelemetry
@@ -69,6 +70,9 @@ class TrackSettingsViewModel(private val session: ProjectSession, store: RackVie
 
     /** Draw-phase handle on the effects' readings (feature 013): a compressor card's meter and marker read it once per frame. */
     val effectTelemetry: EffectTelemetry get() = session.effectTelemetry
+
+    /** Draw-phase handle on the bands of the sound entering a watched equaliser (feature 013): its card's spectrum copies them once per frame. */
+    val spectrumTelemetry: SpectrumTelemetry get() = session.spectrumTelemetry
 
     /** The rack's sixteen intents, built once: the `rack` of the form's [TrackSettingsCallbacks]. */
     val rackCallbacks: RackCallbacks get() = rack.callbacks

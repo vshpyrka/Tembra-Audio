@@ -108,6 +108,7 @@ class MasterEffectsScreenTest {
                             transportCallbacks = TransportCallbacks.None.copy(onPlayPause = { calls += "play" }, onSkipToStart = { calls += "skipToStart" }),
                             telemetry = ScriptedTransportTelemetry.stopped(0.0),
                             effectTelemetry = RackFixtures.NoTelemetry,
+                            spectrumTelemetry = RackFixtures.NoSpectrum,
                             onBack = { calls += "back" },
                             onRackLayout = { calls += "layout(${it.columns},${it.singleOpen},${it.plotBeside})" },
                             onRackScroll = { calls += "scroll($it)" },

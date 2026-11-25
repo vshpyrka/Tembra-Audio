@@ -80,6 +80,7 @@ fun TrackSettingsScreen(
         onBack = onBack,
         modifier = modifier,
         effectTelemetry = viewModel.effectTelemetry,
+        spectrumTelemetry = viewModel.spectrumTelemetry,
         scrollState = scrollState,
         snackbarHostState = snackbarHostState,
     )

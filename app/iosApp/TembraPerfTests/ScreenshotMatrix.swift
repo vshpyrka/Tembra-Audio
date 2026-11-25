@@ -524,6 +524,38 @@ final class ScreenshotMatrix: XCTestCase {
         closeTrackEffects()
     }
 
+    /// The pictures of the playing sound (spec FR-073 to FR-075; feature 013, T179): the equaliser's spectrum behind its
+    /// curve, the level coming into the compressor along its input axis, and the part of the distortion's curve the
+    /// wave reaches, each on the demo's first track about three seconds into playback. One card at a time, alone in
+    /// the rack; the equaliser's third node is raised first, so that the curve, its area and the band's readout are
+    /// seen over the spectrum. Playback is stopped and every effect removed again.
+    func testEffectsPlayingStates() {
+        let cards = [("eq", "effects-eq-playing"), ("compressor", "effects-compressor-playing"), ("distortion", "effects-distortion-playing")]
+        guard cards.map({ $0.1 }).contains(where: want) else { return }
+        openDemo()
+        tapIfPresent(Anchors.transportSkipStart, timeout: 2)
+        guard openTrackEffects() else { print("ScreenshotMatrix: the track's effects did not open"); return }
+        // Each card stands alone at the rack's first place: a rack that an earlier run left effects in is emptied first.
+        removeAllEffects()
+        for card in cards where want(card.1) {
+            guard addEffect(card.0, place: 0) else { print("ScreenshotMatrix: no \(card.0) card"); removeAllEffects(); continue }
+            if card.0 == "eq" {
+                let node = app.anchor(Anchors.effectsHandle(0, "band3"))
+                if node.waitForExistence(timeout: 2) {
+                    let centre = node.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                    centre.press(forDuration: 0.1, thenDragTo: centre.withOffset(CGVector(dx: 0, dy: -36)), withVelocity: .slow, thenHoldForDuration: 0.1)
+                    sleep(1)
+                } else { print("ScreenshotMatrix: \(card.1): no third node to raise") }
+            }
+            if tapIfPresent(Anchors.transportPlay) {
+                sleep(2); shot(card.1)
+                tapIfPresent(Anchors.transportPlay); tapIfPresent(Anchors.transportSkipStart)
+            } else { print("ScreenshotMatrix: \(card.1): no transport to play with") }
+            removeAllEffects()
+        }
+        closeTrackEffects()
+    }
+
     /// The curve toolkit's gallery (contracts/curve-toolkit.md §C, tag `devtools.curveGallery`): a developer view, so a
     /// Debug build only; a build that does not show it is skipped.
     func testCurveGallery() {
