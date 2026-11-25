@@ -65,6 +65,7 @@ class MasterEffectsViewModelTest {
             block()
         } finally {
             viewModel.screenVisible(false)
+            bed.close()  // a card left watched keeps the session reading, and `runTest` would wait for it for ever
         }
     }
 
