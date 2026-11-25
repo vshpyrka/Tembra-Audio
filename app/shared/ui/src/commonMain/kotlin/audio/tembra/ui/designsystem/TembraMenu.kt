@@ -57,6 +57,11 @@ import audio.tembra.ui.shortcuts.RegisterOverlay
  * opens to the pointer's right and below it where the window has the room, to its left where it would pass the
  * window's right edge and above it where it would pass the foot, that corner at the pointer either way, and it never
  * leaves the window. Without an offset the list drops from the anchor.
+ *
+ * One exception, which is Material's and every dropdown's: a list keeps 48 dp away from the top and the foot of the
+ * room the system's bars leave in the window. A pointer nearer the window's edge than that (at the foot of a desktop
+ * window above the taskbar, 96 dp; of the fold's screen, 136 dp) can have no corner of the list at it: the list rests
+ * against that limit, as near the pointer as it may be.
  */
 @Composable
 fun TembraMenu(
