@@ -18,10 +18,10 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.metronome.MetronomeStyle
 import audio.tembra.ui.metronome.components.StyleMenu
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals

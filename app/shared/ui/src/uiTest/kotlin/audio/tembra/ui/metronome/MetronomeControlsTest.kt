@@ -15,7 +15,6 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.metronome.Tempo
 import audio.tembra.ui.designsystem.averageColorAt
@@ -24,6 +23,7 @@ import audio.tembra.ui.designsystem.luminance
 import audio.tembra.ui.metronome.components.PlayPauseButton
 import audio.tembra.ui.metronome.components.TapTempoButton
 import audio.tembra.ui.metronome.components.TempoSlider
+import audio.tembra.ui.testing.runComposeUiTest
 import kotlin.math.roundToInt
 import audio.tembra.ui.theme.TembraTheme
 import kotlin.test.Test

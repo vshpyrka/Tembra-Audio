@@ -15,7 +15,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.metronome.TimeSignature
 import audio.tembra.core.project.AudioAssetId
@@ -33,6 +32,7 @@ import audio.tembra.ui.theme.TembraTheme
 import kotlinx.collections.immutable.persistentListOf
 import audio.tembra.ui.transport.RecordButtonState
 import androidx.compose.foundation.layout.requiredWidth
+import audio.tembra.ui.testing.runComposeUiTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 

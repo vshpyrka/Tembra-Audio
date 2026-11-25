@@ -15,12 +15,12 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.v2.runComposeUiTest
 import audio.tembra.core.tuner.NoiseGate
 import audio.tembra.core.tuner.TunerMode
 import audio.tembra.engine.AudioState
 import audio.tembra.engine.TestSignals
 import audio.tembra.ui.platform.MicrophonePermissionStatus
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals

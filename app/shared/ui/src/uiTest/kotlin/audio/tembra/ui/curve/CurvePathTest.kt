@@ -13,12 +13,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.curve.Curve
 import audio.tembra.core.curve.MutableCurve
 import audio.tembra.ui.designsystem.averageColorAt
 import audio.tembra.ui.designsystem.isCloserTo
+import audio.tembra.ui.testing.runComposeUiTest
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt

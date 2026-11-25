@@ -10,9 +10,9 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.effects.plot.PlotFrame
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraMotion
 import kotlin.math.abs
 import kotlin.test.Test

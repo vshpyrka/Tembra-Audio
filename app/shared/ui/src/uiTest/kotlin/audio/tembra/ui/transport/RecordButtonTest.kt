@@ -12,7 +12,6 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import audio.tembra.ui.perf.PerfAnchors
 import audio.tembra.ui.theme.LocalTembraMotion
@@ -22,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.captureToImage
 import audio.tembra.engine.TransportSnapshot
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.timeline.ScriptedTransportTelemetry
 import kotlin.test.assertTrue
 import kotlin.test.Test
