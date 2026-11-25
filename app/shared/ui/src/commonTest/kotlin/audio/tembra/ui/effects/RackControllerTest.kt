@@ -69,9 +69,18 @@ class RackControllerTest {
     @AfterTest
     fun tearDown() = bed.close()
 
+    /**
+     * The session's scope ends before `runTest` returns: a card a test leaves watched keeps the session reading (an
+     * equaliser's spectrum is read thirty times a second for as long as it is watched), and `runTest` waits for
+     * virtual time to run dry, which it then never does.
+     */
     private fun test(block: suspend TestScope.() -> Unit) = runTest(dispatcher) {
         bed.open(this)
-        block()
+        try {
+            block()
+        } finally {
+            bed.close()
+        }
     }
 
     private fun rack(): RackUi = assertNotNull(controller.current, "the controller has a target")
