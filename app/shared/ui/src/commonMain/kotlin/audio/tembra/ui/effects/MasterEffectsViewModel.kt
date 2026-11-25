@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import audio.tembra.core.effects.EffectId
 import audio.tembra.core.effects.RackTarget
 import audio.tembra.ui.session.EffectTelemetry
+import audio.tembra.ui.session.SpectrumTelemetry
 import audio.tembra.ui.session.ProjectSession
 import audio.tembra.ui.session.TransportTelemetry
 import audio.tembra.ui.transport.TransportUiState
@@ -44,6 +45,9 @@ class MasterEffectsViewModel(private val session: ProjectSession, store: RackVie
 
     /** Draw-phase handle on the effects' readings: a compressor card's meter and marker read it once per frame. */
     val effectTelemetry: EffectTelemetry get() = session.effectTelemetry
+
+    /** Draw-phase handle on the bands of the sound entering a watched equaliser: its card's spectrum copies them once per frame. */
+    val spectrumTelemetry: SpectrumTelemetry get() = session.spectrumTelemetry
 
     /** The rack's sixteen intents, built once. */
     val rackCallbacks: RackCallbacks get() = rack.callbacks

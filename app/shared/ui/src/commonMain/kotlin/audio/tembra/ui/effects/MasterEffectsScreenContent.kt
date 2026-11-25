@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import audio.tembra.ui.designsystem.verticalScrollWithScrollbar
 import audio.tembra.ui.session.EffectTelemetry
+import audio.tembra.ui.session.SpectrumTelemetry
 import audio.tembra.ui.session.TransportTelemetry
 import audio.tembra.ui.shortcuts.NestedTimelineAvailability
 import audio.tembra.ui.shortcuts.NestedTimelineShortcuts
@@ -57,6 +58,7 @@ internal fun MasterEffectsScreenContent(
     transportCallbacks: TransportCallbacks,
     telemetry: TransportTelemetry,
     effectTelemetry: EffectTelemetry,
+    spectrumTelemetry: SpectrumTelemetry,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onRackLayout: (RackLayout) -> Unit = {},
@@ -112,6 +114,7 @@ internal fun MasterEffectsScreenContent(
                     rack = state.rack,
                     callbacks = callbacks,
                     telemetry = effectTelemetry,
+                    spectrum = spectrumTelemetry,
                     layout = rackLayout,
                     showHistory = true,
                     viewportHeight = viewportHeight,

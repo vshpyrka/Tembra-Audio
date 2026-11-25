@@ -46,5 +46,11 @@ fun interface SpectrumTelemetry {
 
         /** The middle of band [band] on the pitch axis, in Hz: where its level belongs on a plot. */
         fun bandCentreHz(band: Int): Float = LOW_HZ * SPAN.pow((band + 0.5f) / BANDS)
+
+        /** A session that holds no bands for any slot: what a host without a session hands its plots, which then draw no spectrum. */
+        val None: SpectrumTelemetry = SpectrumTelemetry { _, into ->
+            into.fill(FLOOR_DB)
+            false
+        }
     }
 }

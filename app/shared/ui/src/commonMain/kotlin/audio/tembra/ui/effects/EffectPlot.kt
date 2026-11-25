@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.zIndex
 import audio.tembra.core.effects.EffectSettings
@@ -36,6 +37,7 @@ import audio.tembra.core.metronome.TimeSignature
 import audio.tembra.ui.curve.CurveHandle
 import audio.tembra.ui.designsystem.rememberFrameTick
 import audio.tembra.ui.session.EffectTelemetry
+import audio.tembra.ui.session.SpectrumTelemetry
 import audio.tembra.ui.shortcuts.KeyInput
 import audio.tembra.ui.shortcuts.LocalShortcutPlatform
 import audio.tembra.ui.shortcuts.ShortcutCatalogue
@@ -49,7 +51,9 @@ import audio.tembra.ui.theme.TembraTheme
  * with a handle on every point that sets it.
  *
  * **Picture.** The frame the effect's plot mathematics fills from the settings, drawn in the draw phase through one
- * reused `Path` for each curve; the labels are measured once for the lines they stand under. A change of the settings
+ * reused `Path` for each curve; the labels are measured once for the lines they stand under. The box draws the plot's
+ * ground (its background, grid and labels) and a child over it the picture (the curves, the area, the bars, the
+ * markers and what is written on them), both as part of the drawing of what holds the plot, its card. A change of the settings
  * is shown at once while a control of the card ([held]) or one of the plot's handles is held, after a single key or
  * wheel step, and under reduce motion; any other change glides from the frame on screen over the standard time, and an
  * opening card draws its curve in from the effect's plain shape ([PlotState]).
@@ -72,7 +76,10 @@ import audio.tembra.ui.theme.TembraTheme
  * holds the recent peak ([CompressorInputLevel], spec FR-030, FR-074); a distortion's lights the part of its curve the
  * wave reaches ([DistortionReach], spec FR-075). Each reads [telemetry] for the card's watch slot in its own draw
  * lambda, each frame, on a layer of its own over the plot and under the handles, and rests while the effect does not
- * sound or the card has no slot (spec FR-076).
+ * sound or the card has no slot (spec FR-076). An equaliser's plot shows the spectrum of the playing sound behind its
+ * curve ([EqSpectrum], spec FR-073): the bands [spectrum] holds for the slot, read in the same way on a layer of its own
+ * that lies between the plot's ground and its picture, so the curve, its area and the nodes stay on top and a frame of
+ * sound draws that layer alone.
  *
  * The plot is as wide as it is given and [PlotDefaults.Height] tall where its card sets no height; a card that sets one
  * gives at least [PlotDefaults.MinHeight]. Its unit square lies inside the box as [PlotDefaults] says. An effect of a
@@ -92,6 +99,7 @@ internal fun EffectPlot(
     effect: EffectUi,
     callbacks: RackCallbacks,
     telemetry: EffectTelemetry,
+    spectrum: SpectrumTelemetry,
     tempo: Tempo,
     signature: TimeSignature,
     modifier: Modifier = Modifier,
@@ -144,21 +152,21 @@ internal fun EffectPlot(
             // A handle leaves the arrows of a direction it lacks to what lies behind it, which is the plot: it keeps every
             // key of the handles' own, so that none of them acts on the plot's host (in the inline row, the Timeline's playhead).
             .onKeyEvent { event -> ShortcutCatalogue.match(KeyInput.of(event), ShortcutScope.Effects, shortcutPlatform) != null }
+            // The ground alone: the picture is a child's drawing, so that an equaliser's spectrum can lie between the two.
             .drawBehind {
                 val canvas = state.canvas
                 canvas.transform.set(size.width, size.height, style.paddingLeft, style.paddingTop, paddingRight, style.paddingBottom)
-                val frame = state.glide.frame()
-                drawPlotGround(frame, canvas, style, gridLabels)
-                drawPlotPicture(frame, type, canvas, style)
-                drawPlotNotes(frame, canvas, style, markerLabel, above, below)
+                drawPlotGround(state.glide.frame(), canvas, style, gridLabels)
             },
         // The handles and the readouts are laid out from the plot's top left corner, whichever way the text runs.
         contentAlignment = AbsoluteAlignment.TopLeft,
     ) {
         // The playing sound (spec FR-030, FR-073 to FR-076): none while the effect does not sound or the card has no slot.
-        // Each picture reads the telemetry for the slot in its own draw lambda, through a tick that runs only while there
-        // is a slot, on a layer of its own over the plot and under the handles.
+        // Each picture reads its telemetry for the slot in its own draw lambda, through a tick that runs only while there
+        // is a slot, on a layer of its own: the spectrum under the plot's picture, the others over it and under the handles.
         val slot = if (effect.sounds) effect.watchSlot else EffectUi.NO_WATCH
+        if (hasSpectrum(type)) EqSpectrum(state, slot, spectrum, rememberFrameTick(active = slot >= 0), style, Modifier.matchParentSize())
+        PlotPicture(state, type, style, markerLabel, above, below, Modifier.matchParentSize())
         when (type) {
             EffectType.Compressor -> {
                 val tick = rememberFrameTick(active = slot >= 0)
@@ -172,7 +180,7 @@ internal fun EffectPlot(
                 )
             }
             EffectType.Distortion -> DistortionReach(state, slot, telemetry, rememberFrameTick(active = slot >= 0), style, Modifier.matchParentSize())
-            // The equaliser holds a slot too (its spectrum, FR-073); the reverb's and the delay's pictures are of time.
+            // The equaliser's live picture is the spectrum under its curve, above; the reverb's and the delay's pictures are of time.
             EffectType.ParametricEq, EffectType.Reverb, EffectType.Delay -> Unit
         }
         val bands = (settings as? EqSettings)?.bands
@@ -286,8 +294,38 @@ private fun PlotHandleItem(
     }
 }
 
+/**
+ * The plot's picture, over its ground and over an equaliser's spectrum: the curves, the area, the bars and the markers of
+ * the frame on screen and what is written on them, drawn in the draw phase with the plot's own canvas. It has no layer:
+ * its drawing is part of the card's, as the ground's is, and is done again only when the frame on screen changes.
+ */
+@Composable
+private fun PlotPicture(
+    state: PlotState,
+    type: EffectType,
+    style: PlotStyle,
+    markerLabel: TextLayoutResult?,
+    above: TextLayoutResult?,
+    below: TextLayoutResult?,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier.drawBehind {
+            val frame = state.glide.frame()
+            drawPlotPicture(frame, type, state.canvas, style)
+            drawPlotNotes(frame, state.canvas, style, markerLabel, above, below)
+        },
+    )
+}
+
 /** No handle's place among a plot's handles: what a pointer's readout leaves out of the handles it keeps clear of. */
 private const val NO_HANDLE = -1
+
+/** Only the equaliser shows the spectrum of the playing sound behind its curve (spec FR-073). */
+private fun hasSpectrum(type: EffectType): Boolean = when (type) {
+    EffectType.ParametricEq -> true
+    EffectType.Distortion, EffectType.Compressor, EffectType.Reverb, EffectType.Delay -> false
+}
 
 /** Only the compressor has live readings to show: the gain-reduction meter stands in its plot (spec FR-030). */
 private fun hasMeter(type: EffectType): Boolean = when (type) {

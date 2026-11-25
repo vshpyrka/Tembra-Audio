@@ -12,11 +12,14 @@ import audio.tembra.core.effects.ReverbSettings
 import audio.tembra.core.effects.plot.CompressorPlot
 import audio.tembra.core.effects.plot.DelayPlot
 import audio.tembra.core.effects.plot.DistortionPlot
+import audio.tembra.core.curve.MutableCurve
 import audio.tembra.core.effects.plot.EqPlot
+import audio.tembra.core.effects.plot.EqSpectrumShape
 import audio.tembra.core.effects.plot.PlotFrame
 import audio.tembra.core.effects.plot.ReverbPlot
 import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.metronome.TimeSignature
+import audio.tembra.ui.effects.heightsAt
 import java.lang.reflect.Method
 import kotlin.math.pow
 import kotlin.test.Test
@@ -228,7 +231,32 @@ class EffectPlotAllocationTest {
         }
     }
 
+    /**
+     * A frame of the live spectrum behind an equaliser's curve (spec FR-073, FR-076) allocates nothing: the curve on
+     * screen read at the ninety-six bands in one walk, the shape's levels advanced by a frame's time and its line
+     * written through the toolkit. The levels and the equaliser differ from call to call.
+     */
+    @Test
+    fun aFrameOfAnEqualisersSpectrumAllocatesNothing() {
+        val shape = EqSpectrumShape(FloatArray(BANDS) { 20f * 1000.0.pow((it + 0.5) / BANDS).toFloat() }, floorDb = -120f)
+        val entering = FloatArray(BANDS)
+        val heights = FloatArray(BANDS)
+        val line = MutableCurve()
+        val frames = Array(VARIANTS) { variant -> PlotFrame().also { EqPlot.fill(equalisers[variant], it) } }
+
+        assertAllocatesNothing("a frame of the spectrum") {
+            for (band in 0 until BANDS) entering[band] = -125f + 120f * fraction(it * 3 + band * 7)
+            frames[it % VARIANTS].curves[0].heightsAt(shape.positions, shape.bandCount, heights)
+            shape.advance(entering, heights, it * 16_000_000L)
+            shape.writeTo(line)
+            sum += line.y(line.pointCount - 1) + shape.levelDb(it % BANDS)
+        }
+    }
+
     private companion object {
+        /** The bands of an equaliser's spectrum. */
+        const val BANDS = 96
+
         const val CALLS = 10_000
         const val WARM_UP = 20_000
         const val ROUNDS = 5

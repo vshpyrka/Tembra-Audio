@@ -11,22 +11,22 @@ R2, R4, R20 to R25. State and intents: [effects-session.md](effects-session.md);
 
 | Component | Signature (parameters after `modifier` are optional) | Contract |
 |---|---|---|
-| `EffectRackSection` | `(rack: RackUi, callbacks: RackCallbacks, telemetry: EffectTelemetry, layout: RackLayout, modifier)` | the plain content composable both hosts and every test drive; a `Column`: `RackHeader`, the cards (one or two columns by `layout`), `AddEffectButton`; never scrolls by itself (the settings screen, the master's screen and the track list scroll it); replaces `EffectsPlaceholder` in `TrackSettingsForm` |
+| `EffectRackSection` | `(rack: RackUi, callbacks: RackCallbacks, telemetry: EffectTelemetry, spectrum: SpectrumTelemetry, layout: RackLayout, modifier)` | the plain content composable both hosts and every test drive; a `Column`: `RackHeader`, the cards (one or two columns by `layout`), `AddEffectButton`; never scrolls by itself (the settings screen, the master's screen and the track list scroll it); replaces `EffectsPlaceholder` in `TrackSettingsForm`. `spectrum` (added 2026-11-24, T179) is handed down beside `telemetry`, from `ProjectSession.spectrumTelemetry` through the two view models to the plot; a host without a session passes `SpectrumTelemetry.None` |
 | `RackHeader` | `(title, on, onOn, canUndo, canRedo, onUndo, onRedo, showHistory, modifier)` | the title "Effects", the rack's `TembraToggle`, and Undo and Redo as `TransportButton`s when `showHistory` (the two screens; not inline, where the toolbar's are in view) |
-| `EffectCard` | `(effect: EffectUi, index, callbacks, telemetry, layout, modifier)` | `TembraCard`; `EffectCardHeader` always, the body inside `AnimatedVisibility(expandVertically / shrinkVertically)` so a collapsed card composes no plot and no knob; dimmed through `graphicsLayer { alpha }` when it does not sound |
+| `EffectCard` | `(effect: EffectUi, index, callbacks, telemetry, spectrum, layout, modifier)` | `TembraCard`; `EffectCardHeader` always, the body inside `AnimatedVisibility(expandVertically / shrinkVertically)` so a collapsed card composes no plot and no knob; dimmed through `graphicsLayer { alpha }` when it does not sound |
 | `EffectCardHeader` | `(effect, onToggleCard, onOn, onMenu, onPreset, modifier)` | glyph, name, the preset caption, `EffectMiniature` when collapsed, the `TembraToggle`, the menu `TransportButton`; the row outside the two controls toggles the card. The name is fitted before it is wrapped (amended 2026-11-24, T183, after "Compre/ssor" at 200 %): on one line it shrinks in `stepBasedFitFirst` steps from `labelLarge` down to `labelMedium`'s size; a name that needs two lines even so is written at that size and wraps at spaces only; where a single word cannot fit beside the picture even so, the picture (tag `effects.card.picture.<i>`, a plain tag) is left out at that width and font size and the name is fitted to the row. Nothing changes at the default font size at 360 dp |
 | `EffectMiniature` | `(effect, modifier)` | the effect's curve at 72 × 24 dp through the same plot builder and `CurvePath`, no handles, no grid |
 | `EffectCardMenu` | `(expanded, effect, onDismiss, onSelect, onPreset, anchor)` | `TembraMenu`: Presets ▸ (the type's presets, the current one checked), Move up, Move down, Reset to default, Remove; an unknown effect offers the moves and Remove only. "Presets" opens a second `TembraMenu` on the same anchor in its place (rows `effects.card.presets.<i>.<n>`, the check from `EffectUi.preset`); amended 2026-11-16 in Phase 10 |
 | `EffectPicker` | `(expanded, onDismiss, onPick, anchor)` | `TembraMenu` of the five types, each row its glyph, name and one-line description |
 | `AddEffectButton` | `(enabled, onAdd, modifier)` | a full-width 44 dp button; disabled with the reason as its text at eight |
-| `EffectPlot` | `(effect, callbacks, telemetry, modifier)` | the plot box: grid and labels (measured once), the curves through one reused `Path` each, bars, markers, the area under the equaliser's curve; owns one `CurveGlide`; a `LaunchedEffect(effect.settings)` glides on a jump and snaps while a control of the card is held or reduce motion is on; the handles are `CurveHandle` children laid over it; the hover readout |
+| `EffectPlot` | `(effect, callbacks, telemetry, spectrum, modifier)` | the plot box: grid and labels (measured once), the curves through one reused `Path` each, bars, markers, the area under the equaliser's curve; owns one `CurveGlide`; a `LaunchedEffect(effect.settings)` glides on a jump and snaps while a control of the card is held or reduce motion is on; the handles are `CurveHandle` children laid over it; the hover readout. Since 2026-11-24 (T179) the box's own drawing is the ground (background, grid, labels) and the picture (curves, area, bars, markers, notes) is the drawing of a child over it, so that an equaliser's spectrum can lie between the two; both are in the card's layer as before and no pixel of any plot changed |
 | `PlotStyle` | resolved once per theme and density (`remember`) | strokes, colours, pixel sizes; the caching idiom of `ClipStyle` and `OverviewStyle` |
 | `EffectKnobs` | `(effect, callbacks, modifier)` | a `FlowRow` of `KnobField`s in the DSP contract's order, plus the type's chips (`TembraChipRow`): the distortion's character, the selected band's type and slope, the delay's Sync and Ping-pong. The knobs and the plot of one card share the card's `CardHold` (amended 2026-11-23 after the review's findings 3-1 and 4-1): it counts the controls a pointer holds, knobs and plot handles alike, so a knob shows in the same frame what a held handle of the plot sets (`Knob.followsAtOnce`, FR-043), and it carries what a knob's single key or wheel step asked for (`Knob.onSingleStep`), which the plot shows at once while a page or a return home on the same knob glides (FR-044) |
 | `KnobField` | `(name, readout, travel, onTravel, onSettled, onStepped, description, home, modifier, enabled, testTag)` | a `Knob` over its name (`labelSmall`) and value (`tabularParam`); at least 64 dp wide |
 | `EqBandRows` | `(bands, selected, onSelect, onBandOn, modifier)` | one row per band: number, type, values, the band's switch; two columns from 480 dp of card width |
 | `ReductionMeter` | `(slot, telemetry, tick, modifier, testTag)` | the compressor's bar from 0 to −24 dB with six marks and the number; read in `drawBehind` on its own `graphicsLayer`; its `stateDescription` from a 10 Hz mirror |
 | `EffectLevelMirror` | class, one per open compressor card | the 10 Hz readings for semantics only (the pattern of `MixerLevelMirror`) |
-| `MasterEffectsScreen` / `MasterEffectsScreenContent` | wiring `(onBack, modifier, viewModel = metroViewModel())`; content `(state, callbacks, transportCallbacks, telemetry, effectTelemetry, onBack, modifier)` | the track settings screen's frame: a back button and the title "Master", the section in `verticalScrollWithScrollbar`, the `TransportBar`, a `SnackbarHost`; tag `screen.masterEffects` |
+| `MasterEffectsScreen` / `MasterEffectsScreenContent` | wiring `(onBack, modifier, viewModel = metroViewModel())`; content `(state, callbacks, transportCallbacks, telemetry, effectTelemetry, spectrumTelemetry, onBack, modifier)` | the track settings screen's frame: a back button and the title "Master", the section in `verticalScrollWithScrollbar`, the `TransportBar`, a `SnackbarHost`; tag `screen.masterEffects` |
 | `Knob`, `KnobDefaults`, `KnobOrigin` (`ui.designsystem`) | `Knob(travel: Float, onTravel: (Float) -> Unit, onSettled: () -> Unit, description: String, readout: String, modifier, origin: KnobOrigin = Start, step: Float, page: Float, home: Float, onStepped: () -> Unit = onSettled, enabled, interactionSource, testTag, section: PerfSection = TIMELINE_KNOB_DRAG)` | `PanKnob`'s drawing, gestures, wheel, keys, hover, focus ring, tooltip and semantics over a 0…1 travel, shaped like `Fader`'s signature; a drag and a double tap end with `onSettled`, a key or wheel step with `onStepped` (by default the same, which keeps `PanKnob` settling every step; the cards pass the rack's `onStepSettled`, so a run of steps is one undo step, FR-014); a knob disposed while held calls `onSettled`; the lit arc from the start, or from the centre for `KnobOrigin.Centre`; a jump of the value (double tap, preset) turns the pointer through an `Animatable`, not under reduce motion; `PanKnob` becomes a caller of `Knob` and its tests stay as they are |
 | `FxButton` (`ui.mixer`) | `(count, lit, onClick, description, modifier, testTag)` | 36 dp like the strips' Solo and Mute, the letters "FX" and the count; takes the place of the master strip's empty spacer row, so the fader keeps its throw |
 | `CurveGallery` (`ui.devtools`) | `(modifier)` | curve contract §C |
@@ -123,8 +123,9 @@ cut; 12 dB/oct, 24 dB/oct; Sync, Ping-pong; the ten note values), the track menu
 Tokens only, none added: plot background `daw.canvasLevel0`, grid `daw.gridOverlayFaint` and
 `daw.gridOverlay`, curve and nodes `daw.lavenderPrimary` with an `onSurface` centre, the
 second curve and the reference line `colors.outline`, the area `lavenderPrimary` at the grid
-tint's alpha, a held handle the `clipGlow`, readouts `tabularParam` on `surfaceLevel4` with a
-`seam` border; meter colours as the mixer's. New glyphs through
+tint's alpha, the equaliser's live spectrum `lavenderPrimary` at `PlotDefaults.SpectrumAlpha`
+(0.16; a fill, no stroke), a held handle the `clipGlow`, readouts `tabularParam` on
+`surfaceLevel4` with a `seam` border; meter colours as the mixer's. New glyphs through
 `tools/fetch-material-symbols.sh` and `TembraIcon`: `bolt`, `equalizer`, `compress`, `waves`,
 `repeat`, `power_settings_new` (listed in `IconAssetsTest`). `DESIGN.md` gains an "Effects"
 component entry and the Stitch project the states of quickstart §13.
@@ -139,18 +140,82 @@ the one that covers least. A readout takes no pointer: a handle under one is sti
 A card that shows the playing sound (`EffectUi.showsPlayingSound`: open, sounding, and a
 compressor's, an equaliser's or a distortion's) holds a reading slot; the hosts' wiring
 `WatchPlayingSound` takes and gives back the slots. `EffectPlot` hands each picture the slot
-(`EffectUi.NO_WATCH` while the effect does not sound), the `EffectTelemetry` and a frame tick
-(`rememberFrameTick`) that runs only while there is a slot. A picture is a child of the
-plot's box on a `graphicsLayer` of its own, over the plot's drawing and under the handles:
-it reads the telemetry in its `drawBehind` through the tick, so nothing recomposes and the
+(`EffectUi.NO_WATCH` while the effect does not sound), its telemetry (the `EffectTelemetry`,
+or the `SpectrumTelemetry` for the equaliser) and a frame tick (`rememberFrameTick`) that
+runs only while there is a slot. A picture is a child of the plot's box on a `graphicsLayer`
+of its own, under the handles: the compressor's and the distortion's over the plot's
+picture, the equaliser's spectrum under it, between the plot's ground and its curve. It
+reads its telemetry in its `drawBehind` through the tick, so nothing recomposes and the
 plot is not drawn again for it; a frame allocates nothing; it keeps moving under reduce
 motion; without a slot it draws nothing. Colours are the plot's and the meter's tokens,
 none added.
 
 | Picture | Component | Contract |
 |---|---|---|
+| the spectrum behind the equaliser's curve (FR-073; T179) | `EqSpectrum(state, slot, spectrum, tick, style, modifier)` with `core.effects.plot.EqSpectrumShape` | "The equaliser's spectrum" below |
 | the level coming into the compressor (FR-030, FR-074) | `CompressorInputLevel(state, slot, telemetry, tick, style, modifier)` | one layer for the marker on the curve (as before) and, `spacing.xs` under the unit square's bottom edge on the input axis' scale (`x = (in + 60)/60`), a bar `PlotDefaults.BarWidth` thick from the left edge to the level in `meter_body`, with a mark in `onSurface`, as thick as the mixer's hold marks, that holds the highest level of the last two seconds and then falls 20 dB a second to the bar's end (`LevelHold(holdNanos = 2 s)`); the bar's end and the marker share the 30 ms smoothing, dropped under reduce motion; nothing of it while no sound passes (`EffectLevelMirror.inputOf`); the plot's description says its settings only |
 | the lit part of the distortion's curve (FR-075) | `DistortionReach(state, slot, telemetry, tick, style, modifier)` | the curve on screen between `DistortionPlot.reachStart(peak)` and `reachEnd(peak)`, cut with `MutableCurve.slice` and drawn through `writeTo` in `onSurface` at the curve's stroke; the peak (`EffectLevelMirror.peakOf`) rises at once and falls 20 dB a second (`LevelHold(holdNanos = 0)`), is forgotten when the engine no longer sounds the effect, and lights nothing at −60 dB |
+
+### The equaliser's spectrum (added 2026-11-24, T179; FR-073, FR-076)
+
+**What is shown.** `SpectrumTelemetry.read(slot, into)` gives 96 levels in dB of the sound
+that *enters* the equaliser, band `i` from `20·1000^(i/96)` Hz to `20·1000^((i+1)/96)` Hz
+(engine contract, revision 10). The plot shows the sound as it *leaves*: for each band
+
+`shown = entering + the curve's change at the band's centre + tilt`, held inside −84…0 dB,
+
+where the curve's change is read from the curve that is on screen in that frame
+(`state.glide.frame().curves[0]`, at the 96 centres in one walk, `MutableCurve.heightsAt`),
+so a boost or a cut is seen on the sound as it is heard, in the middle of a drag or a glide
+too. A level the plot draws beyond its edge is read as it is drawn, no further than 6 dB
+past ±18 dB. A band at the engine's floor (−120 dB) is silence and shows nothing, whatever
+the curve and the tilt would add; a level that is not a number shows nothing.
+
+**The tilt.** `tilt = 4.5 dB · log2(f / 1 kHz)`: 4.5 dB are added for every octave above
+1 kHz and taken off for every octave below. It is the convention of spectrum displays:
+music's level falls by about that much with every octave of pitch, and a picture of its true
+levels would lean from the bass in one corner to nothing in the other; with the tilt a
+balanced mix reads level, and what an equaliser is reached for (a resonance, a missing top)
+stands out. The tilt is the display's only: nothing of it is heard or saved.
+
+**The scale.** The spectrum's own, not the plot's ±18 dB lines (FR-073): −84 dB at the unit
+square's bottom edge, 0 dB at its top, linear in dB (`EqSpectrumShape.LOW_DB`, `HIGH_DB`). A
+sine of full scale at 1 kHz through a flat equaliser stands at the top edge. The pitch axis
+is the plot's: a band stands at its centre, `x = (i + ½) / 96`.
+
+**In time.** A band rises to a louder level with the frame that brings it and falls back
+18 dB a second (`FALL_DB_PER_SECOND`), by the frame tick's time, in the draw phase; the
+session's bands change about thirty times a second, the display's frames follow at the
+screen's rate. The fall is the shown level's, after the curve's change: a boost made by a
+drag is seen at once, a cut at 18 dB a second. When the sound stops (the session still holds bands, all at the floor) the
+shape sinks to the bottom edge at that rate, the whole scale in 84 / 18 = 4.7 s at most, and
+then nothing is drawn. While the session holds no bands for the slot (`read` answers false:
+the transport is closed, or the first reading of a new watch is on its way) nothing is drawn
+and the shape is forgotten, so what comes next starts from nothing.
+
+**The shape.** A filled area from the unit square's bottom edge up to a smooth line through
+the 96 bands, from the square's left edge (at the first band's height) to its right (at the
+last one's), built with the curve toolkit: `ThroughPoints.monotone` into a scratch
+`MutableCurve`, which never swings past a level that was read, then `writeTo` into a `Path`
+(SC-009), which two `lineTo` and a `close()` shut along the bottom edge, as the equaliser's
+area is shut along its 0 dB line. All 96 points are drawn; the toolkit's scratch curve takes
+any number. The fill is `PlotStyle.spectrum`, the curve's `lavenderPrimary` at
+`PlotDefaults.SpectrumAlpha` = 0.16; no line is drawn along its top. The curve, its area,
+the nodes, their readouts and the hover readout lie over it; the grid's lines and the plot's
+ground under it; the labels under the unit square are outside it.
+
+**Where it is drawn, and what a frame costs** (FR-076). `EffectPlot` composes
+`EqSpectrum` first among its children and the plot's picture after it, so the shape's layer
+lies between the ground and the curve. The layer's `drawBehind` is the only reader of the
+frame tick and of the bands: a frame of sound invalidates that layer alone. Drawing the
+shape in the plot's own draw lambda before the curve would have put the tick's read into
+the card's layer, which holds the card's header, plot and knobs, and drawn all of it again
+every frame. A frame costs one copy of 96 levels (no engine call), one walk along the curve,
+96 points through the toolkit and one filled path; nothing is allocated
+(`EffectPlotAllocationTest`), nothing is composed or laid out, no semantics change (the
+plot's description says its settings only). Without a slot nothing is read and the tick
+stands still: a card that is collapsed or does not sound costs nothing. A collapsed card's
+miniature has no spectrum. It keeps moving under reduce motion (FR-048): it is information.
 
 ## Tests (first)
 
@@ -174,5 +239,19 @@ none added.
   fader's throw still at least `MinThrow`); `TrackMenu` call-site tests; `CurveGalleryTest`.
 - `commonTest`: `RackLayoutTest`, `EffectSettingTest` in `:shared:core` (the readout formats of FR-019),
   `PerfAnchorsCatalogueTest` (the count), `IconAssetsTest`, `DeveloperViewRequestTest` (+).
+- The equaliser's spectrum (added 2026-11-24, T179), first: `EqSpectrumShapeTest` in
+  `:shared:core` (the scale, the tilt, entering plus the curve's change, the rise at once and
+  the fall of 18 dB a second, silence, the sink within 84 / 18 s, the line through every
+  band from edge to edge); `PlotCurveHeightTest` (a row of positions reads the curve as each
+  position alone does); `EffectPlotAllocationTest` (a frame of the spectrum allocates
+  nothing); `EqPlotTest` with `ScriptedSpectrumTelemetry` under a frozen clock, the shape read
+  from the picture against the plot without it: a tone at 1 kHz peaks at 1 kHz; a 12 dB boost
+  lifts the shape there by 12 / 84 of the height and a cut lowers it; the tilt two octaves
+  either side of 1 kHz; a rise in one frame and 18 dB of fall after a second; gone 84 / 18 s
+  after the sound stops and back with the next frame of sound; nothing read without a slot
+  and nothing drawn without bands; a compressor's card never reads the bands; the curve's and
+  the nodes' pixels unchanged with the shape behind them and nothing of it under the unit
+  square; the shape lifted by the curve on screen half way through a glide; the same rise and
+  fall under reduce motion; a collapsed card reads nothing.
 - Compose report (`-PcomposeReports=true`): every new composable skippable; `RackUi`,
   `EffectUi`, `RackLayout`, `RackCallbacks` stable.
