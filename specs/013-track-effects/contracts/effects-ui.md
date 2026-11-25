@@ -186,7 +186,8 @@ is the plot's: a band stands at its centre, `x = (i + ½) / 96`.
 **In time.** A band rises to a louder level with the frame that brings it and falls back
 18 dB a second (`FALL_DB_PER_SECOND`), by the frame tick's time, in the draw phase; the
 session's bands change about thirty times a second, the display's frames follow at the
-screen's rate. When the sound stops (the session still holds bands, all at the floor) the
+screen's rate. The fall is the shown level's, after the curve's change: a boost made by a
+drag is seen at once, a cut at 18 dB a second. When the sound stops (the session still holds bands, all at the floor) the
 shape sinks to the bottom edge at that rate, the whole scale in 84 / 18 = 4.7 s at most, and
 then nothing is drawn. While the session holds no bands for the slot (`read` answers false:
 the transport is closed, or the first reading of a new watch is on its way) nothing is drawn
@@ -195,9 +196,10 @@ and the shape is forgotten, so what comes next starts from nothing.
 **The shape.** A filled area from the unit square's bottom edge up to a smooth line through
 the 96 bands, from the square's left edge (at the first band's height) to its right (at the
 last one's), built with the curve toolkit: `ThroughPoints.monotone` into a scratch
-`MutableCurve`, which never swings past a level that was read, then `writeTo` into a `Path`,
-closed along the bottom edge (SC-009). All 96 points are drawn; the toolkit's scratch curve
-takes any number. The fill is `PlotStyle.spectrum`, the curve's `lavenderPrimary` at
+`MutableCurve`, which never swings past a level that was read, then `writeTo` into a `Path`
+(SC-009), which two `lineTo` and a `close()` shut along the bottom edge, as the equaliser's
+area is shut along its 0 dB line. All 96 points are drawn; the toolkit's scratch curve takes
+any number. The fill is `PlotStyle.spectrum`, the curve's `lavenderPrimary` at
 `PlotDefaults.SpectrumAlpha` = 0.16; no line is drawn along its top. The curve, its area,
 the nodes, their readouts and the hover readout lie over it; the grid's lines and the plot's
 ground under it; the labels under the unit square are outside it.
