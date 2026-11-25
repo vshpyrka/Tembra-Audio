@@ -37,6 +37,7 @@ import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.constrainHeight
 import audio.tembra.core.effects.EffectId
 import audio.tembra.core.effects.RackTarget
 import audio.tembra.engine.perf.PerfSection
@@ -333,7 +334,10 @@ private fun MeasureScope.arrange(measurables: List<Measurable>, constraints: Con
         tops[place] = heights[column]
         heights[column] += placeable.height + minOf(between, placeable.height)
     }
-    return layout(width, heights.max()) {
+    // Inside what the host allows: a layout that reports more is centred on the room it was given, and in a host that
+    // does not scroll and is shorter than its rack the cards then rose over the section's header (a tap on the rack's
+    // switch opened the first card). The cards keep their places from the top and run out of such a host at its foot.
+    return layout(width, constraints.constrainHeight(heights.max())) {
         placeables.forEachIndexed { place, placeable -> placeable.placeRelative((place % count) * (cell + between), tops[place]) }
     }
 }

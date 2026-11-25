@@ -1,8 +1,10 @@
 package audio.tembra.ui.effects
 
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.verticalScroll
@@ -20,6 +22,7 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -38,7 +41,9 @@ import audio.tembra.core.effects.EqSlope
 import audio.tembra.core.effects.plot.CompressorPlot
 import audio.tembra.core.effects.plot.EqPlot
 import audio.tembra.ui.curve.PlotTransform
+import audio.tembra.ui.designsystem.assertMenuAtPointer
 import audio.tembra.ui.designsystem.distanceTo
+import audio.tembra.ui.designsystem.onScreen
 import audio.tembra.ui.theme.LocalTembraMotion
 import audio.tembra.ui.theme.TembraMotion
 import audio.tembra.ui.theme.TembraSpacing
@@ -76,9 +81,12 @@ class EffectsPointerTest {
         setContent {
             TembraTheme {
                 CompositionLocalProvider(LocalTembraMotion provides TembraMotion(reduceMotion = true)) {
-                    Column(Modifier.requiredWidth(width).height(VIEWPORT).verticalScroll(scroll).testTag(HOST)) {
-                        EffectRackSection(rack = shown.value, callbacks = recorder.callbacks, telemetry = RackFixtures.NoTelemetry, spectrum = RackFixtures.NoSpectrum, layout = layout, showHistory = true)
-                        Spacer(Modifier.height(VIEWPORT))
+                    // The target's own window, which a menu is placed in, around the section at its top left.
+                    Box(Modifier.fillMaxSize().testTag(WINDOW)) {
+                        Column(Modifier.requiredWidth(width).height(VIEWPORT).verticalScroll(scroll).testTag(HOST)) {
+                            EffectRackSection(rack = shown.value, callbacks = recorder.callbacks, telemetry = RackFixtures.NoTelemetry, spectrum = RackFixtures.NoSpectrum, layout = layout, showHistory = true)
+                            Spacer(Modifier.height(VIEWPORT))
+                        }
                     }
                 }
             }
@@ -282,35 +290,31 @@ class EffectsPointerTest {
      * Spec FR-064 (011 FR-012): a secondary click anywhere on a card, its controls included, opens that card's menu at
      * the pointer and does nothing else: no knob is held, no node selected, no card toggled. (On Android a secondary
      * press is a first down for a gesture detector as a primary one is, which is why the knob, its field and the handle
-     * step aside for it themselves; the list is brought high in the window first, because the design system's dropdown
-     * that has to open upward ends one button's height above the pointer, on every item with a menu since feature 011.)
+     * step aside for it themselves.)
+     *
+     * "At the pointer" is a corner of the list at the pointer, whichever way the window leaves it room to open, and
+     * the list inside the window (`assertMenuAtPointer`). Which way that is depends on the target: a phone's window is
+     * narrower than the card's switch and the list together. `EffectsNarrowWindowTest` makes every target that phone.
      */
     @Test
     fun aSecondaryClickAnywhereOnACardOpensItsMenuAtThePointerAndDoesNothingElse() = runComposeUiTest {
         setSection(open(RackFixtures.effect(0, EffectType.Reverb, open = false), RackFixtures.effect(1, EffectType.ParametricEq, selectedBand = 0)))
         val remove = EffectsTestTags.menuEntry(1, EffectsTestTags.ENTRY_REMOVE)
+        val window = onNodeWithTag(WINDOW).fetchSemanticsNode().onScreen()
         for (place in listOf(
             EffectsTestTags.knob(1, "frequency"), EffectsTestTags.handle(1, EqPlot.nodeId(2)), EffectsTestTags.plot(1),
             EffectsTestTags.cardHeader(1), EffectsTestTags.cardOn(1), EffectsTestTags.band(1, 3), EffectsTestTags.chip(1, "notch"),
         )) {
             onNodeWithTag(remove).assertDoesNotExist()
-            // High in the window, so that the list has room to open downward from the pointer.
-            val below = onNodeWithTag(place).performScrollTo().fetchSemanticsNode().positionInRoot.y - px(ROOM_ABOVE)
-            runOnUiThread { scroll.dispatchRawDelta(below) }
-            waitForIdle()
-            val target = onNodeWithTag(place).fetchSemanticsNode()
-            val click = target.positionOnScreen + Offset(target.size.width / 2f, target.size.height / 2f)
+            // The pointer goes to the middle of what the screen shows of the place.
+            val target = onNodeWithTag(place).performScrollTo().fetchSemanticsNode()
+            val click = target.positionOnScreen - target.positionInRoot + target.boundsInRoot.center
             onNodeWithTag(place).performMouseInput { rightClick() }
             waitForIdle()
-            // The second card's menu, not the first's, with a corner at the pointer.
+            // The second card's menu, not the first's, with a corner at the pointer. The list shares its tag with its button.
             onNodeWithTag(EffectsTestTags.menuEntry(0, EffectsTestTags.ENTRY_REMOVE)).assertDoesNotExist()
-            val first = onNodeWithTag(EffectsTestTags.menuEntry(1, EffectsTestTags.ENTRY_PRESETS)).fetchSemanticsNode()
-            val topLeft = first.positionOnScreen
-            val bottomRight = topLeft + Offset(first.size.width.toFloat(), 5f * first.size.height)
-            val slack = 32f * density.density
-            val nearX = abs(topLeft.x - click.x) <= slack || abs(bottomRight.x - click.x) <= slack
-            val nearY = abs(topLeft.y - click.y) <= slack || abs(bottomRight.y - click.y) <= slack
-            assertTrue(nearX && nearY, "after a secondary click on $place the menu ($topLeft to $bottomRight px) is not at the pointer $click px")
+            val list = onAllNodesWithTag(EffectsTestTags.cardMenu(1)).fetchSemanticsNodes().maxBy { it.size.height }.onScreen()
+            assertMenuAtPointer(list, click, window, px(MENU_TOLERANCE), "after a secondary click on $place")
             assertEquals(emptyList(), recorder.calls, "the secondary click on $place did something besides opening the menu")
             // "Move up" closes the menu; the second card may move.
             onNodeWithTag(EffectsTestTags.menuEntry(1, EffectsTestTags.ENTRY_MOVE_UP)).performClick()
@@ -390,6 +394,7 @@ class EffectsPointerTest {
 
     private companion object {
         const val HOST = "test.host"
+        const val WINDOW = "test.window"
 
         /** Where the pointer rests off every control, from the host's corner in pixels, and how far before it the event before the last lands. */
         const val AWAY_PX = 2f
@@ -400,8 +405,8 @@ class EffectsPointerTest {
         val VIEWPORT = 640.dp
         val PHONE = RackLayout.from(360.dp, 800.dp)
 
-        /** Where a place is brought to before a secondary click on it: this far under the window's top. */
-        val ROOM_ABOVE = 96.dp
+        /** A corner of a menu's list at the pointer: the offset is rounded to whole pixels on its way. */
+        val MENU_TOLERANCE = 2.dp
 
         /** Long enough for a hover to reach the composition and a tooltip to be placed, the clock frozen. */
         const val SETTLE_MILLIS = 500L

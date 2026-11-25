@@ -48,7 +48,10 @@ sites), `TembraNavDisplay` (the `MasterEffectsKey` entry), `DeveloperViewScreen`
 
 The width is the section's own (the Timeline's content width for the inline row, as
 `TimelineLayout` measures it). A plot is as wide as its card and at least 120 dp tall (160 dp
-where the height allows); a collapsed card is 56 dp; knobs wrap. A newly added card opens
+where the height allows); a collapsed card is 56 dp; knobs wrap. The cards never stand over
+the section's header: every host of the app scrolls, and in one that does not and is shorter
+than its rack they run out at the host's foot (amended 2026-11-25: the cards' layout reported
+more height than it was allowed and was centred over the header). A newly added card opens
 and is brought into view. A change of layout keeps the open cards, the latest opened one
 where only one may stay. A drag in progress continues while its control stays in place (the
 same form, its card still open); when the control leaves composition (the rack moves between
@@ -68,6 +71,14 @@ gesture is carried from one form to the other.
   knob or a handle is one step, over an equaliser node the width.
 - A double tap on a knob or a handle returns its settings to their defaults (an equaliser
   node: the gain to 0 dB).
+- A secondary click anywhere on a card opens the card's menu with a corner of its list at
+  the pointer (feature 011's rule, FR-064): to the pointer's right and below it where the
+  window has the room; to its left where the list would pass the window's right edge, and
+  above it where it would pass the foot, that corner at the pointer either way; never
+  outside the window. On a phone the card's switch and its right-hand knobs are nearer the
+  edge than the list is wide, so the list opens to their left (amended 2026-11-25: the design
+  system's `TembraMenu` dropped the list from its button's box, which left it a button's
+  width or height off the pointer whenever it had to turn; seen on the Redmi Note 5).
 
 ## Keyboard (FR-065)
 
