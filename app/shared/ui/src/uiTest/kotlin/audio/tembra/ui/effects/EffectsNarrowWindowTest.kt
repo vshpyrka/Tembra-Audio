@@ -39,6 +39,7 @@ import audio.tembra.core.effects.EffectType
 import audio.tembra.core.effects.EqSettings
 import audio.tembra.core.effects.plot.EqPlot
 import audio.tembra.core.project.TrackId
+import audio.tembra.ui.designsystem.MenuLimitsProbe
 import audio.tembra.ui.designsystem.assertMenuAtPointer
 import audio.tembra.ui.designsystem.onScreen
 import audio.tembra.ui.theme.LocalTembraMotion
@@ -50,7 +51,6 @@ import audio.tembra.ui.tracksettings.TrackSettingsScreenContent
 import audio.tembra.ui.tracksettings.TrackSettingsUiState
 import audio.tembra.ui.transport.TransportCallbacks
 import audio.tembra.ui.transport.TransportUiState
-import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -73,24 +73,30 @@ class EffectsNarrowWindowTest {
     /** Which corner of the target's own window the phone's window is held against. */
     private var place by mutableStateOf(Alignment.TopStart)
 
+    /** Where a menu's list may lie in the target's own window: its probe stands at that window's top left corner. */
+    private val probe = MenuLimitsProbe()
+
     /** The settings screen of a 360 dp by 640 dp phone, held against [place] of the target's own window; without motion. */
     private fun ComposeUiTest.setPhone(rack: RackUi) {
         shown = rack
         setContent {
             TembraTheme {
                 CompositionLocalProvider(LocalTembraMotion provides TembraMotion(reduceMotion = true)) {
-                    Box(Modifier.fillMaxSize().testTag(TARGET).wrapContentSize(place, unbounded = true)) {
-                        Box(Modifier.requiredSize(PHONE_WIDTH, PHONE_HEIGHT)) {
-                            TrackSettingsScreenContent(
-                                state = TrackSettingsUiState(
-                                    trackId = TrackId("t1"), name = RackFixtures.OWNER, rack = shown, canUndo = true, canRedo = true,
-                                    transport = TransportUiState(lengthSeconds = 30.0, hasProject = true),
-                                ),
-                                callbacks = TrackSettingsCallbacks.None.copy(rack = recorder.callbacks),
-                                transportCallbacks = TransportCallbacks.None,
-                                telemetry = ScriptedTransportTelemetry.stopped(0.0),
-                                onBack = {},
-                            )
+                    Box(Modifier.fillMaxSize().testTag(TARGET)) {
+                        probe.Menu()
+                        Box(Modifier.fillMaxSize().wrapContentSize(place, unbounded = true)) {
+                            Box(Modifier.requiredSize(PHONE_WIDTH, PHONE_HEIGHT)) {
+                                TrackSettingsScreenContent(
+                                    state = TrackSettingsUiState(
+                                        trackId = TrackId("t1"), name = RackFixtures.OWNER, rack = shown, canUndo = true, canRedo = true,
+                                        transport = TransportUiState(lengthSeconds = 30.0, hasProject = true),
+                                    ),
+                                    callbacks = TrackSettingsCallbacks.None.copy(rack = recorder.callbacks),
+                                    transportCallbacks = TransportCallbacks.None,
+                                    telemetry = ScriptedTransportTelemetry.stopped(0.0),
+                                    onBack = {},
+                                )
+                            }
                         }
                     }
                 }
@@ -186,22 +192,25 @@ class EffectsNarrowWindowTest {
 
     /**
      * Spec FR-064 (011 FR-012): a secondary click anywhere on a card opens that card's menu with a corner at the
-     * pointer: to the pointer's right and below it where the window has the room, to its left or above it where it has
-     * not, and inside the window either way. On a phone the card's switch and its right-hand knobs are nearer the
-     * window's edge than the list is wide. The phone's window is held against the target's top left corner, where
-     * the list opens downward, and against its bottom right, where it must open leftward and upward on every target.
+     * pointer: to the pointer's right and below it where there is room, to its left or above it where there is not,
+     * and inside where a list may lie in the window either way. On a phone the card's switch and its right-hand knobs
+     * are nearer the window's edge than the list is wide. The phone's window is held against the target's top left
+     * corner, where the list opens downward, and against its bottom right, where it must open leftward and upward on
+     * every target. There the card's lowest controls stand nearer the window's foot than a list may come (Material's
+     * margin above the system's bar): their list rests against that limit, as near them as it may be
+     * (`assertMenuAtPointer`).
      */
     @Test
     fun aSecondaryClickOpensTheCardsMenuWithACornerAtThePointerInsideTheWindow() = runComposeUiTest {
         val tolerance = TOLERANCE.value * density.density
         setPhone(rack(RackFixtures.effect(0, EffectType.Reverb, open = false), RackFixtures.effect(1, EffectType.ParametricEq, selectedBand = 0)))
+        val limits = probe.measure(this, TARGET)
         // How many of the lists had to open to the pointer's left, and how many above it.
         var leftward = 0
         var upward = 0
         for (corner in listOf(Alignment.TopStart, Alignment.BottomEnd)) {
             place = corner
             waitForIdle()
-            val window = onNodeWithTag(TARGET).fetchSemanticsNode().onScreen()
             for (place in listOf(
                 EffectsTestTags.cardHeader(1), EffectsTestTags.cardOn(1), EffectsTestTags.plot(1), EffectsTestTags.handle(1, EqPlot.nodeId(3)),
                 EffectsTestTags.knob(1, "frequency"), EffectsTestTags.knob(1, "width"), EffectsTestTags.band(1, 3),
@@ -213,9 +222,9 @@ class EffectsNarrowWindowTest {
                 onNodeWithTag(place).performMouseInput { rightClick() }
                 waitForIdle()
                 val list = (menuList(1) ?: error("$where: no menu opened")).onScreen()
-                assertMenuAtPointer(list, pointer, window, tolerance, where)
-                if (abs(list.right - pointer.x) <= tolerance) leftward++
-                if (abs(list.bottom - pointer.y) <= tolerance) upward++
+                assertMenuAtPointer(list, pointer, limits, tolerance, where)
+                if (list.right <= pointer.x + tolerance) leftward++
+                if (list.bottom <= pointer.y + tolerance) upward++
                 assertEquals(emptyList(), recorder.calls, "$where: something happened besides the menu")
                 // "Move up" closes the menu.
                 onNodeWithTag(EffectsTestTags.menuEntry(1, EffectsTestTags.ENTRY_MOVE_UP)).performClick()
