@@ -29,7 +29,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -187,6 +186,12 @@ class EffectsSemanticsTest {
         onNodeWithTag(EffectsTestTags.plot(0)).assertContentDescriptionEquals("Compressor: threshold −20 dB, ratio 2.5 to 1, knee 12 dB, make-up 2 dB")
     }
 
+    /**
+     * The switches are activated as a screen reader activates them, through their own action, wherever they stand: this
+     * class's section is a tablet's, 600 dp wide and two open cards tall, and reaches past a phone's window on three
+     * sides (on the Redmi Note 5 a tap meant for the rack's switch landed on the first card, 2026-11-24). What a finger
+     * finds under it on a phone is `EffectsNarrowWindowTest`'s.
+     */
     @Test
     fun theSwitchesAreSwitchesNamedByWhatTheySwitchAndSayTheirState() = runComposeUiTest {
         setSection(
@@ -200,8 +205,8 @@ class EffectsSemanticsTest {
         onNodeWithTag(EffectsTestTags.cardOn(1)).assert(isSwitch).assertContentDescriptionEquals("Reverb").assertIsOff()
         onNodeWithTag(EffectsTestTags.bandOn(0, 0)).assert(isSwitch).assertContentDescriptionEquals("band 1").assertIsOn()
         onNodeWithTag(EffectsTestTags.bandOn(0, 1)).assert(isSwitch).assertContentDescriptionEquals("band 2").assertIsOff()
-        onNodeWithTag(EffectsTestTags.RACK_ON).performClick()
-        onNodeWithTag(EffectsTestTags.cardOn(1)).performClick()
+        onNodeWithTag(EffectsTestTags.RACK_ON).performSemanticsAction(SemanticsActions.OnClick)
+        onNodeWithTag(EffectsTestTags.cardOn(1)).performSemanticsAction(SemanticsActions.OnClick)
         assertEquals(listOf("rackOn(false)", "effectOn(e1,true)"), recorder.calls)
         // The rack switched off: its own switch says so, and every effect's keeps its own state.
         shown.value = shown.value.copy(on = false)
