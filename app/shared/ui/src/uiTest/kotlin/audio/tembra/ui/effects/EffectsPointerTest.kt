@@ -41,6 +41,7 @@ import audio.tembra.core.effects.EqSlope
 import audio.tembra.core.effects.plot.CompressorPlot
 import audio.tembra.core.effects.plot.EqPlot
 import audio.tembra.ui.curve.PlotTransform
+import audio.tembra.ui.designsystem.MenuLimitsProbe
 import audio.tembra.ui.designsystem.assertMenuAtPointer
 import audio.tembra.ui.designsystem.distanceTo
 import audio.tembra.ui.designsystem.onScreen
@@ -75,6 +76,9 @@ class EffectsPointerTest {
     private val shown = mutableStateOf(RackFixtures.rackOf())
     private val scroll = ScrollState(0)
 
+    /** Where a menu's list may lie in the target's own window. */
+    private val probe = MenuLimitsProbe()
+
     /** The section as a phone's settings screen holds it, 328 dp wide in a column that scrolls, without motion. */
     private fun ComposeUiTest.setSection(rack: RackUi, layout: RackLayout = PHONE, width: Dp = SECTION_WIDTH) {
         shown.value = rack
@@ -83,6 +87,7 @@ class EffectsPointerTest {
                 CompositionLocalProvider(LocalTembraMotion provides TembraMotion(reduceMotion = true)) {
                     // The target's own window, which a menu is placed in, around the section at its top left.
                     Box(Modifier.fillMaxSize().testTag(WINDOW)) {
+                        probe.Menu()
                         Column(Modifier.requiredWidth(width).height(VIEWPORT).verticalScroll(scroll).testTag(HOST)) {
                             EffectRackSection(rack = shown.value, callbacks = recorder.callbacks, telemetry = RackFixtures.NoTelemetry, spectrum = RackFixtures.NoSpectrum, layout = layout, showHistory = true)
                             Spacer(Modifier.height(VIEWPORT))
@@ -292,15 +297,16 @@ class EffectsPointerTest {
      * press is a first down for a gesture detector as a primary one is, which is why the knob, its field and the handle
      * step aside for it themselves.)
      *
-     * "At the pointer" is a corner of the list at the pointer, whichever way the window leaves it room to open, and
-     * the list inside the window (`assertMenuAtPointer`). Which way that is depends on the target: a phone's window is
-     * narrower than the card's switch and the list together. `EffectsNarrowWindowTest` makes every target that phone.
+     * "At the pointer" is a corner of the list at the pointer, whichever way the window leaves it room to open, inside
+     * where a list may lie in the window; a pointer nearer the window's edge than that has the list resting against the
+     * limit (`assertMenuAtPointer`). Which way that is depends on the target: a phone's window is narrower than the
+     * card's switch and the list together. `EffectsNarrowWindowTest` makes every target that phone.
      */
     @Test
     fun aSecondaryClickAnywhereOnACardOpensItsMenuAtThePointerAndDoesNothingElse() = runComposeUiTest {
         setSection(open(RackFixtures.effect(0, EffectType.Reverb, open = false), RackFixtures.effect(1, EffectType.ParametricEq, selectedBand = 0)))
         val remove = EffectsTestTags.menuEntry(1, EffectsTestTags.ENTRY_REMOVE)
-        val window = onNodeWithTag(WINDOW).fetchSemanticsNode().onScreen()
+        val limits = probe.measure(this, WINDOW)
         for (place in listOf(
             EffectsTestTags.knob(1, "frequency"), EffectsTestTags.handle(1, EqPlot.nodeId(2)), EffectsTestTags.plot(1),
             EffectsTestTags.cardHeader(1), EffectsTestTags.cardOn(1), EffectsTestTags.band(1, 3), EffectsTestTags.chip(1, "notch"),
@@ -314,7 +320,7 @@ class EffectsPointerTest {
             // The second card's menu, not the first's, with a corner at the pointer. The list shares its tag with its button.
             onNodeWithTag(EffectsTestTags.menuEntry(0, EffectsTestTags.ENTRY_REMOVE)).assertDoesNotExist()
             val list = onAllNodesWithTag(EffectsTestTags.cardMenu(1)).fetchSemanticsNodes().maxBy { it.size.height }.onScreen()
-            assertMenuAtPointer(list, click, window, px(MENU_TOLERANCE), "after a secondary click on $place")
+            assertMenuAtPointer(list, click, limits, px(MENU_TOLERANCE), "after a secondary click on $place")
             assertEquals(emptyList(), recorder.calls, "the secondary click on $place did something besides opening the menu")
             // "Move up" closes the menu; the second card may move.
             onNodeWithTag(EffectsTestTags.menuEntry(1, EffectsTestTags.ENTRY_MOVE_UP)).performClick()
