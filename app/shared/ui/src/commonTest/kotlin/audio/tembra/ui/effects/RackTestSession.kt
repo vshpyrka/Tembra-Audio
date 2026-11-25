@@ -27,7 +27,9 @@ import kotlinx.coroutines.test.runCurrent
  * The session over the fakes with one [project] to open, as the tests of the racks' state holders need it (feature
  * 013): the fake engine whose calls they read, a repository holding the project, and a session whose every coroutine,
  * the racks' bind included, runs on the test's [dispatcher], so virtual time is in charge. [close] ends the session's
- * scope; a test that arms a track calls it before it returns, because the recording mirror never idles while armed.
+ * scope; a test that arms a track calls it before it returns, because the recording mirror never idles while armed,
+ * and so does one that may leave a card watched: an equaliser's spectrum is read thirty times a second for as long as
+ * it is watched (feature 013, FR-073), and `runTest` waits for virtual time to run dry.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class RackTestSession(
