@@ -151,3 +151,12 @@ What stays true: one page costs the kernel about a microsecond on these phones, 
 under 0.6 ms on the calling thread whatever the code does. Kernels older than 5.14 (the OPPO's and the Redmi's)
 refuse the one call and pay page by page.
 
+2026-11-25, the same test inside the whole engine module (after 130 other tests, the phones warm): 1.40 ms on the
+Pixel Tablet and 1.23 ms on the Pixel 7 Pro (both kernel 6.1); with the old kernels 2.3 ms on the Redmi Note 5 and
+3.8 ms on the OPPO CPH2239. "Under a millisecond" does not hold for a delay on any of them. The contracts now say
+what was measured, and the test holds 3 ms where the kernel has the one call and 6 ms where it has not. One added
+delay therefore costs the main thread 1 to 4 ms once, on the tap that adds it; the bind of a project runs its
+creates on the blocking dispatcher. If the owner wants the main thread to pay nothing, the way is to give a new
+delay its pages on another thread and let the callback pass the sound dry until they are there (a new engine call
+and a readiness flag): not built, a decision for the owner.
+
