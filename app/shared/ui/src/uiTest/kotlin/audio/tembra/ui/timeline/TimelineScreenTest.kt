@@ -42,7 +42,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
@@ -55,6 +54,7 @@ import audio.tembra.core.project.InstrumentLabel
 import audio.tembra.core.project.PlaybackState
 import audio.tembra.core.project.TrackId
 import audio.tembra.ui.session.LiveTakeUi
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.transport.RecordButtonState
 import audio.tembra.core.timeline.TimelineViewport
 import audio.tembra.data.projects.OverviewStatus

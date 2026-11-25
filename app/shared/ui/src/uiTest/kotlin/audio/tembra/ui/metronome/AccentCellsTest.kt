@@ -25,7 +25,6 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
@@ -39,6 +38,7 @@ import audio.tembra.ui.designsystem.luminance
 import audio.tembra.ui.metronome.components.AccentCell
 import audio.tembra.ui.metronome.components.AccentCells
 import audio.tembra.ui.metronome.components.MetronomeDefaults
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraTheme
 import kotlin.math.abs
 import kotlin.math.roundToInt

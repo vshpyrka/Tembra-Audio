@@ -28,7 +28,6 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.effects.EffectSettings
 import audio.tembra.core.effects.EffectType
@@ -42,6 +41,7 @@ import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.metronome.TimeSignature
 import audio.tembra.ui.designsystem.luminance
 import audio.tembra.ui.session.SpectrumTelemetry
+import audio.tembra.ui.testing.runComposeUiTest
 import kotlin.concurrent.Volatile
 import kotlin.math.abs
 import kotlin.math.ceil

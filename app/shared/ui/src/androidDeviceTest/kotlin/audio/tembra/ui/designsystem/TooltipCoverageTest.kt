@@ -19,7 +19,6 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performMouseInput
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.metronome.TimeSignature
@@ -34,6 +33,7 @@ import audio.tembra.ui.projects.ProjectsCallbacks
 import audio.tembra.ui.projects.ProjectsLayout
 import audio.tembra.ui.projects.ProjectsScreenContent
 import audio.tembra.ui.projects.ProjectsUiState
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.ScriptedTransportTelemetry
 import audio.tembra.ui.timeline.TimelineCallbacks

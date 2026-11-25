@@ -15,7 +15,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -27,6 +26,7 @@ import audio.tembra.core.project.InstrumentLabel
 import audio.tembra.core.project.TrackId
 import audio.tembra.core.timeline.TimelineViewport
 import audio.tembra.ui.perf.PerfAnchors
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.components.TempoPill
 import kotlinx.collections.immutable.persistentListOf

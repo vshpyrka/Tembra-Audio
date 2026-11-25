@@ -28,7 +28,6 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.effects.CompressorSettings
@@ -56,6 +55,7 @@ import audio.tembra.ui.shortcuts.ShortcutPlatform
 import audio.tembra.ui.shortcuts.ShortcutScope
 import audio.tembra.ui.shortcuts.ShortcutSheet
 import audio.tembra.ui.shortcuts.shortcutGroupTag
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.LocalTembraMotion
 import audio.tembra.ui.theme.TembraMotion
 import audio.tembra.ui.theme.TembraTheme

@@ -14,7 +14,6 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.requestFocus
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.metronome.TimeSignature
 import audio.tembra.core.project.AudioAssetId
@@ -24,6 +23,7 @@ import audio.tembra.core.project.GainDb
 import audio.tembra.core.project.TrackId
 import audio.tembra.data.projects.OverviewStatus
 import audio.tembra.ui.designsystem.enterKeyboardMode
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.ClipUi
 import audio.tembra.ui.timeline.ScriptedTransportTelemetry

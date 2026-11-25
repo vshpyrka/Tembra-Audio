@@ -16,7 +16,6 @@ import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.tuner.TunerMode
 import audio.tembra.ui.designsystem.NavigationItemSpec
@@ -29,6 +28,7 @@ import audio.tembra.ui.metronome.MetronomeUiState
 import audio.tembra.ui.metronome.ScriptedBeatTelemetry
 import audio.tembra.ui.navigation.Destination
 import audio.tembra.ui.platform.MicrophonePermissionStatus
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.tuner.ScriptedTelemetry
 import audio.tembra.ui.tuner.TunerCallbacks

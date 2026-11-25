@@ -31,7 +31,6 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.requestFocus
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.effects.CompressorSettings
@@ -46,6 +45,7 @@ import audio.tembra.ui.designsystem.FocusMemory
 import audio.tembra.ui.designsystem.enterKeyboardMode
 import audio.tembra.ui.designsystem.focusRestoringRoot
 import audio.tembra.ui.session.EffectTelemetry
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.LocalTembraMotion
 import audio.tembra.ui.theme.TembraMotion
 import audio.tembra.ui.theme.TembraTheme

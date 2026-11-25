@@ -2,7 +2,6 @@ package audio.tembra.ui.tuner
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -13,6 +12,7 @@ import audio.tembra.engine.AudioState
 import audio.tembra.engine.FakeAudioEngine
 import audio.tembra.ui.platform.FakeMicrophonePermission
 import audio.tembra.ui.platform.MicrophonePermissionStatus
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraTheme
 import kotlinx.coroutines.Dispatchers
 import kotlin.test.Test

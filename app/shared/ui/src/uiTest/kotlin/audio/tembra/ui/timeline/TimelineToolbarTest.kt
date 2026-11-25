@@ -9,11 +9,11 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.v2.runComposeUiTest
 import audio.tembra.core.recording.MonitorState
 import audio.tembra.ui.mixer.MixerCopy
 import audio.tembra.ui.mixer.MixerTestTags
 import audio.tembra.ui.mixer.MixerUi
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.components.TimelineToolbar
 import kotlin.test.Test
