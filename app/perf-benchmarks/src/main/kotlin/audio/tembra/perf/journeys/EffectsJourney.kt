@@ -3,6 +3,7 @@ package audio.tembra.perf.journeys
 import android.graphics.Point
 import android.graphics.Rect
 import android.os.SystemClock
+import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Direction
@@ -10,8 +11,14 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import audio.tembra.perf.journeys.Anchors.anchor
+import audio.tembra.perf.journeys.Anchors.anchorAtRest
+import audio.tembra.perf.journeys.Anchors.showProjectCard
 import audio.tembra.perf.journeys.Anchors.tap
-import audio.tembra.perf.journeys.Anchors.tapProjectCard
+import audio.tembra.perf.journeys.Anchors.tapAtRest
+import audio.tembra.perf.journeys.Anchors.tapFor
+import audio.tembra.perf.journeys.Anchors.tapIfPresent
+import audio.tembra.perf.journeys.Anchors.tapToTurn
+import java.util.regex.Pattern
 
 /**
  * The effects journey (feature 013, contracts/perf-instrumentation.md "Journey `effects`", the same steps on both
@@ -33,19 +40,56 @@ import audio.tembra.perf.journeys.Anchors.tapProjectCard
  * the document holds the same values after every iteration; [reopenDemo] then puts the demo back as the open
  * project, outside the phase's trace.
  *
- * On a compact window one card is open at a time, so each added card is the open one; the journey waits for the
- * card's plot before it touches the card. The rack stands in a screen that scrolls (the track settings, the master's
- * screen; the track list around the inline row on an expanded window), and UiAutomator finds no node that is out of
- * sight, so every control of a rack is reached through [reach], which scrolls its host until the control shows. The
- * playhead and, with a compressor open, its meter keep the UI from reading idle, hence the short idle waits.
+ * **Repeatable.** A pass that dies half-way leaves effects on the demo, and the pipeline's retry does not reinstall
+ * (the round of 2026-11-25 failed its second attempt on exactly that). So each phase first puts things as it needs
+ * them ([prepareDemo], [prepareLoad]): once per journey instance, which in a round is the unmeasured warm-up pass,
+ * and again after a pass that failed; and a pass that fails leaves through [leaveDemo] or [leaveLoad] before it
+ * rethrows, so the next one starts where a good one ends.
+ *
+ * **Taps wait for rest.** On a compact window one card is open at a time, so each added card is the open one; the
+ * journey waits for the card's plot before it touches the card. The rack stands in a screen that scrolls (the track
+ * settings, the master's screen; the track list around the inline row on an expanded window), and UiAutomator finds
+ * no node that is out of sight, so every control of a rack is reached through [reach], which scrolls its host until
+ * the control shows. Every tap that follows something moving (a sheet, a menu, a screen, a card, a scroll) waits for
+ * its control to stand still and, where the tap has a visible result, checks it (`Anchors.tapFor`, `tapToTurn`): see
+ * the note in `Anchors` on what the Pixel 6 Pro showed. The playhead and, with a compressor open, its meter keep the
+ * UI from reading idle, hence the short idle waits.
  */
 class EffectsJourney {
+    /** Whether the demo is known to stand as [runSteps] needs it: after a pass of this instance that ended well. */
+    private var demoReady = false
+
+    /** The same for the load project and [runLoadSteps]. */
+    private var loadReady = false
+
     fun run(device: UiDevice) {
-        withShortIdleWaits { runSteps(device) }
+        withShortIdleWaits {
+            if (!demoReady) prepareDemo(device)
+            demoReady = false
+            try {
+                runSteps(device)
+            } catch (failure: Throwable) {
+                Log.w(Anchors.LOG_TAG, "effects journey: the pass failed (${failure.message}); leaving the demo as a pass finds it")
+                quietly { leaveDemo(device) }
+                throw failure
+            }
+            demoReady = true
+        }
     }
 
     fun runLoad(device: UiDevice) {
-        withShortIdleWaits { runLoadSteps(device) }
+        withShortIdleWaits {
+            if (!loadReady) prepareLoad(device)
+            loadReady = false
+            try {
+                runLoadSteps(device)
+            } catch (failure: Throwable) {
+                Log.w(Anchors.LOG_TAG, "effects journey: the load pass failed (${failure.message}); leaving through the demo")
+                quietly { leaveLoad(device) }
+                throw failure
+            }
+            loadReady = true
+        }
     }
 
     /**
@@ -56,14 +100,13 @@ class EffectsJourney {
      * baseline, which builds no load project) answers false and the phase is skipped.
      */
     fun awaitLoadProject(device: UiDevice): Boolean = withShortIdleWaits {
-        device.tap(Anchors.NAV_PROJECTS)
-        device.anchor(Anchors.PROJECTS_ROOT)
+        backToTimeline(device)
+        openLibrary(device)
         val found = findLoadCard(device)
         if (!found && device.hasObject(By.res(Anchors.DEVTOOLS_WRITE_HEALTH))) {
             throw AssertionError("the load project's card '${Anchors.PROJECTS_CARD_EFFECTS_LOAD}' did not appear within $LOAD_CARD_TIMEOUT_MS ms: this measurement build did not build the project from the extra tembra.effects.load=1")
         }
-        device.tap(Anchors.NAV_TIMELINE)
-        device.anchor(Anchors.TIMELINE_ROOT)
+        device.tapFor(Anchors.NAV_TIMELINE, By.res(Anchors.TIMELINE_ROOT))
         found
     }
 
@@ -72,44 +115,36 @@ class EffectsJourney {
      * at launch, and the journeys after this one start on the demo. Called after the load phase's trace section.
      */
     fun reopenDemo(device: UiDevice): Unit = withShortIdleWaits {
-        if (device.hasObject(By.res(Anchors.EFFECTS_SECTION))) {
-            device.reach(Anchors.TIMELINE_SETTINGS_CLOSE, below = false).click()
-            device.waitForIdle()
-        }
-        device.anchor(Anchors.TIMELINE_ROOT)
-        device.tap(Anchors.NAV_PROJECTS)
-        device.anchor(Anchors.PROJECTS_ROOT)
-        device.tapProjectCard(Anchors.PROJECTS_CARD_DEMO)
-        device.anchor(Anchors.TIMELINE_ROOT)
-        device.wait(Until.hasObject(By.res(Anchors.TIMELINE_READY_MARKER)), READY_TIMEOUT_MS)
+        backToTimeline(device)
+        openFromLibrary(device, Anchors.PROJECTS_CARD_DEMO)
     }
+
+    // --- The phases ---------------------------------------------------------------------------------------------------
 
     private fun runSteps(device: UiDevice) {
         // 1. Projects, the demo, play.
-        openProject(device, Anchors.PROJECTS_CARD_DEMO)
+        openFromLibrary(device, Anchors.PROJECTS_CARD_DEMO)
+        playFromStart(device)
         // 2. The first track's "…" → "Effects".
         openTrackEffects(device)
-        // The cards are addressed by place from 0: an effect an earlier, broken run left behind would shift them all.
-        check(!device.hasObject(By.res(Anchors.effectsCard(0)))) {
-            "the demo's first track already holds effects: the journey needs the demo as a fresh install leaves it"
-        }
 
-        // 3. A Distortion: Drive up and back, Clip, then Tube.
+        // 3. A Distortion: Drive up and back, Clip, then Tube. Both turns start on the knob, which stays where it is: a
+        // drag begun where the first one ended would start above the dial, on the chips, and scroll the screen (seen
+        // on the iOS simulator, 2026-11-23).
         addEffect(device, DISTORTION, place = 0)
-        // Both turns start on the knob, which stays where it is: a drag begun where the first one ended would start
-        // above the dial, on the chips, and scroll the screen (seen on the iOS simulator, 2026-11-23).
-        val knob = device.reach(Anchors.effectsKnob(0, DRIVE)).visibleBounds
+        val knob = device.atRest(Anchors.effectsKnob(0, DRIVE)).visibleBounds
         val turn = device.px(KNOB_TURN_DP)
         device.swipe(knob.centerX(), knob.centerY(), knob.centerX(), knob.centerY() - turn, DRAG_STEPS)
         device.waitForIdle()
         device.swipe(knob.centerX(), knob.centerY(), knob.centerX(), knob.centerY() + turn, DRAG_STEPS)
         device.waitForIdle()
-        device.tapInRack(Anchors.effectsChip(0, CLIP))
-        device.tapInRack(Anchors.effectsChip(0, TUBE))
+        device.reach(Anchors.effectsChip(0, CLIP))
+        device.tapToTurn(Anchors.effectsChip(0, CLIP)) { it.isSelected }
+        device.tapToTurn(Anchors.effectsChip(0, TUBE)) { it.isSelected }
 
         // 4. A Parametric EQ: its third node round a loop for two seconds, one gesture that ends where it began.
         addEffect(device, EQ, place = 1)
-        val node = device.reach(Anchors.effectsHandle(1, THIRD_NODE)).visibleBounds
+        val node = device.atRest(Anchors.effectsHandle(1, THIRD_NODE)).visibleBounds
         val side = device.px(LOOP_SIDE_DP)
         val x = node.centerX()
         val y = node.centerY()
@@ -127,47 +162,28 @@ class EffectsJourney {
         // 7. A Delay: its first echo across three note values and back; then the Delay up and down again.
         addEffect(device, DELAY, place = 4)
         dragHandleAndBack(device, place = 4, handle = TIME, share = -THREE_NOTES_SHARE)
-        device.tapInRack(Anchors.effectsCardMenu(4))
-        device.tap(Anchors.effectsCardMenuEntry(4, MOVE_UP))
-        device.settle()
-        device.tapInRack(Anchors.effectsCardMenu(3))
-        device.tap(Anchors.effectsCardMenuEntry(3, MOVE_DOWN))
-        device.settle()
+        chooseInCardMenu(device, place = 4, entry = MOVE_UP)
+        chooseInCardMenu(device, place = 3, entry = MOVE_DOWN)
 
         // 8. Each effect off and on; the rack off and on.
         for (place in 0 until TRACK_EFFECTS) {
-            device.tapInRack(Anchors.effectsCardOn(place), below = false)
-            device.tapInRack(Anchors.effectsCardOn(place), below = false)
+            device.reach(Anchors.effectsCardOn(place), below = false)
+            device.tapToTurn(Anchors.effectsCardOn(place)) { it.isChecked }
+            device.tapToTurn(Anchors.effectsCardOn(place)) { it.isChecked }
         }
-        device.tapInRack(Anchors.EFFECTS_RACK_ON, below = false)
-        device.tapInRack(Anchors.EFFECTS_RACK_ON, below = false)
+        device.reach(Anchors.EFFECTS_RACK_ON, below = false)
+        device.tapToTurn(Anchors.EFFECTS_RACK_ON) { it.isChecked }
+        device.tapToTurn(Anchors.EFFECTS_RACK_ON) { it.isChecked }
 
-        // 9. Back; the mixer; "FX" on the master strip; a Compressor; Back; the mixer closed.
-        device.tapInRack(Anchors.TIMELINE_SETTINGS_CLOSE, below = false)
-        device.anchor(Anchors.TIMELINE_ROOT)
-        toggleMixer(device)
-        device.anchor(Anchors.MIXER_SHEET)
-        // The master strip's "FX" button stands in the toggles' row: a tap on the handle raises a sheet that does not
-        // show it yet, and the sheet goes back to that height before it closes, as in the mixer's journey.
-        val raised = !device.wait(Until.hasObject(By.res(Anchors.MIXER_MASTER_FX)), SHORT_WAIT_MS)
-        if (raised) {
-            device.tap(Anchors.MIXER_HANDLE)
-            device.waitForIdle()
-        }
-        device.tap(Anchors.MIXER_MASTER_FX)
-        device.anchor(Anchors.MASTER_EFFECTS_ROOT)
-        device.anchor(Anchors.EFFECTS_SECTION)
+        // 9. Back; the mixer; "FX" on the master strip; a Compressor; Back; the mixer closed. The "FX" button stands
+        // in the toggles' row, which every form of the sheet shows, the half sheet a phone opens included: the sheet's
+        // height is left alone (the mixer's journey raises it for the pan knob only).
+        closeTrackEffects(device)
+        toggleMixer(device, open = true)
+        openMasterEffects(device)
         addEffect(device, COMPRESSOR, place = 0)
-        device.tap(Anchors.MASTER_EFFECTS_CLOSE)
-        device.anchor(Anchors.TIMELINE_ROOT)
-        if (device.wait(Until.hasObject(By.res(Anchors.MIXER_SHEET)), SHORT_WAIT_MS)) {
-            if (raised && device.hasObject(By.res(Anchors.MIXER_HANDLE))) {
-                device.tap(Anchors.MIXER_HANDLE)
-                device.waitForIdle()
-            }
-            toggleMixer(device)
-            check(device.wait(Until.gone(By.res(Anchors.MIXER_SHEET)), CLOSE_TIMEOUT_MS)) { "the mixer sheet did not close" }
-        }
+        closeMasterEffects(device)
+        closeMixerIfOpen(device)
 
         // 10. Undo until nothing is left; pause; skip to start.
         undoAll(device)
@@ -176,18 +192,15 @@ class EffectsJourney {
     }
 
     private fun runLoadSteps(device: UiDevice) {
-        openProject(device, Anchors.PROJECTS_CARD_EFFECTS_LOAD)
+        openFromLibrary(device, Anchors.PROJECTS_CARD_EFFECTS_LOAD)
+        playFromStart(device)
         openTrackEffects(device)
         // The first track's rack is an equaliser, a compressor and a reverb; a compact window shows them collapsed.
-        if (!device.wait(Until.hasObject(By.res(Anchors.effectsPlot(0))), SHORT_WAIT_MS)) {
-            device.tapInRack(Anchors.effectsCardHeader(0))
-        }
-        device.reach(Anchors.effectsPlot(0), timeoutMs = CARD_TIMEOUT_MS)
-        device.waitForIdle()
+        openFirstCard(device)
         // The loops are 31 s long: from the start again, so that all eight sound for the whole of the drag.
         device.tap(Anchors.TRANSPORT_SKIP_START)
         val tag = Anchors.effectsHandle(0, SECOND_NODE)
-        val reachX = (device.reach(Anchors.effectsPlot(0)).visibleBounds.width() * LOAD_SHARE).toInt()
+        val reachX = (device.atRest(Anchors.effectsPlot(0)).visibleBounds.width() * LOAD_SHARE).toInt()
         val until = System.currentTimeMillis() + LOAD_DRAG_MILLIS
         while (System.currentTimeMillis() < until) {
             // The node is found again each time: it ends a pair of drags where it began, give or take what its limit held.
@@ -199,61 +212,222 @@ class EffectsJourney {
         device.tap(Anchors.TRANSPORT_PLAY)
     }
 
-    /** Projects, the card [card], the Timeline with its overviews built, then play from the start. */
-    private fun openProject(device: UiDevice, card: String) {
-        device.tap(Anchors.NAV_PROJECTS)
-        device.anchor(Anchors.PROJECTS_ROOT)
-        device.tapProjectCard(card)
+    // --- Before a first pass, after a failed one -----------------------------------------------------------------------
+
+    /**
+     * The demo as [runSteps] needs it, whatever an earlier pass left behind: the Timeline in front, the demo open and
+     * stopped, no effect on its first track and none on the master. Each effect found is removed through its card's
+     * menu, as a user would. The steps then open the demo from its card again, and an open starts the undo history
+     * anew, so these removals are not among what the pass undoes at its end. With nothing left behind this is ten
+     * taps that change nothing.
+     */
+    private fun prepareDemo(device: UiDevice) {
+        backToTimeline(device)
+        openFromLibrary(device, Anchors.PROJECTS_CARD_DEMO)
+        pauseIfPlaying(device)
+        openTrackEffects(device)
+        removeEveryEffect(device)
+        closeTrackEffects(device)
+        toggleMixer(device, open = true)
+        openMasterEffects(device)
+        removeEveryEffect(device)
+        closeMasterEffects(device)
+        closeMixerIfOpen(device)
+    }
+
+    /**
+     * After a pass of [runSteps] that failed: the Timeline in front, every step the pass made undone (its history
+     * began when it opened the demo), stopped at the start. What this cannot do, [prepareDemo] does before the next pass.
+     */
+    private fun leaveDemo(device: UiDevice) {
+        backToTimeline(device)
+        undoAll(device)
+        pauseIfPlaying(device)
+        device.tapIfPresent(Anchors.TRANSPORT_SKIP_START)
+    }
+
+    /**
+     * The load project as [runLoadSteps] needs it: the Timeline in front and stopped, and the first track's equaliser
+     * at the preset the seeder gave it (`EffectsLoadProject`: the type's first after "Default"), which puts back a node
+     * that a drag cut short left off its place.
+     */
+    private fun prepareLoad(device: UiDevice) {
+        backToTimeline(device)
+        openFromLibrary(device, Anchors.PROJECTS_CARD_EFFECTS_LOAD)
+        pauseIfPlaying(device)
+        openTrackEffects(device)
+        device.reach(Anchors.effectsCardMenu(0), below = false)
+        device.tapFor(Anchors.effectsCardMenu(0), By.res(Anchors.effectsCardMenuEntry(0, PRESETS)))
+        device.tapFor(Anchors.effectsCardMenuEntry(0, PRESETS), By.res(Anchors.effectsCardPreset(0, LOAD_PRESET)))
+        device.tapFor(Anchors.effectsCardPreset(0, LOAD_PRESET), By.res(Anchors.effectsCardPreset(0, LOAD_PRESET)), gone = true)
+        device.settle()
+        closeTrackEffects(device)
+    }
+
+    /** After a pass of [runLoadSteps] that failed: its drags undone, stopped, and the demo the open project again. */
+    private fun leaveLoad(device: UiDevice) {
+        backToTimeline(device)
+        undoAll(device)
+        pauseIfPlaying(device)
+        openFromLibrary(device, Anchors.PROJECTS_CARD_DEMO)
+    }
+
+    /**
+     * The Timeline in front and nothing over it, from wherever a pass stopped: an open menu or picker and a nested
+     * screen (the track settings, the master's effects) are left with Back, another destination through the
+     * navigation's Timeline item; then the inline settings row and the mixer sheet are closed.
+     */
+    private fun backToTimeline(device: UiDevice) {
+        repeat(MAX_BACKS) {
+            val covered = device.hasObject(By.res(POPUP_ROW)) || device.hasObject(By.res(Anchors.MASTER_EFFECTS_ROOT)) ||
+                device.hasObject(By.res(Anchors.TRACK_SETTINGS_ROOT))
+            when {
+                covered -> device.pressBack()
+                device.hasObject(By.res(Anchors.TIMELINE_ROOT)) -> {
+                    if (device.hasObject(By.res(Anchors.TRACK_SETTINGS_INLINE))) closeTrackEffects(device)
+                    closeMixerIfOpen(device)
+                    return
+                }
+                device.hasObject(By.res(Anchors.NAV_TIMELINE)) -> device.tapAtRest(Anchors.NAV_TIMELINE)
+                else -> device.pressBack()
+            }
+            device.settle()
+        }
+        device.anchor(Anchors.TIMELINE_ROOT)
+    }
+
+    /** Every effect of the rack on show, removed through its card's menu; the next card takes the first place. */
+    private fun removeEveryEffect(device: UiDevice) {
+        repeat(MAX_EFFECTS) { removed ->
+            if (!device.wait(Until.hasObject(By.res(Anchors.effectsCard(0))), SHORT_WAIT_MS)) {
+                if (removed > 0) Log.i(Anchors.LOG_TAG, "effects journey: removed $removed effect(s) an earlier pass left on this rack")
+                return
+            }
+            chooseInCardMenu(device, place = 0, entry = REMOVE, below = false)
+        }
+    }
+
+    private fun pauseIfPlaying(device: UiDevice) {
+        if (device.anchorAtRest(Anchors.TRANSPORT_PLAY).contentDescription == PAUSE) device.tap(Anchors.TRANSPORT_PLAY)
+    }
+
+    // --- Steps --------------------------------------------------------------------------------------------------------
+
+    /** Projects, the card [card], the Timeline with its overviews built. An open starts the project's undo history anew. */
+    private fun openFromLibrary(device: UiDevice, card: String) {
+        openLibrary(device)
+        device.showProjectCard(card)
+        device.tapFor(card, By.res(Anchors.PROJECTS_ROOT), gone = true)
         device.anchor(Anchors.TIMELINE_ROOT)
         check(device.wait(Until.hasObject(By.res(Anchors.TIMELINE_READY_MARKER)), READY_TIMEOUT_MS)) {
             "the timeline's overviews were not ready within $READY_TIMEOUT_MS ms"
         }
-        // From the start: the playhead stays where the last iteration paused, and a start in the project's last seconds is refused.
-        device.tap(Anchors.TRANSPORT_SKIP_START)
+    }
+
+    /**
+     * The navigation's Projects item → the library, confirmed, with one more tap when the library has not come. As a
+     * rule this is a run's first touch, the one the input dispatcher refuses after a run that was killed with its
+     * finger down (see `Anchors.tapFor`): a retry of the pipeline starts here.
+     */
+    private fun openLibrary(device: UiDevice) {
+        device.tapFor(Anchors.NAV_PROJECTS, By.res(Anchors.PROJECTS_ROOT))
+    }
+
+    /** From the start: the playhead stays where the last iteration paused, and a start in the project's last seconds is refused. */
+    private fun playFromStart(device: UiDevice) {
+        device.tapAtRest(Anchors.TRANSPORT_SKIP_START)
         device.tap(Anchors.TRANSPORT_PLAY)
     }
 
     /** The first track's menu → "Effects": the track's settings at their rack, a screen or the inline row. */
     private fun openTrackEffects(device: UiDevice) {
-        device.tap(Anchors.TIMELINE_TRACK_MENU_FIRST)
-        device.tap(Anchors.TIMELINE_TRACK_EFFECTS)
+        device.tapFor(Anchors.TIMELINE_TRACK_MENU_FIRST, By.res(Anchors.TIMELINE_TRACK_EFFECTS))
+        device.tapFor(Anchors.TIMELINE_TRACK_EFFECTS, By.res(Anchors.EFFECTS_SECTION))
+        device.settle()
+    }
+
+    /** Back from a track's rack: the settings screen's back button, or the inline row's collapse control, which scrolls with the row. */
+    private fun closeTrackEffects(device: UiDevice) {
+        device.reach(Anchors.TIMELINE_SETTINGS_CLOSE, below = false)
+        device.tapFor(Anchors.TIMELINE_SETTINGS_CLOSE, By.res(Anchors.EFFECTS_SECTION), gone = true)
+        device.anchor(Anchors.TIMELINE_ROOT)
+    }
+
+    /**
+     * "FX" on the master strip → the master's screen. The sheet has just slid up, or the Timeline has just come back
+     * from a nested screen: the button is tapped once it stands still.
+     */
+    private fun openMasterEffects(device: UiDevice) {
+        device.tapFor(Anchors.MIXER_MASTER_FX, By.res(Anchors.MASTER_EFFECTS_ROOT))
         device.anchor(Anchors.EFFECTS_SECTION)
-        device.waitForIdle()
+        device.settle()
+    }
+
+    private fun closeMasterEffects(device: UiDevice) {
+        device.tapFor(Anchors.MASTER_EFFECTS_CLOSE, By.res(Anchors.MASTER_EFFECTS_ROOT), gone = true)
+        device.anchor(Anchors.TIMELINE_ROOT)
     }
 
     /** "Add effect" → [type]; then the new card's plot at [place], which its host brings into view once the card has grown. */
     private fun addEffect(device: UiDevice, type: String, place: Int) {
-        device.tapInRack(Anchors.EFFECTS_ADD)
-        device.tap(Anchors.effectsPicker(type))
+        device.reach(Anchors.EFFECTS_ADD)
+        device.tapFor(Anchors.EFFECTS_ADD, By.res(Anchors.effectsPicker(type)))
+        device.tapFor(Anchors.effectsPicker(type), By.res(Anchors.effectsPicker(type)), gone = true)
         device.reach(Anchors.effectsPlot(place), timeoutMs = CARD_TIMEOUT_MS)
+        device.settle()
+    }
+
+    /** The card's menu button at [place], then the row [entry] of the menu it opens; the rack then moves or closes a card. */
+    private fun chooseInCardMenu(device: UiDevice, place: Int, entry: String, below: Boolean = true) {
+        device.reach(Anchors.effectsCardMenu(place), below)
+        device.tapFor(Anchors.effectsCardMenu(place), By.res(Anchors.effectsCardMenuEntry(place, entry)))
+        device.tapFor(Anchors.effectsCardMenuEntry(place, entry), By.res(Anchors.effectsCardMenuEntry(place, entry)), gone = true)
+        device.settle()
+    }
+
+    /** The first card open: a tap on its header where no plot shows yet. */
+    private fun openFirstCard(device: UiDevice) {
+        if (!device.wait(Until.hasObject(By.res(Anchors.effectsPlot(0))), SHORT_WAIT_MS)) {
+            device.reach(Anchors.effectsCardHeader(0), below = false)
+            device.tapFor(Anchors.effectsCardHeader(0), By.res(Anchors.effectsPlot(0)))
+        }
+        device.reach(Anchors.effectsPlot(0), timeoutMs = CARD_TIMEOUT_MS)
         device.settle()
     }
 
     /**
      * Drags the handle [handle] of the card at [place] sideways by [share] of its plot's width (negative to the left)
-     * over half a second, then back to where it stood over another: two gestures, so two undo steps.
+     * over half a second, then back to where it stood over another: two gestures, so two undo steps. The handle is
+     * found again for the way back: one that rides its curve (the compressor's threshold on the knee) has moved up or
+     * down as well, farther than its 44 dp box reaches (seen on the iOS simulator, 2026-11-23).
      */
     private fun dragHandleAndBack(device: UiDevice, place: Int, handle: String, share: Float) {
-        val distance = (device.reach(Anchors.effectsPlot(place)).visibleBounds.width() * share).toInt()
+        val distance = (device.atRest(Anchors.effectsPlot(place)).visibleBounds.width() * share).toInt()
         val tag = Anchors.effectsHandle(place, handle)
-        val at = device.reach(tag).visibleBounds
+        val at = device.atRest(tag).visibleBounds
         device.swipe(at.centerX(), at.centerY(), at.centerX() + distance, at.centerY(), DRAG_STEPS / 2)
         device.waitForIdle()
-        // Found again for the way back: a handle that rides its curve (the compressor's threshold on the knee) has
-        // moved up or down as well, farther than its 44 dp box reaches (seen on the iOS simulator, 2026-11-23).
-        val moved = device.reach(tag).visibleBounds
+        val moved = device.atRest(tag).visibleBounds
         device.swipe(moved.centerX(), moved.centerY(), at.centerX(), moved.centerY(), DRAG_STEPS / 2)
         device.waitForIdle()
     }
 
-    /** The Mixer control sits in the toolbar on a wide bar and in the overflow menu on a compact one. */
-    private fun toggleMixer(device: UiDevice) {
+    /**
+     * The Mixer control, in the toolbar on a wide bar and in the overflow menu on a compact one, tapped at rest (the
+     * Timeline may just have come back from a nested screen) until the sheet is [open] or gone.
+     */
+    private fun toggleMixer(device: UiDevice, open: Boolean) {
+        val sheet = By.res(Anchors.MIXER_SHEET)
         if (device.hasObject(By.res(Anchors.TIMELINE_MIXER))) {
-            device.tap(Anchors.TIMELINE_MIXER)
+            device.tapFor(Anchors.TIMELINE_MIXER, sheet, gone = !open)
         } else {
-            device.tap(Anchors.TIMELINE_OVERFLOW_BUTTON)
-            device.tap(Anchors.TIMELINE_OVERFLOW_MIXER)
+            device.tapFor(Anchors.TIMELINE_OVERFLOW_BUTTON, By.res(Anchors.TIMELINE_OVERFLOW_MIXER))
+            device.tapFor(Anchors.TIMELINE_OVERFLOW_MIXER, sheet, gone = !open)
         }
+    }
+
+    private fun closeMixerIfOpen(device: UiDevice) {
+        if (device.wait(Until.hasObject(By.res(Anchors.MIXER_SHEET)), SHORT_WAIT_MS)) toggleMixer(device, open = false)
     }
 
     /**
@@ -262,10 +436,17 @@ class EffectsJourney {
      */
     private fun undoAll(device: UiDevice) {
         repeat(MAX_UNDO_STEPS) {
-            val undo: UiObject2 = device.findObject(By.res(Anchors.TIMELINE_UNDO)) ?: return
-            if (!undo.isEnabled) return
+            var undo: UiObject2 = device.findObject(By.res(Anchors.TIMELINE_UNDO)) ?: return
+            if (!undo.isEnabled) {
+                // Looked at once more after a rest, so that a button read between a step and its frame does not end the loop early.
+                SystemClock.sleep(SETTLE_MS)
+                undo = device.findObject(By.res(Anchors.TIMELINE_UNDO)) ?: return
+                if (!undo.isEnabled) return
+            }
             undo.click()
-            device.waitForIdle()
+            // The button stays where it is; a step is applied before the next frame, so a short pause does where an
+            // idle wait would spend its whole half second on a screen that plays.
+            SystemClock.sleep(UNDO_GAP_MS)
         }
     }
 
@@ -282,10 +463,12 @@ class EffectsJourney {
         return false
     }
 
-    /** [reach], then a tap: for every control that stands in a rack's scrolling host. */
-    private fun UiDevice.tapInRack(tag: String, below: Boolean = true) {
-        reach(tag, below).click()
-        waitForIdle()
+    // --- Reaching a control -------------------------------------------------------------------------------------------
+
+    /** [reach], then the control once it stands still: what a drag reads its start from. */
+    private fun UiDevice.atRest(tag: String, below: Boolean = true): UiObject2 {
+        reach(tag, below)
+        return anchorAtRest(tag)
     }
 
     /**
@@ -341,9 +524,17 @@ class EffectsJourney {
     private fun UiDevice.px(dp: Float): Int =
         (dp * InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density).toInt()
 
+    /** A way out after a failure must not hide the failure: whatever it throws is dropped, the pass's own error is rethrown. */
+    private inline fun quietly(leave: () -> Unit) {
+        try {
+            leave()
+        } catch (_: Throwable) {
+            // The next pass prepares for itself.
+        }
+    }
+
     private companion object {
         const val READY_TIMEOUT_MS = 10_000L
-        const val CLOSE_TIMEOUT_MS = 5_000L
         const val CARD_TIMEOUT_MS = 3_000L
         const val SHORT_WAIT_MS = 500L
         /** The first launch with the extra imports eight loops before the card shows. */
@@ -357,6 +548,10 @@ class EffectsJourney {
         const val SETTLE_MS = 300L
         const val MAX_SCROLLS = 6
         const val MAX_UNDO_STEPS = 60
+        const val UNDO_GAP_MS = 150L
+        const val MAX_BACKS = 6
+        /** A rack holds eight effects. */
+        const val MAX_EFFECTS = 8
         const val KNOB_TURN_DP = 60f
         const val LOOP_SIDE_DP = 24f
         /** Inside the screens' 16 dp page margin. */
@@ -372,6 +567,13 @@ class EffectsJourney {
 
         /** The five effects a track's rack holds after step 7. */
         const val TRACK_EFFECTS = 5
+        /** The preset `EffectsLoadProject` gives its equalisers: the type's first after "Default". */
+        const val LOAD_PRESET = 1
+        /** The play button's name while the project plays (`TransportCopy.pause`). */
+        const val PAUSE = "Pause"
+
+        /** A row of an open menu or picker: a track's menu, the effect picker, a card's menu or its presets list. */
+        val POPUP_ROW: Pattern = Pattern.compile("""timeline\.track\.menu\.[a-zA-Z]+|effects\.picker\.[a-z]+|effects\.card\.menu\.\d+\.[a-zA-Z]+|effects\.card\.presets\.\d+\.\d+""")
 
         // Wire names of the effect types, the handles and settings of contracts/effect-dsp.md, a card menu's rows.
         const val DISTORTION = "distortion"
@@ -387,7 +589,9 @@ class EffectsJourney {
         const val THRESHOLD = "threshold"
         const val DECAY = "decay"
         const val TIME = "time"
+        const val PRESETS = "presets"
         const val MOVE_UP = "moveUp"
         const val MOVE_DOWN = "moveDown"
+        const val REMOVE = "remove"
     }
 }
