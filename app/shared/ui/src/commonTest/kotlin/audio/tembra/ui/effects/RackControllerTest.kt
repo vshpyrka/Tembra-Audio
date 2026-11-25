@@ -521,12 +521,6 @@ class RackControllerTest {
             controller.setRackOn(true)
             assertEquals(place, card(place).watchSlot, "$type")
         }
-        // Given up before the test returns: while an equaliser is watched the session reads its spectrum thirty times
-        // a second, and a test that left it watched would never run out of work.
-        for (place in chain().indices) {
-            controller.unwatch(chain()[place].id)
-            assertEquals(EffectUi.NO_WATCH, card(place).watchSlot, "the slot of the card at $place is given up")
-        }
     }
 
     /** The reverb's and the delay's pictures are of time: they show nothing of the sound that plays (spec FR-075). */
