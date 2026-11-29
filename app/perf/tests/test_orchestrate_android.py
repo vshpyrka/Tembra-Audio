@@ -316,6 +316,54 @@ def test_doctor_failure_refuses_before_any_build(cfg, tmp_path):
     assert runner.index_of("./gradlew") == -1 and runner.index_of("install") == -1
 
 
+def _flaky_pull_rules(rules, failures):
+    """The device's rules with a pull that fails `failures` times (a dropped USB link) before it works, and a device
+    that comes back when waited for."""
+    left = {"n": failures}
+
+    def pull(cmd):
+        if left["n"] > 0:
+            left["n"] -= 1
+            return Completed(1, "", "adb: error: failed to read copy response: EOF\n")
+        return _pull(cmd)
+
+    kept = [rule for rule in rules if rule[0] != ["adb", "-s", SERIAL, "pull"]]
+    return kept + [(["adb", "-s", SERIAL, "pull"], pull), (["adb", "-s", SERIAL, "wait-for-device"], _ok())]
+
+
+def _adb_calls(runner, verb):
+    """Positions of the calls `adb -s <serial> <verb> …`, by argument: the runner's own count looks for substrings, and
+    these tests' temporary paths hold the word "pull"."""
+    return [i for i, cmd in enumerate(runner.commands()) if cmd[:4] == ["adb", "-s", SERIAL, verb]]
+
+
+def test_a_pull_cut_short_is_made_again_once_the_device_is_back(cfg, tmp_path):
+    """2026-11-26: the load phase's 817 MB were 29 % across when the USB link dropped; the phase had run and its output
+    was still on the phone, and the round was lost for it."""
+    _state, rules = _device_rules(tmp_path)
+    app_apk, test_apk = _apks(cfg)
+    runner = TableRunner([_gradle_rule(cfg, app_apk, test_apk)] + _flaky_pull_rules(rules, failures=2))
+    round_dir = str(tmp_path / "rounds" / "r1")
+    outcome = run_round(cfg, PIXEL, runner, FakeClock(), round_dir, RoundOptions(journeys=cfg.journeys))
+    assert outcome.status == "succeeded"
+    pulls, waits = _adb_calls(runner, "pull"), _adb_calls(runner, "wait-for-device")
+    assert len(pulls) == 12, "ten classes, the first one's pull made three times"
+    assert len(waits) == 2, "the device is waited for before each further pull"
+    assert pulls[0] < waits[0] < pulls[1] < waits[1] < pulls[2]
+    assert "startup" in [j.journey for j in outcome.journeys]
+
+
+def test_a_pull_that_never_arrives_fails_the_round_and_says_so(cfg, tmp_path):
+    _state, rules = _device_rules(tmp_path)
+    app_apk, test_apk = _apks(cfg)
+    runner = TableRunner([_gradle_rule(cfg, app_apk, test_apk)] + _flaky_pull_rules(rules, failures=99))
+    with pytest.raises(JourneyFailed) as exc:
+        run_round(cfg, PIXEL, runner, FakeClock(), str(tmp_path / "r"), RoundOptions(journeys=cfg.journeys))
+    assert "did not reach the Mac" in exc.value.reason and "3 times" in exc.value.reason
+    assert len(_adb_calls(runner, "pull")) == 3, "three pulls, then the remaining classes are skipped"
+    assert len(_adb_calls(runner, "wait-for-device")) == 2
+
+
 def test_journey_failure_records_the_reason_and_keeps_artifacts(cfg, tmp_path):
     _state, rules = _device_rules(tmp_path, instrument_ok=False)
     app_apk, test_apk = _apks(cfg)
