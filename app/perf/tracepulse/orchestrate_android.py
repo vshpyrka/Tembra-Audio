@@ -103,6 +103,8 @@ DETACHED_CMD_TIMEOUT_S = 60
 # A class leaves about 1 GB of traces behind (20 iterations); adb over USB pulls that in a minute or two, adb through an
 # ssh tunnel (the owner's hub on another machine, 2026-11-09: 0.6 MB/s) in close to half an hour.
 PULL_TIMEOUT_S = 2400
+PULL_ATTEMPTS = 3
+PULL_WAIT_FOR_DEVICE_S = 180
 BUILD_TIMEOUT_S = 3600
 
 
@@ -548,13 +550,26 @@ class PullError(Exception):
 
 def _pull(cfg: Config, device: Device, runner: Runner, dest: str) -> None:
     """Pull the class's benchmark output (its JSON and traces) into `dest`. A pull that times out or fails used to pass
-    silently and leave a round "succeeded" with no journeys (2026-11-09, the tunnelled Pixel 6 Pro); it fails now."""
+    silently and leave a round "succeeded" with no journeys (2026-11-09, the tunnelled Pixel 6 Pro); it fails now.
+
+    A pull cut short is made again, up to PULL_ATTEMPTS times, once the device is back: the output stays on the phone
+    until the next class clears it, and a USB link that drops for a moment (the load phase's 817 MB were 29 % across
+    on 2026-11-26) is no reason to lose a class that ran for an hour. A pull writes whole files over what a cut one
+    left."""
     os.makedirs(dest, exist_ok=True)
-    completed = runner.run(_adb(cfg, device) + ["pull", media_dir(cfg), dest], timeout=PULL_TIMEOUT_S)
-    if completed.returncode != 0:
+    detail: List[str] = []
+    returncode = 0
+    for attempt in range(1, PULL_ATTEMPTS + 1):
+        completed = runner.run(_adb(cfg, device) + ["pull", media_dir(cfg), dest], timeout=PULL_TIMEOUT_S)
+        if completed.returncode == 0:
+            return
+        returncode = completed.returncode
         detail = (completed.stderr or completed.stdout or "").strip().splitlines()
-        raise PullError(f"adb pull of {media_dir(cfg)} returned {completed.returncode} after up to {PULL_TIMEOUT_S} s"
-                        + (f": {detail[-1]}" if detail else ""))
+        if attempt < PULL_ATTEMPTS:
+            logger.warning("adb pull failed (attempt %d/%d): %s", attempt, PULL_ATTEMPTS, detail[-1] if detail else returncode)
+            runner.run(_adb(cfg, device) + ["wait-for-device"], timeout=PULL_WAIT_FOR_DEVICE_S)
+    raise PullError(f"adb pull of {media_dir(cfg)} returned {returncode} {PULL_ATTEMPTS} times, each after up to {PULL_TIMEOUT_S} s"
+                    + (f": {detail[-1]}" if detail else ""))
 
 
 def _pull_json_only(cfg: Config, device: Device, runner: Runner, dest: str) -> None:
