@@ -1,11 +1,44 @@
 #include "platform/android/oboe_audio_device.h"
 
 #include <chrono>
+#include <cstdlib>
+#include <ctime>
 #include <thread>
+
+#include <sys/system_properties.h>
+#include <unistd.h>
 
 #include "tembra_engine.h"
 
 namespace tembra {
+
+namespace {
+
+int64_t monotonicNanos() {
+    timespec now{};
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return static_cast<int64_t>(now.tv_sec) * 1'000'000'000LL + now.tv_nsec;
+}
+
+// The hint session's target as a share of the output's burst. On the Pixel 6 Pro a callback of the effects journey's
+// load project (eight tracks, 26 effects) took a third of the 2 ms burst on average on the small cores and the whole
+// of it when their clock stood low. With this target the system keeps that thread on the middle cores: the longest
+// callback of a pass was 42 to 56 % of the burst instead of 81 to 103 %, for 0.19 W more while that project plays. The
+// demo without effects, whose callbacks take 0.12 ms, stays under the target: the thread stays on the small cores and
+// the power is the same within the passes' spread (specs/013-track-effects/evidence/callback-hint.md, 2026-11-30).
+// A target of half the burst costs 0.14 W and leaves the longest callback at 53 to 62 %.
+constexpr int32_t kHintTargetPercent = 30;
+
+// For a measurement on a device: `adb shell setprop debug.tembra.hint <percent>` sets the target's share before the
+// app opens its output; 0 opens no session.
+int32_t hintPercent() {
+    char value[PROP_VALUE_MAX] = {0};
+    if (__system_property_get("debug.tembra.hint", value) <= 0) return kHintTargetPercent;
+    const long percent = std::strtol(value, nullptr, 10);
+    return percent < 0 ? 0 : (percent > 100 ? 100 : static_cast<int32_t>(percent));
+}
+
+}  // namespace
 
 OboeAudioDevice::OboeAudioDevice() : bridge_(std::make_shared<Bridge>(this)), inputScratch_(kMaxInputFrames * kMaxInputChannels, 0.0f) {}
 
@@ -52,6 +85,7 @@ void OboeAudioDevice::onStreamClosedByPlatform(oboe::AudioStream* stream) {
         return;
     }
     sampleRate_.store(static_cast<uint32_t>(stream_->getSampleRate()));
+    noteOutputPeriodLocked();
     measureLatencyLocked();  // the new route (e.g. Bluetooth) has its own latency (research R7)
     outputGeneration_.fetch_add(1, std::memory_order_acq_rel);  // the engine clears monitoring (research R12); the input stays
 }
@@ -243,12 +277,75 @@ int32_t OboeAudioDevice::openOutput(uint32_t preferredRate, RenderCallback callb
         return TEMBRA_ERR_DEVICE;
     }
     sampleRate_.store(static_cast<uint32_t>(stream_->getSampleRate()));
+    noteOutputPeriodLocked();
     if (stream_->requestStart() != oboe::Result::OK) {
         stream_->close();
         stream_.reset();
         return TEMBRA_ERR_DEVICE;
     }
+    startHintReporter();
     return TEMBRA_OK;
+}
+
+// --- The callback thread's performance hint (callback_hint.h) ----------------------------------------------------
+
+void OboeAudioDevice::noteOutputPeriodLocked() {
+    // A new stream has a new callback thread and may have another burst: the reporter opens a session for what it
+    // finds next.
+    const int32_t burst = stream_->getFramesPerBurst();
+    const int32_t rate = stream_->getSampleRate();
+    burstNanos_.store(burst > 0 && rate > 0 ? static_cast<int64_t>(burst) * 1'000'000'000LL / rate : 0, std::memory_order_relaxed);
+    callbackTid_.store(0, std::memory_order_relaxed);
+    callbackLongestNanos_.store(0, std::memory_order_relaxed);
+}
+
+void OboeAudioDevice::startHintReporter() {
+    // Without the system's hint API the share stays 0, and the callback reads no clock for it.
+    const int32_t percent = CallbackHint::available() ? hintPercent() : 0;
+    hintPercent_.store(percent, std::memory_order_relaxed);
+    if (percent <= 0 || hintReporter_.joinable()) return;
+    {
+        std::lock_guard<std::mutex> lock(hintLock_);
+        hintStop_ = false;
+    }
+    hintReporter_ = std::thread([this] { reportHints(); });
+}
+
+void OboeAudioDevice::stopHintReporter() {
+    if (hintReporter_.joinable()) {
+        {
+            std::lock_guard<std::mutex> lock(hintLock_);
+            hintStop_ = true;
+        }
+        hintWake_.notify_all();
+        hintReporter_.join();
+    }
+    hint_.close();
+}
+
+void OboeAudioDevice::reportHints() {
+    // The system takes reports no faster than its preferred rate (83 ms on the Pixel 6 Pro); between 20 and 200 ms here.
+    const int64_t preferred = CallbackHint::preferredUpdateNanos();
+    const auto interval = std::chrono::nanoseconds(preferred < 20'000'000LL ? 20'000'000LL : (preferred > 200'000'000LL ? 200'000'000LL : preferred));
+    int32_t sessionTid = 0;
+    int64_t sessionTarget = 0;
+    std::unique_lock<std::mutex> lock(hintLock_);
+    while (!hintStop_) {
+        hintWake_.wait_for(lock, interval, [this] { return hintStop_; });
+        if (hintStop_) break;
+        lock.unlock();
+        const int32_t tid = callbackTid_.load(std::memory_order_relaxed);
+        const int64_t target = burstNanos_.load(std::memory_order_relaxed) * hintPercent_.load(std::memory_order_relaxed) / 100;
+        if (tid != 0 && target > 0 && (tid != sessionTid || target != sessionTarget)) {
+            sessionTid = tid;
+            sessionTarget = target;
+            hint_.open(tid, target);
+        }
+        // The longest callback since the last report: what the target is there to hold down.
+        const int64_t longest = callbackLongestNanos_.exchange(0, std::memory_order_relaxed);
+        if (longest > 0) hint_.report(longest);
+        lock.lock();
+    }
 }
 
 void OboeAudioDevice::close() {
@@ -265,6 +362,8 @@ void OboeAudioDevice::close() {
         stream->stop();
         stream->close();
     }
+    // No callback runs any more: the reporter and the session of the callback's thread end with it.
+    stopHintReporter();
     std::lock_guard<std::mutex> lock(streamLock_);
     closing_ = false;
     input_ = nullptr;
@@ -313,6 +412,9 @@ oboe::DataCallbackResult OboeAudioDevice::onAudioReady(oboe::AudioStream* stream
         // Feature 010 (research R2): the duplex input is read non-blocking here through the reservoir, which keeps two
         // bursts read ahead and zero-pads only when even those run out, and handed to the capture callback before the
         // render of the same block; the first bursts after an open are a warm-up.
+        // For the performance hint: two clock reads, the thread's id and two atomics; the reporter thread does the rest.
+        const bool hinted = hintPercent_.load(std::memory_order_relaxed) > 0;
+        const int64_t began = hinted ? monotonicNanos() : 0;
         inCallback_.store(true, std::memory_order_seq_cst);
         oboe::AudioStream* input = inputForCallback_.load(std::memory_order_seq_cst);
         if (input != nullptr && capture_ != nullptr) {
@@ -330,6 +432,12 @@ oboe::DataCallbackResult OboeAudioDevice::onAudioReady(oboe::AudioStream* stream
         }
         render_(context_, static_cast<float*>(audioData), static_cast<uint32_t>(numFrames));
         inCallback_.store(false, std::memory_order_seq_cst);
+        if (hinted) {
+            const int64_t took = monotonicNanos() - began;
+            if (took > callbackLongestNanos_.load(std::memory_order_relaxed)) callbackLongestNanos_.store(took, std::memory_order_relaxed);
+            const int32_t tid = static_cast<int32_t>(gettid());
+            if (callbackTid_.load(std::memory_order_relaxed) != tid) callbackTid_.store(tid, std::memory_order_relaxed);
+        }
     } else {
         float* out = static_cast<float*>(audioData);
         for (int32_t i = 0; i < numFrames * 2; ++i) out[i] = 0.0f;
