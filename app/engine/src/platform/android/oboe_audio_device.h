@@ -8,14 +8,17 @@
 #define TEMBRA_PLATFORM_ANDROID_OBOE_AUDIO_DEVICE_H
 
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <thread>
 #include <vector>
 
 #include <oboe/Oboe.h>
 
 #include "platform/audio_device.h"
+#include "platform/android/callback_hint.h"
 #include "capture/input_reservoir.h"
 
 namespace tembra {
@@ -103,6 +106,24 @@ private:
     std::atomic<uint32_t> inputGeneration_{0};
     std::atomic<uint32_t> outputGeneration_{0};
     uint32_t warmUpLeft_ = 0;  // callback-owned
+
+    // The output callback thread's performance hint (callback_hint.h; feature 013's SC-005 on the Pixel 6 Pro). The
+    // callback leaves its thread's id and the longest time it took since the last report in two atomics and calls
+    // nothing of the hint API; the reporter thread, which lives while an output is open, opens the session for that
+    // thread with a target of `hintPercent_` of the stream's burst and reports to it at the system's preferred rate.
+    void startHintReporter();
+    void stopHintReporter();
+    void reportHints();
+    void noteOutputPeriodLocked();
+    CallbackHint hint_;
+    std::atomic<int32_t> hintPercent_{0};          // 0: no session
+    std::atomic<int32_t> callbackTid_{0};          // written by the callback
+    std::atomic<int64_t> callbackLongestNanos_{0}; // written by the callback, taken by the reporter
+    std::atomic<int64_t> burstNanos_{0};           // the open output's burst, written with the stream lock held
+    std::thread hintReporter_;
+    std::mutex hintLock_;
+    std::condition_variable hintWake_;
+    bool hintStop_ = false;  // guarded by hintLock_
     std::vector<float> inputScratch_;
     InputReservoir inputReservoir_{kMaxInputFrames * 2, kMaxInputChannels};  // configured with the stream closed to the callback
 };

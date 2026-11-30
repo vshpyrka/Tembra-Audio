@@ -76,6 +76,9 @@ if(ANDROID)
     find_package(oboe REQUIRED CONFIG)
     target_link_libraries(tembra_engine_core PUBLIC oboe::oboe)
     target_sources(tembra_engine_core PRIVATE src/platform/android/oboe_audio_device.cpp)
+    # The callback thread's performance-hint session: the system's functions are looked up at run time.
+    target_sources(tembra_engine_core PRIVATE src/platform/android/callback_hint.cpp)
+    target_link_libraries(tembra_engine_core PUBLIC ${CMAKE_DL_LIBS})
     # The tracing facade's ATrace binding (feature 007): inert stubs unless TEMBRA_TRACING is on.
     target_sources(tembra_engine_core PRIVATE src/platform/trace_android.cpp)
     if(TEMBRA_TRACING)
