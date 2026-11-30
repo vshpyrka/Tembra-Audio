@@ -65,6 +65,10 @@ class AndroidWindowCapabilitiesTest {
     fun openMasterEffectsBringsTheMainWindowForwardWithTheRequest() {
         DesktopWindow.assumeFreeform()
         DesktopWindow.launchFreeform()
+        // The mixer's window closes itself once the session has had no project for 300 ms (feature 012), and a cold
+        // start has none until the demo has opened, which this test outlasts: its first track on the Timeline says it
+        // has (the Android 14 desktop emulator, 2026-11-30: the window was gone before the assertion).
+        DesktopApp.find(PerfAnchors.TIMELINE_TRACK_MENU_FIRST)
         val capabilities = graph.androidWindowCapabilities
         instrumentation.runOnMainSync { capabilities.openMixerWindow() }
         val window = awaitResumed<MixerWindowActivity>()
