@@ -14,3 +14,7 @@ metronome    Laudio/tembra/ui/metronome/MetronomeScreenKt;
 projects     Laudio/tembra/ui/projects/ProjectsScreenKt;
 # Feature 012: the mixer sheet the mixer journey opens on the Timeline (its strips, meters and the master live under it).
 mixer        Laudio/tembra/ui/mixer/MixerSheetKt;
+# Feature 013: the rack's section the effects journey opens from a track's menu and from the master strip (its cards,
+# plots, handles and knobs live under it). The host lane's coverage check names this line until the profile is
+# regenerated with the journey (`uv run tracepulse profile generate --device pixel6`, T157).
+effects      Laudio/tembra/ui/effects/EffectRackSectionKt;
