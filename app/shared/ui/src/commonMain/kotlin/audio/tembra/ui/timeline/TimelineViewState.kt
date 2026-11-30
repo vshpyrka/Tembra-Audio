@@ -23,6 +23,12 @@ internal data class TimelineViewState(
     val following: Boolean = true,
     val sheet: TimelineSheet? = null,
     val expandedTrack: TrackId? = null,
+    /**
+     * The inline row's request to show its "Effects" section (feature 013, spec FR-058): 0 while [expandedTrack] was
+     * opened at its top (the chevron, "Track settings", the hand-off across 840 dp) or none is open, otherwise a value
+     * no earlier request had, new each time the row is opened through "Effects" or the key "E".
+     */
+    val expandedSection: Int = 0,
     val confirmDelete: TrackId? = null,
     val drag: ClipDragState? = null,
     val tap: TapTempoSequence = TapTempoSequence(),

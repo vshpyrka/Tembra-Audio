@@ -33,11 +33,11 @@ class ShellUiStateTest {
         val key = TrackSettingsKey(TrackId("t1"))
         assertEquals(
             listOf<NavKey>(DestinationKey(Destination.Timeline), key),
-            ShellUiState(selected = Destination.Timeline, trackSettings = key).backStack,
+            ShellUiState(selected = Destination.Timeline, nested = key).backStack,
         )
         assertEquals(
             listOf<NavKey>(DestinationKey(Destination.Timeline), DestinationKey(Destination.Tuner)),
-            ShellUiState(selected = Destination.Tuner, trackSettings = key).backStack,
+            ShellUiState(selected = Destination.Tuner, nested = key).backStack,
         )
     }
 }

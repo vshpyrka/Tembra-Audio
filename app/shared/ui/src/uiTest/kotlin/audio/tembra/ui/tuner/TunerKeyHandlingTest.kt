@@ -14,7 +14,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.tuner.GuitarStringCount
 import audio.tembra.core.tuner.Instrument
@@ -23,6 +22,7 @@ import audio.tembra.core.tuner.TuningPresets
 import audio.tembra.ui.designsystem.enterKeyboardMode
 import audio.tembra.ui.shortcuts.PrimaryModifier
 import audio.tembra.ui.shortcuts.ShortcutPlatform
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals

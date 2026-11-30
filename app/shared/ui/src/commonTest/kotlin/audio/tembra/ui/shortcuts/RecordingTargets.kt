@@ -46,6 +46,7 @@ class RecordingTargets(private val record: (ShortcutAction) -> Unit) {
         override fun record() = true.also { this@RecordingTargets.record(ShortcutAction.TimelineRecord) }
         override fun toggleMonitor() = true.also { record(ShortcutAction.TimelineMonitor) }
         override fun toggleMixer() = true.also { record(ShortcutAction.TimelineMixer) }
+        override fun trackEffects() = true.also { record(ShortcutAction.TrackEffects) }
     }
     private val metronome = object : MetronomeShortcuts {
         override fun startStop() = true.also { record(ShortcutAction.MetronomeStartStop) }
@@ -80,6 +81,20 @@ class RecordingTargets(private val record: (ShortcutAction) -> Unit) {
         override fun mute() = true.also { record(ShortcutAction.MixerMute) }
         override fun solo() = true.also { record(ShortcutAction.MixerSolo) }
     }
+    private val effects = object : EffectShortcuts {
+        override fun step(dx: Int, dy: Int) = true.also {
+            record(
+                when {
+                    dy > 0 -> ShortcutAction.EffectStepUp
+                    dy < 0 -> ShortcutAction.EffectStepDown
+                    dx < 0 -> ShortcutAction.EffectStepLeft
+                    else -> ShortcutAction.EffectStepRight
+                },
+            )
+        }
+        override fun page(direction: Int) = true.also { record(if (direction > 0) ShortcutAction.EffectPageUp else ShortcutAction.EffectPageDown) }
+        override fun home() = true.also { record(ShortcutAction.EffectHome) }
+    }
 
-    val all = ShortcutTargets(shell = shell, timeline = timeline, tuner = tuner, metronome = metronome, projects = projects, mixer = mixer)
+    val all = ShortcutTargets(shell = shell, timeline = timeline, tuner = tuner, metronome = metronome, projects = projects, mixer = mixer, effects = effects)
 }

@@ -56,6 +56,17 @@
 #define TEMBRA_TRACE_ENGINE_PAN_APPLY "engine.panApply"
 #define TEMBRA_TRACE_AUDIO_MASTER_CLIPS "audio.masterClips"
 #define TEMBRA_TRACE_AUDIO_METER_FRAMES_DROPPED "audio.meterFramesDropped"
+#define TEMBRA_TRACE_TIMELINE_RACK_OPEN "timeline.rackOpen"
+#define TEMBRA_TRACE_TIMELINE_MASTER_RACK_OPEN "timeline.masterRackOpen"
+#define TEMBRA_TRACE_TIMELINE_EFFECT_ADD "timeline.effectAdd"
+#define TEMBRA_TRACE_TIMELINE_CURVE_DRAG "timeline.curveDrag"
+#define TEMBRA_TRACE_TIMELINE_KNOB_DRAG "timeline.knobDrag"
+#define TEMBRA_TRACE_TIMELINE_CURVE_GLIDE "timeline.curveGlide"
+#define TEMBRA_TRACE_TIMELINE_CARD_MOVE "timeline.cardMove"
+#define TEMBRA_TRACE_ENGINE_SETTING_APPLY "engine.settingApply"
+#define TEMBRA_TRACE_ENGINE_RACK_PROCESS "engine.rackProcess"
+#define TEMBRA_TRACE_AUDIO_BROKEN_OUTPUT "audio.brokenOutput"
+#define TEMBRA_TRACE_AUDIO_OVERLOAD_NOTICES "audio.overloadNotices"
 
 /* X-macro over every entry: os_signpost needs its name as a literal, so the shim dispatches through this. */
 #define TEMBRA_TRACE_FOR_EACH(X) \
@@ -110,8 +121,19 @@
     X(TRANSPORT_MASTER_DRAG, "transport.masterDrag") \
     X(ENGINE_PAN_APPLY, "engine.panApply") \
     X(AUDIO_MASTER_CLIPS, "audio.masterClips") \
-    X(AUDIO_METER_FRAMES_DROPPED, "audio.meterFramesDropped")
+    X(AUDIO_METER_FRAMES_DROPPED, "audio.meterFramesDropped") \
+    X(TIMELINE_RACK_OPEN, "timeline.rackOpen") \
+    X(TIMELINE_MASTER_RACK_OPEN, "timeline.masterRackOpen") \
+    X(TIMELINE_EFFECT_ADD, "timeline.effectAdd") \
+    X(TIMELINE_CURVE_DRAG, "timeline.curveDrag") \
+    X(TIMELINE_KNOB_DRAG, "timeline.knobDrag") \
+    X(TIMELINE_CURVE_GLIDE, "timeline.curveGlide") \
+    X(TIMELINE_CARD_MOVE, "timeline.cardMove") \
+    X(ENGINE_SETTING_APPLY, "engine.settingApply") \
+    X(ENGINE_RACK_PROCESS, "engine.rackProcess") \
+    X(AUDIO_BROKEN_OUTPUT, "audio.brokenOutput") \
+    X(AUDIO_OVERLOAD_NOTICES, "audio.overloadNotices")
 
-#define TEMBRA_TRACE_NAME_COUNT 52
+#define TEMBRA_TRACE_NAME_COUNT 63
 
 #endif /* TEMBRA_TRACE_NAMES_H */

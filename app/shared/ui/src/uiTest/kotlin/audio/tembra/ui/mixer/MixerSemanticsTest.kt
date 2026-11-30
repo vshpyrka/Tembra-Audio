@@ -23,13 +23,13 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.project.GainDb
 import audio.tembra.core.project.Pan
 import audio.tembra.core.project.TrackId
 import audio.tembra.ui.designsystem.enterKeyboardMode
 import audio.tembra.ui.navigation.Destination
+import audio.tembra.ui.perf.PerfAnchors
 import audio.tembra.ui.session.InputTelemetry
 import audio.tembra.ui.shortcuts.LocalOverlayStack
 import audio.tembra.ui.shortcuts.LocalShortcutPlatform
@@ -42,6 +42,7 @@ import audio.tembra.ui.shortcuts.ShortcutSheet
 import audio.tembra.ui.shortcuts.TextInputFocus
 import audio.tembra.ui.shortcuts.shellKeyHandling
 import audio.tembra.ui.shortcuts.shortcutGroupTag
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.TimelineCallbacks
 import audio.tembra.ui.timeline.TimelineLayout
@@ -131,7 +132,10 @@ class MixerSemanticsTest {
         onNodeWithTag(MixerTestTags.HANDLE).assertIsFocused()
     }
 
-    /** Contracts/mixer-ui.md "Keyboard": the handle, then each strip's controls top to bottom (the knob above the toggles in the full form), then the master's fader; the labels are not stops. */
+    /**
+     * Contracts/mixer-ui.md "Keyboard": the handle, then each strip's controls top to bottom (the knob above the toggles
+     * in the full form), then the master's "FX" button (feature 013, spec FR-059) and its fader; the labels are not stops.
+     */
     @Test
     fun tabWalksTheHandleEachStripsControlsThenTheMaster() = runComposeUiTest {
         setSheet()
@@ -141,7 +145,7 @@ class MixerSemanticsTest {
         val order = listOf(
             MixerTestTags.pan(0), MixerTestTags.solo(0), MixerTestTags.mute(0), MixerTestTags.fader(0),
             MixerTestTags.pan(1), MixerTestTags.solo(1), MixerTestTags.mute(1), MixerTestTags.fader(1),
-            MixerTestTags.MASTER_FADER,
+            PerfAnchors.MIXER_MASTER_FX, MixerTestTags.MASTER_FADER,
         )
         var focused = MixerTestTags.HANDLE
         for (next in order) {

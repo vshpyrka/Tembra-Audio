@@ -15,6 +15,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -636,5 +637,257 @@ class FakeAudioEngineTest {
         assertEquals(0.5f, copy.peak[0])
         assertEquals(0.1f, copy.rms[1])
         assertEquals(1f, copy.masterPeak[1])
+    }
+
+    // --- Effects (feature 013, contracts/engine-c-abi-v9.md "Kotlin seam"; T034) ----------------------------------------
+
+    private val compressor = floatArrayOf(-18f, 4f, 10f, 150f, 6f, 0f)
+    private val reverb = floatArrayOf(1.8f, 20f, 0.4f, 0.25f)
+
+    @Test
+    fun theEffectCallsAreRecordedInOrderInTheContractsFormats() {
+        val engine = FakeAudioEngine()
+        assertEquals(1, engine.createEffect(3, compressor, compressor.size))
+        assertEquals(2, engine.createEffect(4, reverb, reverb.size))
+        engine.setRack(0, intArrayOf(1, 2), 2)
+        engine.setRackOn(EffectsAudio.MASTER_TARGET, false)
+        engine.setEffectOn(1, false)
+        engine.setEffectParam(1, 0, -18f)
+        engine.setEffectParams(1, FloatArray(EffectsAudio.MAX_PARAMS), EffectsAudio.MAX_PARAMS)
+        engine.watchEffect(0, 1)
+        engine.setRack(0, IntArray(0), 0)
+        engine.destroyEffect(1)
+        assertEquals(
+            listOf(
+                "createEffect(3)=1", "createEffect(4)=2", "setRack(0,[1,2])", "setRackOn(64,false)", "setEffectOn(1,false)",
+                "setEffectParam(1,0,-18.0)", "setEffectParams(1,n=24)", "watchEffect(0,1)", "setRack(0,[])", "destroyEffect(1)",
+            ),
+            engine.calls,
+        )
+        assertEquals(emptyList(), engine.refusedEffectCalls)
+    }
+
+    @Test
+    fun aRackKeepsOnlyTheFirstCountHandlesOfAReusedArray() {
+        val engine = FakeAudioEngine()
+        repeat(3) { engine.createEffect(3, compressor, compressor.size) }
+        engine.setRack(5, intArrayOf(3, 1, 2, 0, 0, 0, 0, 0), 2)
+        assertEquals("setRack(5,[3,1])", engine.calls.last())
+        assertEquals(listOf(3, 1), engine.racks[5].toList())
+    }
+
+    @Test
+    fun effectsKeepTheirKindSettingsAndSwitch() {
+        val engine = FakeAudioEngine()
+        val scratch = compressor.copyOf()
+        val handle = engine.createEffect(3, scratch, scratch.size)
+        val effect = assertNotNull(engine.effects[handle])
+        assertEquals(3, effect.kind)
+        assertTrue(effect.on)
+        assertEquals(EffectsAudio.MAX_PARAMS, effect.values.size)
+        assertEquals(compressor.toList(), effect.values.take(compressor.size))
+        // The caller's array is copied: a reused scratch never changes what the engine holds.
+        scratch[0] = 0f
+        assertEquals(-18f, effect.values[0])
+        engine.setEffectParam(handle, 1, 8f)
+        engine.setEffectOn(handle, false)
+        assertEquals(8f, effect.values[1])
+        assertTrue(!effect.on)
+        engine.setEffectParams(handle, floatArrayOf(-30f, 2f, 99f), 2)
+        assertEquals(listOf(-30f, 2f, 10f), effect.values.take(3))  // only the first two of the three were sent
+    }
+
+    @Test
+    fun racksSwitchesAndWatchSlotsFollowTheCalls() {
+        val engine = FakeAudioEngine()
+        val first = engine.createEffect(3, compressor, compressor.size)
+        val second = engine.createEffect(4, reverb, reverb.size)
+        assertEquals(EffectsAudio.MASTER_TARGET + 1, engine.racks.size)
+        assertTrue(engine.racks.all { it.isEmpty() })
+        assertTrue(engine.rackOn.all { it })
+        engine.setRack(0, intArrayOf(first), 1)
+        engine.setRack(EffectsAudio.MASTER_TARGET, intArrayOf(second), 1)
+        engine.setRackOn(0, false)
+        engine.watchEffect(3, first)
+        assertEquals(listOf(first), engine.racks[0].toList())
+        assertEquals(listOf(second), engine.racks[EffectsAudio.MASTER_TARGET].toList())
+        assertTrue(!engine.rackOn[0])
+        assertTrue(engine.rackOn[EffectsAudio.MASTER_TARGET])
+        assertEquals(first, engine.watched[3])
+        engine.watchEffect(3, 0)
+        assertEquals(0, engine.watched[3])
+        assertEquals(emptyList(), engine.refusedEffectCalls)
+    }
+
+    @Test
+    fun aCreateTheEngineWouldRefuseReturnsZeroAndKeepsNothing() {
+        val engine = FakeAudioEngine()
+        assertEquals(0, engine.createEffect(9, compressor, compressor.size))  // an unknown kind
+        assertEquals(0, engine.createEffect(3, compressor, compressor.size + 1))  // more values than the array holds
+        assertEquals(0, engine.createEffect(3, floatArrayOf(Float.NaN), 1))  // a value that is not a number
+        engine.failNextEffectCreate = true
+        assertEquals(0, engine.createEffect(3, compressor, compressor.size))
+        assertTrue(!engine.failNextEffectCreate)
+        assertTrue(engine.effects.isEmpty())
+        assertEquals(1, engine.createEffect(3, compressor, compressor.size))  // a refusal hands out no handle
+        assertEquals(listOf("createEffect(9)=0", "createEffect(3)=0", "createEffect(3)=0", "createEffect(3)=0", "createEffect(3)=1"), engine.calls)
+        assertEquals(engine.calls.dropLast(1), engine.refusedEffectCalls)
+    }
+
+    @Test
+    fun noMoreEffectsLiveThanTheEngineHasHandles() {
+        val engine = FakeAudioEngine()
+        repeat(EffectsAudio.MAX_HANDLES) { assertEquals(it + 1, engine.createEffect(4, reverb, reverb.size)) }
+        assertEquals(0, engine.createEffect(4, reverb, reverb.size))
+        engine.destroyEffect(1)
+        assertEquals(EffectsAudio.MAX_HANDLES + 1, engine.createEffect(4, reverb, reverb.size))  // room again, and a new handle
+        assertEquals(listOf("createEffect(4)=0"), engine.refusedEffectCalls)
+    }
+
+    @Test
+    fun destroyIsRefusedWhileARackNamesTheHandle() {
+        val engine = FakeAudioEngine()
+        val handle = engine.createEffect(3, compressor, compressor.size)
+        engine.setRack(0, intArrayOf(handle), 1)
+        engine.destroyEffect(handle)
+        assertNotNull(engine.effects[handle])
+        assertEquals(listOf("destroyEffect(1)"), engine.refusedEffectCalls)
+        engine.setRack(0, IntArray(0), 0)
+        engine.destroyEffect(handle)
+        assertNull(engine.effects[handle])
+        assertEquals(2, engine.createEffect(4, reverb, reverb.size))  // handles are never handed out twice
+    }
+
+    @Test
+    fun callsTheEngineWouldRefuseAreRecordedAndChangeNothing() {
+        val engine = FakeAudioEngine()
+        val first = engine.createEffect(3, compressor, compressor.size)
+        val second = engine.createEffect(4, reverb, reverb.size)
+        engine.setRack(0, intArrayOf(first), 1)
+        val refused = listOf(
+            "setRack(1,[1])" to { engine.setRack(1, intArrayOf(first), 1) },  // another rack holds it
+            "setRack(2,[2,2])" to { engine.setRack(2, intArrayOf(second, second), 2) },  // a handle twice
+            "setRack(2,[7])" to { engine.setRack(2, intArrayOf(7), 1) },  // an unknown handle
+            "setRack(65,[])" to { engine.setRack(65, IntArray(0), 0) },  // past the master
+            "setRackOn(65,false)" to { engine.setRackOn(65, false) },
+            "setEffectOn(7,false)" to { engine.setEffectOn(7, false) },
+            "setEffectParam(1,24,1.0)" to { engine.setEffectParam(first, EffectsAudio.MAX_PARAMS, 1f) },  // an index past the block
+            "setEffectParam(1,0,NaN)" to { engine.setEffectParam(first, 0, Float.NaN) },
+            "setEffectParams(7,n=1)" to { engine.setEffectParams(7, floatArrayOf(1f), 1) },
+            "setEffectParams(1,n=2)" to { engine.setEffectParams(first, floatArrayOf(1f), 2) },  // more values than the array holds
+            "watchEffect(8,1)" to { engine.watchEffect(EffectLevels.SLOTS, first) },  // past the slots
+            "watchEffect(0,7)" to { engine.watchEffect(0, 7) },
+            "destroyEffect(7)" to { engine.destroyEffect(7) },
+        )
+        refused.forEach { (_, call) -> call() }
+        assertEquals(refused.map { it.first }, engine.refusedEffectCalls)
+        assertEquals(refused.map { it.first }, engine.calls.takeLast(refused.size))
+        assertEquals(listOf(first), engine.racks[0].toList())
+        assertTrue(engine.racks[1].isEmpty() && engine.racks[2].isEmpty())
+        assertEquals(compressor.toList(), engine.effects.getValue(first).values.take(compressor.size))
+        assertTrue(engine.effects.getValue(first).on)
+        assertTrue(engine.watched.all { it == 0 })
+    }
+
+    @Test
+    fun closingTheTransportDestroysEveryEffectAndClearsRacksAndSlots() = runTest {
+        val engine = FakeAudioEngine()
+        engine.openTransport()
+        val handle = engine.createEffect(3, compressor, compressor.size)
+        engine.setRack(0, intArrayOf(handle), 1)
+        engine.setRackOn(0, false)
+        engine.watchEffect(0, handle)
+        engine.closeTransport()
+        assertTrue(engine.effects.isEmpty())
+        assertTrue(engine.racks.all { it.isEmpty() })
+        assertTrue(engine.rackOn.all { it })
+        assertTrue(engine.watched.all { it == 0 })
+        engine.openTransport()
+        assertEquals(2, engine.createEffect(3, compressor, compressor.size))  // a new transport's handles are new ones
+    }
+
+    @Test
+    fun readEffectsFollowsTheScriptCountsItsReadsAndStaysOutOfTheCalls() {
+        val engine = FakeAudioEngine()
+        val levels = EffectLevels()
+        levels.reductionDb[0] = -3f
+        engine.readEffects(levels)
+        assertEquals(0f, levels.reductionDb[0])  // no script: cleared, as while the transport is closed
+        assertEquals(0L, levels.block)
+        engine.scriptedEffects = { block, into ->
+            into.reductionDb[0] = -6f * block
+            into.inputDb[0] = -12f
+            into.activeMask = 1
+        }
+        engine.readEffects(levels)
+        assertEquals(1L, levels.block)
+        assertEquals(-6f, levels.reductionDb[0])
+        assertEquals(-12f, levels.inputDb[0])
+        assertEquals(1, levels.activeMask)
+        engine.readEffects(levels)
+        assertEquals(2L, levels.block)
+        assertEquals(-12f, levels.reductionDb[0])
+        assertEquals(3, engine.readEffectsCount)
+        assertEquals(emptyList(), engine.calls)
+    }
+
+    /** The spectrum of a watched equaliser's input (ABI revision 10, `tembra_effects_read_spectrum`; feature 013, T177). */
+    @Test
+    fun readSpectrumFillsTheFloorFollowsTheScriptCountsItsReadsAndStaysOutOfTheCalls() {
+        val engine = FakeAudioEngine()
+        val bands = FloatArray(96) { 7f }
+        assertTrue(engine.readSpectrum(0, bands))
+        assertTrue(bands.all { it == EffectsAudio.SPECTRUM_FLOOR_DB }, "no script: the floor, as while nothing sounds")
+        engine.scriptedSpectrum = { slot, into -> into[into.lastIndex] = -6f * (slot + 1) }
+        assertTrue(engine.readSpectrum(2, bands))
+        assertEquals(-18f, bands.last())
+        assertEquals(EffectsAudio.SPECTRUM_FLOOR_DB, bands[0], "every read starts from the floor")
+        val one = FloatArray(1)
+        assertTrue(engine.readSpectrum(7, one))
+        assertEquals(-48f, one[0])
+        assertTrue(engine.readSpectrum(0, FloatArray(EffectsAudio.SPECTRUM_MAX_BANDS)))
+        assertEquals(4, engine.readSpectrumCount)
+        assertEquals(emptyList(), engine.calls)
+    }
+
+    @Test
+    fun readSpectrumRefusesWhatTheEngineRefusesAndLeavesTheFloor() {
+        val engine = FakeAudioEngine()
+        engine.scriptedSpectrum = { _, into -> into.fill(-3f) }
+        val bands = FloatArray(96) { 7f }
+        assertFalse(engine.readSpectrum(EffectLevels.SLOTS, bands), "a slot past the eighth")
+        assertTrue(bands.all { it == EffectsAudio.SPECTRUM_FLOOR_DB })
+        bands.fill(7f)
+        assertFalse(engine.readSpectrum(-1, bands))
+        assertTrue(bands.all { it == EffectsAudio.SPECTRUM_FLOOR_DB })
+        assertFalse(engine.readSpectrum(0, FloatArray(0)), "no band asked for")
+        val tooMany = FloatArray(EffectsAudio.SPECTRUM_MAX_BANDS + 1) { 7f }
+        assertFalse(engine.readSpectrum(0, tooMany), "more bands than the engine gives")
+        assertTrue(tooMany.all { it == EffectsAudio.SPECTRUM_FLOOR_DB })
+        assertEquals(4, engine.readSpectrumCount, "a refused read is still a call")
+    }
+
+    @Test
+    fun effectLevelsCopyAndClear() {
+        val levels = EffectLevels()
+        assertEquals(EffectLevels.SLOTS, levels.reductionDb.size)
+        assertEquals(EffectLevels.SLOTS, levels.inputDb.size)
+        levels.block = 9L
+        levels.reductionDb[2] = -4.5f
+        levels.inputDb[7] = -20f
+        levels.activeMask = 0b1000_0100
+        val copy = EffectLevels()
+        copy.copyFrom(levels)
+        assertEquals(9L, copy.block)
+        assertEquals(-4.5f, copy.reductionDb[2])
+        assertEquals(-20f, copy.inputDb[7])
+        assertEquals(0b1000_0100, copy.activeMask)
+        levels.reductionDb[2] = 0f
+        assertEquals(-4.5f, copy.reductionDb[2])  // a copy of the values, not of the arrays
+        copy.clear()
+        assertEquals(0L, copy.block)
+        assertTrue(copy.reductionDb.all { it == 0f })
+        assertTrue(copy.inputDb.all { it == 0f })
+        assertEquals(0, copy.activeMask)
     }
 }

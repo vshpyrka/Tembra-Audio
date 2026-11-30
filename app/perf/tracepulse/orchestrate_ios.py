@@ -22,6 +22,7 @@ import threading
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from .catalogue import with_phases
 from .collect_android import CollectError
 from .collect_ios import collect_round, engine_health, parse_preflight, refusal_from_failures
 from .config import Config
@@ -35,8 +36,11 @@ logger = logging.getLogger("tracepulse.orchestrate_ios")
 BUILD_TIMEOUT_S = 3600
 # A round of all seven journeys runs about 90 minutes on the iPhone 14 since features 010 and 011 (the stress journey
 # records a take: 23 minutes; tuner, the facade self-checks, startup, metronome, windowing, timeline, recording); the
-# 60-minute limit cut the first full post-merge round of 010 short in windowing (2026-11-05).
-TEST_TIMEOUT_S = 7200
+# 60-minute limit cut the first full post-merge round of 010 short in windowing (2026-11-05). Feature 013's effects
+# journey adds about a hundred taps and drags an iteration in its first phase and a thirty-second drag in its second:
+# an estimated 70 minutes more at XCUITest's second and a half per element (2026-11-23; no phone round has timed it
+# yet), so the limit is four hours.
+TEST_TIMEOUT_S = 14400
 TOOL_TIMEOUT_S = 300
 # One unmeasured stress journey (~25 s of taps) plus the runner's attach and set-up; xctrace stops by itself.
 AUDIO_TRACE_SECONDS = 75
@@ -45,6 +49,10 @@ AUDIO_TRACE_TEST = "AudioTracePass"
 COLD_LAUNCH_HITCH_TEST = "ColdLaunchHitchTests"
 # The 30-minute recording soak (feature 010, T096) runs only by hand; a round never runs it.
 RECORDING_SOAK_TEST = "RecordingSoakTests"
+# The effects journey's two phases driven once each, unmeasured, for their audio-health counters (feature 013): run
+# after the measured run, one test at a time, each followed by a pull of `engine-health.json` (`_effects_health`).
+EFFECTS_HEALTH_TEST = "EffectsHealthPass"
+EFFECTS_HEALTH_METHODS = {"effects": "testEffectsPhase", "effects-load": "testEffectsLoadPhase"}
 
 # The XCTest class that drives each journey: a round for a subset of the journeys (`--journeys recording`) runs only
 # these classes, so the classes left out cannot refuse the round (the thermal gate is per test, and a 20-minute
@@ -58,6 +66,7 @@ JOURNEY_TEST_CLASSES = {
     "stress": "StressPerfTests",
     "windowing": "WindowingPerfTests",
     "mixer": "MixerPerfTests",
+    "effects": "EffectsPerfTests",
 }
 
 
@@ -282,7 +291,8 @@ def test_without_building(cfg: Config, device: Device, runner: Runner, xctestrun
     else:
         cmd += [f"-only-testing:{cfg.ios.test_target}", f"-skip-testing:{cfg.ios.test_target}/{AUDIO_TRACE_TEST}",
                 f"-skip-testing:{cfg.ios.test_target}/{COLD_LAUNCH_HITCH_TEST}",
-                f"-skip-testing:{cfg.ios.test_target}/{RECORDING_SOAK_TEST}"]
+                f"-skip-testing:{cfg.ios.test_target}/{RECORDING_SOAK_TEST}",
+                f"-skip-testing:{cfg.ios.test_target}/{EFFECTS_HEALTH_TEST}"]
     res = runner.run(cmd, cwd=_ios_dir(cfg), timeout=TEST_TIMEOUT_S)
     with open(log_path, "w") as fh:
         fh.write(f"# {' '.join(cmd)}\n# rc={res.returncode}\n\n{res.stdout}\n--- stderr ---\n{res.stderr}")
@@ -312,9 +322,11 @@ def _failures(runner: Runner, result_bundle: str) -> List[Dict[str, Any]]:
             for f in failures]
 
 
-def _pull_engine_health(cfg: Config, device: Device, runner: Runner, round_dir: str) -> Optional[str]:
+def _pull_engine_health(cfg: Config, device: Device, runner: Runner, round_dir: str,
+                        name: str = "engine-health.json") -> Optional[str]:
+    """The app's `engine-health.json` as it stands now, copied under the round as `name`; None when there is none."""
     bundle = bundle_id_with_team(cfg)
-    dest = os.path.join(round_dir, "engine-health.json")
+    dest = os.path.join(round_dir, name)
     if device.kind == "simulator":
         res = runner.run(["xcrun", "simctl", "get_app_container", device.device_id, bundle, "data"], timeout=TOOL_TIMEOUT_S)
         container = res.stdout.strip()
@@ -471,24 +483,24 @@ def run_round(cfg: Config, device: Device, runner: Runner, clock: Clock, round_d
     try:
         pointer, keyboard = synthesized_inputs(device)
         collected = collect_round(metrics_json, cfg, simulator=simulator, iterations=options.iterations,
-                                  pointer=pointer, keyboard=keyboard)
+                                  pointer=pointer, keyboard=keyboard,
+                                  instrumented=options.configuration != "Release")
     except CollectError as exc:
         outcome = RoundOutcome(status="failed", checks=check_records, fingerprint=fingerprint, journeys=[],
                                badges=[], artifacts=artifacts, failure_reason=f"collection: {exc}",
                                build_type=options.configuration)
         raise JourneyFailed("collection", str(exc), outcome) from exc
 
-    journeys = [j for j in collected.journeys if j.journey in options.journeys]
+    wanted = with_phases(options.journeys)
+    journeys = [j for j in collected.journeys if j.journey in wanted]
     health_path = _pull_engine_health(cfg, device, runner, round_dir)
     if health_path:
         artifacts.append({"kind": "engine_health", "path": health_path})
-        stress = next((j for j in journeys if j.journey == "stress"), None)
-        if stress is not None:
-            values = engine_health(health_path)
-            merged = dict(stress.metrics)
-            for key, value in values.items():
-                merged[key] = MetricResult(unit=_unit_of(key), samples=[value] * stress.iterations, source="engine-health")
-            journeys[journeys.index(stress)] = JourneyResult(journey="stress", iterations=stress.iterations, metrics=merged)
+        _attach_engine_health(journeys, "stress", health_path)
+    if options.configuration != "Release":  # a Release build has no "write engine health" control
+        for phase, path in _effects_health(cfg, device, runner, round_dir, xctestrun, journeys).items():
+            artifacts.append({"kind": "engine_health", "path": path})
+            _attach_engine_health(journeys, phase, path)
     trace = _audio_trace(cfg, device, runner, clock, round_dir, xctestrun) if options.audio_trace else None
     if trace:
         artifacts.append({"kind": "audio_trace", "path": trace})
@@ -508,6 +520,43 @@ def run_round(cfg: Config, device: Device, runner: Runner, clock: Clock, round_d
 def _unit_of(key: str) -> str:
     from .catalogue import lookup
     return lookup("ios", key).unit
+
+
+def _attach_engine_health(journeys: List[JourneyResult], name: str, health_path: str) -> None:
+    """The `audio.*` values of one pulled `engine-health.json` onto the journey `name`, in place: one reading, repeated
+    for each of the journey's iterations. Nothing when the round did not measure that journey."""
+    journey = next((j for j in journeys if j.journey == name), None)
+    if journey is None:
+        return
+    merged = dict(journey.metrics)
+    for key, value in engine_health(health_path).items():
+        merged[key] = MetricResult(unit=_unit_of(key), samples=[value] * journey.iterations, source="engine-health")
+    journeys[journeys.index(journey)] = JourneyResult(journey=name, iterations=journey.iterations, metrics=merged)
+
+
+def _effects_health(cfg: Config, device: Device, runner: Runner, round_dir: str, xctestrun: str,
+                    journeys: Sequence[JourneyResult]) -> Dict[str, str]:
+    """The effects journey's counters (feature 013, contracts/perf-instrumentation.md: read in both phases). The app
+    writes one `engine-health.json`, and after the measured run it holds what the last health-writing test left (the
+    stress journey's: XCTest runs the classes in alphabetical order). So each phase the round measured is driven once
+    more, unmeasured, by `EffectsHealthPass`, which taps "write engine health" while the phase's project still plays,
+    and the file is pulled after it as `<phase>-engine-health.json`. The measured run skips that class. A pass that
+    fails costs the round nothing but the phase's `audio.*` series."""
+    pulled: Dict[str, str] = {}
+    for phase, method in EFFECTS_HEALTH_METHODS.items():
+        if not any(j.journey == phase for j in journeys):
+            continue
+        log = os.path.join(round_dir, f"xcodebuild-health-{phase}.log")
+        res = test_without_building(cfg, device, runner, xctestrun, os.path.join(round_dir, f"health-{phase}.xcresult"), log,
+                                    only=f"{cfg.ios.test_target}/{EFFECTS_HEALTH_TEST}/{method}")
+        if res.returncode != 0:
+            logger.warning("effects health pass for %s failed (rc=%s, see %s); no audio series for that phase",
+                           phase, res.returncode, log)
+            continue
+        path = _pull_engine_health(cfg, device, runner, round_dir, name=f"{phase}-engine-health.json")
+        if path:
+            pulled[phase] = path
+    return pulled
 
 
 def find_attachment(directory: str, name: str) -> Optional[str]:

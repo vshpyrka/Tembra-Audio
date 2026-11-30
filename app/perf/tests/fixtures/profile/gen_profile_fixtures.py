@@ -1,7 +1,7 @@
 """Deterministic Macrobenchmark `benchmarkData.json` fixtures for `tracepulse profile compare` (feature 008).
 
 One file per optimisation state (`none`, `profile`, `full`) in the shape Macrobenchmark 1.5 writes for
-`audio.tembra.perf.ProfileComparisonBenchmark` (methods `startup`, `tuner`, `metronome`, `timeline`, `recording`, `mixer`, `stress`, 20
+`audio.tembra.perf.ProfileComparisonBenchmark` (methods `startup`, `tuner`, `metronome`, `timeline`, `recording`, `mixer`, `effects`, `stress`, 20
 iterations each; the key set mirrors `tests/fixtures/benchmarkData-1.5.json`). Medians are chosen so the
 comparison tests can assert hand-computed outcomes:
 
@@ -98,6 +98,11 @@ RECORDING_SEED = {"none": 43, "profile": 59, "full": 71}
 MIXER_JOURNEY = {"none": 26400.0, "profile": 26050.0, "full": 26000.0}
 MIXER_OPEN = {"none": 96.0, "profile": 74.0, "full": 70.0}
 MIXER_SEED = {"none": 47, "profile": 61, "full": 73}
+# Feature 013's effects journey (its first phase: the comparison class has no test for the load phase) likewise.
+EFFECTS_JOURNEY = {"none": 61800.0, "profile": 60900.0, "full": 60800.0}
+EFFECTS_RACK_OPEN = {"none": 118.0, "profile": 88.0, "full": 84.0}
+EFFECTS_ADD = {"none": 232.0, "profile": 176.0, "full": 170.0}
+EFFECTS_SEED = {"none": 83, "profile": 89, "full": 97}
 STRESS_PEAK_KB = {"none": 207500.0, "profile": 206000.0, "full": 207500.0}  # none == full → gap undefined
 # `none` and `full` draw the stress peak from the same seed so their medians are identical, not merely close.
 STRESS_PEAK_SEED = {"none": 99, "profile": 23, "full": 99}
@@ -190,6 +195,33 @@ def build(state):
         "frameDurationCpuMs": _sampled(mixer_gen, 8.4, 2.0),
         "frameOverrunMs": _sampled(mixer_gen, -3.6, 2.0),
     })
+    effects_gen = _lcg(EFFECTS_SEED[state])
+    effects = _benchmark("effects", {
+        "memoryRssAnonMaxKb": _single(_samples(effects_gen, 209600.0, 1500.0, nd=0)),
+        "memoryRssAnonLastKb": _single(_samples(effects_gen, 66300.0, 400.0, nd=0)),
+        "journey.effectsSumMs": _single(_samples(effects_gen, EFFECTS_JOURNEY[state], 90.0)),
+        "journey.effectsCount": _single([1.0] * ITERATIONS),
+        "timeline.rackOpenSumMs": _single(_samples(effects_gen, EFFECTS_RACK_OPEN[state], 5.0)),
+        "timeline.rackOpenCount": _single([1.0] * ITERATIONS),
+        "timeline.masterRackOpenSumMs": _single(_samples(effects_gen, 64.0, 4.0)),
+        "timeline.masterRackOpenCount": _single([1.0] * ITERATIONS),
+        "timeline.effectAddSumMs": _single(_samples(effects_gen, EFFECTS_ADD[state], 8.0)),
+        "timeline.effectAddCount": _single([6.0] * ITERATIONS),
+        "timeline.curveDragSumMs": _single(_samples(effects_gen, 6100.0, 60.0)),
+        "timeline.curveDragCount": _single([8.0] * ITERATIONS),
+        "timeline.knobDragSumMs": _single(_samples(effects_gen, 2010.0, 30.0)),
+        "timeline.knobDragCount": _single([2.0] * ITERATIONS),
+        "timeline.curveGlideSumMs": _single(_samples(effects_gen, 410.0, 12.0)),
+        "timeline.curveGlideCount": _single([2.0] * ITERATIONS),
+        "timeline.cardMoveSumMs": _single(_samples(effects_gen, 9.0, 1.0)),
+        "timeline.cardMoveCount": _single([4.0] * ITERATIONS),
+        "engine.settingApplySumMs": _single(_samples(effects_gen, 14.0, 1.5)),
+        "engine.settingApplyCount": _single([900.0] * ITERATIONS),
+        "frameCount": _single([float(FRAMES_PER_ITERATION)] * ITERATIONS),
+    }, {
+        "frameDurationCpuMs": _sampled(effects_gen, 8.9, 2.0),
+        "frameOverrunMs": _sampled(effects_gen, -3.1, 2.0),
+    })
     stress = _benchmark("stress", {
         "memoryRssAnonMaxKb": _single(_samples(_lcg(STRESS_PEAK_SEED[state]), STRESS_PEAK_KB[state], 300.0, nd=0)),
         "memoryRssAnonLastKb": _single(_samples(gen, 54200.0, 400.0, nd=0)),
@@ -200,7 +232,7 @@ def build(state):
         "frameDurationCpuMs": _sampled(gen, 9.5, 2.0),
         "frameOverrunMs": _sampled(gen, -2.1, 2.0),
     })
-    return {"context": _context(state), "benchmarks": [startup, tuner, metronome, timeline, recording, mixer, stress]}
+    return {"context": _context(state), "benchmarks": [startup, tuner, metronome, timeline, recording, mixer, effects, stress]}
 
 
 def main():

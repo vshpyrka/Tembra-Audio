@@ -11,7 +11,6 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
@@ -25,6 +24,7 @@ import audio.tembra.ui.metronome.MetronomeScreenContent
 import audio.tembra.ui.metronome.MetronomeUiState
 import audio.tembra.ui.metronome.ScriptedBeatTelemetry
 import audio.tembra.ui.projects.ProjectsLayout
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.ScriptedTransportTelemetry
 import audio.tembra.ui.timeline.TimelineCallbacks

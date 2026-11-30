@@ -5,10 +5,15 @@ import audio.tembra.ui.platform.MicrophonePermissionStatus
 import audio.tembra.ui.platform.FakeMicrophonePermission
 import audio.tembra.ui.platform.FakeAudioRouteMonitor
 import androidx.lifecycle.ViewModel
+import audio.tembra.core.project.Project
+import audio.tembra.core.project.ProjectEdit
 import audio.tembra.data.metronome.FakeMetronomePreferences
 import audio.tembra.data.projects.FakeProjectRepository
 import audio.tembra.data.timeline.FakeTimelinePreferences
 import audio.tembra.engine.FakeAudioEngine
+import audio.tembra.engine.perf.AudioHealth
+import audio.tembra.ui.effects.MasterEffectsViewModel
+import audio.tembra.ui.effects.RackViewStore
 import audio.tembra.ui.platform.FakeAudioFilePicker
 import audio.tembra.ui.platform.FakeWindowCapabilities
 import audio.tembra.ui.platform.FakeWindowControls
@@ -37,11 +42,15 @@ class TestViewModelFactory : MetroViewModelFactory() {
     private val timelinePreferences = FakeTimelinePreferences()
     private val repository = FakeProjectRepository()
     private val holder = LibraryViewStateHolder()
+
+    /** The racks' view state (feature 013): one for the factory's life, as the graph's is for the app's. */
+    private val rackStore = RackViewStore()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val session = ProjectSession(
         repository = repository,
         audio = engine,
         metronome = engine,
+        effects = engine,
         preferences = preferences,
         host = FakeBackgroundPlaybackHost(),
         recording = RecordingController(
@@ -62,10 +71,35 @@ class TestViewModelFactory : MetroViewModelFactory() {
         session.open(repository.installDemo().id)
     }
 
+    /** The project the session holds now; null until [openDemo] has brought it in. */
+    val project: Project? get() = session.state.value.project
+
+    /** Applies [edit] to the open project, as a screen's intent would; on the main thread, like every session call. */
+    fun edit(edit: ProjectEdit) {
+        session.edit(edit)
+    }
+
+    /** One step back in the open project's history; on the main thread. */
+    fun undo() {
+        session.undo()
+    }
+
+    /** True while the overload notice waits for a screen to show it (feature 013, spec FR-056). */
+    val overloaded: Boolean get() = session.state.value.effectsOverloaded
+
+    /**
+     * The engine's health as the app reads it once a second, with [underRuns] under-runs so far; on the main thread.
+     * Three more than the reading before, while an effect sounds, raise the overload notice (feature 013, spec FR-056).
+     */
+    fun audioHealth(underRuns: Int) {
+        session.audioHealthRead(AudioHealth(callbacks = 1, lastMicros = 0, maxMicros = 0, overBudget = 0, xruns = underRuns, realtime = true))
+    }
+
     override val viewModelProviders: Map<KClass<out ViewModel>, () -> ViewModel>
         get() = mapOf(
-            TimelineViewModel::class to { TimelineViewModel(session, FakeAudioFilePicker(), preferences, timelinePreferences, FakeWindowControls(), FakeWindowCapabilities()) },
-            TrackSettingsViewModel::class to { TrackSettingsViewModel(session) },
+            TimelineViewModel::class to { TimelineViewModel(session, FakeAudioFilePicker(), preferences, timelinePreferences, FakeWindowControls(), FakeWindowCapabilities(), rackStore) },
+            TrackSettingsViewModel::class to { TrackSettingsViewModel(session, rackStore) },
+            MasterEffectsViewModel::class to { MasterEffectsViewModel(session, rackStore) },
             ProjectsViewModel::class to { ProjectsViewModel(repository, session, holder) },
         )
 

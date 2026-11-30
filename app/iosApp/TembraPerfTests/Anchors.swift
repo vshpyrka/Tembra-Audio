@@ -101,11 +101,65 @@ enum Anchors {
     static func mixerClip(_ index: Int) -> String { "mixer.strip.clip.\(index)" }
     static func mixerName(_ index: Int) -> String { "mixer.strip.name.\(index)" }
 
+    // Feature 013 (contracts/perf-instrumentation.md "Anchors", journeys `effects` and `effects-load`): the track menu's
+    // "Effects" entry, the master strip's "FX" button, a rack's section with its switch, Undo, Redo and "Add effect",
+    // the master's screen and its back button, the load project's card and the library's grid, and the settings
+    // screen's root, where the rack of a track is hosted on a compact window (`timeline.settings.inline` on an
+    // expanded one).
+    static let timelineTrackEffects = "timeline.track.menu.effects"
+    static let mixerMasterFx = "mixer.master.fx"
+    static let effectsSection = "effects.section"
+    static let effectsRackOn = "effects.rack.on"
+    static let effectsUndo = "effects.undo"
+    static let effectsRedo = "effects.redo"
+    static let effectsAdd = "effects.add"
+    static let masterEffectsRoot = "screen.masterEffects"
+    static let masterEffectsClose = "masterEffects.close"
+    static let projectsCardEffectsLoad = "projects.card.effectsLoad"
+    static let projectsGrid = "projects.grid"
+    static let trackSettingsRoot = "screen.trackSettings"
+    static let trackSettingsInline = "timeline.settings.inline"
+
+    // A rack's cards and their controls are addressed by place: `index` is the card's place in its rack from 0, `band`
+    // an equaliser's band from 0, `type` the effect type's wire name (`distortion`, `eq`, `compressor`, `reverb`,
+    // `delay`), `entry` a card menu row's id (`presets`, `moveUp`, `moveDown`, `reset`, `remove`), and `handle`,
+    // `setting` and `choice` the DSP contract's names in lower camel case.
+
+    /// The picker's row of one effect type.
+    static func effectsPicker(_ type: String) -> String { "effects.picker.\(type)" }
+    static func effectsCard(_ index: Int) -> String { "effects.card.\(index)" }
+    /// The card's header row, which opens and collapses it.
+    static func effectsCardHeader(_ index: Int) -> String { "effects.card.header.\(index)" }
+    /// The effect's own switch.
+    static func effectsCardOn(_ index: Int) -> String { "effects.card.on.\(index)" }
+    /// The button that opens the card's menu; a row of the open menu is `effectsCardMenuEntry`.
+    static func effectsCardMenu(_ index: Int) -> String { "effects.card.menu.\(index)" }
+    static func effectsCardMenuEntry(_ index: Int, _ entry: String) -> String { "effects.card.menu.\(index).\(entry)" }
+    /// A row of the list "Presets" opens in the card menu's place: the type's preset `preset`, from 0 ("Default").
+    static func effectsCardPreset(_ index: Int, _ preset: Int) -> String { "effects.card.presets.\(index).\(preset)" }
+    /// The card's plot: the journeys wait for it before they touch the card.
+    static func effectsPlot(_ index: Int) -> String { "effects.plot.\(index)" }
+    static func effectsHandle(_ index: Int, _ handle: String) -> String { "effects.handle.\(index).\(handle)" }
+    static func effectsKnob(_ index: Int, _ setting: String) -> String { "effects.knob.\(index).\(setting)" }
+    static func effectsChip(_ index: Int, _ choice: String) -> String { "effects.chip.\(index).\(choice)" }
+    /// An equaliser band's row under the plot, and that band's switch.
+    static func effectsBand(_ index: Int, _ band: Int) -> String { "effects.band.\(index).\(band)" }
+    static func effectsBandOn(_ index: Int, _ band: Int) -> String { "effects.band.on.\(index).\(band)" }
+    /// A compressor's gain-reduction meter.
+    static func effectsReduction(_ index: Int) -> String { "effects.reduction.\(index)" }
+
     /// The `screen.timeline` value once every visible overview is built; "loading" before (not an anchor of its own).
     static let timelineReadyState = "ready"
 
     /// Generous for a cold process on a cool phone.
     static let timeout: TimeInterval = 10
+
+    /// Between two readings of a frame that must agree for a control to count as at rest (a reading itself takes
+    /// longer than a frame of the app's 300 ms motion).
+    static let stillPause: TimeInterval = 0.1
+
+    /// How long a tap's result may take before the tap counts as not having landed.
+    static let resultTimeout: TimeInterval = 3
 }
 
 extension XCUIApplication {
@@ -124,5 +178,106 @@ extension XCUIApplication {
 
     func tapAnchor(_ tag: String, file: StaticString = #filePath, line: UInt = #line) {
         waitForAnchor(tag, file: file, line: line).tap()
+    }
+
+    /// A point in screen coordinates (an element's `frame`), reached from the app's origin rather than through an
+    /// element: a tap or a drag there costs no element query.
+    func screenPoint(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+        coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y))
+    }
+
+    /// Brings the Projects card `tag` on screen, swiping the grid to it when it is off screen: the grid composes only
+    /// the cards on screen, and the load project of feature 013, edited last, sorts above the demo. A card the grid
+    /// does not hold fails in the tap that follows. Used by the effects journey; the older journeys open the demo with
+    /// `tapAnchor`, so their durations stay what they were.
+    func showProjectCard(_ tag: String) {
+        let card = anchor(tag)
+        if !card.exists && !card.waitForExistence(timeout: 3) {
+            let grid = anchor(Anchors.projectsGrid)
+            for _ in 0..<4 where !card.exists { grid.swipeUp() }
+            for _ in 0..<8 where !card.exists { grid.swipeDown() }
+        }
+    }
+
+    /// The anchor's element, found at once when it is on screen and waited for otherwise: `waitForExistence` alone
+    /// takes a second even for an element that is there (it looks after its first poll), which is most of what a tap
+    /// costs on a Compose tree. Fails the journey loudly when the anchor never appears, as `waitForAnchor` does. The
+    /// effects journey's; the older journeys keep `waitForAnchor`, so their durations stay what they were.
+    @discardableResult
+    func findAnchor(_ tag: String, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        let element = anchor(tag)
+        if !element.exists {
+            XCTAssertTrue(element.waitForExistence(timeout: Anchors.timeout), "perf anchor '\(tag)' not found", file: file, line: line)
+        }
+        return element
+    }
+
+    func tapFound(_ tag: String, file: StaticString = #filePath, line: UInt = #line) {
+        findAnchor(tag, file: file, line: line).tap()
+    }
+
+    // Taps that follow an animation (the effects journey; the same care as `Anchors.kt`, where the Pixel 6 Pro showed
+    // the fault on 2026-11-26). A control is reported from the first frame of the motion that brings it (the mixer
+    // sheet sliding up with the master strip's "FX" button on it, a menu growing, a card travelling), and a touch on
+    // a sheet that is still moving is taken by the sheet as a drag and never becomes a tap. The fault was not seen on
+    // iOS, where the element queries between a toggle and the next tap take longer than the motion; but nothing in
+    // this driver waited for the motion either. A finger waits for the thing to stand still; so do these.
+
+    /// The frame of `element` once it stands still: two readings, `Anchors.stillPause` apart, that agree. `first` is a
+    /// reading the caller already holds. Fails the journey loudly when the element never rests.
+    func frameAtRest(_ element: XCUIElement, _ tag: String, first: CGRect? = nil,
+                     file: StaticString = #filePath, line: UInt = #line) -> CGRect {
+        var last = first ?? element.frame
+        let deadline = Date().addingTimeInterval(Anchors.timeout)
+        while Date() < deadline {
+            Thread.sleep(forTimeInterval: Anchors.stillPause)
+            let now = element.frame
+            if now == last && !now.isEmpty { return now }
+            last = now
+        }
+        XCTFail("perf anchor '\(tag)' did not come to rest within \(Anchors.timeout) s", file: file, line: line)
+        return last
+    }
+
+    /// The anchor's frame once it is found and stands still.
+    func frameAtRest(_ tag: String, file: StaticString = #filePath, line: UInt = #line) -> CGRect {
+        frameAtRest(findAnchor(tag, file: file, line: line), tag, file: file, line: line)
+    }
+
+    /// A tap on the anchor once it stands still, at its place on the screen.
+    func tapAtRest(_ tag: String, file: StaticString = #filePath, line: UInt = #line) {
+        let frame = frameAtRest(tag, file: file, line: line)
+        screenPoint(frame.midX, frame.midY).tap()
+    }
+
+    /// Taps `tag` once it stands still and waits for what the tap is for: the anchor `result` on show, or with `gone`
+    /// no longer on show. The wait for rest is what makes the tap land. The second tap is for a first one that
+    /// demonstrably did not: after `Anchors.resultTimeout` the result has not come and the control still stands
+    /// there; it is made once, written to the log, and the journey fails loudly when the result does not follow it
+    /// either. `place` gives the control's frame at rest where finding it takes more than a look (a rack's host
+    /// scrolls to it).
+    func tapFor(_ tag: String, _ result: String, gone: Bool = false, place: (() -> CGRect)? = nil,
+                file: StaticString = #filePath, line: UInt = #line) {
+        func tapOnce() {
+            let frame = place?() ?? frameAtRest(tag, file: file, line: line)
+            screenPoint(frame.midX, frame.midY).tap()
+        }
+        func arrived(within seconds: TimeInterval) -> Bool {
+            let element = anchor(result)
+            let deadline = Date().addingTimeInterval(seconds)
+            repeat {
+                if element.exists != gone { return true }
+                Thread.sleep(forTimeInterval: Anchors.stillPause)
+            } while Date() < deadline
+            return false
+        }
+        tapOnce()
+        if arrived(within: Anchors.resultTimeout) { return }
+        if anchor(tag).exists {
+            NSLog("TembraJourney: a tap on '%@' at rest did not land within %.0f s: tapping once more", tag, Anchors.resultTimeout)
+            tapOnce()
+            if arrived(within: Anchors.timeout) { return }
+        }
+        XCTFail("tapping perf anchor '\(tag)' did not \(gone ? "dismiss" : "bring") '\(result)'", file: file, line: line)
     }
 }

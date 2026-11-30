@@ -9,10 +9,14 @@ the log in the round directory), and the journeys are the four Tembra benchmark
 classes. Every host and device interaction goes through the injectable `Runner`.
 """
 
+import base64
+import binascii
 import glob
+import hashlib
 import logging
 import os
 import re
+import shlex
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -103,6 +107,14 @@ DETACHED_CMD_TIMEOUT_S = 60
 # A class leaves about 1 GB of traces behind (20 iterations); adb over USB pulls that in a minute or two, adb through an
 # ssh tunnel (the owner's hub on another machine, 2026-11-09: 0.6 MB/s) in close to half an hour.
 PULL_TIMEOUT_S = 2400
+PULL_ATTEMPTS = 3
+PULL_WAIT_FOR_DEVICE_S = 180
+# The benchmark JSON alone, for a link that drops a larger transfer (the tunnel cuts `adb pull` above some 4 MB): pieces
+# of a megabyte, each asked for again when it arrives cut, and a listing asked again while the phone is away.
+PIECE_BYTES = 1 << 20
+PIECE_ATTEMPTS = 6
+PIECE_TIMEOUT_S = 120
+LISTING_ATTEMPTS = 4
 BUILD_TIMEOUT_S = 3600
 
 
@@ -401,21 +413,63 @@ BENCHMARK_CLASS_OF = {
     "stress": "StressJourneyBenchmark",
     "windowing": "WindowingJourneyBenchmark",
     "mixer": "MixerJourneyBenchmark",
+    "effects": "EffectsJourneyBenchmark",
+}
+# Feature 013: the test of each phase in the class of a journey measured in phases (`catalogue.JOURNEY_PHASES`). Such a
+# journey runs one `am instrument` per phase (`-e class <class>#<method>`), so each phase has its own window, its own
+# retry, its own cooldown and its own pull: the two phases of `effects` together would outlast one window.
+PHASE_METHOD_OF = {
+    "effects": "effectsJourney",
+    "effects-load": "effectsLoadJourney",
 }
 _INSTRUMENT_FAILURE_MARKERS = ("FAILURES!!!", "INSTRUMENTATION_FAILED", "Process crashed", "shortMsg=")
 _INSTRUMENT_TERMINAL_MARKERS = ("OK (", "FAILURES!!!", "INSTRUMENTATION_CODE:")
 _DETACHED_BEACON = "TRACEPULSE_ATTEMPT_START"
 _DETACHED_POLL_INTERVAL_S = 10
-# One class or comparison state: 20 iterations of the longest journey. The mixer journey runs about 50 s an iteration
-# fully compiled and close to 80 s in the comparison's JIT-only and profile states (2026-11-09: the profile state hit
-# the old 1500 s at iteration 18), so the window is 40 minutes; the wall cap below still bounds an unreachable device.
-_DETACHED_TIMEOUT_S = 2400
+# One class, phase or comparison state: 20 iterations of the longest journey. The mixer journey runs about 50 s an
+# iteration fully compiled and close to 80 s in the comparison's JIT-only and profile states (2026-11-09: the profile
+# state hit the old 1500 s at iteration 18). The first phase of the effects journey takes 53 min 40 s on the Pixel 6
+# Pro fully compiled (2026-11-26: about 150 s an iteration, some 100 s of them the journey's own steps), which the
+# 60 minutes estimated before any round had timed it left six minutes for; the window is 90 minutes, and the wall cap
+# below still bounds an unreachable device.
+_DETACHED_TIMEOUT_S = 5400
 _DETACHED_WALL_CAP_S = 3 * 3600
 COOLDOWN_BETWEEN_CLASSES_S = 120
 
 
+@dataclass(frozen=True)
+class InstrumentTarget:
+    """One `am instrument` of a round: the journey (or phase) it records, what `-e class` names (the class, or
+    `<class>#<method>` for a phase) and the directory under the round its output is pulled into."""
+    journey: str
+    spec: str
+    directory: str
+
+
+def instrument_targets(journeys: Sequence[str]) -> List[InstrumentTarget]:
+    """The instrumentations of a round of `journeys`, in order: one per journey, and one per phase for a journey
+    measured in phases, each phase in a directory of its own so its traces are told from the other's."""
+    from .catalogue import JOURNEY_PHASES
+    targets: List[InstrumentTarget] = []
+    for journey in journeys:
+        cls = BENCHMARK_CLASS_OF[journey]
+        phases = JOURNEY_PHASES.get(journey)
+        if not phases:
+            targets.append(InstrumentTarget(journey, cls, cls))
+            continue
+        for phase in (journey, *phases):
+            method = PHASE_METHOD_OF[phase]
+            targets.append(InstrumentTarget(phase, f"{cls}#{method}", f"{cls}-{method}"))
+    return targets
+
+
 def media_dir(cfg: Config) -> str:
     return f"/storage/emulated/0/Android/media/{cfg.android.test_package}/"
+
+
+def _file_stem(fqcn: str) -> str:
+    """A class (or `class#method`) as a file name on the device and on the Mac: the simple name, `#` as `-`."""
+    return fqcn.rsplit(".", 1)[-1].replace("#", "-")
 
 
 def _instrument_cmd(cfg: Config, device: Device, fqcn: str, iterations: int) -> List[str]:
@@ -435,7 +489,7 @@ def _run_instrument_detached(cfg: Config, device: Device, runner: Runner, clock:
     the USB link may flap for minutes while the measurement keeps running; only
     reachable polls consume the budget (trace-pulse's Pixel 6 Pro lesson)."""
     adb = _adb(cfg, device)
-    out = f"/data/local/tmp/tracepulse-{fqcn.rsplit('.', 1)[-1]}.out"
+    out = f"/data/local/tmp/tracepulse-{_file_stem(fqcn)}.out"
     runner.run(adb + ["shell", "am", "force-stop", cfg.android.test_package], timeout=DETACHED_CMD_TIMEOUT_S)
     device_cmd = " ".join(cmd[cmd.index("shell") + 1:])
 
@@ -479,7 +533,7 @@ def _run_instrument_detached(cfg: Config, device: Device, runner: Runner, clock:
 def _run_class_with_retry(cfg: Config, device: Device, runner: Runner, clock: Clock, fqcn: str, iterations: int,
                           log_dir: str) -> "tuple[bool, str]":
     cmd = _instrument_cmd(cfg, device, fqcn, iterations)
-    simple = fqcn.rsplit(".", 1)[-1]
+    simple = _file_stem(fqcn)
     last = ""
     for attempt in (1, 2):
         _shell(cfg, device, runner, "am", "force-stop", cfg.android.package)
@@ -506,27 +560,108 @@ class PullError(Exception):
 
 def _pull(cfg: Config, device: Device, runner: Runner, dest: str) -> None:
     """Pull the class's benchmark output (its JSON and traces) into `dest`. A pull that times out or fails used to pass
-    silently and leave a round "succeeded" with no journeys (2026-11-09, the tunnelled Pixel 6 Pro); it fails now."""
+    silently and leave a round "succeeded" with no journeys (2026-11-09, the tunnelled Pixel 6 Pro); it fails now.
+
+    A pull cut short is made again, up to PULL_ATTEMPTS times, once the device is back: the output stays on the phone
+    until the next class clears it, and a USB link that drops for a moment (the load phase's 817 MB were 29 % across
+    on 2026-11-26) is no reason to lose a class that ran for an hour. A pull writes whole files over what a cut one
+    left."""
     os.makedirs(dest, exist_ok=True)
-    completed = runner.run(_adb(cfg, device) + ["pull", media_dir(cfg), dest], timeout=PULL_TIMEOUT_S)
-    if completed.returncode != 0:
+    detail: List[str] = []
+    returncode = 0
+    for attempt in range(1, PULL_ATTEMPTS + 1):
+        completed = runner.run(_adb(cfg, device) + ["pull", media_dir(cfg), dest], timeout=PULL_TIMEOUT_S)
+        if completed.returncode == 0:
+            return
+        returncode = completed.returncode
         detail = (completed.stderr or completed.stdout or "").strip().splitlines()
-        raise PullError(f"adb pull of {media_dir(cfg)} returned {completed.returncode} after up to {PULL_TIMEOUT_S} s"
-                        + (f": {detail[-1]}" if detail else ""))
+        if attempt < PULL_ATTEMPTS:
+            logger.warning("adb pull failed (attempt %d/%d): %s", attempt, PULL_ATTEMPTS, detail[-1] if detail else returncode)
+            runner.run(_adb(cfg, device) + ["wait-for-device"], timeout=PULL_WAIT_FOR_DEVICE_S)
+    raise PullError(f"adb pull of {media_dir(cfg)} returned {returncode} {PULL_ATTEMPTS} times, each after up to {PULL_TIMEOUT_S} s"
+                    + (f": {detail[-1]}" if detail else ""))
 
 
 def _pull_json_only(cfg: Config, device: Device, runner: Runner, dest: str) -> None:
     """The benchmark JSON files alone, one by one: what a comparison needs when a slow adb (an ssh tunnel, 2026-11-09)
-    will not deliver a class's traces. Raises PullError when there is none or one does not arrive."""
+    will not deliver a class's traces. Raises PullError when there is none or one does not arrive.
+
+    The pull that failed before this has just taken the phone off adb's list, so the phone is waited for and a listing
+    that did not run is made again: on 2026-11-30 the listing was asked at once, read nothing and reported "no
+    benchmarkData.json" with a 9.6 MB one on the phone. A file of that size is itself more than the tunnel carries in
+    one `adb pull`, so each file comes in pieces (`_fetch_in_pieces`)."""
     os.makedirs(dest, exist_ok=True)
-    listing = _shell(cfg, device, runner, "ls", media_dir(cfg), timeout=60).stdout
-    names = [name for name in listing.split() if name.endswith("-benchmarkData.json")]
+    names = [name for name in _media_listing(cfg, device, runner) if name.endswith("-benchmarkData.json")]
     if not names:
         raise PullError(f"no benchmarkData.json in {media_dir(cfg)}")
     for name in names:
-        completed = runner.run(_adb(cfg, device) + ["pull", media_dir(cfg) + name, dest], timeout=300)
-        if completed.returncode != 0:
-            raise PullError(f"adb pull of {name} returned {completed.returncode}")
+        _fetch_in_pieces(cfg, device, runner, media_dir(cfg) + name, os.path.join(dest, name))
+
+
+def _media_listing(cfg: Config, device: Device, runner: Runner) -> List[str]:
+    """The names in the benchmark output directory on the phone. A listing that did not run (the phone away) is not an
+    empty directory: the phone is waited for and asked again, and PullError says so when it never answers."""
+    detail = ""
+    for _attempt in range(LISTING_ATTEMPTS):
+        runner.run(_adb(cfg, device) + ["wait-for-device"], timeout=PULL_WAIT_FOR_DEVICE_S)
+        listing = _shell(cfg, device, runner, "ls", media_dir(cfg), timeout=60)
+        if listing.returncode == 0:
+            return listing.stdout.split()
+        detail = (listing.stderr or listing.stdout or "").strip()
+    raise PullError(f"the listing of {media_dir(cfg)} failed {LISTING_ATTEMPTS} times" + (f": {detail}" if detail else ""))
+
+
+def _fetch_in_pieces(cfg: Config, device: Device, runner: Runner, remote: str, local: str) -> None:
+    """One file from the phone in pieces of `PIECE_BYTES`, for a link that drops a larger transfer: each piece is read
+    with `dd` and sent as base64 text (the runner's output is text), asked for again once the phone is back when it
+    arrives cut, and the whole is checked against the phone's own checksum before it takes its name. Raises PullError
+    when the size or a piece does not arrive, or the checksum differs."""
+    adb = _adb(cfg, device)
+    name = os.path.basename(remote)
+    quoted = shlex.quote(remote)
+
+    def asked(command: str) -> str:
+        """The first word of a short command's output, asked again after the phone is back when it did not run."""
+        for _attempt in range(PIECE_ATTEMPTS):
+            answer = runner.run(adb + ["shell", command], timeout=DETACHED_CMD_TIMEOUT_S)
+            if answer.returncode == 0 and answer.stdout.split():
+                return answer.stdout.split()[0]
+            runner.run(adb + ["wait-for-device"], timeout=PULL_WAIT_FOR_DEVICE_S)
+        raise PullError(f"`{command}` did not answer in {PIECE_ATTEMPTS} attempts")
+
+    size_text = asked(f"stat -c %s {quoted}")
+    if not size_text.isdigit():
+        raise PullError(f"the size of {name} on the phone reads {size_text!r}")
+    size = int(size_text)
+    pieces = (size + PIECE_BYTES - 1) // PIECE_BYTES
+    digest = hashlib.md5()
+    part = local + ".part"
+    with open(part, "wb") as fh:
+        for index in range(pieces):
+            expected = min(PIECE_BYTES, size - index * PIECE_BYTES)
+            read = f"dd if={quoted} bs={PIECE_BYTES} skip={index} count=1 2>/dev/null | base64"
+            for _attempt in range(PIECE_ATTEMPTS):
+                sent = runner.run(adb + ["shell", read], timeout=PIECE_TIMEOUT_S)
+                data = _decoded(sent.stdout) if sent.returncode == 0 else None
+                if data is not None and len(data) == expected:
+                    break
+                runner.run(adb + ["wait-for-device"], timeout=PULL_WAIT_FOR_DEVICE_S)
+            else:
+                raise PullError(f"piece {index + 1} of {pieces} of {name} did not arrive whole in {PIECE_ATTEMPTS} attempts")
+            fh.write(data)
+            digest.update(data)
+    on_phone = asked(f"md5sum {quoted}")
+    if digest.hexdigest() != on_phone:
+        raise PullError(f"{name} arrived with the checksum {digest.hexdigest()}, the phone's is {on_phone}")
+    os.replace(part, local)
+
+
+def _decoded(text: str) -> Optional[bytes]:
+    """The bytes of a base64 text as the phone's `base64` wraps it; None when the text is cut inside a group."""
+    try:
+        return base64.b64decode("".join(text.split()), validate=True)
+    except (binascii.Error, ValueError):
+        return None
 
 
 def _clear_media_dir(cfg: Config, device: Device, runner: Runner) -> None:
@@ -601,22 +736,23 @@ def _run_round_inner(cfg: Config, device: Device, runner: Runner, clock: Clock, 
     warm_up(cfg, device, runner, clock)
 
     journeys = list(options.journeys)
+    targets = instrument_targets(journeys)
     failed: Optional["tuple[str, str]"] = None
-    for i, journey in enumerate(journeys):
-        fqcn = f"{cfg.android.test_package}.{BENCHMARK_CLASS_OF[journey]}"
+    for i, target in enumerate(targets):
+        fqcn = f"{cfg.android.test_package}.{target.spec}"
         _clear_media_dir(cfg, device, runner)
-        class_dir = os.path.join(round_dir, BENCHMARK_CLASS_OF[journey])
+        class_dir = os.path.join(round_dir, target.directory)
         ok, reason = _run_class_with_retry(cfg, device, runner, clock, fqcn, options.iterations, round_dir)
         try:
             _pull(cfg, device, runner, class_dir)
         except PullError as exc:
             if ok:
-                failed = (journey, f"{BENCHMARK_CLASS_OF[journey]} ran, but its output did not reach the Mac: {exc}")
+                failed = (target.journey, f"{target.spec} ran, but its output did not reach the Mac: {exc}")
                 break
         if not ok:
-            failed = (journey, f"{BENCHMARK_CLASS_OF[journey]} failed twice: {reason or 'see the attempt logs'}")
+            failed = (target.journey, f"{target.spec} failed twice: {reason or 'see the attempt logs'}")
             break
-        if i < len(journeys) - 1:
+        if i < len(targets) - 1:
             clock.sleep(COOLDOWN_BETWEEN_CLASSES_S)
 
     json_paths, trace_paths = _discover(round_dir)
@@ -635,22 +771,25 @@ def _run_round_inner(cfg: Config, device: Device, runner: Runner, clock: Clock, 
         outcome = RoundOutcome(status="failed", checks=check_records, fingerprint=fp, journeys=[], badges=[],
                                artifacts=artifacts, failure_reason=f"collection: {exc}", build_type=options.build_type)
         raise JourneyFailed("collection", str(exc), outcome) from exc
+    from .catalogue import AUDIO_JOURNEYS, with_phases
     by_name = {j.journey: j for j in collected.journeys}
-    if "stress" in by_name:
-        by_name["stress"] = _with_audio_counters(by_name["stress"], round_dir)
-    wanted_journeys = [by_name[j] for j in journeys if j in by_name]
+    # The audio-health counters of the journeys that read them: stress, and both phases of effects (feature 013).
+    for target in targets:
+        if target.journey in AUDIO_JOURNEYS and target.journey in by_name:
+            by_name[target.journey] = _with_audio_counters(by_name[target.journey], os.path.join(round_dir, target.directory))
+    wanted_journeys = [by_name[j] for j in with_phases(journeys) if j in by_name]
     return RoundOutcome(status="succeeded", checks=check_records, fingerprint=fp, journeys=wanted_journeys,
                         badges=collected.badges, artifacts=artifacts, app_size_bytes=app_size_bytes,
                         thermal_seconds=collected.thermal_seconds, build_type=options.build_type)
 
 
-def _with_audio_counters(stress: JourneyResult, round_dir: str) -> JourneyResult:
-    """The audio-health series (feature 007, US5): the last value of each counter
-    track in every iteration's trace of the stress journey, one sample per
+def _with_audio_counters(stress: JourneyResult, trace_dir: str) -> JourneyResult:
+    """The audio-health series (feature 007, US5) of one journey: the value of each counter track in every
+    iteration's trace under `trace_dir` (the directory its instrumentation was pulled into), one sample per
     iteration; absent tracks (a build without the ticker) add nothing."""
     from .traces_android import AUDIO_COUNTER_KEYS, counter_series
     from .catalogue import lookup
-    traces = sorted(glob.glob(os.path.join(round_dir, BENCHMARK_CLASS_OF["stress"], "**", "*.perfetto-trace"), recursive=True))
+    traces = sorted(glob.glob(os.path.join(trace_dir, "**", "*.perfetto-trace"), recursive=True))
     if not traces:
         return stress
     per_key: Dict[str, List[float]] = {}
@@ -667,4 +806,4 @@ def _with_audio_counters(stress: JourneyResult, round_dir: str) -> JourneyResult
     metrics = dict(stress.metrics)
     for key, samples in per_key.items():
         metrics[key] = MetricResult(unit=lookup("android", key).unit, samples=samples, source="perfetto")
-    return JourneyResult(journey="stress", iterations=stress.iterations, metrics=metrics)
+    return JourneyResult(journey=stress.journey, iterations=stress.iterations, metrics=metrics)

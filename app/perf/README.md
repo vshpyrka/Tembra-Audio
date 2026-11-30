@@ -75,6 +75,9 @@ uv run tracepulse run --device iphone14 --label <feature> [--size] [--no-build -
                                                         # journey's menu and chord steps need a synthesized pointer (iPad) and ⌘ keys
                                                         # (iPad, any simulator), so a physical iPhone records the relayout section only
                                                         # badge short-iterations: XCTest dropped iterations whose signpost set differed from the first
+uv run tracepulse run --device iphone14 --label <feature> --journeys effects --no-publish
+                                                        # one journey alone, kept off the history branch: `effects` runs both its phases
+                                                        # (recorded as `effects` and `effects-load`) and, on iOS, the two health passes
 uv run tracepulse run --simulators --label <feature>    # every booted simulator, sequentially
 uv run tracepulse run --device pixel6 --label release-baseline --build-type release      # SC-007 comparison (Android)
 uv run tracepulse run --device iphone14 --label release-baseline --configuration Release # SC-007 comparison (iOS)
@@ -87,7 +90,7 @@ uv run tracepulse report --public --out <file>      # the page published on GitH
 uv run tracepulse status [--series [--label <label>] [--last N]]  # cache, unpublished records, branch state (+ CoV per series: one label, last N rounds)
 uv run tracepulse inject R1 | revert R1 | revert --all  # the regression-injection self-test
 uv run tracepulse profile generate --device pixel6      # baseline + startup profile from the journeys into androidApp/src/main/generated/baselineProfiles/
-uv run tracepulse profile compare --device pixel6 [--with-full] [--journeys …] [--iterations N] [--no-build --apk … --test-apk …]
+uv run tracepulse profile compare --device pixel6 [--with-full] [--journeys …] [--iterations N] [--no-build --apk … --test-apk …] [--resume <id>]
                                                         # one build, no profile vs shipped profile (+ fully optimised): data/comparisons/<id>/comparison.md
 uv run tracepulse profile verify --device pixel6 [--apk …] [--build-type perf|release]
                                                         # the installed build carries, recognises and is compiled from its profile
@@ -171,7 +174,23 @@ skip to start; the runner grants the microphone first), `mixer` (feature 012: Pr
 mixer sheet from the toolbar or the overflow menu, drag the first fader down by a third and back over a second each
 way, turn the first knob 60 dp up and back, solo the second strip and back, mute the third and back, swipe the strip
 row to its end and back, drag the master down by a quarter and back, close the sheet, undo until nothing is left,
-pause, skip to start) and `stress` (since feature 012 on the 24-track stress
+pause, skip to start), `effects` (feature 013, in two phases. The first, on the demo: play, the first track's "…" →
+"Effects", add a Distortion, turn Drive up by 60 dp and back over a second each way, tap Clip and Tube, add a Parametric
+EQ and drag its third node round a loop for two seconds, add a Compressor and drag its threshold handle left and back,
+add a Reverb and drag the ring's end out and back, add a Delay and drag its first echo across three note values and
+back, move the Delay up and down again, switch each effect off and on, then the rack, Back, open the mixer, "FX" on the
+master strip, add a Compressor, Back, close the mixer, undo until nothing is left, pause, skip to start. The second,
+recorded as the journey `effects-load`: the 26-effect load project the measurement build builds on the launch's
+request, `tembra.effects.load=1` on Android and `--tembra-effects-load=1` on iOS, once per install, opened from its
+card; play, the first track's effects, the equaliser's second node dragged out and back for thirty seconds, pause; the
+demo is then opened again, outside the measurement, so the journeys after it start on the project every journey
+starts on. A build that builds no load project, the release baseline, skips the second phase. An attempt can follow
+one that died half-way: before its first pass each phase puts its project as it needs it, removing through the
+cards' menus whatever effects it finds on the demo's first track and on the master, or re-applying the load project's
+first equaliser preset, and a pass that fails clears up after itself (on Android before it reports, by undoing its
+steps; on iOS after the class's last test, through the cards' menus, since XCTest lets a stopped test drive the app
+no further); the journey's taps wait for their control to stand still and check what they were for, see the note
+in `journeys/Anchors.kt`) and `stress` (since feature 012 on the 24-track stress
 project the measurement build builds on the journey's request, `tembra.stress.tracks=24` on Android and
 `--tembra-stress-tracks=24` on iOS, the demo's loops imported six times over through the import path, once per
 install; on the demo when the launch built none: the project plays with the click on while the lane scrolls for
@@ -189,7 +208,11 @@ on both.
 What each platform can and cannot check: Android enforces the whole device protocol from the host
 (battery, temperature, 60 Hz, airplane mode, awake, unlocked); iOS checks thermal state and battery
 inside the runner, cannot pin the refresh rate or set airplane mode, and records the network state
-instead of refusing. Android frames are per-frame percentiles (Macrobenchmark); iOS frames are
+instead of refusing. The iOS checks are made at each test's start, and a long test leaves the phone
+warm for the next (the effects journey's two phases on the iPhone 14, 2026-11-29), so a test first
+gives a phone that is not `nominal` time to cool, with the app closed (up to twenty minutes a test
+and forty a run, `Preflight.waitUntilCool`), and refuses only when it is still warm after that;
+charge the phone before a round, a battery that charges from low warms it too. Android frames are per-frame percentiles (Macrobenchmark); iOS frames are
 hitch-based (`XCTOSSignpostMetric` animation intervals) and exist only while the interval holds
 frames: the metronome's `tempoChange` is a 0.1 ms state update with no drawn animation on iOS, so its
 hitch columns report zero frames in every iteration and the collector drops the family with a warning
@@ -204,6 +227,22 @@ delta on iOS. It was the ART heap size until 2026-10-11: the noise baseline show
 9–46 MB inside a round and 4–16 % between round medians — it measures when GC last ran, not the app —
 so the catalogue entry carries `since: 2026-10-11T20:10:00Z` and the cache loads the Pixel's series from
 there (the records keep the old values; a `since` is how a source change avoids showing as a step).
+
+What XCTest delivers of a section, seen on the iPhone 18 Pro simulator with the effects journey on 2026-11-23 (a
+Perf build, the app's own signposts recorded beside the run with `xcrun simctl spawn <udid> log stream --signpost
+--predicate 'subsystem == "audio.tembra"'`): the app emitted every section the journey exercises (`transport.play`
+once, `timeline.rackOpen` once, `timeline.knobDrag` twice at 817 ms, `timeline.curveDrag` ten times at 366–430 ms,
+`timeline.effectAdd` twelve times, `timeline.cardMove` four times, `timeline.masterRackOpen` once), and the result
+bundle held one measurement per section of **one** interval, not their sum (`timeline.curveDrag` 0.383 s, the
+equaliser's), and **none** for the three sections whose only intervals lay in the iteration's first ten seconds
+(`transport.play`, `timeline.rackOpen`, `timeline.knobDrag`); an earlier run without the log stream beside it
+measured `timeline.curveDrag` at 0.417 s, the length of the compressor's and the reverb's drags more than twenty
+seconds in, where the equaliser's four came first at 0.30 s each. Why the early ones are lost was not found. So on iOS a `section.<name>.sum_ms` of a journey that repeats a section is one occurrence, and a
+long journey's early one-shot sections may be absent. The iOS collector therefore requires of the effects journey
+the six sections it emits again later and reports the two early ones when they are absent
+(`collect_ios._EXPECTED_SECTIONS`); the iPhone 14 has not been asked yet whether it does the same. The iOS frames
+family has the same limit of one: a journey with several animation sections (the effects journey's `curveDrag`,
+`knobDrag` and `curveGlide`) keeps the hitch columns of whichever the result bundle lists last.
 
 A record's `build.type` names the build measured (`perf` / `release`; `Perf` / `Release` on iOS). Only
 the measurement build compiles the tracing facade in, so a `release-baseline` round publishes no
@@ -328,15 +367,31 @@ got 50 % slower (first hint)" for a 2 → 3 µs step.
 3. **Journey**: a class in `perf-benchmarks/.../journeys/` + a benchmark class, a struct in
    `TembraPerfTests/Journeys/` + a test case, the name in `tracepulse.yml` `journeys:` and
    `config.DEFAULT_JOURNEYS` (before `stress`, which runs last: its project then sorts first in Projects), `catalogue.JOURNEYS_MEASURED`, `orchestrate_android.BENCHMARK_CLASS_OF`,
-   `collect_android._JOURNEY_OF_CLASS` / `_REQUIRED`, `collect_ios._TEST_JOURNEYS` and its `order`,
-   `report._JOURNEY_ORDER`, the two JSON schemas' journey enums, `PerfMetrics.sectionsOf` and
+   `orchestrate_ios.JOURNEY_TEST_CLASSES`,
+   `collect_android._JOURNEY_OF_CLASS` / `_REQUIRED`, `collect_ios._TEST_JOURNEYS` / `_REQUIRED_SECTIONS` and its `order`,
+   `report._JOURNEY_ORDER`, `overview.JOURNEY_ORDER`, the two JSON schemas' journey enums, `PerfMetrics.sectionsOf` and
    `Metrics.sections(of:)`, and the pytest fixtures that enumerate journeys (feature 009 did this for
-   `timeline` and feature 010 for `recording`; the list above is complete). One journey definition, several
+   `timeline`, feature 010 for `recording`, feature 012 for `mixer` and feature 013 for `effects`; the list above is
+   complete, and `test_catalogue.test_every_table_names_the_effects_journey` walks it). One journey definition, several
    registrations (feature 008, spec FR-002): the same journey class is also run by
    `BaselineProfileGenerator.journeys()` and gets its own test in `ProfileComparisonBenchmark` (named after
-   the journey; add the method to `collect_android._COMPARISON_METHODS`). When the journey visits a new
+   the journey; add the method to `collect_android.COMPARISON_METHODS` and the benchmark to
+   `tests/fixtures/profile/gen_profile_fixtures.py`). When the journey visits a new
    primary destination, append `<label> <class descriptor>` to `androidApp/baseline-profile-coverage.txt`
    and regenerate the profile in the same feature.
+4. **A further phase of a journey** (feature 013's `effects-load`: the same journey on another project, from a launch
+   of its own): a second test in the journey's benchmark class and in its XCTest class, each with its own launch
+   argument and its own trace section; the phase's name under its journey in `catalogue.JOURNEY_PHASES` and in
+   `catalogue.JOURNEYS_MEASURED`; its test method in `orchestrate_android.PHASE_METHOD_OF` (a journey with phases
+   runs one `am instrument -e class <class>#<method>` per phase, each with its own window, retry, cooldown and pull
+   directory `<class>-<method>`); `collect_android._PHASE_OF_METHOD`, `_JOURNEY_SECTION` (the trace section, whose name
+   cannot carry the phase's hyphen) and `_REQUIRED`; `collect_ios._TEST_PHASES`, `_REQUIRED_SECTIONS` and `order`;
+   `report._JOURNEY_ORDER`, `overview.JOURNEY_ORDER` and the round record schema's journey enum; `PerfMetrics.sectionsOf`
+   and `Metrics.sections(of:)` under the trace's name (`effectsLoad`). A phase is recorded as a journey of its own, so
+   every series of it keeps its catalogue key; it is never named in `tracepulse.yml` or `--journeys`, it runs, is
+   collected and is reported with its journey. A phase that reads the audio counters joins `catalogue.AUDIO_JOURNEYS`
+   and, on iOS, gets a test in `EffectsHealthPass` and an entry in `orchestrate_ios.EFFECTS_HEALTH_METHODS` (see
+   "Audio-thread health"). A phase that opens another project ends by reopening the demo, outside its measurement.
 
 ## Every feature instruments itself (FR-022, constitution)
 
@@ -428,6 +483,15 @@ exits 0 whatever the numbers say; a worse metric is a finding to record in the f
 reason to change the comparison. `--no-build --apk … --test-apk …` reuses artifacts an agent built through
 `gradle-run`.
 
+A comparison reads the benchmark JSON; the traces are a bonus. Where the link does not carry a state's traces (an ssh
+tunnel cuts an `adb pull` above some 4 MB), the pull fails three times and the JSON is fetched alone, in pieces of a
+megabyte checked against the phone's checksum, once the phone is back on adb's list. A state whose results still do
+not arrive ends the command with exit 3 and leaves them on the phone, where they stay until the next run clears
+them: `--resume <comparison id>` with the same device, journeys and iterations then finishes that comparison in its
+own folder. A state the cut run measured is collected (from the folder, or from the phone when its log's traces are
+still there) instead of measured again, the others are measured, and `comparison.json` names the states taken over
+in `resumed`. A state whose run failed, or whose log is of another command, is measured anew.
+
 **Keep rules** (`androidApp/src/main/keepRules/tembra.keep`): the shrunk build is accepted only after a round's four
 journeys complete on it and every primary destination is screenshot-verified at compact and expanded widths
 against the debug build. A rule is added only when such a run fails, with a comment naming the code path
@@ -454,6 +518,25 @@ counter tracks `audio.inputOverruns`, `audio.recordBacklog`, `audio.takeAlignmen
 (peak over the trace), iOS `input_overruns`, `record_backlog`, `take_alignment_ms`, `monitor_delay_ms` in
 `engine-health.json` (a revision-6 file reads zeros). The `stress` journey records a short take so they are
 non-trivial there.
+
+Feature 013 appended two effects counters (ABI revision 9): `audio.broken_output` (the blocks the output guard
+replaced by silence; expected 0, with a gate limit of 0, so any round median above the baseline's zero is flagged) and
+`audio.overload_notices` (the overload notices a screen showed; informational, flagged on any increase, as master clips
+are). Android counter tracks `audio.brokenOutput` and `audio.overloadNotices`, iOS `broken_output` and
+`overload_notices` in `engine-health.json` (a revision-8 file reads zeros). Since that feature the audio counters
+belong to three journeys (`catalogue.AUDIO_JOURNEYS`): `stress` and both phases of `effects`, where the under-runs
+(`audio.xruns`), the starvation, the master clips, the two new counters and the peak and average callback time
+(`audio.max_callback_us`, `audio.avg_us`; at 256 frames and 48 kHz a callback has 5 333 µs, so SC-005's 70 % is
+3 733 µs) are what the labelled sessions read. On Android each phase's counters come from the traces of its own
+instrumentation (`<round>/EffectsJourneyBenchmark-effectsJourney/`, `…-effectsLoadJourney/`), one sample per
+iteration. On iOS the app writes one `engine-health.json`, which after the measured run holds what the last
+health-writing test left (the stress journey's, XCTest running the classes in alphabetical order); so after the
+measured run, and after the stress journey's file is pulled, the round runs `EffectsHealthPass/testEffectsPhase` and
+`…/testEffectsLoadPhase` one at a time (`-only-testing`; the measured run skips the class), each one unmeasured pass
+of its phase that taps "write engine health" while the phase's project still plays, and pulls the file after each as
+`effects-engine-health.json` and `effects-load-engine-health.json`: one reading per phase, repeated for the phase's
+iterations as the stress journey's is. A pass that fails costs the round that phase's `audio.*` series and nothing
+else; a Release round, whose build has no such control, runs no pass.
 
 ## Lane times (SC-008)
 

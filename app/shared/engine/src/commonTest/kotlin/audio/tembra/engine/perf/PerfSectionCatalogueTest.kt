@@ -75,10 +75,29 @@ class PerfSectionCatalogueTest {
         for ((entry, name) in expected) {
             assertEquals(name, lines.single { it.first == entry }.third, entry)
         }
-        // 20 sections before feature 010, its 7, feature 011's 3 and feature 012's 7; 9 counters before feature 010, its 4 and feature 012's 2.
-        assertEquals(37, PerfSection.entries.size)
-        assertEquals(15, PerfCounter.entries.size)
-        assertEquals(52, lines.size)
+        // 20 sections before feature 010, its 7, feature 011's 3, feature 012's 7 and feature 013's 9; 9 counters before
+        // feature 010, its 4, feature 012's 2 and feature 013's 2.
+        assertEquals(46, PerfSection.entries.size)
+        assertEquals(17, PerfCounter.entries.size)
+        assertEquals(63, lines.size)
+    }
+
+    /** Feature 013 (contracts/perf-instrumentation.md "Catalogue"): the nine sections and two counters of the effects. */
+    @Test
+    fun theEffectsSectionsAndCountersAreCatalogued() {
+        val expected = mapOf(
+            "TIMELINE_RACK_OPEN" to "timeline.rackOpen", "TIMELINE_MASTER_RACK_OPEN" to "timeline.masterRackOpen",
+            "TIMELINE_EFFECT_ADD" to "timeline.effectAdd", "TIMELINE_CURVE_DRAG" to "timeline.curveDrag",
+            "TIMELINE_KNOB_DRAG" to "timeline.knobDrag", "TIMELINE_CURVE_GLIDE" to "timeline.curveGlide",
+            "TIMELINE_CARD_MOVE" to "timeline.cardMove", "ENGINE_SETTING_APPLY" to "engine.settingApply",
+            "ENGINE_RACK_PROCESS" to "engine.rackProcess",
+            "AUDIO_BROKEN_OUTPUT" to "audio.brokenOutput", "AUDIO_OVERLOAD_NOTICES" to "audio.overloadNotices",
+        )
+        for ((entry, name) in expected) {
+            assertEquals(name, lines.single { it.first == entry }.third, entry)
+        }
+        val entries = PerfSection.entries.map { it.name } + PerfCounter.entries.map { it.name }
+        assertTrue(entries.containsAll(expected.keys), "every effects line names an enum entry")
     }
 
     /** Exhaustive by construction: a new family must choose its catalogue keyword here. */

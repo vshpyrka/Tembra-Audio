@@ -15,7 +15,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.metronome.TimeSignature
 import audio.tembra.core.project.AudioAssetId
@@ -33,6 +32,7 @@ import audio.tembra.ui.theme.TembraTheme
 import kotlinx.collections.immutable.persistentListOf
 import audio.tembra.ui.transport.RecordButtonState
 import androidx.compose.foundation.layout.requiredWidth
+import audio.tembra.ui.testing.runComposeUiTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -58,6 +58,7 @@ class TimelineKeyboardTest {
         onZoomStep = { calls += "zoom($it)" }, onToggleMute = { calls += "mute(${it.value})" }, onToggleSolo = { calls += "solo(${it.value})" },
         onArm = { calls += "arm(${it.value})" }, onRecord = { calls += "record" }, onMonitorToggle = { calls += "monitor" },
         onMixerToggle = { calls += "mixer" },
+        onTrackEffects = { calls += "effects(${it.value})" },
     )
 
     /** Composes the key-handling root, enters keyboard mode and focuses it; false when this lane declares no keyboard mode. */
@@ -128,6 +129,17 @@ class TimelineKeyboardTest {
         press(Key.X)
         press(Key.X)
         assertEquals(listOf("mixer", "mixer"), calls)
+    }
+
+    /** Feature 013 (FR-057; T120): E opens the selected track's effects; with no track selected the key does nothing. */
+    @Test
+    fun theEffectsKey() = runComposeUiTest {
+        if (!setRoot()) return@runComposeUiTest
+        press(Key.E)
+        assertEquals(listOf("effects(t1)"), calls)
+        state = state.copy(selection = Selection.None)
+        press(Key.E)
+        assertEquals(listOf("effects(t1)"), calls, "E opened the effects of no track")
     }
 
     /** Feature 010 (FR-028; T076): A arms the selected track, R records, I toggles monitoring. */

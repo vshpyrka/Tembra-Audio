@@ -2,6 +2,7 @@ package audio.tembra.ui.navigation
 
 import androidx.compose.runtime.Composable
 import audio.tembra.core.project.TrackId
+import audio.tembra.ui.tracksettings.SettingsSection
 import audio.tembra.ui.metronome.MetronomeScreen
 import audio.tembra.ui.profile.ProfileScreen
 import audio.tembra.ui.projects.ProjectsScreen
@@ -12,14 +13,15 @@ import audio.tembra.ui.tuner.TunerScreen
 @Composable
 fun DestinationContent(
     destination: Destination,
-    onOpenTrackSettings: (TrackId) -> Unit = {},
-    nestedTrackSettings: TrackId? = null,
-    onCloseTrackSettings: () -> Unit = {},
+    onOpenTrackSettings: (TrackId, SettingsSection) -> Unit = { _, _ -> },
+    inlineTrackSettings: TrackId? = null,
+    onInlineTrackSettingsTaken: () -> Unit = {},
+    onOpenMasterEffects: () -> Unit = {},
     onSelectDestination: (Destination) -> Unit = {},
     onShowShortcuts: () -> Unit = {},
 ) {
     when (destination) {
-        Destination.Timeline -> TimelineScreen(onOpenTrackSettings = onOpenTrackSettings, nestedTrackSettings = nestedTrackSettings, onCloseTrackSettings = onCloseTrackSettings)
+        Destination.Timeline -> TimelineScreen(onOpenTrackSettings = onOpenTrackSettings, inlineTrackSettings = inlineTrackSettings, onInlineTrackSettingsTaken = onInlineTrackSettingsTaken, onOpenMasterEffects = onOpenMasterEffects)
         Destination.Tuner -> TunerScreen()
         Destination.Metronome -> MetronomeScreen()
         Destination.Projects -> ProjectsScreen(onOpenTimeline = { onSelectDestination(Destination.Timeline) })

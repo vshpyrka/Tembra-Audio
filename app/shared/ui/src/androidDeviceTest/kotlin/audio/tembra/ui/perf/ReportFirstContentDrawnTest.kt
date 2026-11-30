@@ -8,7 +8,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.v2.runComposeUiTest
 import audio.tembra.data.metronome.FakeCustomClickSoundStore
 import audio.tembra.data.metronome.FakeMetronomePreferences
 import audio.tembra.data.tuner.FakeTunerPreferences
@@ -20,6 +19,7 @@ import audio.tembra.ui.platform.FakeBackgroundPlaybackHost
 import audio.tembra.ui.platform.FakeMicrophonePermission
 import audio.tembra.ui.platform.FakeAudioFilePicker
 import audio.tembra.ui.platform.MicrophonePermissionStatus
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.TimelineScreen
 import audio.tembra.ui.tuner.ReferenceSoundRepository

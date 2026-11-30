@@ -14,7 +14,6 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.swipeLeft
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.project.ClipId
 import androidx.compose.runtime.setValue
@@ -26,6 +25,7 @@ import audio.tembra.core.project.GainDb
 import audio.tembra.core.project.InstrumentLabel
 import audio.tembra.core.project.TrackId
 import audio.tembra.core.timeline.TimelineViewport
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.components.TrackLane
 import kotlinx.collections.immutable.persistentListOf

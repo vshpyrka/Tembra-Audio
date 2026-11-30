@@ -181,15 +181,23 @@ specifications technology-free and the test-first loop of Principle III intact.
   Stretch for time-stretch, KissFFT or pffft for spectral work, hand-written DSP with STK and
   Maximilian as references. JUCE, Tracktion, Rubber Band, KFR, Superpowered and élastique are
   forbidden.
-- Design source of truth: `design/stitch/DESIGN.md` and `theme.json`. Primary DAW destinations
-  are Timeline, Tuner, Effects, Pads and Projects; the navigation also carries Metronome and
-  Profile. Timeline, the first destination, is the start destination. The navigation items show
+- Design source of truth: `design/stitch/DESIGN.md` and `theme.json`. Primary DAW destinations are
+  Timeline, Tuner, Pads and Projects; the navigation also carries Metronome and Profile. Effects
+  is not a destination (amended 2026-11-11, feature 013, by the owner's decision in that feature's
+  clarification session): a track's effects are part of that track's settings, and the master's
+  effects open on a screen reached from the mixer's master strip. Until then Effects was listed
+  among the primary destinations and was never built as one. The amendment invalidates no spec or
+  plan: `specs/013-track-effects/spec.md` is written to it, the requirements of
+  `specs/002-adaptive-navigation-shell/spec.md` already list the navigation without Effects, and
+  that spec's assumption that Effects would join the navigation with its feature, like the
+  `Effects` and `EffectDetail` navigation keys of `docs/research/kmp-code-architecture.md`, is
+  superseded. Timeline, the first destination, is the start destination. The navigation items show
   icons only: each item's name is its accessible name and its hover tooltip, and the bar and the
   rail are the platform design system's standard components, sized by it (amended 2026-10-17:
-  Home, the earlier start destination, is removed and the items lost their visible labels;
-  specs 002, 003, 004, 007 and 008 were amended the same day). The transport bar is present on
-  every DAW screen: the Timeline, Effects and Pads destinations and the screens opened from them
-  (such as a track's settings); Tuner, Metronome, Projects and Profile carry none (clarified
+  Home, the earlier start destination, is removed and the items lost their visible labels; specs
+  002, 003, 004, 007 and 008 were amended the same day). The transport bar is present on every DAW
+  screen: the Timeline and Pads destinations and the screens opened from them (such as a track's
+  settings and the master's effects); Tuner, Metronome, Projects and Profile carry none (clarified
   2026-10-13, feature 009: Tuner and Metronome own their audio, and Projects opens a project into
   Timeline rather than playing it in place). Fonts are Space Grotesk and Inter, bundled; live
   numbers use tabular figures.
@@ -213,37 +221,45 @@ specifications technology-free and the test-first loop of Principle III intact.
   MUST NOT contain technology choices; plans MUST cite this constitution's principles in their
   Constitution Check and justify any deviation.
 - Build order is fixed: project scaffold, navigation shell, tuner, metronome, audio spine with
-  transport and timeline (one feature), recording, mixer, effects and automation, loops and
-  speed, collaboration. A plan MUST NOT pull later work forward without amending this order
-  here. The tuner precedes the audio spine (amended 2026-09-26): it is the first feature to
-  capture audio and produce sound, and its input and output paths MUST obey Principle I so the
-  audio spine can grow from them. The metronome follows the tuner (amended 2026-09-29): it is
-  the second feature to produce sound and the first to schedule it sample-accurately, and its
-  click path MUST obey Principle I so the audio spine and the transport can grow from it. The
-  audio spine and the transport and timeline are one feature, and recording precedes effects
-  (amended 2026-10-13, feature 009): the spine's only user-facing proof is a project that plays,
-  so the engine's first multi-clip playback, the transport bar and the timeline ship together;
-  recording moves ahead of effects and automation because the owner wants the microphone as a
-  track source before effects; loops and speed stay after effects. Recording precedes the mixer
-  (amended 2026-10-27, feature 010): the owner chose recording as the feature after the
-  timeline, with the input level meter on the armed track's header, so recording no longer
-  waits for the mixer's meters and the mixer reuses that meter; recording is feature 010. The
-  amendment of 2026-10-13 had been lost from this file when `main` was merged into the 009
-  branch on 2026-10-17 (merge 18460a5) and is restored here. Large screens and desktop sit
-  between recording and the mixer (amended 2026-11-03, feature 011): while recording awaited
-  its merge the owner started feature 011, Large Screens and Desktop, which carries Principle
-  IV's existing promise (windows of any size, pointer and keyboard as first-class input) to
-  real Chromebooks, Googlebooks and Android desktop windowing, to devices without a touchscreen
-  or a microphone, to iPad windows with a keyboard and a trackpad, to drag and drop of audio
-  files and to the app's Google Play presence on those devices. It adds no musical capability,
-  so it is not later work in the sense of this order and pulls nothing forward; the order
-  stands and only the numbering moves: recording is feature 010, large screens and desktop
-  feature 011, the mixer feature 012, and effects and automation, loops and speed and
-  collaboration follow the mixer in that order. These amendments invalidate no spec or plan:
-  `specs/011-large-screens-desktop/spec.md` is written to this order;
-  `specs/010-timeline-recording/spec.md` is written to this order but names the mixer
+  transport and timeline (one feature), recording, mixer, effects, automation, loops and speed,
+  collaboration. A plan MUST NOT pull later work forward without amending this order here. The
+  tuner precedes the audio spine (amended 2026-09-26): it is the first feature to capture audio
+  and produce sound, and its input and output paths MUST obey Principle I so the audio spine can
+  grow from them. The metronome follows the tuner (amended 2026-09-29): it is the second feature
+  to produce sound and the first to schedule it sample-accurately, and its click path MUST obey
+  Principle I so the audio spine and the transport can grow from it. The audio spine and the
+  transport and timeline are one feature, and recording precedes effects (amended 2026-10-13,
+  feature 009): the spine's only user-facing proof is a project that plays, so the engine's first
+  multi-clip playback, the transport bar and the timeline ship together; recording moves ahead of
+  effects and automation because the owner wants the microphone as a track source before effects;
+  loops and speed stay after effects. Recording precedes the mixer (amended 2026-10-27, feature
+  010): the owner chose recording as the feature after the timeline, with the input level meter on
+  the armed track's header, so recording no longer waits for the mixer's meters and the mixer
+  reuses that meter; recording is feature 010. The amendment of 2026-10-13 had been lost from this
+  file when `main` was merged into the 009 branch on 2026-10-17 (merge 18460a5) and is restored
+  here. Large screens and desktop sit between recording and the mixer (amended 2026-11-03, feature
+  011): while recording awaited its merge the owner started feature 011, Large Screens and
+  Desktop, which carries Principle IV's existing promise (windows of any size, pointer and
+  keyboard as first-class input) to real Chromebooks, Googlebooks and Android desktop windowing,
+  to devices without a touchscreen or a microphone, to iPad windows with a keyboard and a
+  trackpad, to drag and drop of audio files and to the app's Google Play presence on those
+  devices. It adds no musical capability, so it is not later work in the sense of this order and
+  pulls nothing forward; the order stands and only the numbering moves: recording is feature 010,
+  large screens and desktop feature 011, the mixer feature 012, and effects and automation, loops
+  and speed and collaboration follow the mixer in that order. Effects and automation are two
+  features (amended 2026-11-11, feature 013): the owner specified effects alone (the effect racks
+  of the tracks and of the master, the first five effects and the curve toolkit that draws them)
+  and confirmed in that feature's clarification session that automation follows as its own
+  feature, which records and plays changes of the settings the effects introduce and draws its
+  lanes with the same curve toolkit. The step this order called "effects and automation" is
+  therefore two consecutive steps, effects (feature 013) and automation (feature 014); nothing is
+  pulled forward, and loops and speed and collaboration follow automation in that order. These
+  amendments invalidate no spec or plan: `specs/011-large-screens-desktop/spec.md` is written to
+  this order; `specs/010-timeline-recording/spec.md` is written to this order but names the mixer
   "feature 011" and is read as "feature 012"; `specs/009-timeline-arranger/spec.md` names the
-  mixer "feature 010" and recording "feature 011" and is read with the two swapped; the order
+  mixer "feature 010" and recording "feature 011" and is read with the two swapped;
+  `specs/013-track-effects/spec.md` is written to this order, and where specs 009, 010 and 012
+  name "effects and automation" as one feature they are read as features 013 and 014; the order
   quoted in earlier specs is historical.
 - Every feature instruments itself (amended 2026-10-08): every feature after the performance
   pipeline (feature 007) that adds a user-facing interaction or an engine path MUST add, in the
@@ -284,4 +300,4 @@ specifications technology-free and the test-first loop of Principle III intact.
 - `CLAUDE.md` is the runtime guidance file for agents working in this repository; it MUST point
   at this constitution and MUST NOT restate rules in a way that drifts from it.
 
-**Version**: 1.3.5 | **Ratified**: 2026-09-19 | **Last Amended**: 2026-11-03
+**Version**: 1.3.6 | **Ratified**: 2026-09-19 | **Last Amended**: 2026-11-11

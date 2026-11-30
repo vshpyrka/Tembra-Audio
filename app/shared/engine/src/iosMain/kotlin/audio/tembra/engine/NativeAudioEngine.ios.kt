@@ -47,6 +47,15 @@ import audio.tembra.engine.cinterop.tembra_transport_snapshot
 import audio.tembra.engine.perf.AudioHealth
 import audio.tembra.engine.cinterop.tembra_engine_audio_health
 import audio.tembra.engine.cinterop.tembra_custom_sound_info
+import audio.tembra.engine.cinterop.tembra_effect_create
+import audio.tembra.engine.cinterop.tembra_effect_destroy
+import audio.tembra.engine.cinterop.tembra_effect_levels
+import audio.tembra.engine.cinterop.tembra_effect_set_enabled
+import audio.tembra.engine.cinterop.tembra_effect_set_param
+import audio.tembra.engine.cinterop.tembra_effect_set_params
+import audio.tembra.engine.cinterop.tembra_effects_read
+import audio.tembra.engine.cinterop.tembra_effects_read_spectrum
+import audio.tembra.engine.cinterop.tembra_effects_watch
 import audio.tembra.engine.cinterop.tembra_engine_abi_version
 import audio.tembra.engine.cinterop.tembra_engine_describe
 import audio.tembra.engine.cinterop.tembra_metronome_grid
@@ -66,6 +75,8 @@ import audio.tembra.engine.cinterop.tembra_metronome_stop
 import audio.tembra.engine.cinterop.tembra_metronome_tick
 import audio.tembra.engine.cinterop.tembra_metronome_unload_custom_sound
 import audio.tembra.engine.cinterop.tembra_pitch_reading
+import audio.tembra.engine.cinterop.tembra_rack_set
+import audio.tembra.engine.cinterop.tembra_rack_set_enabled
 import audio.tembra.engine.cinterop.tembra_sample_load_wav
 import audio.tembra.engine.cinterop.tembra_sample_play
 import audio.tembra.engine.cinterop.tembra_sample_unload
@@ -94,6 +105,7 @@ import kotlinx.cinterop.set
 import kotlinx.cinterop.toKString
 import kotlinx.cinterop.usePinned
 import kotlinx.cinterop.value
+import kotlinx.cinterop.UIntVar
 import kotlinx.cinterop.ULongVar
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -149,6 +161,8 @@ actual class NativeAudioEngine internal constructor(
     private val peakNext = nativeHeap.alloc<ULongVar>()
     // Feature 012: the mixer's meter snapshot, allocated once (read every frame while the sheet is open).
     private val mix = nativeHeap.alloc<tembra_mix_snapshot>()
+    // Feature 013: the effects' readings, allocated once (read every frame while a compressor's card is open).
+    private val effectLevels = nativeHeap.alloc<tembra_effect_levels>()
 
     /** Guards [previewGeneration] against a start or stop racing the main-queue check. */
     private val previewLock = NSLock()
@@ -413,6 +427,7 @@ actual class NativeAudioEngine internal constructor(
             recordBacklog = health.record_backlog.toInt(),
             inputXruns = health.input_xruns.toInt(),
             masterClips = health.master_clips.toInt(),
+            brokenOutput = health.broken_output.toLong(),
         )
     }
 
@@ -704,6 +719,97 @@ actual class NativeAudioEngine internal constructor(
 
     override fun resetMixClip(index: Int) {
         tembra_mixer_reset_clip(index.toUInt())
+    }
+
+    // --- Effects (feature 013, contracts/engine-c-abi-v9.md "Kotlin seam") -------------------------------------------
+    // Synchronous, no dispatcher hop: create, destroy and rack take the engine's effects mutex for under a millisecond,
+    // the switches and settings are atomic stores, the read is a seqlock copy into the one struct allocated for it. The
+    // frame-rate calls (a setting, the read) allocate nothing; the calls that carry an array (a create, a rack, a
+    // preset's block: a few per edit, from any thread) copy it into a scope of their own, so a count of 0 still hands
+    // the engine a valid pointer and two threads never share a scratch.
+
+    override fun createEffect(kind: Int, values: FloatArray, count: Int): Int {
+        if (count !in 0..minOf(values.size, EffectsAudio.MAX_PARAMS)) return 0
+        return memScoped {
+            val settings = allocArray<FloatVar>(EffectsAudio.MAX_PARAMS)
+            for (i in 0 until count) settings[i] = values[i]
+            val created = alloc<UIntVar>()
+            created.value = 0u
+            if (tembra_effect_create(kind.toUInt(), settings, count.toUInt(), created.ptr) != 0) return@memScoped 0
+            val handle = created.value
+            // Handles are positive on the seam, as through JNI where they share the result with the error: one that
+            // would not be is given back at once.
+            if (handle > Int.MAX_VALUE.toUInt()) {
+                tembra_effect_destroy(handle)
+                0
+            } else {
+                handle.toInt()
+            }
+        }
+    }
+
+    override fun destroyEffect(handle: Int) {
+        destroyEffectResult(handle)
+    }
+
+    /** The engine's own answer to a destroy (0, or a negative `tembra_error`); internal so simulator tests can see a refusal. */
+    internal fun destroyEffectResult(handle: Int): Int = tembra_effect_destroy(handle.toUInt())
+
+    override fun setRack(target: Int, handles: IntArray, count: Int) {
+        if (count !in 0..minOf(handles.size, EffectsAudio.RACK_MAX_EFFECTS)) return
+        memScoped {
+            val ordered = allocArray<UIntVar>(EffectsAudio.RACK_MAX_EFFECTS)
+            for (i in 0 until count) ordered[i] = handles[i].toUInt()
+            tembra_rack_set(target.toUInt(), ordered, count.toUInt())
+        }
+    }
+
+    override fun setRackOn(target: Int, on: Boolean) {
+        tembra_rack_set_enabled(target.toUInt(), if (on) 1u else 0u)
+    }
+
+    override fun setEffectOn(handle: Int, on: Boolean) {
+        tembra_effect_set_enabled(handle.toUInt(), if (on) 1u else 0u)
+    }
+
+    override fun setEffectParam(handle: Int, index: Int, value: Float) {
+        tembra_effect_set_param(handle.toUInt(), index.toUInt(), value)
+    }
+
+    override fun setEffectParams(handle: Int, values: FloatArray, count: Int) {
+        if (count !in 0..minOf(values.size, EffectsAudio.MAX_PARAMS)) return
+        memScoped {
+            val settings = allocArray<FloatVar>(EffectsAudio.MAX_PARAMS)
+            for (i in 0 until count) settings[i] = values[i]
+            tembra_effect_set_params(handle.toUInt(), settings, count.toUInt())
+        }
+    }
+
+    override fun watchEffect(slot: Int, handle: Int) {
+        tembra_effects_watch(slot.toUInt(), handle.toUInt())
+    }
+
+    override fun readEffects(into: EffectLevels) {
+        tembra_effects_read(effectLevels.ptr)
+        into.block = effectLevels.block.toLong()
+        val reduction = effectLevels.reduction_db
+        val input = effectLevels.input_db
+        for (slot in 0 until EffectLevels.SLOTS) {
+            into.reductionDb[slot] = reduction[slot]
+            into.inputDb[slot] = input[slot]
+        }
+        into.activeMask = effectLevels.active_mask.toInt()
+    }
+
+    /**
+     * ABI revision 10. The engine writes the levels straight into [into], pinned for the call; an empty array has no
+     * element to pin, so the sizes the engine would refuse are refused here, and a refusal leaves the floor.
+     */
+    override fun readSpectrum(slot: Int, into: FloatArray): Boolean {
+        val answered = slot >= 0 && into.size in 1..EffectsAudio.SPECTRUM_MAX_BANDS &&
+            into.usePinned { tembra_effects_read_spectrum(slot.toUInt(), it.addressOf(0), into.size.toUInt()) } == 0
+        if (!answered) into.fill(EffectsAudio.SPECTRUM_FLOOR_DB)
+        return answered
     }
 
     override suspend fun inspect(path: String): AudioInfo? = withContext(Dispatchers.IO) {

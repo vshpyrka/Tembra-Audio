@@ -527,6 +527,106 @@
       "height": 2160,
       "screenshot": "https://stitch.googleapis.com/v1/projects/12040171611712589599/files/12481728472282618170:download",
       "source": "app capture 2026-11-08 (feature 012, T123)"
+    },
+    {
+      "slug": "track-effects/phone-distortion",
+      "screenId": "15517555899621771572",
+      "title": "Tembra Audio - Effects Distortion (Mobile)",
+      "device": "MOBILE",
+      "width": 1440,
+      "height": 3120,
+      "screenshot": "https://stitch.googleapis.com/v1/projects/12040171611712589599/files/15517555899621771403:download",
+      "source": "app capture 2026-11-30 (feature 013, T170)"
+    },
+    {
+      "slug": "track-effects/phone-eq",
+      "screenId": "7281106403497578959",
+      "title": "Tembra Audio - Effects Parametric EQ (Mobile)",
+      "device": "MOBILE",
+      "width": 1440,
+      "height": 3120,
+      "screenshot": "https://stitch.googleapis.com/v1/projects/12040171611712589599/files/7281106403497580792:download",
+      "source": "app capture 2026-11-30 (feature 013, T170)"
+    },
+    {
+      "slug": "track-effects/phone-compressor",
+      "screenId": "13346577809930071346",
+      "title": "Tembra Audio - Effects Compressor (Mobile)",
+      "device": "MOBILE",
+      "width": 1440,
+      "height": 3120,
+      "screenshot": "https://stitch.googleapis.com/v1/projects/12040171611712589599/files/13346577809930068711:download",
+      "source": "app capture 2026-11-30 (feature 013, T170)"
+    },
+    {
+      "slug": "track-effects/phone-reverb",
+      "screenId": "459325142727031029",
+      "title": "Tembra Audio - Effects Reverb (Mobile)",
+      "device": "MOBILE",
+      "width": 1440,
+      "height": 3120,
+      "screenshot": "https://stitch.googleapis.com/v1/projects/12040171611712589599/files/459325142727029290:download",
+      "source": "app capture 2026-11-30 (feature 013, T170)"
+    },
+    {
+      "slug": "track-effects/phone-delay",
+      "screenId": "508039903988872286",
+      "title": "Tembra Audio - Effects Delay (Mobile)",
+      "device": "MOBILE",
+      "width": 1440,
+      "height": 3120,
+      "screenshot": "https://stitch.googleapis.com/v1/projects/12040171611712589599/files/508039903988874615:download",
+      "source": "app capture 2026-11-30 (feature 013, T170)"
+    },
+    {
+      "slug": "track-effects/phone-rack",
+      "screenId": "10892993801414313057",
+      "title": "Tembra Audio - Effects Rack (Mobile)",
+      "device": "MOBILE",
+      "width": 1440,
+      "height": 3120,
+      "screenshot": "https://stitch.googleapis.com/v1/projects/12040171611712589599/files/10892993801414313790:download",
+      "source": "app capture 2026-11-30 (feature 013, T170)"
+    },
+    {
+      "slug": "track-effects/phone-picker",
+      "screenId": "2718671731752139338",
+      "title": "Tembra Audio - Effects Picker (Mobile)",
+      "device": "MOBILE",
+      "width": 1440,
+      "height": 3120,
+      "screenshot": "https://stitch.googleapis.com/v1/projects/12040171611712589599/files/2718671731752137185:download",
+      "source": "app capture 2026-11-30 (feature 013, T170)"
+    },
+    {
+      "slug": "track-effects/phone-master",
+      "screenId": "3378320588375288368",
+      "title": "Tembra Audio - Master Effects (Mobile)",
+      "device": "MOBILE",
+      "width": 1440,
+      "height": 3120,
+      "screenshot": "https://stitch.googleapis.com/v1/projects/12040171611712589599/files/3378320588375285909:download",
+      "source": "app capture 2026-11-30 (feature 013, T170)"
+    },
+    {
+      "slug": "track-effects/phone-mixer-fx",
+      "screenId": "7665636397918664252",
+      "title": "Tembra Audio - Mixer with FX (Mobile)",
+      "device": "MOBILE",
+      "width": 1440,
+      "height": 3120,
+      "screenshot": "https://stitch.googleapis.com/v1/projects/12040171611712589599/files/7665636397918662689:download",
+      "source": "app capture 2026-11-30 (feature 013, T170)"
+    },
+    {
+      "slug": "track-effects/tablet-inline",
+      "screenId": "16262073074871903037",
+      "title": "Tembra Audio - Effects Inline Rack (Tablet)",
+      "device": "TABLET",
+      "width": 2560,
+      "height": 1600,
+      "screenshot": "https://stitch.googleapis.com/v1/projects/12040171611712589599/files/16262073074871902880:download",
+      "source": "app capture 2026-11-30 (feature 013, T170)"
     }
   ],
   "uploadedReferenceScreens": [

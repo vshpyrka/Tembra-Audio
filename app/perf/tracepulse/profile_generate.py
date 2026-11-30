@@ -36,6 +36,10 @@ GENERATE_TASK = ":androidApp:generateBaselineProfile"
 COVERAGE_TASK = ":androidApp:testDebugUnitTest"
 COVERAGE_FILTER = "*BaselineProfileCoverageTest"
 COMMIT_REMINDER = "commit when covered code changed; noise-only differences need not be committed"
+# One Gradle call builds the app to be profiled and runs the generator's two collections. The journeys' collection
+# repeats all seven journeys until three passes in a row add no rule (fifteen passes at most), and since feature 013
+# one pass holds the effects journey's two minutes and more: the hour a build is given does not hold the worst case.
+GENERATE_TIMEOUT_S = 3 * BUILD_TIMEOUT_S
 
 Payload = Dict[str, Any]
 
@@ -136,8 +140,9 @@ def _eligibility(cfg: Config, device: Device, runner: Runner) -> Tuple[bool, str
     return True, f"API {sdk}"
 
 
-def _gradle(cfg: Config, runner: Runner, cmd: List[str], env: Optional[Dict[str, str]], log_path: str) -> int:
-    res = runner.run(cmd, cwd=cfg.root, env=env, timeout=BUILD_TIMEOUT_S)
+def _gradle(cfg: Config, runner: Runner, cmd: List[str], env: Optional[Dict[str, str]], log_path: str,
+            timeout: int = BUILD_TIMEOUT_S) -> int:
+    res = runner.run(cmd, cwd=cfg.root, env=env, timeout=timeout)
     os.makedirs(os.path.dirname(log_path), exist_ok=True)
     with open(log_path, "w") as fh:
         fh.write(f"# {' '.join(cmd)}\n# rc={res.returncode}\n\n{res.stdout}")
@@ -185,7 +190,7 @@ def _generate(args, cfg: Config, paths, runner: Runner, device: Device) -> Tuple
     generate_cmd = ["./gradlew", "--console=plain", "-Ptembra.perf=true", GENERATE_TASK]
     generate_log = os.path.join(log_dir, "generate.log")
     print(f"running {' '.join(generate_cmd)} (ANDROID_SERIAL={device.device_id}), log in {generate_log}")
-    if _gradle(cfg, runner, generate_cmd, env, generate_log) != 0:
+    if _gradle(cfg, runner, generate_cmd, env, generate_log, timeout=GENERATE_TIMEOUT_S) != 0:
         backup.restore()
         print(f"failed: {GENERATE_TASK} did not complete; committed profile files restored; see {generate_log}")
         payload["failed"] = GENERATE_TASK

@@ -128,6 +128,7 @@ internal fun MixerStrip(
             isLast = isLast,
             onDismiss = { menuOpen = false },
             onSettings = { callbacks.onTrackSettings(strip.id) },
+            onEffects = { callbacks.onTrackEffects(strip.id) },
             onAddAudio = { callbacks.onAddAudio(strip.id) },
             onMoveUp = { callbacks.onMoveTrack(strip.id, -1) },
             onMoveDown = { callbacks.onMoveTrack(strip.id, 1) },
@@ -135,6 +136,7 @@ internal fun MixerStrip(
             modifier = Modifier.align(Alignment.TopStart),
             testTag = TimelineTestTags.TRACK_MENU,
             canReorder = canReorder,
+            effectCount = strip.effectCount,
             offset = menuOffset,
         ) {
             Box(Modifier.pointerMenuAnchor(menuAnchor))

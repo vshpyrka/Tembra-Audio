@@ -181,6 +181,123 @@ def test_a_subset_round_runs_only_the_journeys_test_classes(cfg, tmp_path):
     assert [j.journey for j in outcome.journeys] == ["tuner"]
 
 
+def _with_the_effects_tests(rules, health_after):
+    """The round's rules with `EffectsPerfTests`' two tests in the metrics (the fixture's tuner shape plus the phases'
+    signpost sections) and an `engine-health.json` whose peak callback says which test wrote it last: [health_after]
+    maps the last `-only-testing` selector that ran (None for the measured run) to that peak."""
+    ran = [None]
+    real_twb = next(resp for match, resp in rules if callable(match) and match(["xcodebuild", "test-without-building"]))
+
+    def twb(cmd):
+        only = [a for a in cmd if a.startswith("-only-testing:TembraPerfTests/EffectsHealthPass")]
+        result = real_twb(cmd)
+        if only and result.returncode == 0:
+            ran[0] = only[0].rsplit("/", 1)[-1]
+        return result
+
+    def section(name):
+        return {"displayName": f"Duration ({name})", "identifier": f"com.apple.dt.XCTMetric_OSSignpost-{name}.duration",
+                "unitOfMeasurement": "s", "measurements": [0.012] * 20}
+
+    def metrics(cmd):
+        with open(os.path.join(FIXTURES, "xcresult-metrics.json")) as fh:
+            data = json.load(fh)
+        tuner = next(e for e in data if "TunerPerfTests" in e["testIdentifier"])
+        plain = [m for m in tuner["testRuns"][0]["metrics"] if "OSSignpost" not in m["identifier"]]
+        for test, sections in (("testEffectsJourney", ("timeline.rackOpen", "timeline.masterRackOpen", "timeline.effectAdd",
+                                                       "timeline.curveDrag", "timeline.knobDrag", "timeline.curveGlide",
+                                                       "timeline.cardMove", "engine.settingApply")),
+                               ("testEffectsLoadJourney", ("timeline.rackOpen", "timeline.curveDrag", "engine.settingApply"))):
+            data.append({"testIdentifier": f"TembraPerfTests/EffectsPerfTests/{test}()", "testName": f"{test}()",
+                         "testRuns": [dict(tuner["testRuns"][0], metrics=plain + [section(s) for s in sections])]})
+        return _ok(json.dumps(data))
+
+    def copy_health(cmd):
+        dest = cmd[cmd.index("--destination") + 1]
+        with open(os.path.join(FIXTURES, "engine-health.json")) as fh:
+            health = json.load(fh)
+        health["health"]["max_us"] = health_after[ran[0]]
+        with open(dest, "w") as fh:
+            json.dump(health, fh)
+        return _ok()
+
+    return [
+        (lambda cmd: cmd[:2] == ["xcodebuild", "test-without-building"], twb),
+        (lambda cmd: cmd[:5] == ["xcrun", "xcresulttool", "get", "test-results", "metrics"], metrics),
+        (lambda cmd: cmd[:5] == ["xcrun", "devicectl", "device", "copy", "from"], copy_health),
+    ] + rules
+
+
+def test_each_phase_of_the_effects_journey_gets_its_own_health_reading(cfg, tmp_path):
+    """Feature 013 (contracts/perf-instrumentation.md: the counters are read in both phases). The app writes one
+    `engine-health.json`; after the measured run it is the stress journey's, so each phase is driven once more by
+    `EffectsHealthPass` and the file is pulled after it."""
+    assert journey_test_classes(cfg, ["effects"]) == ["EffectsPerfTests"]
+    round_dir = str(tmp_path / "r1")
+    rules = _with_the_effects_tests(_xcode_rules(cfg, round_dir), {None: 1900, "testEffectsPhase": 2500, "testEffectsLoadPhase": 3700})
+    runner = TableRunner(rules)
+    outcome = run_round(cfg, IPHONE, runner, FakeClock(), round_dir, IosRoundOptions(journeys=cfg.journeys, xctestrun="x.xctestrun"))
+    assert [j.journey for j in outcome.journeys] == ["startup", "tuner", "metronome", "timeline", "effects", "effects-load", "stress"]
+    cmds = runner.commands()
+    measured = runner.index_of("xcodebuild", "test-without-building", "-only-testing:TembraPerfTests", "-skip-testing")
+    assert "-skip-testing:TembraPerfTests/EffectsHealthPass" in cmds[measured], "the measured run never runs the passes"
+    first = runner.index_of("xcodebuild", "test-without-building", "-only-testing:TembraPerfTests/EffectsHealthPass/testEffectsPhase")
+    second = runner.index_of("xcodebuild", "test-without-building", "-only-testing:TembraPerfTests/EffectsHealthPass/testEffectsLoadPhase")
+    audio_pass = runner.index_of("xcodebuild", "test-without-building", "-only-testing:TembraPerfTests/AudioTracePass")
+    pulls = [i for i, c in enumerate(cmds) if c[:5] == ["xcrun", "devicectl", "device", "copy", "from"]]
+    assert len(pulls) == 3 and measured < pulls[0] < first < pulls[1] < second < pulls[2] < audio_pass
+    by_name = {j.journey: j for j in outcome.journeys}
+    for name, peak in (("stress", 1900.0), ("effects", 2500.0), ("effects-load", 3700.0)):
+        metric = by_name[name].metrics["audio.max_callback_us"]
+        assert metric.samples == [peak] * 20 and metric.source == "engine-health", name
+        assert {"audio.xruns", "audio.starvation", "audio.master_clips", "audio.broken_output", "audio.overload_notices",
+                "audio.avg_us"} <= set(by_name[name].metrics), name
+    assert "audio.ioproc_p99_us" not in by_name["effects-load"].metrics, "the HAL trace is the stress journey's"
+    for name in ("engine-health.json", "effects-engine-health.json", "effects-load-engine-health.json"):
+        assert os.path.isfile(os.path.join(round_dir, name)), name
+    assert sum(1 for a in outcome.artifacts if a["kind"] == "engine_health") == 3
+
+
+def test_a_round_of_the_effects_journey_alone_runs_its_class_and_both_passes(cfg, tmp_path):
+    round_dir = str(tmp_path / "r1")
+    rules = _with_the_effects_tests(_xcode_rules(cfg, round_dir), {None: 3600, "testEffectsPhase": 2500, "testEffectsLoadPhase": 3700})
+    runner = TableRunner(rules)
+    outcome = run_round(cfg, IPHONE, runner, FakeClock(), round_dir,
+                        IosRoundOptions(journeys=["effects"], xctestrun="x.xctestrun", audio_trace=False))
+    measured = runner.commands()[runner.index_of("xcodebuild", "test-without-building")]
+    assert "-only-testing:TembraPerfTests/EffectsPerfTests" in measured and not any(a.startswith("-skip-testing") for a in measured)
+    assert [j.journey for j in outcome.journeys] == ["effects", "effects-load"], "the phase is recorded with its journey"
+    by_name = {j.journey: j for j in outcome.journeys}
+    assert by_name["effects"].metrics["audio.max_callback_us"].samples == [2500.0] * 20
+    assert by_name["effects-load"].metrics["audio.max_callback_us"].samples == [3700.0] * 20
+
+
+def test_a_failed_health_pass_costs_the_phase_its_audio_series_only(cfg, tmp_path):
+    round_dir = str(tmp_path / "r1")
+    rules = _with_the_effects_tests(_xcode_rules(cfg, round_dir), {None: 1900, "testEffectsPhase": 2500, "testEffectsLoadPhase": 3700})
+    rules.insert(0, (lambda cmd: cmd[:2] == ["xcodebuild", "test-without-building"] and
+                     any(a.endswith("EffectsHealthPass/testEffectsLoadPhase") for a in cmd), Completed(65, "** TEST FAILED **\n")))
+    runner = TableRunner(rules)
+    outcome = run_round(cfg, IPHONE, runner, FakeClock(), round_dir,
+                        IosRoundOptions(journeys=["effects"], xctestrun="x.xctestrun", audio_trace=False))
+    by_name = {j.journey: j for j in outcome.journeys}
+    assert outcome.status == "succeeded"
+    assert "audio.max_callback_us" in by_name["effects"].metrics
+    assert not any(key.startswith("audio.") for key in by_name["effects-load"].metrics)
+    assert os.path.isfile(os.path.join(round_dir, "xcodebuild-health-effects-load.log"))
+
+
+def test_a_release_round_runs_no_health_pass(cfg, tmp_path):
+    # A Release build has no "write engine health" control: a pass would pull whatever file an earlier build left.
+    round_dir = str(tmp_path / "r1")
+    rules = _with_the_effects_tests(_xcode_rules(cfg, round_dir), {None: 1900})
+    runner = TableRunner(rules)
+    outcome = run_round(cfg, IPHONE, runner, FakeClock(), round_dir,
+                        IosRoundOptions(journeys=["effects"], xctestrun="x.xctestrun", configuration="Release", audio_trace=False))
+    assert runner.index_of("xcodebuild", "test-without-building", "EffectsHealthPass") == -1
+    assert not any(key.startswith("audio.") for j in outcome.journeys for key in j.metrics)
+
+
 def test_round_runs_install_warm_up_test_and_collects(cfg, tmp_path):
     round_dir = str(tmp_path / "r1")
     runner = TableRunner(_xcode_rules(cfg, round_dir))
@@ -218,6 +335,10 @@ def test_round_runs_install_warm_up_test_and_collects(cfg, tmp_path):
     # The 30-minute recording soak (feature 010, T096) runs by hand only, never in a measured round.
     assert any("-skip-testing:TembraPerfTests/RecordingSoakTests" in c for c in cmds if c[:2] == ["xcodebuild", "test-without-building"])
     assert any("-skip-testing:TembraPerfTests/ColdLaunchHitchTests" in c for c in cmds if c[:2] == ["xcodebuild", "test-without-building"])
+    # Feature 013: the measured run never runs the effects health passes, and a round that measured no effects
+    # journey (this fixture's metrics predate it) runs none afterwards.
+    assert any("-skip-testing:TembraPerfTests/EffectsHealthPass" in c for c in cmds if c[:2] == ["xcodebuild", "test-without-building"])
+    assert runner.index_of("xcodebuild", "test-without-building", "-only-testing:TembraPerfTests/EffectsHealthPass") == -1
     audio_pass = runner.index_of("xcodebuild", "test-without-building", "-only-testing:TembraPerfTests/AudioTracePass")
     record = runner.index_of("xctrace", "record", "--all-processes", f"--device {UDID}")
     launch_for_trace = runner.index_of("devicectl", "device", "process", "launch", "--json-output",

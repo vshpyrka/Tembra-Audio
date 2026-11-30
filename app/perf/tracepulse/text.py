@@ -33,6 +33,8 @@ PLAIN_METRIC: Dict[str, str] = {
     "audio.xruns": "Audio dropouts (underruns and overruns)",
     "audio.realtime": "Audio thread has real-time priority",
     "audio.ioproc_p99_us": "Audio I/O cycle, slowest 1 %",
+    "audio.broken_output": "Audio blocks replaced by silence (broken output)",
+    "audio.overload_notices": "Effects overload notices shown",
 }
 
 PLAIN_STATUS: Dict[str, str] = {
