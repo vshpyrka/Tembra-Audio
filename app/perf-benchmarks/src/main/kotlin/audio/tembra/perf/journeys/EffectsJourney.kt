@@ -35,10 +35,11 @@ import java.util.regex.Pattern
  * pause; skip to start.
  *
  * [runLoad], the phase `effects-load`: open the load project (eight tracks, 26 effects; built by the launch that
- * carried the extra `tembra.effects.load=1`) from its card, play, open the first track's effects, open its equaliser
- * and drag the second node out and back for thirty seconds, pause. The drags return the node to where it stood, so
- * the document holds the same values after every iteration; [reopenDemo] then puts the demo back as the open
- * project, outside the phase's trace.
+ * carried the extra `tembra.effects.load=1`) from its card, play, open the first track's effects, open its equaliser,
+ * pause, skip to the start and play again (the loops are 31 s long, and a seek while playing would be counted as
+ * starvation), drag the second node out and back for thirty seconds, pause. The drags return the node to where it
+ * stood, so the document holds the same values after every iteration; [reopenDemo] then puts the demo back as the
+ * open project, outside the phase's trace.
  *
  * **Repeatable.** A pass that dies half-way leaves effects on the demo, and the pipeline's retry does not reinstall
  * (the round of 2026-11-25 failed its second attempt on exactly that). So each phase first puts things as it needs
@@ -197,10 +198,18 @@ class EffectsJourney {
         openTrackEffects(device)
         // The first track's rack is an equaliser, a compressor and a reverb; a compact window shows them collapsed.
         openFirstCard(device)
-        // The loops are 31 s long: from the start again, so that all eight sound for the whole of the drag.
+        // The loops are 31 s long: from the start again, so that all eight sound for the whole of the drag. Paused for
+        // it: a seek while the project plays leaves every clip dry for the callbacks its reader needs to arrive at the
+        // new place (feature 009's seek), and the starvation counter, which this phase exists to read at zero (SC-005),
+        // counts each of them: 8 to 48 a pass on the Pixel 6 Pro (2026-11-29), all within a second of that seek and
+        // none in the thirty seconds after it. A seek while stopped is primed before Play is answered. The plot is
+        // measured and the node brought on show before that Play, so the drag begins with the sound.
+        turnPlay(device, playing = false)
         device.tap(Anchors.TRANSPORT_SKIP_START)
         val tag = Anchors.effectsHandle(0, SECOND_NODE)
         val reachX = (device.atRest(Anchors.effectsPlot(0)).visibleBounds.width() * LOAD_SHARE).toInt()
+        device.reach(tag)
+        turnPlay(device, playing = true)
         val until = System.currentTimeMillis() + LOAD_DRAG_MILLIS
         while (System.currentTimeMillis() < until) {
             // The node is found again each time: it ends a pair of drags where it began, give or take what its limit held.
@@ -209,7 +218,7 @@ class EffectsJourney {
             device.swipe(node.centerX() + reachX, node.centerY(), node.centerX(), node.centerY(), DRAG_STEPS / 2)
         }
         device.waitForIdle()
-        device.tap(Anchors.TRANSPORT_PLAY)
+        pauseIfPlaying(device)
     }
 
     // --- Before a first pass, after a failed one -----------------------------------------------------------------------
@@ -308,7 +317,19 @@ class EffectsJourney {
     }
 
     private fun pauseIfPlaying(device: UiDevice) {
-        if (device.anchorAtRest(Anchors.TRANSPORT_PLAY).contentDescription == PAUSE) device.tap(Anchors.TRANSPORT_PLAY)
+        device.anchorAtRest(Anchors.TRANSPORT_PLAY)
+        if (device.hasObject(By.res(PAUSE_GLYPH))) turnPlay(device, playing = false)
+    }
+
+    /**
+     * A tap on the play button and the wait for its glyph to say what the tap was for: the pause glyph on show while
+     * the project plays, gone when it does not. The glyph, because the button's name ("Play", "Pause") is not on the
+     * tagged node: UiAutomator reads an empty description there and the name on a child without a tag (the Pixel 6
+     * Pro, 2026-11-30; a screen reader puts the two together), so a check of the tagged node's description never saw
+     * the project play.
+     */
+    private fun turnPlay(device: UiDevice, playing: Boolean) {
+        device.tapFor(Anchors.TRANSPORT_PLAY, By.res(PAUSE_GLYPH), gone = !playing)
     }
 
     // --- Steps --------------------------------------------------------------------------------------------------------
@@ -569,8 +590,8 @@ class EffectsJourney {
         const val TRACK_EFFECTS = 5
         /** The preset `EffectsLoadProject` gives its equalisers: the type's first after "Default". */
         const val LOAD_PRESET = 1
-        /** The play button's name while the project plays (`TransportCopy.pause`). */
-        const val PAUSE = "Pause"
+        /** The play button's glyph while the project plays (`PlayPauseButton`: `<tag>.icon.<glyph>`, `TembraIcon.PauseFilled`). */
+        const val PAUSE_GLYPH = "${Anchors.TRANSPORT_PLAY}.icon.PauseFilled"
 
         /** A row of an open menu or picker: a track's menu, the effect picker, a card's menu or its presets list. */
         val POPUP_ROW: Pattern = Pattern.compile("""timeline\.track\.menu\.[a-zA-Z]+|effects\.picker\.[a-z]+|effects\.card\.menu\.\d+\.[a-zA-Z]+|effects\.card\.presets\.\d+\.\d+""")
