@@ -1,5 +1,6 @@
 package audio.tembra.core.project
 
+import audio.tembra.core.effects.EffectRack
 import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.metronome.TimeSignature
 import kotlinx.collections.immutable.PersistentList
@@ -15,7 +16,8 @@ import kotlinx.serialization.Serializable
  * content id with its format facts; nothing here names a device path. Grid and zoom live in the device-side
  * `ProjectViewState`. Field order is the contract's wire order (and the future `@ProtoNumber` order); a field added
  * by a later feature is appended with a default, so an older document still reads ([countIn] came with feature 010
- * and a feature 009 document reads as one bar). Name and description length are rules of `ProjectEditor` and
+ * and a feature 009 document reads as one bar; [masterEffects], the master's rack, came with feature 013 and an older
+ * document reads as an empty one). Name and description length and the racks' rules are rules of `ProjectEditor` and
  * `ProjectValidator`, not of the constructor.
  */
 @Serializable
@@ -31,6 +33,7 @@ data class Project(
     @SerialName("assets") @Serializable(with = PersistentMapSerializer::class) val assets: PersistentMap<AudioAssetId, AudioAsset>,
     @SerialName("tracks") @Serializable(with = PersistentListSerializer::class) val tracks: PersistentList<Track>,
     @SerialName("countIn") @Serializable(with = CountInSerializer::class) val countIn: CountIn = CountIn.ONE_BAR,
+    @SerialName("masterEffects") val masterEffects: EffectRack = EffectRack.Empty,
 ) {
     companion object {
         const val DEFAULT_MASTER_VOLUME = 80

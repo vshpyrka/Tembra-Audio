@@ -2,7 +2,6 @@ package audio.tembra.ui.timeline
 
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
@@ -10,27 +9,37 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import audio.tembra.core.project.TrackId
 import audio.tembra.ui.navigation.rememberLayoutMode
 import audio.tembra.ui.perf.ReportFirstContentDrawn
+import audio.tembra.ui.tracksettings.SettingsSection
 import dev.zacsweers.metrox.viewmodel.metroViewModel
 
 /**
  * The Timeline destination's wiring (contracts/timeline-screen.md; Constitution II): the ViewModel from the Metro
  * graph, the layout from the screen's own size and the window's layout mode, the one-shot messages into the
  * snackbar, visibility and the save flush on dispose. Track settings open inline on expanded windows and as the
- * nested entry elsewhere ([onOpenTrackSettings], spec FR-041). First content is reported once every visible
- * overview is drawn (feature 007).
+ * nested entry elsewhere ([onOpenTrackSettings], spec FR-041): the ViewModel decides by the layout it was last told and
+ * asks for the nested entry through its one-shot requests, which this wiring hands to the shell (feature 013, the
+ * menu's "Effects" and the key "E" included). First content is reported once every visible overview is drawn
+ * (feature 007).
+ *
+ * The open form moves with the window across 840 dp (spec FR-042; feature 013, FR-006). Shrinking, the Timeline is on
+ * show: it collapses its inline row and asks the shell for the screen. Growing, the screen is on top and the Timeline
+ * is not composed, so the shell closes the screen and names the track here as [inlineTrackSettings]; the Timeline
+ * expands it and answers [onInlineTrackSettingsTaken].
  */
 @Composable
 fun TimelineScreen(
     modifier: Modifier = Modifier,
     viewModel: TimelineViewModel = metroViewModel(),
-    onOpenTrackSettings: (TrackId) -> Unit = {},
-    nestedTrackSettings: TrackId? = null,
-    onCloseTrackSettings: () -> Unit = {},
+    onOpenTrackSettings: (TrackId, SettingsSection) -> Unit = { _, _ -> },
+    inlineTrackSettings: TrackId? = null,
+    onInlineTrackSettingsTaken: () -> Unit = {},
+    onOpenMasterEffects: () -> Unit = {},
 ) {
     DisposableEffect(viewModel) {
         viewModel.screenVisible(true)
@@ -44,14 +53,19 @@ fun TimelineScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(viewModel, snackbarHostState) {
         viewModel.messages.collect { message ->
-            val action = message.action
-            // A message with an action stays longer, never indefinitely: the queue behind it must move (feature 010, FR-020).
-            val result = if (action == null) {
-                snackbarHostState.showSnackbar(message.text)
-            } else {
-                snackbarHostState.showSnackbar(message.text, actionLabel = action, duration = SnackbarDuration.Long)
+            viewModel.messageShown(message)
+            if (snackbarHostState.showTimelineMessage(message) == SnackbarResult.ActionPerformed) viewModel.messageAction(message)
+        }
+    }
+    // The doors that lead to a screen above the Timeline (feature 013): each request is handed to the shell once.
+    val openTrackSettings by rememberUpdatedState(onOpenTrackSettings)
+    val openMasterEffects by rememberUpdatedState(onOpenMasterEffects)
+    LaunchedEffect(viewModel) {
+        viewModel.nestedRequests.collect { request ->
+            when (request) {
+                is NestedScreenRequest.TrackSettings -> openTrackSettings(request.trackId, request.section)
+                NestedScreenRequest.MasterEffects -> openMasterEffects()
             }
-            if (result == SnackbarResult.ActionPerformed && message is TimelineMessage.MicrophoneDenied) viewModel.requestMicrophone()
         }
     }
     val layoutMode = rememberLayoutMode()
@@ -61,17 +75,24 @@ fun TimelineScreen(
         LaunchedEffect(maxWidth) { viewModel.barWidthMeasured(maxWidth) }
         // The hand-off across 840 dp (spec FR-042): the open form moves between the nested entry and the inline row;
         // the typed draft travels through the session, so nothing is lost either way.
-        LaunchedEffect(layout.inlineSettings, nestedTrackSettings, state.expandedTrack) {
-            if (layout.inlineSettings && nestedTrackSettings != null) {
-                viewModel.expandTrack(nestedTrackSettings)
-                onCloseTrackSettings()
+        LaunchedEffect(layout.inlineSettings, inlineTrackSettings, state.expandedTrack) {
+            if (inlineTrackSettings != null) {
+                // From the settings screen (feature 013, spec FR-006): the shell closed it because the window grew and
+                // names the track here. A window that shrank again on the way gets the screen back, as below.
+                if (layout.inlineSettings) {
+                    viewModel.expandTrack(inlineTrackSettings)
+                } else {
+                    onOpenTrackSettings(inlineTrackSettings, SettingsSection.Top)
+                }
+                onInlineTrackSettingsTaken()
             } else if (!layout.inlineSettings && state.expandedTrack != null) {
                 val id = state.expandedTrack
                 viewModel.expandTrack(null)
-                if (id != null) onOpenTrackSettings(id)
+                // No door: the screen is shown where the track's rack was last scrolled to (feature 013, spec FR-007).
+                if (id != null) onOpenTrackSettings(id, SettingsSection.Top)
             }
         }
-        val callbacks = remember(viewModel, layout, onOpenTrackSettings) {
+        val callbacks = remember(viewModel) {
             TimelineCallbacks(
                 onPlayPause = viewModel::playPause,
                 onSkipToStart = viewModel::skipToStart,
@@ -98,7 +119,7 @@ fun TimelineScreen(
                 onToggleMute = viewModel::toggleMute,
                 onToggleSolo = viewModel::toggleSolo,
                 onGain = viewModel::setGain,
-                onTrackSettings = { id -> if (layout.inlineSettings) viewModel.expandTrack(id) else onOpenTrackSettings(id) },
+                onTrackSettings = viewModel::openTrackSettings,
                 onMoveTrack = viewModel::moveTrack,
                 onDeleteTrack = viewModel::requestDeleteTrack,
                 onConfirmDeleteTrack = viewModel::confirmDeleteTrack,
@@ -146,6 +167,10 @@ fun TimelineScreen(
                 onLanesMeasured = viewModel::lanesMeasured,
                 onResetTrackClip = viewModel::resetTrackClip,
                 onResetMasterClip = viewModel::resetMasterClip,
+                // Effects (feature 013): the door to a track's rack and the inline row's messages.
+                onTrackEffects = viewModel::openTrackEffects,
+                onRackMessage = viewModel::rackMessage,
+                onMasterEffects = viewModel::openMasterEffects,
             )
         }
         TimelineScreenContent(

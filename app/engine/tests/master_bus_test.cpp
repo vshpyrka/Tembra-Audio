@@ -119,3 +119,45 @@ TEST_CASE("nothing active renders silence", "[mixer][bus]") {
     bus.finish(out.data(), 256);
     for (float sample : out) REQUIRE(sample == 0.0f);
 }
+
+// --- Feature 013: the summed block before the master gain (contracts/engine-c-abi-v9.md, renderer rule 4; T055) ---
+
+TEST_CASE("mix() is the sum of the strips before the master gain, and finish renders what stands in it", "[mixer][bus][effects]") {
+    tembra::MasterBus bus(kRate);
+    bus.setMaster(0.5f);
+    std::vector<float> settle(512);
+    bus.begin(256);
+    for (int i = 0; i < 4; ++i) bus.finish(settle.data(), 256);  // the master ramp has reached 0.5
+
+    const auto a = constant(256, 0.25f, -0.1f);
+    const auto b = constant(256, 0.5f, 0.3f);
+    bus.begin(256);
+    bus.add(a.data(), 256);
+    bus.add(b.data(), 256);
+    float* mix = bus.mix();
+    REQUIRE(mix != nullptr);
+    for (uint32_t i = 0; i < 256; ++i) {
+        REQUIRE(mix[2 * i] == 0.25f + 0.5f);  // the sum, not yet scaled by the master
+        REQUIRE(mix[2 * i + 1] == -0.1f + 0.3f);
+    }
+    // The master's rack works on this block in place: here it inverts the left side and doubles the right.
+    for (uint32_t i = 0; i < 256; ++i) {
+        mix[2 * i] = -mix[2 * i];
+        mix[2 * i + 1] *= 2.0f;
+    }
+    std::vector<float> out(512);
+    bus.finish(out.data(), 256);
+    for (uint32_t i = 0; i < 256; ++i) {
+        REQUIRE(std::abs(out[2 * i] - (-0.375f)) < 1e-6f);  // then the master gain
+        REQUIRE(std::abs(out[2 * i + 1] - 0.2f) < 1e-6f);
+    }
+    CHECK_FALSE(bus.clampEngaged());
+
+    // And the clamp is after it as before: a block the rack made too loud is bounded.
+    bus.begin(256);
+    bus.add(a.data(), 256);
+    for (uint32_t i = 0; i < 512; ++i) bus.mix()[i] = 5.0f;
+    bus.finish(out.data(), 256);
+    CHECK(out[0] == 1.0f);
+    CHECK(bus.clampEngaged());
+}

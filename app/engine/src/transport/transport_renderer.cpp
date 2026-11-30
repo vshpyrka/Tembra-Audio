@@ -8,6 +8,36 @@
 
 namespace tembra {
 
+namespace {
+
+/** False when any of [count] samples is not a number or is infinite (renderer rule 8): the exponent bits, all set. */
+bool allFinite(const float* samples, size_t count) {
+    uint32_t broken = 0;
+    for (size_t i = 0; i < count; ++i) {
+        uint32_t bits = 0;
+        std::memcpy(&bits, &samples[i], sizeof(bits));
+        broken |= (bits & 0x7f800000u) == 0x7f800000u ? 1u : 0u;
+    }
+    return broken == 0;
+}
+
+/** [frames] frames of [in] ([channels] interleaved) as interleaved stereo: a mono source on both sides, wider ones by their first pair. */
+void toStereo(const float* in, uint32_t channels, float* out, uint32_t frames) {
+    if (channels <= 1) {
+        for (uint32_t i = 0; i < frames; ++i) {
+            out[2 * i] = in[i];
+            out[2 * i + 1] = in[i];
+        }
+        return;
+    }
+    for (uint32_t i = 0; i < frames; ++i) {
+        out[2 * i] = in[i * channels];
+        out[2 * i + 1] = in[i * channels + 1];
+    }
+}
+
+}  // namespace
+
 TransportRenderer::TransportRenderer(uint32_t rate)
     : rate_(rate),
       releaseFrames_(std::max<uint32_t>(1, static_cast<uint32_t>(std::llround(kPauseReleaseSeconds * rate)))),
@@ -19,7 +49,7 @@ TransportRenderer::TransportRenderer(uint32_t rate)
       clipEnd_(TEMBRA_MAX_CLIPS, 0),
       activeClip_(TEMBRA_MAX_TRACKS, -1),
       monitor_(rate),
-      monitorScratch_(kMaxBlockFrames * 2, 0.0f) {
+      preFader_(kMaxBlockFrames * 2, 0.0f) {
     tempo_.rate = rate;
     for (TrackStrip& strip : strips_) strip.setRate(rate);
     meter_.setRate(rate);
@@ -35,6 +65,12 @@ void TransportRenderer::requestRecordStart(int64_t startFrame, int64_t preRollFr
 }
 
 // --- Host -------------------------------------------------------------------------------------------------------
+
+void TransportRenderer::setEffects(fx::EffectPool* pool) {
+    effects_ = pool;
+    for (uint32_t target = 0; target < fx::kRackTargets; ++target) racks_[target].bind(pool, target, rate_);
+    appliedTable_ = UINT64_MAX;
+}
 
 void TransportRenderer::silence() {
     clock_.playing = false;
@@ -54,7 +90,15 @@ void TransportRenderer::silence() {
     // The next session's first arrangement snaps every strip to the stored parameters instead of ramping from the
     // last session's: a pan pushed before the arrangement lands renders at once, with nothing of the old mix in the meters.
     stripSet_.fill(false);
-    monitorTrack_ = -1;
+    // Feature 013: every rack is reset and holds nothing; the next block takes the pool's table again (rule 7).
+    for (fx::EffectRack& rack : racks_) rack.clear();
+    appliedTable_ = UINT64_MAX;
+    balanceLaw_.fill(false);
+    resetOnPlay_ = false;
+    inputWorking_ = false;
+    inputTrack_ = -1;
+    brokenThisBlock_ = false;
+    brokenOutput_.store(0, std::memory_order_relaxed);
     meter_.reset();
     meteringOn_ = false;
     meterPublished_ = false;
@@ -113,32 +157,125 @@ void TransportRenderer::applyMix(uint32_t trackCount) {
             stripSet_[t] = true;
         }
     }
-    // The monitor follows the armed track's fader and audibility (feature 010, research R12); it sits at the centre.
-    const int32_t armed = armedTrack_.load(std::memory_order_acquire);
-    if (armed >= 0 && static_cast<uint32_t>(armed) < count) {
-        const float gain = mixParams_.gain(static_cast<uint32_t>(armed));
-        const bool audible = mixParams_.audible(static_cast<uint32_t>(armed));
-        if (monitorTrack_ != armed) {
-            monitor_.snap(gain, audible);
-            monitorTrack_ = armed;
-        } else {
-            monitor_.setTarget(gain, audible);
-        }
+    // The monitored input has no strip of its own since feature 013: it joins the armed track before that track's rack
+    // and follows the track's fader, pan and audibility through the track's own strip (rule 3).
+}
+
+// --- The racks (feature 013, contracts/engine-c-abi-v9.md "Renderer rules") ----------------------------------------
+
+void TransportRenderer::prepareRacks() {
+    // Rules 5 and 6, once per render block and never per stretch: one triple-buffer read of the table, the orders
+    // handed on only when it changed, then per rack that holds anything its switch, the tempo and one version
+    // compare per slot.
+    const fx::RackTable& table = effects_->beginBlock();
+    if (table.version != appliedTable_) {
+        for (uint32_t target = 0; target < fx::kRackTargets; ++target) racks_[target].setOrder(table.racks[target]);
+        appliedTable_ = table.version;
+    }
+    const double framesPerBeat = tempo_.framesPerBeat();
+    for (fx::EffectRack& rack : racks_) {
+        if (!rack.vacant()) rack.prepare(framesPerBeat);
     }
 }
 
+void TransportRenderer::advanceRacks(uint32_t frames) {
+    if (effects_ == nullptr) return;
+    for (fx::EffectRack& rack : racks_) rack.advance(frames);
+}
+
+void TransportRenderer::racksAtStart(bool jumped) {
+    // Rule 7: play after the playhead moved while stopped starts every rack clean, but those working on the monitored
+    // input, which hold nothing from before the jump and whose ring goes on. Play from the same place resets nothing.
+    if (jumped || resetOnPlay_) {
+        for (uint32_t target = 0; target < fx::kRackTargets; ++target) {
+            if (inputWorking_ && (target == fx::kMasterRack || static_cast<int32_t>(target) == inputTrack_)) continue;
+            racks_[target].reset();
+        }
+    }
+    resetOnPlay_ = false;
+    inputWorking_ = false;  // playing: every track's rack works by rule 1
+    inputTrack_ = -1;
+}
+
+int32_t TransportRenderer::monitoredTrack(uint32_t trackCount, const float* inputSlice, uint32_t inputChannels) const {
+    if (!monitor_.active() || inputSlice == nullptr || inputChannels == 0) return -1;
+    const int32_t armed = armedTrack_.load(std::memory_order_acquire);
+    return armed >= 0 && static_cast<uint32_t>(armed) < trackCount ? armed : -1;
+}
+
 void TransportRenderer::finishBus(float* out, uint32_t frames) {
+    if (effects_ != nullptr) {
+        // Rule 4: the master's rack on the summed block, before the master gain and the clamp.
+        fx::EffectRack& master = racks_[fx::kMasterRack];
+        if (master.sounds()) {
+            master.process(bus_.mix(), frames);
+        } else {
+            master.advance(frames);
+        }
+        // Rule 8: one check of the block after the last rack. A value that is not a number never reaches the device:
+        // the stretch is silenced here, the whole block when it ends, and every rack starts clean.
+        if (!allFinite(bus_.mix(), static_cast<size_t>(frames) * 2)) {
+            std::memset(bus_.mix(), 0, static_cast<size_t>(frames) * 2 * sizeof(float));
+            for (fx::EffectRack& rack : racks_) rack.reset();
+            if (meteringOn_) meter_.reset();  // a strip's meter may have measured the broken block
+            brokenThisBlock_ = true;
+        }
+    }
     bus_.finish(out, frames);
     if (bus_.clampEngaged()) clampThisBlock_ = true;
 }
 
-void TransportRenderer::renderMonitor(uint32_t frames, const float* inputSlice, uint32_t inputChannels) {
-    if (!monitor_.active() || inputSlice == nullptr || inputChannels == 0) {
-        monitor_.advance(frames);
-        return;
+bool TransportRenderer::renderInput(float* out, uint32_t frames, const float* inputSlice, uint32_t inputChannels) {
+    // Stopped (rule 7): no rack is processed, but the armed track's and the master's while the input is monitored.
+    // False when nothing works on the input: the caller writes the silence of revision 8.
+    const uint32_t trackCount = std::min<uint32_t>(arrangement_->trackCount, TEMBRA_MAX_TRACKS);
+    const int32_t monitored = monitoredTrack(trackCount, inputSlice, inputChannels);
+    if (monitored >= 0 && (!inputWorking_ || inputTrack_ != monitored)) {
+        // A rack that starts working while stopped is reset first: a pause silences its clips' rings and echoes and
+        // the input never meets an old one. One the input leaves is cut here, so it keeps nothing either.
+        if (inputWorking_ && inputTrack_ >= 0) racks_[inputTrack_].reset();
+        racks_[monitored].reset();
+        if (!inputWorking_) racks_[fx::kMasterRack].reset();
+        inputWorking_ = true;
+        inputTrack_ = monitored;
     }
-    monitor_.process(inputSlice, inputChannels, monitorScratch_.data(), frames);
-    bus_.add(monitorScratch_.data(), frames);
+    if (!inputWorking_) {
+        monitor_.advance(frames);
+        advanceRacks(frames);
+        return false;
+    }
+    const uint32_t t = static_cast<uint32_t>(inputTrack_);
+    bus_.begin(frames);
+    if (t < trackCount) {
+        std::memset(preFader_.data(), 0, static_cast<size_t>(frames) * 2 * sizeof(float));
+        bool balance = balanceLaw_[t];
+        if (monitored >= 0) {
+            balance = inputChannels > 1;  // nothing else plays on the track: the input's own law
+            monitor_.mix(inputSlice, inputChannels, preFader_.data(), frames);
+        } else {
+            monitor_.advance(frames);  // monitoring stopped: the racks ring out on silence
+        }
+        balanceLaw_[t] = balance;
+        if (racks_[t].sounds()) {
+            racks_[t].process(preFader_.data(), frames);
+        } else {
+            racks_[t].advance(frames);
+        }
+        strips_[t].processStereo(preFader_.data(), balance, stripScratch_.data(), frames);
+        if (meteringOn_) meter_.measureStrip(t, stripScratch_.data(), frames);
+        bus_.add(stripScratch_.data(), frames);
+    } else {
+        monitor_.advance(frames);
+    }
+    for (uint32_t other = 0; other < TEMBRA_MAX_TRACKS; ++other) {
+        if (other != t) racks_[other].advance(frames);
+    }
+    finishBus(out, frames);
+    if (monitored < 0 && (t >= trackCount || racks_[t].idle()) && racks_[fx::kMasterRack].idle()) {
+        inputWorking_ = false;  // rung out: from here they stand still
+        inputTrack_ = -1;
+    }
+    return true;
 }
 
 void TransportRenderer::recomputeClipFrames() {
@@ -198,26 +335,64 @@ uint32_t TransportRenderer::renderSegment(int64_t position, uint32_t frames, flo
     // The armed track's clips at or after the take start are being replaced: silent while the take runs (research R11).
     const int32_t armed = armedTrack_.load(std::memory_order_acquire);
     if (armed >= 0 && static_cast<uint32_t>(armed) < trackCount && position >= muteFrom_) activeClip_[armed] = -1;
+    // Rule 3 (feature 013): the monitored input joins the armed track before its rack; with no such track only its
+    // fade moves on.
+    const int32_t monitored = monitoredTrack(trackCount, inputSlice, inputChannels);
+    if (monitored < 0) monitor_.advance(frames);
     uint32_t active = 0;
     for (uint32_t t = 0; t < trackCount; ++t) {
-        if (activeClip_[t] < 0) {
+        fx::EffectRack& rack = racks_[t];
+        const ClipState* clip = nullptr;
+        uint32_t i = 0;
+        if (activeClip_[t] >= 0) {
+            i = static_cast<uint32_t>(activeClip_[t]);
+            if (arrangement.clips[i].source != nullptr) clip = &arrangement.clips[i];
+        }
+        const bool input = static_cast<int32_t>(t) == monitored;
+        const bool rackSounds = rack.sounds();
+        // Rules 1 and 2: without a clip and without the input the track is worked on only until its rack is idle.
+        if (clip == nullptr && !input && (!rackSounds || rack.idle())) {
             strips_[t].advance(frames);
+            rack.advance(frames);
             continue;
         }
-        const uint32_t i = static_cast<uint32_t>(activeClip_[t]);
-        const ClipState& clip = arrangement.clips[i];
-        if (clip.source == nullptr) {
-            strips_[t].advance(frames);
-            continue;
+        uint32_t channels = 1;
+        if (clip != nullptr) {
+            channels = clip->source->channels();
+            const int64_t sourceFrame = clip->outOffset + (position - clipStart_[i]);
+            if (!clip->source->pop(sourceFrame, frames, clipScratch_.data())) starvation_.fetch_add(1, std::memory_order_relaxed);
+            ++active;
         }
-        const int64_t sourceFrame = clip.outOffset + (position - clipStart_[i]);
-        if (!clip.source->pop(sourceFrame, frames, clipScratch_.data())) starvation_.fetch_add(1, std::memory_order_relaxed);
-        strips_[t].process(clipScratch_.data(), clip.source->channels(), stripScratch_.data(), frames);
-        if (meteringOn_) meter_.measureStrip(t, stripScratch_.data(), frames);  // post-fader, post-pan (feature 012)
+        if (!rackSounds && !input) {
+            // Rule 1: a rack that is empty, or off with its ramp at zero, leaves the track on revision 8's path.
+            strips_[t].process(clipScratch_.data(), channels, stripScratch_.data(), frames);
+            balanceLaw_[t] = channels > 1;
+            rack.advance(frames);
+        } else {
+            // The clip's frames (or zeros) on a stereo scratch, the input added, the rack in place, then the strip with
+            // the law of the track's source: the clip's while one plays, the input's own beside none, and the last
+            // one while the track rings out.
+            bool balance = balanceLaw_[t];
+            if (clip != nullptr) {
+                balance = channels > 1;
+                toStereo(clipScratch_.data(), channels, preFader_.data(), frames);
+            } else {
+                std::memset(preFader_.data(), 0, static_cast<size_t>(frames) * 2 * sizeof(float));
+                if (input) balance = inputChannels > 1;
+            }
+            if (input) monitor_.mix(inputSlice, inputChannels, preFader_.data(), frames);
+            balanceLaw_[t] = balance;
+            if (rackSounds) {
+                rack.process(preFader_.data(), frames);
+            } else {
+                rack.advance(frames);
+            }
+            strips_[t].processStereo(preFader_.data(), balance, stripScratch_.data(), frames);
+        }
+        if (meteringOn_) meter_.measureStrip(t, stripScratch_.data(), frames);  // post-rack, post-fader, post-pan
         bus_.add(stripScratch_.data(), frames);
-        ++active;
     }
-    renderMonitor(frames, inputSlice, inputChannels);
+    for (uint32_t t = trackCount; t < TEMBRA_MAX_TRACKS; ++t) racks_[t].advance(frames);
     finishBus(out, frames);
     return active;
 }
@@ -272,6 +447,9 @@ void TransportRenderer::renderBlock(float* out, uint32_t frames, const InputBloc
     meteringOn_ = metering;
     clampThisBlock_ = false;
     if (meteringOn_) meter_.beginBlock(frames);
+    // Feature 013: the rack table, the settings and the tempo, once per render block (rules 5 and 6).
+    brokenThisBlock_ = false;
+    if (effects_ != nullptr) prepareRacks();
     bool clipsMoved = false;
     if (framesVersion_ != arrangement.version || tempoChanged) {
         recomputeClipFrames();
@@ -288,6 +466,7 @@ void TransportRenderer::renderBlock(float* out, uint32_t frames, const InputBloc
     bool anchor = false;
     if (clock_.applyPending()) {
         anchor = true;
+        if (!clock_.playing) resetOnPlay_ = true;  // rule 7: the racks start clean at the next play
         if (releasing_) {
             releasing_ = false;
             releaseRemaining_ = 0;
@@ -306,6 +485,7 @@ void TransportRenderer::renderBlock(float* out, uint32_t frames, const InputBloc
         playing_.store(true, std::memory_order_release);
         anchor = true;
         requestSources(clock_.frame);
+        racksAtStart(false);
     } else if (command == kPause && clock_.playing) {
         clock_.playing = false;
         playing_.store(false, std::memory_order_release);
@@ -370,10 +550,12 @@ void TransportRenderer::renderBlock(float* out, uint32_t frames, const InputBloc
             playing_.store(true, std::memory_order_release);
             anchor = true;
             requestSources(preRolling_ ? preRollStart_ : clock_.frame);
+            racksAtStart(preRolling_);  // a count-in starts before the playhead: a jump (rule 7)
         }
     } else if (recordCommand == kRecordCancel && captureState_ == CaptureState::PreRoll) {
         clock_.playing = false;
         clock_.frame = preRollReturnFrame_;
+        resetOnPlay_ = true;  // the playhead went back to where the count-in began
         preRolling_ = false;
         captureState_ = CaptureState::Armed;
         playing_.store(false, std::memory_order_release);
@@ -385,6 +567,7 @@ void TransportRenderer::renderBlock(float* out, uint32_t frames, const InputBloc
             // A stop during the pre-roll is a cancel: nothing was captured.
             clock_.playing = false;
             clock_.frame = preRollReturnFrame_;
+            resetOnPlay_ = true;
             preRolling_ = false;
             playing_.store(false, std::memory_order_release);
             readersActive_.store(false, std::memory_order_release);
@@ -448,24 +631,28 @@ void TransportRenderer::renderBlock(float* out, uint32_t frames, const InputBloc
             out[2 * i + 1] *= gain;
         }
         if (tail < frames) {
-            // The rest of the block: the monitor alone (the input is heard while stopped, research R12).
-            bus_.begin(frames - tail);
+            // The rest of the block is stopped: the monitored input alone, through the racks working on it (the input
+            // is heard while stopped, research R12; rule 7), or revision 8's silence through the bus.
             const float* slice = (input.interleaved != nullptr && input.frames >= frames) ? input.interleaved + static_cast<size_t>(tail) * input.channels : nullptr;
-            renderMonitor(frames - tail, slice, input.channels);
-            finishBus(out + static_cast<size_t>(tail) * 2, frames - tail);
+            float* rest = out + static_cast<size_t>(tail) * 2;
+            if (!renderInput(rest, frames - tail, slice, input.channels)) {
+                bus_.begin(frames - tail);
+                bus_.finish(rest, frames - tail);
+            }
         }
         releaseRemaining_ -= tail;
         if (releaseRemaining_ == 0) {
             releasing_ = false;
             readersActive_.store(false, std::memory_order_release);
         }
-    } else if (monitor_.active() && input.interleaved != nullptr && input.frames >= frames) {
-        bus_.begin(frames);
-        renderMonitor(frames, input.interleaved, input.channels);
-        finishBus(out, frames);
     } else {
-        monitor_.advance(frames);
+        const float* slice = (input.interleaved != nullptr && input.frames >= frames) ? input.interleaved : nullptr;
+        if (!renderInput(out, frames, slice, input.channels)) std::memset(out, 0, static_cast<size_t>(frames) * 2 * sizeof(float));
+    }
+    // Rule 8: a block in which a stretch was broken leaves as silence from its first frame, and is counted.
+    if (brokenThisBlock_) {
         std::memset(out, 0, static_cast<size_t>(frames) * 2 * sizeof(float));
+        brokenOutput_.fetch_add(1, std::memory_order_relaxed);
     }
     if (preRollEndsAt != kNoSplit) {
         preRolling_ = false;
@@ -532,6 +719,8 @@ void TransportRenderer::renderBlock(float* out, uint32_t frames, const InputBloc
         meter_.publishSilent(mixRecord_, blocks);
         meterPublished_ = false;
     }
+    // Feature 013, rule 9: the watched effects' readings, once per render block, after the mix.
+    if (effects_ != nullptr) effects_->endBlock(blocks);
     clipsActive_.store(active, std::memory_order_relaxed);
     blocks_.fetch_add(1, std::memory_order_acq_rel);
 }

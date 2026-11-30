@@ -389,6 +389,8 @@ def build_parser() -> argparse.ArgumentParser:
     compare.add_argument("--apk", help="Android app APK built elsewhere (with --no-build)")
     compare.add_argument("--test-apk", help="Android benchmarks APK built elsewhere (with --no-build)")
     compare.add_argument("--keep-build", action="store_true", help="keep the build directory after the comparison")
+    compare.add_argument("--resume", metavar="COMPARISON_ID",
+                         help="finish a comparison a lost link cut: its measured states are collected, the others measured")
     verify = profile_sub.add_parser("verify", help="check an installed build recognises and compiles its profile")
     verify.add_argument("--device", help="serial or registry alias of an Android device")
     verify.add_argument("--apk", help="app APK to verify instead of building one")

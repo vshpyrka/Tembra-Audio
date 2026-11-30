@@ -11,7 +11,16 @@ from typing import Dict, Iterable, List, Mapping, Optional, Tuple
 
 PLATFORMS = ("android", "ios")
 FAMILIES = ("startup", "frames", "memory", "cpu", "journey", "section", "app", "audio")
-JOURNEYS_MEASURED = ("tuner", "metronome", "timeline", "recording", "mixer", "stress", "windowing")
+JOURNEYS_MEASURED = ("tuner", "metronome", "timeline", "recording", "mixer", "effects", "effects-load", "stress", "windowing")
+# Feature 013: a journey may be measured in phases. A further phase is a test of its own in the journey's test class,
+# launched its own way (`effects-load` with the load project's argument), and is recorded as a journey of its own, so
+# every series of it keeps its catalogue key. `tracepulse.yml` and `--journeys` name the journey only: its phases run,
+# are collected and are reported with it.
+JOURNEY_PHASES: Dict[str, Tuple[str, ...]] = {"effects": ("effects-load",)}
+# The journeys whose rounds read the engine's audio-health counters: `stress` since feature 007, both phases of
+# `effects` since feature 013 (under-runs, starvation, master clips, broken output, overload notices, and the peak and
+# average callback load).
+AUDIO_JOURNEYS = ("stress", "effects", "effects-load")
 # The section families of app/shared/engine/perf-catalogue.txt (its second column, counters aside): a section key is
 # `section.<family>.<name>.<suffix>`. SHELL is feature 011's (window relayout, shortcut navigation).
 SECTION_FAMILIES = ("tuner", "metronome", "timeline", "transport", "engine", "shell")
@@ -19,6 +28,15 @@ SECTION_FAMILIES = ("tuner", "metronome", "timeline", "transport", "engine", "sh
 
 class CatalogueError(Exception):
     """An unknown key, platform or family, or an override that would add a key."""
+
+
+def with_phases(journeys: Iterable[str]) -> List[str]:
+    """`journeys` in their order, each followed by its further phases: what a round of them records."""
+    out: List[str] = []
+    for journey in journeys:
+        out.append(journey)
+        out.extend(JOURNEY_PHASES.get(journey, ()))
+    return out
 
 
 @dataclass(frozen=True)
@@ -138,11 +156,16 @@ _AUDIO = (
     # starvation is; dropped meter frames are expected to read 0 on the reference devices (20 % gate, a floor of 2).
     ("audio.master_clips", "count", dict(gate_limit_abs=1.0, screening_abs=1.0)),
     ("audio.meter_frames_dropped", "count", dict(gate_limit_pct=20, screening_pct=5, floor_abs=2.0)),
+    # Feature 013 (ABI revision 9): the effects counters. The blocks the output guard replaced by silence are expected
+    # to read 0 and are flagged on any value above the baseline's zero (a limit of 0; one count for the detector); the
+    # overload notices a screen showed are informational and flagged on any increase, as master clips are.
+    ("audio.broken_output", "count", dict(gate_limit_abs=0.0, screening_abs=1.0)),
+    ("audio.overload_notices", "count", dict(gate_limit_abs=1.0, screening_abs=1.0)),
 )
 for _key, _unit, _gates in _AUDIO:
-    _ANDROID.append(_m("android", _key, "audio", "perfetto counter track (last value)", _unit, ("stress",),
+    _ANDROID.append(_m("android", _key, "audio", "perfetto counter track (last value)", _unit, AUDIO_JOURNEYS,
                        comparable=True, **_gates))
-    _IOS.append(_m("ios", _key, "audio", "engine-health engine-health.json", _unit, ("stress",),
+    _IOS.append(_m("ios", _key, "audio", "engine-health engine-health.json", _unit, AUDIO_JOURNEYS,
                    comparable=True, **_gates))
 
 CATALOGUE: Dict[Tuple[str, str], Metric] = {

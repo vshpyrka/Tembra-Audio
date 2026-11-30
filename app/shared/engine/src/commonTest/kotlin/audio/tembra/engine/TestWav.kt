@@ -5,15 +5,15 @@ import kotlin.math.sin
 
 /** Builds small PCM WAV files in memory for the device and simulator transport tests (16-bit, one tone per channel). */
 internal object TestWav {
-    /** [seconds] of a [frequencyHz] tone at [rate] over [channels] channels (the second channel a fifth above), peak 0.5. */
-    fun tone(seconds: Double, rate: Int = 48000, channels: Int = 1, frequencyHz: Double = 440.0): ByteArray {
+    /** [seconds] of a [frequencyHz] tone at [rate] over [channels] channels (the second channel a fifth above), peak [amplitude]. */
+    fun tone(seconds: Double, rate: Int = 48000, channels: Int = 1, frequencyHz: Double = 440.0, amplitude: Double = 0.5): ByteArray {
         val frames = (seconds * rate).toInt()
         val data = ByteArray(frames * channels * 2)
         var at = 0
         for (i in 0 until frames) {
             for (channel in 0 until channels) {
                 val hz = if (channel == 0) frequencyHz else frequencyHz * 1.5
-                val value = (0.5 * sin(2.0 * PI * hz * i / rate) * 32767).toInt()
+                val value = (amplitude * sin(2.0 * PI * hz * i / rate) * 32767).toInt()
                 data[at++] = (value and 0xFF).toByte()
                 data[at++] = ((value shr 8) and 0xFF).toByte()
             }

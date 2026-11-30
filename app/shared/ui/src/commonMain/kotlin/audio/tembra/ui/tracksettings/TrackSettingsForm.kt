@@ -23,8 +23,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.isSpecified
 import audio.tembra.core.project.ProjectNames
 import audio.tembra.ui.designsystem.TembraTextField
+import audio.tembra.ui.effects.EffectRackSection
+import audio.tembra.ui.effects.RackLayout
+import audio.tembra.ui.session.EffectTelemetry
+import audio.tembra.ui.session.SpectrumTelemetry
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.components.DeleteTrackDialog
 import audio.tembra.ui.timeline.components.GainReadout
@@ -34,14 +40,29 @@ import audio.tembra.ui.timeline.components.MuteSoloButton
 /**
  * The fields of one track (spec FR-020, FR-023 to FR-025, FR-041), shared by the nested screen and the inline row:
  * the name (40 characters, committed when the field loses focus), the instrument label menu, the gain slider with
- * its readout, the pan slider with its readout (feature 012), the M/S toggles, the Effects placeholder and "Delete
+ * its readout, the pan slider with its readout (feature 012), the M/S toggles, the "Effects" section and "Delete
  * track" behind its confirmation.
+ *
+ * The "Effects" section is the track's rack (feature 013, spec FR-002, FR-003), in [rackLayout], the form its host
+ * derives from its own size; [showHistory] puts Undo and Redo in the section's header where Timeline's toolbar is not
+ * on show, [effectTelemetry] feeds a compressor card's meter and [spectrumTelemetry] an equaliser card's spectrum.
+ * [viewportHeight] is the height of the host's viewport
+ * where the host scrolls the form (the settings screen): a card that puts its plot beside its knobs fits into it, and
+ * settings opened at the section ([TrackSettingsUiState.showSection]) keep at least that much from the section's header
+ * down, so that the header can stand at the top of what is visible however short the rack is (spec FR-058).
+ * [sectionModifier] is the section's own, for a host that needs to know where it lies.
  */
 @Composable
 internal fun TrackSettingsForm(
     state: TrackSettingsUiState,
     callbacks: TrackSettingsCallbacks,
+    rackLayout: RackLayout,
     modifier: Modifier = Modifier,
+    effectTelemetry: EffectTelemetry = EffectTelemetry { _, _ -> },
+    spectrumTelemetry: SpectrumTelemetry = SpectrumTelemetry.None,
+    showHistory: Boolean = false,
+    viewportHeight: Dp = Dp.Unspecified,
+    sectionModifier: Modifier = Modifier,
 ) {
     val spacing = TembraTheme.spacing
     val colors = TembraTheme.colors
@@ -102,9 +123,24 @@ internal fun TrackSettingsForm(
             MuteSoloButton(letter = "M", description = TrackSettingsCopy.mute, checked = state.muted, tint = tint, onCheckedChange = callbacks.onMute, testTag = TrackSettingsTestTags.MUTE)
             MuteSoloButton(letter = "S", description = TrackSettingsCopy.solo, checked = state.soloed, tint = tint, onCheckedChange = callbacks.onSolo, testTag = TrackSettingsTestTags.SOLO)
         }
-        EffectsPlaceholder()
-        TextButton(onClick = callbacks.onDelete, modifier = Modifier.testTag(TrackSettingsTestTags.DELETE)) {
-            Text(TrackSettingsCopy.deleteTrack, color = colors.error)
+        // The rack and what follows it, at least a viewport tall while the settings were opened at the section.
+        val fromSection = if (state.showSection != 0 && viewportHeight.isSpecified) Modifier.heightIn(min = viewportHeight) else Modifier
+        Column(modifier = Modifier.fillMaxWidth().then(fromSection), verticalArrangement = Arrangement.spacedBy(spacing.md)) {
+            state.rack?.let { rack ->
+                EffectRackSection(
+                    rack = rack,
+                    callbacks = callbacks.rack,
+                    telemetry = effectTelemetry,
+                    spectrum = spectrumTelemetry,
+                    layout = rackLayout,
+                    modifier = sectionModifier,
+                    showHistory = showHistory,
+                    viewportHeight = viewportHeight,
+                )
+            }
+            TextButton(onClick = callbacks.onDelete, modifier = Modifier.testTag(TrackSettingsTestTags.DELETE)) {
+                Text(TrackSettingsCopy.deleteTrack, color = colors.error)
+            }
         }
     }
     if (state.confirmDelete) {

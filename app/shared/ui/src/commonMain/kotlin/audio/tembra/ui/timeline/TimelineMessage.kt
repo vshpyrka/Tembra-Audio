@@ -4,6 +4,8 @@ import audio.tembra.core.project.EditRejection
 import audio.tembra.core.recording.TakeStopReason
 import audio.tembra.ui.drop.DropCopy
 import audio.tembra.ui.drop.SkippedItem
+import audio.tembra.ui.effects.EffectsCopy
+import audio.tembra.ui.effects.RackMessage
 
 /** One-shot messages the timeline shows in its snackbar (contracts/project-session.md "Messages", spec FR-044, FR-005). */
 sealed interface TimelineMessage {
@@ -36,6 +38,10 @@ sealed interface TimelineMessage {
     /** "No microphone is available on this device…" (feature 011, FR-002: desktops without a microphone). */
     data object NoMicrophone : TimelineMessage
 
+    // Feature 013 (research R22).
+    /** A rack's [message] in its [words] ("Distortion removed"), shown by the Timeline for the inline settings; a removal carries "Undo". */
+    data class Rack(val message: RackMessage, val words: String) : TimelineMessage
+
     val text: String
         get() = when (this) {
             is ImportRefused -> TimelineCopy.filesRefused(refusals)
@@ -53,13 +59,26 @@ sealed interface TimelineMessage {
             RecordRefused -> TimelineCopy.recordRefused
             is TakeEnded -> TimelineCopy.takeEnded(reason)
             NoMicrophone -> TimelineCopy.noMicrophone
+            is Rack -> words
         }
 
     /** The snackbar's action label, or null for messages without one. */
     val action: String?
         get() = when (this) {
             is MicrophoneDenied -> if (openSettings) TimelineCopy.openSettings else TimelineCopy.allowMicrophone
+            is Rack -> when (message) {
+                is RackMessage.Removed -> EffectsCopy.undo
+                is RackMessage.Undone, is RackMessage.Redone, RackMessage.Overloaded -> null
+            }
             is ImportRefused, StartFailed, is DocumentUnavailable, is AssetsMissing, SaveFailed, ProjectTooLarge, is EditRejected, PickFailed,
             is NoAudioFound, CustomSoundFromMetronome, MonitorNeedsHeadphones, RecordRefused, is TakeEnded, NoMicrophone -> null
         }
+
+    /**
+     * Returns when the message's [action] is no longer what it offers, for a message whose offer can pass: a removed
+     * effect's "Undo", good while the removal is the project's latest step (feature 013, spec FR-012). The snackbar
+     * takes the message down then. Null for every message whose action stays good, and for those without one.
+     */
+    val passed: (suspend () -> Unit)?
+        get() = ((this as? Rack)?.message as? RackMessage.Removed)?.passed
 }

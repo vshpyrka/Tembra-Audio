@@ -14,7 +14,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.DpSize
@@ -25,6 +24,7 @@ import audio.tembra.core.tuner.TunerMode
 import audio.tembra.core.tuner.TuningPresets
 import audio.tembra.engine.AudioState
 import audio.tembra.ui.platform.MicrophonePermissionStatus
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraTheme
 import kotlin.math.abs
 import kotlin.test.Test

@@ -27,8 +27,70 @@ def test_journey_of_benchmark_class():
     assert journey_of("audio.tembra.perf.StressJourneyBenchmark") == "stress"
     assert journey_of("audio.tembra.perf.MixerJourneyBenchmark") == "mixer"
     assert journey_of("audio.tembra.perf.WindowingJourneyBenchmark") == "windowing"
+    assert journey_of("audio.tembra.perf.EffectsJourneyBenchmark") == "effects"
     with pytest.raises(CollectError):
         journey_of("audio.tembra.perf.ScrollBenchmark")
+
+
+EFFECTS_SECTIONS = ("timeline.rackOpen", "timeline.masterRackOpen", "timeline.effectAdd", "timeline.curveDrag",
+                    "timeline.knobDrag", "timeline.curveGlide", "timeline.cardMove", "engine.settingApply")
+LOAD_SECTIONS = ("timeline.rackOpen", "timeline.curveDrag", "engine.settingApply")
+
+
+def _effects_benchmark(method, trace_section, sections):
+    """One test of `EffectsJourneyBenchmark` in the fixture's shape: the metronome's frames and memory, the journey's
+    own trace section and the sections the phase asks Macrobenchmark for."""
+    with open(FIXTURE) as fh:
+        raw = json.load(fh)
+    source = next(b for b in raw["benchmarks"] if b["className"].endswith(".MetronomeJourneyBenchmark"))
+    sample = source["metrics"]["journey.metronomeSumMs"]
+    metrics = {key: value for key, value in source["metrics"].items() if key.startswith("memory") or key == "frameCount"}
+    metrics[f"{trace_section}SumMs"] = sample
+    metrics[f"{trace_section}Count"] = source["metrics"]["journey.metronomeCount"]
+    for name in sections:
+        metrics[f"{name}SumMs"] = sample
+        metrics[f"{name}Count"] = source["metrics"]["journey.metronomeCount"]
+    return dict(source, name=method, className="audio.tembra.perf.EffectsJourneyBenchmark", metrics=metrics)
+
+
+def _effects_file(tmp_path, benchmarks, name="effects-benchmarkData.json"):
+    with open(FIXTURE) as fh:
+        raw = json.load(fh)
+    raw["benchmarks"] = benchmarks
+    path = tmp_path / name
+    path.write_text(json.dumps(raw))
+    return str(path)
+
+
+def test_the_effects_class_yields_the_journey_and_its_load_phase(cfg, tmp_path):
+    # Feature 013 (contracts/perf-instrumentation.md "Journey `effects`"): one class, a test per phase; the load
+    # phase's test is recorded as `effects-load`, and each test's own trace section is its duration, not a section.
+    path = _effects_file(tmp_path, [_effects_benchmark("effectsJourney", "journey.effects", EFFECTS_SECTIONS),
+                                    _effects_benchmark("effectsLoadJourney", "journey.effectsLoad", LOAD_SECTIONS)])
+    journeys = {j.journey: j for j in collect_round([path], cfg).journeys}
+    assert set(journeys) == {"effects", "effects-load"}
+    for name, sections in (("effects", EFFECTS_SECTIONS), ("effects-load", LOAD_SECTIONS)):
+        metrics = journeys[name].metrics
+        assert journeys[name].iterations == 20
+        assert {"frames.p50_ms", "frames.p90_ms", "frames.p99_ms", "frames.overrun_p90_ms", "memory.peak_kb",
+                "memory.end_kb", "journey.duration_ms"} <= set(metrics), name
+        assert {f"section.{s}.sum_ms" for s in sections} <= set(metrics), name
+        assert not any(key.startswith("section.journey.") for key in metrics), "the journey's own section is its duration"
+
+
+def test_an_effects_round_needs_its_eight_sections_and_its_load_phase_three(cfg, tmp_path):
+    from tracepulse.collect_android import _REQUIRED
+    assert {f"section.{s}.sum_ms" for s in EFFECTS_SECTIONS} <= set(_REQUIRED["effects"])
+    assert {f"section.{s}.sum_ms" for s in LOAD_SECTIONS} <= set(_REQUIRED["effects-load"])
+    assert "section.timeline.cardMove.sum_ms" not in _REQUIRED["effects-load"]
+    # A first phase measured without the glide's section (a driver that never tapped a chip) fails the collection.
+    partial = _effects_file(tmp_path, [_effects_benchmark("effectsJourney", "journey.effects",
+                                                          [s for s in EFFECTS_SECTIONS if s != "timeline.curveGlide"])])
+    with pytest.raises(CollectError, match="section.timeline.curveGlide.sum_ms"):
+        collect_round([partial], cfg)
+    # The first phase alone is a round of its own: a release baseline builds no load project and skips the phase.
+    alone = _effects_file(tmp_path, [_effects_benchmark("effectsJourney", "journey.effects", EFFECTS_SECTIONS)], name="alone-benchmarkData.json")
+    assert [j.journey for j in collect_round([alone], cfg).journeys] == ["effects"]
 
 
 def test_a_windowing_round_needs_its_three_sections():

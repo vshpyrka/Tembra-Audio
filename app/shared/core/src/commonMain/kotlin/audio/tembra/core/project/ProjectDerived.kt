@@ -1,5 +1,8 @@
 package audio.tembra.core.project
 
+import audio.tembra.core.effects.EffectRack
+import audio.tembra.core.effects.RackTarget
+
 /*
  * Derived values of the document (data-model.md section 1, "Derived values"): pure functions over a Project kept
  * beside the data holder as extensions so the serialisable classes stay plain (`kotlin-api-design`: project-owned
@@ -63,6 +66,24 @@ fun Project.clipsOverlapping(trackId: TrackId, startBeats: Beats, endBeats: Beat
         }
         .sortedBy { it.startBeats.value }
 }
+
+/** Every rack's target (feature 013, spec FR-009): the tracks in their order, then the master. */
+val Project.rackTargets: List<RackTarget> get() = tracks.map { RackTarget.Track(it.id) } + RackTarget.Master
+
+/** The rack of [target]; null for a track the project does not hold. The master always has one. */
+fun Project.rack(target: RackTarget): EffectRack? = when (target) {
+    is RackTarget.Track -> findTrack(target.id)?.effects
+    RackTarget.Master -> masterEffects
+}
+
+/** How many effects the rack of [target] holds, whatever their switches: the track menu's and the master strip's count. */
+fun Project.effectCount(target: RackTarget): Int = rack(target)?.chain?.size ?: 0
+
+/** How many effects of [target]'s rack change the sound now (`EffectRack.sounding`); 0 while the rack is off. */
+fun Project.effectsSounding(target: RackTarget): Int = rack(target)?.sounding ?: 0
+
+/** True while any track's rack or the master's holds an effect that changes the sound. */
+val Project.anyEffectSounding: Boolean get() = masterEffects.sounding > 0 || tracks.any { it.effects.sounding > 0 }
 
 /** Absorbs the last-bit error of beat arithmetic so touching clips never count as overlapping (the editor's margin). */
 private const val OVERLAP_EPSILON = 1e-9

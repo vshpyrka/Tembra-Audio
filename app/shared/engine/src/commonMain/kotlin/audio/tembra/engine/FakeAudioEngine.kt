@@ -17,7 +17,10 @@ import kotlin.math.round
  * (contracts/timeline-audio-kotlin.md) records its calls too and scripts the inspector, clip-source refusals, a play
  * failure, the transport snapshot and the overview writer. The capture half (feature 010, contracts/engine-c-abi-v7.md
  * "Kotlin seam") scripts the arm result, the capture snapshot, the peak buckets, the take info and a take writer that
- * puts a tiny valid WAV where the engine would, so the adoption path is testable on the JVM.
+ * puts a tiny valid WAV where the engine would, so the adoption path is testable on the JVM. The effects half (feature
+ * 013, contracts/engine-c-abi-v9.md "Kotlin seam") keeps the effects, racks, switches and watch slots the calls leave
+ * behind, applies a call only when the engine's argument rules would accept it and scripts the readings and, since
+ * ABI revision 10, the spectrum of a watched equaliser's input ([scriptedSpectrum]).
  */
 class FakeAudioEngine(
     private val descriptor: EngineDescriptor = EngineDescriptor(
@@ -35,7 +38,10 @@ class FakeAudioEngine(
     /**
      * Every command in order, e.g. `startListening`, `startTone(82.41, 0)`, `playSample(1, true)`,
      * `setGrid(bpm=120, ticks=4, levels=ACCC)`, `selectSound(Rim808)`, `loadCustomSound(/x.wav)`, `startMetronome`,
-     * `previewClick(Click)`, `reportOutputLatencyNanos(5000000)`, `setNoiseGate(-50.0)`, `setNoiseGate(off)`.
+     * `previewClick(Click)`, `reportOutputLatencyNanos(5000000)`, `setNoiseGate(-50.0)`, `setNoiseGate(off)`; the
+     * effects' as `createEffect(3)=1`, `destroyEffect(1)`, `setRack(0,[1,2])`, `setRackOn(64,false)`,
+     * `setEffectOn(1,false)`, `setEffectParam(1,0,-18.0)`, `setEffectParams(1,n=24)`, `watchEffect(0,1)`. The per-frame
+     * reads are counted instead ([readEffectsCount] and its siblings), and so are the spectrum's ([readSpectrumCount]).
      */
     val calls: List<String> get() = _calls
 
@@ -291,6 +297,7 @@ class FakeAudioEngine(
         nextCapture.recording = false
         nextCapture.preRoll = false
         nextCapture.monitoring = false
+        clearEffects()
     }
 
     override suspend fun openClipSource(path: String): ClipSourceResult {
@@ -571,8 +578,149 @@ class FakeAudioEngine(
         _calls += "resetMixClip($index)"
     }
 
+    // --- Effects (feature 013, contracts/engine-c-abi-v9.md "Kotlin seam") -------------------------------------------
+    // Every call is recorded. It changes what the fake holds only when the engine's argument rules would accept it; one
+    // it would refuse is listed in [refusedEffectCalls] as well and changes nothing. The transport's state is not asked,
+    // as for the mixer's setters, except that closing it destroys every effect, as the engine does.
+
+    private val _effects = mutableMapOf<Int, FakeEffect>()
+
+    /** The live effects by handle, in the order they were created. */
+    val effects: Map<Int, FakeEffect> get() = _effects
+
+    /** Each target's rack as its handles in order: 0…63 the tracks, [EffectsAudio.MASTER_TARGET] the master; empty until [setRack]. */
+    val racks: Array<IntArray> = Array(RACK_TARGETS) { IntArray(0) }
+
+    /** Each target's rack switch; on until [setRackOn] says otherwise. */
+    val rackOn: BooleanArray = BooleanArray(RACK_TARGETS) { true }
+
+    /** The handle watched in each slot; 0 for an empty one. */
+    val watched: IntArray = IntArray(EffectLevels.SLOTS)
+
+    /**
+     * Scripts what [readEffects] fills, called with the block counter it advances per read; null leaves the levels
+     * cleared, as the engine reads while nothing is watched.
+     */
+    var scriptedEffects: ((block: Long, into: EffectLevels) -> Unit)? = null
+
+    /** How many times [readEffects] was called. */
+    var readEffectsCount: Int = 0
+        private set
+
+    /**
+     * Scripts what [readSpectrum] fills for a slot (ABI revision 10): called with the bands already at the floor;
+     * null leaves them there, as the engine reads while nothing sounds. The fake does not ask what the slot watches:
+     * the script is the engine's whole answer.
+     */
+    var scriptedSpectrum: ((slot: Int, into: FloatArray) -> Unit)? = null
+
+    /** How many times [readSpectrum] was called, the refused calls included. */
+    var readSpectrumCount: Int = 0
+        private set
+
+    /** When set, the next [createEffect] is refused (0), creates nothing and clears the flag. */
+    var failNextEffectCreate: Boolean = false
+
+    private val _refusedEffectCalls = mutableListOf<String>()
+
+    /** The [calls] entries of the effect calls the engine would have refused; a session in step with the engine leaves it empty. */
+    val refusedEffectCalls: List<String> get() = _refusedEffectCalls
+
+    /** Handles are handed out 1, 2, 3 … and never twice, so a handle of a closed transport stays unknown. */
+    private var nextEffectHandle = 1
+    private var effectsBlock: Long = 0L
+
+    /** Records an effect call and, when the engine would refuse it, lists it; returns whether it is accepted. */
+    private fun effectCall(call: String, accepted: Boolean): Boolean {
+        _calls += call
+        if (!accepted) _refusedEffectCalls += call
+        return accepted
+    }
+
+    private fun holdsNumbers(values: FloatArray, count: Int, limit: Int): Boolean =
+        count in 0..minOf(values.size, limit) && (0 until count).none { values[it].isNaN() }
+
+    override fun createEffect(kind: Int, values: FloatArray, count: Int): Int {
+        val scriptedRefusal = failNextEffectCreate
+        failNextEffectCreate = false
+        val accepted = !scriptedRefusal && kind in EFFECT_KINDS && holdsNumbers(values, count, EffectsAudio.MAX_PARAMS) &&
+            _effects.size < EffectsAudio.MAX_HANDLES
+        val handle = if (accepted) nextEffectHandle++ else 0
+        if (effectCall("createEffect($kind)=$handle", accepted)) {
+            _effects[handle] = FakeEffect(kind, FloatArray(EffectsAudio.MAX_PARAMS).also { values.copyInto(it, endIndex = count) })
+        }
+        return handle
+    }
+
+    override fun destroyEffect(handle: Int) {
+        if (effectCall("destroyEffect($handle)", handle in _effects && racks.none { handle in it })) _effects.remove(handle)
+    }
+
+    override fun setRack(target: Int, handles: IntArray, count: Int) {
+        val ordered = handles.copyOf(count.coerceIn(0, handles.size))
+        val accepted = target in racks.indices && count in 0..minOf(handles.size, EffectsAudio.RACK_MAX_EFFECTS) &&
+            ordered.all { it in _effects } && ordered.distinct().size == ordered.size &&
+            racks.withIndex().none { (other, rack) -> other != target && ordered.any { it in rack } }
+        if (effectCall("setRack($target,[${ordered.joinToString(",")}])", accepted)) racks[target] = ordered
+    }
+
+    override fun setRackOn(target: Int, on: Boolean) {
+        if (effectCall("setRackOn($target,$on)", target in rackOn.indices)) rackOn[target] = on
+    }
+
+    override fun setEffectOn(handle: Int, on: Boolean) {
+        val effect = _effects[handle]
+        if (effectCall("setEffectOn($handle,$on)", effect != null)) effect?.on = on
+    }
+
+    override fun setEffectParam(handle: Int, index: Int, value: Float) {
+        val effect = _effects[handle]
+        val accepted = effect != null && index in 0 until EffectsAudio.MAX_PARAMS && !value.isNaN()
+        if (effectCall("setEffectParam($handle,$index,$value)", accepted)) effect?.values?.set(index, value)
+    }
+
+    override fun setEffectParams(handle: Int, values: FloatArray, count: Int) {
+        val effect = _effects[handle]
+        val accepted = effect != null && holdsNumbers(values, count, EffectsAudio.MAX_PARAMS)
+        if (effectCall("setEffectParams($handle,n=$count)", accepted)) effect?.values?.let { values.copyInto(it, endIndex = count) }
+    }
+
+    override fun watchEffect(slot: Int, handle: Int) {
+        if (effectCall("watchEffect($slot,$handle)", slot in watched.indices && (handle == 0 || handle in _effects))) watched[slot] = handle
+    }
+
+    override fun readEffects(into: EffectLevels) {
+        readEffectsCount++
+        into.clear()
+        val script = scriptedEffects ?: return
+        script(++effectsBlock, into)
+        into.block = effectsBlock
+    }
+
+    override fun readSpectrum(slot: Int, into: FloatArray): Boolean {
+        readSpectrumCount++
+        into.fill(EffectsAudio.SPECTRUM_FLOOR_DB)
+        if (slot !in watched.indices || into.size !in 1..EffectsAudio.SPECTRUM_MAX_BANDS) return false
+        scriptedSpectrum?.invoke(slot, into)
+        return true
+    }
+
+    /** What closing the transport does to the engine's effects: all destroyed, every rack empty and on, every slot empty. */
+    private fun clearEffects() {
+        _effects.clear()
+        racks.fill(IntArray(0))
+        rackOn.fill(true)
+        watched.fill(0)
+    }
+
     private companion object {
         /** `TEMBRA_ERR_STATE`. */
         const val STATE_ERROR = -1
+
+        /** The tracks' racks and the master's. */
+        const val RACK_TARGETS = EffectsAudio.MASTER_TARGET + 1
+
+        /** `TEMBRA_EFFECT_DISTORTION` … `TEMBRA_EFFECT_DELAY`. */
+        val EFFECT_KINDS = 1..5
     }
 }

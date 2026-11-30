@@ -27,6 +27,8 @@ data class TrackUi(
     val recordHere: Boolean = false,
     // Feature 012 (contracts/mixer-session.md): the pan the expanded header's readout and the mixer strip show.
     val pan: Pan = Pan.Centre,
+    /** Feature 013 (spec FR-057): how many effects the track's rack holds, which the menu's "Effects" entry reads. */
+    val effectCount: Int = 0,
 ) {
     /** "Track 2, Guitar, −2.4dB, L 35, muted, armed" (contracts/timeline-screen.md "Semantics"; FR-029 adds "armed"; feature 012 the pan when not centred). */
     val description: String

@@ -55,4 +55,13 @@ void TrackStrip::process(const float* in, uint32_t channels, float* out, uint32_
     }
 }
 
+void TrackStrip::processStereo(const float* in, bool balanceLaw, float* out, uint32_t frames) {
+    // The law is the source's, not the block's: a mono source that a rack made stereo keeps the constant-power law.
+    if (balanceLaw != stereo_) setTarget(gain_, pan_, audible_, balanceLaw);
+    for (uint32_t i = 0; i < frames; ++i) {
+        out[2 * i] = in[2 * i] * left_.next();
+        out[2 * i + 1] = in[2 * i + 1] * right_.next();
+    }
+}
+
 }  // namespace tembra

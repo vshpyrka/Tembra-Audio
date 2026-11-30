@@ -433,7 +433,13 @@ windows close.
   (0 to 100 %, default 80 %) with a percentage readout (confirmed in the clarification session
   of 2026-11-03: no decibel master), and the summed output's level meter
   (FR-012) with its own clip indicator; it MUST have no pan, Solo or Mute. The transport bar's
-  speaker button and popup (009 D1) remain and show the same value.
+  speaker button and popup (009 D1) remain and show the same value. (Amended 2026-11-23,
+  feature 013, its FR-059: in the row where a track strip carries Solo and Mute, the master
+  strip carries an "FX" button, in every form of the strip. It opens the master effects screen,
+  shows the number of effects in the master's rack when the rack is not empty and is lit while
+  at least one of them sounds; from the mixer's own window it brings the main window to the
+  front on that screen. Until then that row of the master strip was empty. The track strips are
+  unchanged.)
 
 **Meters**
 
@@ -544,7 +550,11 @@ windows close.
   "FX" dial of the design); automation of any mixer value; a limiter or any processing on the
   master beyond its volume; input gain or trim; a per-strip speaker or listen control; track
   reordering, grouping, buses or stereo width; a mixer destination in the navigation; pan on the
-  compact header.
+  compact header. (Amended 2026-11-23, feature 013: the exclusion of inserts, EQ and effects
+  ended with that feature, which gives every track and the master a rack of effects, the
+  master's opened from the master strip (FR-011), and so puts processing on the master before
+  its volume. Sends, buses, a limiter and automation stay excluded, by feature 013's own
+  FR-072; the rest of this list stands.)
 - **FR-034**: The feature MUST deliver screenshots of the sheet at half and full height on a
   360 dp phone, the full-height sheet in phone landscape, the sheet at both heights on a tablet,
   a foldable and a desktop window, and the separate window on the desktop emulator where it is

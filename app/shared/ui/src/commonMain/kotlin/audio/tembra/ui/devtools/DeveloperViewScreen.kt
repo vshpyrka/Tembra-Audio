@@ -3,6 +3,7 @@ package audio.tembra.ui.devtools
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Scaffold
@@ -25,6 +26,10 @@ fun DeveloperViewScreen(view: DeveloperView, modifier: Modifier = Modifier) {
         ) {
             when (view) {
                 DeveloperView.TokenPreview -> DesignTokenPreview(modifier = Modifier.testTag("devtools.tokenPreview"))
+                // The plots keep a reading width in a wide window: a curve stretched across a desktop tells little.
+                DeveloperView.CurveGallery -> CurveGallery(
+                    modifier = Modifier.testTag(CurveGalleryTestTags.ROOT).widthIn(max = spacing.wideContentMaxWidth),
+                )
             }
         }
     }

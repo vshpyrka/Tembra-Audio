@@ -18,11 +18,13 @@ import audio.tembra.data.tuner.DataStoreTunerPreferences
 import audio.tembra.data.tuner.TembraDataStore
 import audio.tembra.data.tuner.TunerPreferences
 import audio.tembra.engine.AudioEngine
+import audio.tembra.engine.EffectsAudio
 import audio.tembra.engine.MetronomeAudio
 import audio.tembra.engine.TimelineAudio
 import audio.tembra.engine.TunerAudio
 import audio.tembra.ui.drop.ProjectFromAudio
 import audio.tembra.ui.drop.SessionProjectFromAudio
+import audio.tembra.ui.projects.EffectsLoadProjectSeeder
 import audio.tembra.ui.projects.StressProjectSeeder
 import audio.tembra.ui.session.ImportTarget
 import audio.tembra.ui.projects.ComposeDemoAudioSource
@@ -99,6 +101,10 @@ object AppBindings {
     @Provides
     fun provideTimelineAudio(engine: AudioEngine): TimelineAudio = engine
 
+    /** The racks are kept in step through the [EffectsAudio] seam (feature 013, contracts/engine-c-abi-v9.md "Kotlin seam"); the engine is that seam. */
+    @Provides
+    fun provideEffectsAudio(engine: AudioEngine): EffectsAudio = engine
+
     /**
      * The project session's scope (contracts/project-session.md): main-immediate so engine commands follow UI intents
      * without a dispatch hop, supervised so one failed observer never cancels the rest, and never cancelled because the
@@ -140,6 +146,19 @@ object AppBindings {
         session.open(id)
         if (session.state.value.project?.id == id) session.importAudio(files, ImportTarget.NewTracks(Beats.Zero))
     }
+
+    /**
+     * The load project of feature 013 (contracts/perf-instrumentation.md, phase `effects-load`): built after the
+     * startup and written to the library whole, eight tracks and twenty-six effects.
+     */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideEffectsLoadProjectSeeder(
+        repository: ProjectRepository,
+        startup: AppStartup,
+        demoAudio: DemoAudioSource,
+        @Named("session") scope: CoroutineScope,
+    ): EffectsLoadProjectSeeder = EffectsLoadProjectSeeder(repository, demoAudio, scope, beforeStart = startup::awaitStarted)
 
     /** Files dropped on Projects or opened with the app become a new project (feature 011, spec FR-026, FR-026a). */
     @Provides

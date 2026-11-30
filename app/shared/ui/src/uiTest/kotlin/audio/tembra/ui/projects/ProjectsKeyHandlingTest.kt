@@ -12,11 +12,11 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
-import androidx.compose.ui.test.v2.runComposeUiTest
 import audio.tembra.ui.designsystem.enterKeyboardMode
 import audio.tembra.ui.shortcuts.LocalShortcutPlatform
 import audio.tembra.ui.shortcuts.PrimaryModifier
 import audio.tembra.ui.shortcuts.ShortcutPlatform
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals

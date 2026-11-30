@@ -537,7 +537,11 @@ and the growing clip with the screen reader.
   project. While on and a track is armed, the input MUST be heard whether the transport is
   stopped, playing or recording, through the armed track's gain, mute and solo and the master
   volume like the track's clips, with the least delay the device allows (SC-004). It MUST be
-  silent while no track is armed.
+  silent while no track is armed. (Amended 2026-11-23, feature 013, its FR-054: the monitored
+  input passes the armed track's effects first, then that track's gain, pan, mute and solo, then
+  the master's effects and volume, as the track's clips do. Until then it passed no effect,
+  since there were none, and it sat at the centre whatever the track's pan; the owner confirmed
+  the pan on 2026-11-12. A take still holds the input alone, without any effect.)
 - **FR-017**: Monitoring MUST be impossible while the output is the device's built-in speaker:
   the toggle MUST show off (suspended when the remembered value is on) and a tap MUST show a
   message that headphones are needed to monitor the input. When the output becomes the speaker

@@ -3,6 +3,8 @@
 // allocate nothing.
 #include <jni.h>
 
+#include <cstdint>
+
 #include "tembra_engine.h"
 
 namespace {
@@ -132,20 +134,21 @@ Java_audio_tembra_engine_NativeAudioEngine_nativeToneStop(JNIEnv*, jobject) {
 JNIEXPORT jint JNICALL
 Java_audio_tembra_engine_NativeAudioEngine_nativeAudioHealth(JNIEnv* env, jobject, jlongArray out) {
     // Feature 007: fills [callbacks, lastUs, maxUs, overBudget, xruns, realtime, avgUs, starvation, clipsActive,
-    // inputOverruns, recordBacklog, inputXruns, masterClips] (avgUs..clipsActive since ABI revision 6, feature 009;
-    // the capture three since revision 7, feature 010; masterClips since revision 8, feature 012); -1 while no stream is open.
-    if (out == nullptr || env->GetArrayLength(out) < 13) return TEMBRA_ERR_ARGUMENT;
+    // inputOverruns, recordBacklog, inputXruns, masterClips, brokenOutput] (avgUs..clipsActive since ABI revision 6,
+    // feature 009; the capture three since revision 7, feature 010; masterClips since revision 8, feature 012;
+    // brokenOutput since revision 9, feature 013); -1 while no stream is open.
+    if (out == nullptr || env->GetArrayLength(out) < 14) return TEMBRA_ERR_ARGUMENT;
     tembra_audio_health health{};
     const int32_t result = tembra_engine_audio_health(&health);
     if (result != 0) return result;
-    const jlong fields[13] = {
+    const jlong fields[14] = {
         static_cast<jlong>(health.callbacks), static_cast<jlong>(health.last_us), static_cast<jlong>(health.max_us),
         static_cast<jlong>(health.over_budget), static_cast<jlong>(health.xruns), static_cast<jlong>(health.realtime),
         static_cast<jlong>(health.avg_us), static_cast<jlong>(health.starvation), static_cast<jlong>(health.clips_active),
         static_cast<jlong>(health.input_overruns), static_cast<jlong>(health.record_backlog), static_cast<jlong>(health.input_xruns),
-        static_cast<jlong>(health.master_clips),
+        static_cast<jlong>(health.master_clips), static_cast<jlong>(health.broken_output),
     };
-    env->SetLongArrayRegion(out, 0, 13, fields);
+    env->SetLongArrayRegion(out, 0, 14, fields);
     return 0;
 }
 
@@ -541,6 +544,113 @@ Java_audio_tembra_engine_NativeAudioEngine_nativeMixerRead(JNIEnv* env, jobject,
 JNIEXPORT jint JNICALL
 Java_audio_tembra_engine_NativeAudioEngine_nativeMixerResetClip(JNIEnv*, jobject, jint index) {
     return static_cast<jint>(tembra_mixer_reset_clip(static_cast<uint32_t>(index)));
+}
+
+// --- Effects (revision 9, feature 013; specs/013-track-effects/contracts/engine-c-abi-v9.md "Bindings") ---------------------
+// Create, destroy and rack take the engine's effects mutex; the switches and settings are lock-free stores; the read is a
+// seqlock copy. Settings and handles are copied to the stack, so no call here allocates or pins a Java array.
+
+JNIEXPORT jint JNICALL
+Java_audio_tembra_engine_NativeAudioEngine_nativeEffectCreate(JNIEnv* env, jobject, jint kind, jfloatArray values, jint count) {
+    // Returns the handle (> 0) or the negative error.
+    if (values == nullptr || count < 0 || count > static_cast<jint>(TEMBRA_EFFECT_MAX_PARAMS) || env->GetArrayLength(values) < count) {
+        return TEMBRA_ERR_ARGUMENT;
+    }
+    jfloat params[TEMBRA_EFFECT_MAX_PARAMS] = {};
+    env->GetFloatArrayRegion(values, 0, count, params);
+    uint32_t handle = 0;
+    const int32_t result = tembra_effect_create(static_cast<uint32_t>(kind), params, static_cast<uint32_t>(count), &handle);
+    if (result != TEMBRA_OK) return static_cast<jint>(result);
+    // The handle and the error share the return value: a handle that would read as an error is given back at once.
+    if (handle > static_cast<uint32_t>(INT32_MAX)) {
+        tembra_effect_destroy(handle);
+        return TEMBRA_ERR_ARGUMENT;
+    }
+    return static_cast<jint>(handle);
+}
+
+JNIEXPORT jint JNICALL
+Java_audio_tembra_engine_NativeAudioEngine_nativeEffectDestroy(JNIEnv*, jobject, jint handle) {
+    return static_cast<jint>(tembra_effect_destroy(static_cast<uint32_t>(handle)));
+}
+
+JNIEXPORT jint JNICALL
+Java_audio_tembra_engine_NativeAudioEngine_nativeRackSet(JNIEnv* env, jobject, jint target, jintArray handles, jint count) {
+    // The rack is the first `count` handles of the caller's array, first to last; 0 empties it.
+    if (handles == nullptr || count < 0 || count > static_cast<jint>(TEMBRA_RACK_MAX_EFFECTS) || env->GetArrayLength(handles) < count) {
+        return TEMBRA_ERR_ARGUMENT;
+    }
+    jint given[TEMBRA_RACK_MAX_EFFECTS] = {};
+    env->GetIntArrayRegion(handles, 0, count, given);
+    uint32_t ordered[TEMBRA_RACK_MAX_EFFECTS] = {};
+    for (jint i = 0; i < count; ++i) ordered[i] = static_cast<uint32_t>(given[i]);
+    return static_cast<jint>(tembra_rack_set(static_cast<uint32_t>(target), ordered, static_cast<uint32_t>(count)));
+}
+
+JNIEXPORT jint JNICALL
+Java_audio_tembra_engine_NativeAudioEngine_nativeRackSetEnabled(JNIEnv*, jobject, jint target, jboolean enabled) {
+    return static_cast<jint>(tembra_rack_set_enabled(static_cast<uint32_t>(target), enabled ? 1u : 0u));
+}
+
+JNIEXPORT jint JNICALL
+Java_audio_tembra_engine_NativeAudioEngine_nativeEffectSetEnabled(JNIEnv*, jobject, jint handle, jboolean enabled) {
+    return static_cast<jint>(tembra_effect_set_enabled(static_cast<uint32_t>(handle), enabled ? 1u : 0u));
+}
+
+JNIEXPORT jint JNICALL
+Java_audio_tembra_engine_NativeAudioEngine_nativeEffectSetParam(JNIEnv*, jobject, jint handle, jint index, jfloat value) {
+    return static_cast<jint>(tembra_effect_set_param(static_cast<uint32_t>(handle), static_cast<uint32_t>(index), value));
+}
+
+JNIEXPORT jint JNICALL
+Java_audio_tembra_engine_NativeAudioEngine_nativeEffectSetParams(JNIEnv* env, jobject, jint handle, jfloatArray values, jint count) {
+    // The first `count` settings of the caller's array as one set.
+    if (values == nullptr || count < 0 || count > static_cast<jint>(TEMBRA_EFFECT_MAX_PARAMS) || env->GetArrayLength(values) < count) {
+        return TEMBRA_ERR_ARGUMENT;
+    }
+    jfloat params[TEMBRA_EFFECT_MAX_PARAMS] = {};
+    env->GetFloatArrayRegion(values, 0, count, params);
+    return static_cast<jint>(tembra_effect_set_params(static_cast<uint32_t>(handle), params, static_cast<uint32_t>(count)));
+}
+
+JNIEXPORT jint JNICALL
+Java_audio_tembra_engine_NativeAudioEngine_nativeEffectsWatch(JNIEnv*, jobject, jint slot, jint handle) {
+    return static_cast<jint>(tembra_effects_watch(static_cast<uint32_t>(slot), static_cast<uint32_t>(handle)));
+}
+
+JNIEXPORT void JNICALL
+Java_audio_tembra_engine_NativeAudioEngine_nativeEffectsRead(JNIEnv* env, jobject, jfloatArray reduction, jfloatArray input, jintArray ints,
+                                                             jlongArray longs) {
+    // Fills reduction and input [8 watch slots], ints [activeMask] and longs [block] from one seqlock read; allocates nothing
+    // (draw-phase caller, the nativeMixerRead pattern).
+    if (reduction == nullptr || input == nullptr || ints == nullptr || longs == nullptr) return;
+    const jsize slots = static_cast<jsize>(TEMBRA_EFFECT_WATCH_SLOTS);
+    if (env->GetArrayLength(reduction) < slots || env->GetArrayLength(input) < slots || env->GetArrayLength(ints) < 1 ||
+        env->GetArrayLength(longs) < 1) {
+        return;
+    }
+    tembra_effect_levels levels{};
+    tembra_effects_read(&levels);
+    const jint i[1] = {static_cast<jint>(levels.active_mask)};
+    const jlong l[1] = {static_cast<jlong>(levels.block)};
+    env->SetFloatArrayRegion(reduction, 0, slots, levels.reduction_db);
+    env->SetFloatArrayRegion(input, 0, slots, levels.input_db);
+    env->SetIntArrayRegion(ints, 0, 1, i);
+    env->SetLongArrayRegion(longs, 0, 1, l);
+}
+
+JNIEXPORT jint JNICALL
+Java_audio_tembra_engine_NativeAudioEngine_nativeEffectsReadSpectrum(JNIEnv* env, jobject, jint slot, jfloatArray bands) {
+    // Revision 10 ("Revision 10" of the contract): the caller's array is the band count. The engine analyses into an
+    // array on this stack (1 KB) and the levels are copied into the caller's, so nothing is allocated and no Java array
+    // is pinned while the transform runs. Returns TEMBRA_OK or the negative error; a refusal writes nothing.
+    if (bands == nullptr) return TEMBRA_ERR_ARGUMENT;
+    const jsize count = env->GetArrayLength(bands);
+    if (slot < 0 || count < 1 || count > static_cast<jsize>(TEMBRA_EFFECT_SPECTRUM_MAX_BANDS)) return TEMBRA_ERR_ARGUMENT;
+    jfloat levels[TEMBRA_EFFECT_SPECTRUM_MAX_BANDS];
+    const int32_t result = tembra_effects_read_spectrum(static_cast<uint32_t>(slot), levels, static_cast<uint32_t>(count));
+    if (result == TEMBRA_OK) env->SetFloatArrayRegion(bands, 0, count, levels);
+    return static_cast<jint>(result);
 }
 
 }  // extern "C"

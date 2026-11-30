@@ -16,8 +16,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.LinearGlow
 import audio.tembra.ui.theme.RadialGlow
 import audio.tembra.ui.theme.TembraGradients

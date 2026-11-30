@@ -44,6 +44,8 @@ object ShortcutCatalogue {
         entry(ShortcutScope.Timeline, ShortcutAction.TimelineMonitor, ShortcutCopy.monitor, char('i')),
         // Feature 012 (FR-017, FR-029): the mixer sheet.
         entry(ShortcutScope.Timeline, ShortcutAction.TimelineMixer, ShortcutCopy.mixer, char('x')),
+        // Feature 013 (FR-057): the selected track's settings with its rack in view.
+        entry(ShortcutScope.Timeline, ShortcutAction.TrackEffects, ShortcutCopy.trackEffects, char('e')),
 
         // Feature 012 (FR-028): a focused strip's keys. The fader and the knob answer their own keys first; the strip
         // serves the rest for its track, so a key on Solo or the name still reaches the fader.
@@ -56,6 +58,16 @@ object ShortcutCatalogue {
         entry(ShortcutScope.Mixer, ShortcutAction.MixerHome, ShortcutCopy.mixerHome, named(Key.MoveHome)),
         entry(ShortcutScope.Mixer, ShortcutAction.MixerMute, ShortcutCopy.mixerMute, char('m')),
         entry(ShortcutScope.Mixer, ShortcutAction.MixerSolo, ShortcutCopy.mixerSolo, char('o')),
+
+        // Feature 013 (FR-065): the keys of a focused knob or curve handle. The control resolves its own keys here and is
+        // their target itself, so these entries are exactly the keys it answers.
+        entry(ShortcutScope.Effects, ShortcutAction.EffectStepUp, ShortcutCopy.effectStepUp, named(Key.DirectionUp)),
+        entry(ShortcutScope.Effects, ShortcutAction.EffectStepDown, ShortcutCopy.effectStepDown, named(Key.DirectionDown)),
+        entry(ShortcutScope.Effects, ShortcutAction.EffectStepLeft, ShortcutCopy.effectStepLeft, named(Key.DirectionLeft)),
+        entry(ShortcutScope.Effects, ShortcutAction.EffectStepRight, ShortcutCopy.effectStepRight, named(Key.DirectionRight)),
+        entry(ShortcutScope.Effects, ShortcutAction.EffectPageUp, ShortcutCopy.effectPageUp, named(Key.PageUp)),
+        entry(ShortcutScope.Effects, ShortcutAction.EffectPageDown, ShortcutCopy.effectPageDown, named(Key.PageDown)),
+        entry(ShortcutScope.Effects, ShortcutAction.EffectHome, ShortcutCopy.effectHome, named(Key.MoveHome)),
 
         entry(ShortcutScope.Tuner, ShortcutAction.TunerAutoListen, ShortcutCopy.autoListen, char('a')),
         entry(ShortcutScope.Tuner, ShortcutAction.TunerByEar, ShortcutCopy.byEar, char('e')),

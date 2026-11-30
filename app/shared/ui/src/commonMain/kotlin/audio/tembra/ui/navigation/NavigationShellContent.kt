@@ -39,6 +39,7 @@ import audio.tembra.ui.designsystem.StopAndLeaveDialog
 import audio.tembra.ui.designsystem.TembraNavigationBar
 import audio.tembra.ui.designsystem.TembraNavigationRail
 import audio.tembra.core.project.TrackId
+import audio.tembra.ui.tracksettings.SettingsSection
 import audio.tembra.ui.session.DialogRequest
 import audio.tembra.ui.perf.traceWindowRelayout
 import audio.tembra.ui.shortcuts.LocalShortcutPlatform
@@ -71,8 +72,10 @@ fun NavigationShellContent(
     modifier: Modifier = Modifier,
     dialog: DialogRequest? = null,
     busy: Boolean = false,
-    onOpenTrackSettings: (TrackId) -> Unit = {},
-    onCloseTrackSettings: () -> Unit = {},
+    onOpenTrackSettings: (TrackId, SettingsSection) -> Unit = { _, _ -> },
+    onTrackSettingsInline: () -> Unit = {},
+    onInlineTrackSettingsTaken: () -> Unit = {},
+    onOpenMasterEffects: () -> Unit = {},
 ) {
     val items = remember { Destination.entries.map { NavigationItemSpec(it.id, it.label, it.icon) } }
     // Re-selecting the active item changes nothing (spec FR-008), so the callback is not even invoked.
@@ -108,7 +111,7 @@ fun NavigationShellContent(
                 .shellKeyHandling(shellShortcuts, textInput, LocalShortcutPlatform.current),
         ) {
             if (layoutMode == LayoutMode.EndRail) {
-                EndRailFrame(items = items, state = state, onSelect = select, onBack = onBack, onOpenTrackSettings = onOpenTrackSettings, onCloseTrackSettings = onCloseTrackSettings, onSelectDestination = onSelect, onShowShortcuts = showShortcuts)
+                EndRailFrame(items = items, state = state, onSelect = select, onBack = onBack, onOpenTrackSettings = onOpenTrackSettings, onTrackSettingsInline = onTrackSettingsInline, onInlineTrackSettingsTaken = onInlineTrackSettingsTaken, onOpenMasterEffects = onOpenMasterEffects, onSelectDestination = onSelect, onShowShortcuts = showShortcuts)
                 return@Column
             }
             NavigationSuiteScaffoldLayout(
@@ -131,7 +134,7 @@ fun NavigationShellContent(
                 val contentInsets = WindowInsetsSides.Top + sides
                 val underRail = if (bottomBar) Modifier else Modifier.consumeWindowInsets(WindowInsets.systemGestures.only(WindowInsetsSides.Start))
                 Box(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(contentInsets)).then(underRail)) {
-                    TembraNavDisplay(backStack = state.backStack, layoutMode = layoutMode, onBack = onBack, modifier = Modifier.fillMaxSize(), onOpenTrackSettings = onOpenTrackSettings, nestedTrackSettings = state.trackSettings?.trackId, onCloseTrackSettings = onCloseTrackSettings, onSelectDestination = onSelect, onShowShortcuts = showShortcuts)
+                    TembraNavDisplay(backStack = state.backStack, layoutMode = layoutMode, onBack = onBack, modifier = Modifier.fillMaxSize(), onOpenTrackSettings = onOpenTrackSettings, inlineTrackSettings = state.inlineTrackSettings, onTrackSettingsInline = onTrackSettingsInline, onInlineTrackSettingsTaken = onInlineTrackSettingsTaken, onOpenMasterEffects = onOpenMasterEffects, onSelectDestination = onSelect, onShowShortcuts = showShortcuts)
                 }
             }
         }
@@ -150,8 +153,10 @@ private fun EndRailFrame(
     state: ShellUiState,
     onSelect: (String) -> Unit,
     onBack: () -> Unit,
-    onOpenTrackSettings: (TrackId) -> Unit,
-    onCloseTrackSettings: () -> Unit,
+    onOpenTrackSettings: (TrackId, SettingsSection) -> Unit,
+    onTrackSettingsInline: () -> Unit,
+    onInlineTrackSettingsTaken: () -> Unit,
+    onOpenMasterEffects: () -> Unit,
     onSelectDestination: (Destination) -> Unit,
     onShowShortcuts: () -> Unit,
 ) {
@@ -165,7 +170,7 @@ private fun EndRailFrame(
                 // The rail beside it fills the end column and is wider than the end's gesture zone.
                 .consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.End).union(WindowInsets.systemGestures.only(WindowInsetsSides.End))),
         ) {
-            TembraNavDisplay(backStack = state.backStack, layoutMode = LayoutMode.EndRail, onBack = onBack, modifier = Modifier.fillMaxSize(), onOpenTrackSettings = onOpenTrackSettings, nestedTrackSettings = state.trackSettings?.trackId, onCloseTrackSettings = onCloseTrackSettings, onSelectDestination = onSelectDestination, onShowShortcuts = onShowShortcuts)
+            TembraNavDisplay(backStack = state.backStack, layoutMode = LayoutMode.EndRail, onBack = onBack, modifier = Modifier.fillMaxSize(), onOpenTrackSettings = onOpenTrackSettings, inlineTrackSettings = state.inlineTrackSettings, onTrackSettingsInline = onTrackSettingsInline, onInlineTrackSettingsTaken = onInlineTrackSettingsTaken, onOpenMasterEffects = onOpenMasterEffects, onSelectDestination = onSelectDestination, onShowShortcuts = onShowShortcuts)
         }
         TembraNavigationRail(
             items = items,

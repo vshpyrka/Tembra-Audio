@@ -29,6 +29,7 @@ import audio.tembra.ui.perf.AudioHealthWriteButton
 import audio.tembra.ui.perf.anchorRoot
 import audio.tembra.ui.platform.LocalTrackpadPinchSource
 import audio.tembra.ui.projects.ProjectsSeedRequest
+import audio.tembra.ui.projects.EffectsLoadProjectRequest
 import audio.tembra.ui.projects.StressProjectRequest
 import audio.tembra.ui.session.AppLifecycleObserver
 import audio.tembra.ui.session.AppStartup
@@ -46,7 +47,8 @@ import kotlinx.coroutines.withContext
  * Root composable hosted by both platform shells. [developerView] (feature 002, spec FR-022), [tunerTestSignal]
  * (feature 003, spec FR-032), [tunerNoiseGate] (feature 006, spec FR-023) and [metronomeDebug] (feature 004, spec
  * FR-037) and [projectsSeed] (feature 009, T121) are set only by debug builds from their launch arguments; [stressProject]
- * (feature 012, the stress journey's 24-track project) by debug and measurement builds. The root carries [anchorRoot] so the benchmark
+ * (feature 012, the stress journey's 24-track project) and [effectsLoadProject] (feature 013, the effects journey's
+ * 26-effect load project) by debug and measurement builds. The root carries [anchorRoot] so the benchmark
  * journeys can reach the perf anchors (feature 007). The first composition starts the project session once
  * ([AppStartup]) and installs the lifecycle observer that saves on backgrounding (feature 009, spec FR-046).
  */
@@ -59,11 +61,13 @@ fun App(
     metronomeDebug: MetronomeDebugRequest? = null,
     projectsSeed: ProjectsSeedRequest? = null,
     stressProject: StressProjectRequest? = null,
+    effectsLoadProject: EffectsLoadProjectRequest? = null,
 ) {
     LaunchedEffect(appGraph) { appGraph.appStartup.start() }
     // A debug seed (T121) fills the library once; it runs on the session scope, so a recreated activity never repeats it.
     LaunchedEffect(appGraph, projectsSeed) { if (projectsSeed != null) appGraph.projectsSeeder.seed(projectsSeed) }
     LaunchedEffect(appGraph, stressProject) { if (stressProject != null) appGraph.stressProjectSeeder.seed(stressProject) }
+    LaunchedEffect(appGraph, effectsLoadProject) { if (effectsLoadProject != null) appGraph.effectsLoadProjectSeeder.seed() }
     AppLifecycleObserver(appGraph.projectSession)
     CompositionLocalProvider(
         LocalMetroViewModelFactory provides appGraph.metroViewModelFactory,
@@ -88,13 +92,16 @@ fun App(
                 if (textWarm) DestinationsDrawnAhead()
                 AppContent(developerView) { NavigationShell() }
                 WarmUpText(onWarm = { textWarm = true })
-                // Measurement builds only (feature 007): the one-second audio-health publisher and the stress journey's
-                // "write engine health" control; PERF_ENABLED is a compile-time constant, so release builds carry neither.
+                // The one-second read of the engine's health, in every build since feature 013: the session watches it for
+                // racks the device cannot keep up with (spec FR-056); only measurement builds publish its counters.
+                AudioHealthTicker(appGraph.audioEngine, appGraph.projectSession)
+                // Measurement builds only (feature 007): the stress journey's "write engine health" control;
+                // PERF_ENABLED is a compile-time constant, so release builds do not carry it.
                 if (PerfBuild.PERF_ENABLED) {
-                    AudioHealthTicker(appGraph.audioEngine)
                     AudioHealthWriteButton(
                         engine = appGraph.audioEngine,
                         modifier = Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.safeDrawing),
+                        overloadNotices = { appGraph.projectSession.overloadNotices },
                     )
                 }
             }

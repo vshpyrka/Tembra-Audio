@@ -25,7 +25,6 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.dp
@@ -33,6 +32,7 @@ import audio.tembra.ui.designsystem.ScrollbarShown
 import audio.tembra.ui.designsystem.enterKeyboardMode
 import audio.tembra.ui.profile.PROFILE_SHORTCUTS_TAG
 import audio.tembra.ui.profile.ProfileScreen
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraTheme
 import kotlin.test.Test
 import kotlin.test.assertTrue

@@ -71,7 +71,11 @@ internal object DemoProjectGolden {
                     "name": "drums"
                   }
                 ],
-                "pan": 0
+                "pan": 0,
+                "effects": {
+                  "on": true,
+                  "chain": []
+                }
               },
               {
                 "id": "7d1c0a2e-0000-4000-8000-000000000002",
@@ -91,7 +95,11 @@ internal object DemoProjectGolden {
                     "name": "bass"
                   }
                 ],
-                "pan": 0
+                "pan": 0,
+                "effects": {
+                  "on": true,
+                  "chain": []
+                }
               },
               {
                 "id": "7d1c0a2e-0000-4000-8000-000000000003",
@@ -111,7 +119,11 @@ internal object DemoProjectGolden {
                     "name": "keys"
                   }
                 ],
-                "pan": 0
+                "pan": 0,
+                "effects": {
+                  "on": true,
+                  "chain": []
+                }
               },
               {
                 "id": "7d1c0a2e-0000-4000-8000-000000000004",
@@ -139,10 +151,18 @@ internal object DemoProjectGolden {
                     "name": "pad"
                   }
                 ],
-                "pan": 0
+                "pan": 0,
+                "effects": {
+                  "on": true,
+                  "chain": []
+                }
               }
             ],
-            "countIn": "ONE_BAR"
+            "countIn": "ONE_BAR",
+            "masterEffects": {
+              "on": true,
+              "chain": []
+            }
           }
         }
     """.trimIndent() + "\n"

@@ -26,6 +26,8 @@ data class StripUi(
     /** From the solo/mute truth table: the strip draws dimmed when false. */
     val audible: Boolean,
     val meterSource: MeterSource = MeterSource.Playback,
+    /** Feature 013 (spec FR-057): how many effects the track's rack holds, which the strip's menu reads in its "Effects" entry. */
+    val effectCount: Int = 0,
 ) {
     companion object {
         /** One strip per track of [project] in order; the strip of [armedTrack] reads the input (spec FR-014). */
@@ -44,6 +46,7 @@ data class StripUi(
                     soloed = track.soloed,
                     audible = track.id in audible,
                     meterSource = if (track.id == armedTrack) MeterSource.Input else MeterSource.Playback,
+                    effectCount = track.effects.chain.size,
                 )
             }.toPersistentList()
         }

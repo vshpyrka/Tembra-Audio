@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "effects/flush_denormals.h"
 #include "metronome/click_synth.h"
 #include "metronome/custom_sound_loader.h"
 #include "timeline/audio_decoder.h"
@@ -347,6 +348,9 @@ void EngineCore::onCapture(void* context, const float* interleaved, uint32_t cha
 }
 
 void EngineCore::onRender(void* context, float* interleavedStereo, uint32_t frames) {
+    // Flush-to-zero around the whole render (feature 013, research R13): a ring that dies away never costs the
+    // callback a denormal's hundredfold multiply. The register is the thread's again when the scope ends.
+    const fx::FlushDenormals flushDenormals;
     auto* engine = static_cast<EngineCore*>(context);
     const uint64_t started = AudioHealth::nowMicros();
     engine->render(interleavedStereo, frames);
@@ -360,18 +364,24 @@ bool EngineCore::readAudioHealth(tembra_audio_health& out) {
     TransportRenderer* transport = telemetryTransport_.load(std::memory_order_acquire);
     if (transport != nullptr && state() == TEMBRA_AUDIO_TRANSPORT) {
         health_.setTransportCounters(transport->starvation(), transport->clipsActive());
-        health_.setMixCounters(transport->masterClips());  // feature 012, revision 8
+        health_.setMixCounters(transport->masterClips(), transport->brokenOutput());  // features 012 and 013, revisions 8 and 9
     } else {
         health_.setTransportCounters(0, 0);
         health_.setMixCounters(0);
     }
     // Feature 010: the capture counters, off the callback; the source outlives the arm so a stopped take still reports.
+    // The command mutex guards the source, and it is tried, never waited for (feature 013): the app reads the health
+    // on its main thread once a second in every build (the session's overload watch), and a read that falls while a
+    // command holds the mutex (record-stop's drain, play's prime, an open or a close of the transport) keeps the
+    // capture counters of the reading before instead of stalling that thread.
     {
-        std::lock_guard<std::mutex> lock(commands_);
-        if (capture_ && state() == TEMBRA_AUDIO_TRANSPORT) {
-            health_.setCaptureCounters(capture_->inputOverruns(), capture_->recordBacklogMax(), device != nullptr ? device->inputXruns() : 0u);
-        } else {
-            health_.setCaptureCounters(0, 0, 0);
+        std::unique_lock<std::mutex> lock(commands_, std::try_to_lock);
+        if (lock.owns_lock()) {
+            if (capture_ && state() == TEMBRA_AUDIO_TRANSPORT) {
+                health_.setCaptureCounters(capture_->inputOverruns(), capture_->recordBacklogMax(), device != nullptr ? device->inputXruns() : 0u);
+            } else {
+                health_.setCaptureCounters(0, 0, 0);
+            }
         }
     }
     return health_.read(out);
@@ -618,6 +628,7 @@ void EngineCore::ensureTransportLocked(uint32_t rate) {
         transport_ = std::make_unique<TransportRenderer>(rate);
     }
     transport_->setMetronome(metronome_.get());
+    transport_->setEffects(&effectPool_);  // the callback cannot see the renderer yet (feature 013)
     telemetryTransport_.store(transport_.get(), std::memory_order_release);
 }
 
@@ -645,7 +656,12 @@ int32_t EngineCore::openTransport(const tembra_transport_config& config) {
     hostTracks_ = TrackTable{};
     hostTracks_.version = ++arrangementVersion_;
     mixTrackCount_.store(0, std::memory_order_release);
-    transport_->silence();  // also resets the mixer's parameters and meter (feature 012)
+    transport_->silence();  // also resets the mixer's parameters and meter (feature 012) and empties the racks (feature 013)
+    {
+        // The effects' transport opens: from here create, rack and the setters work (feature 013).
+        std::lock_guard<std::mutex> effectsLock(effects_);
+        effectPool_.open(rate);
+    }
     transport_->setTempo(hostTempo_);
     transport_->setArrangement(*hostArrangement_);
     transport_->setTracks(hostTracks_);
@@ -681,7 +697,13 @@ void EngineCore::closeTransportLocked() {
     if (streamer_) streamer_->stop();  // no producer touches a fifo from here on
     callbackTransport_.store(nullptr, std::memory_order_release);
     closeOutputLocked();  // returns after the last callback; the metronome is silenced there too
-    transport_->silence();
+    transport_->silence();  // the racks let go of their effects
+    {
+        // Every effect is freed, every rack, switch and watch slot cleared; a setter racing this stores into a block
+        // that outlives it and finds its handle stale (feature 013).
+        std::lock_guard<std::mutex> effectsLock(effects_);
+        effectPool_.close();
+    }
     mixTrackCount_.store(0, std::memory_order_release);
     streamer_.reset();
     hostArrangement_.reset();  // the arrangement went with the stream: its sources may be closed now
@@ -942,6 +964,35 @@ void EngineCore::sweepRetiredSourcesLocked(bool outputClosed) {
     retiredSources_.erase(std::remove_if(retiredSources_.begin(), retiredSources_.end(),
                                          [&](const RetiredSource& retired) { return blocks >= retired.retiredAtBlock + 2; }),
                           retiredSources_.end());
+}
+
+// --- Effects (feature 013, contracts/engine-c-abi-v9.md; research R6, R7) ---------------------------------------
+//
+// effects_ only, never commands_: a rack edit from the main thread must not wait behind play's prime or record-stop's
+// drain. The pool answers TEMBRA_ERR_STATE itself while no transport is open. The lock-free calls are inline in the
+// header.
+
+int32_t EngineCore::createEffect(uint32_t kind, const float* params, uint32_t count, uint32_t& outHandle) {
+    std::lock_guard<std::mutex> lock(effects_);
+    return effectPool_.create(kind, params, count, outHandle);
+}
+
+int32_t EngineCore::destroyEffect(uint32_t handle) {
+    std::lock_guard<std::mutex> lock(effects_);
+    return effectPool_.destroy(handle);
+}
+
+int32_t EngineCore::setRack(uint32_t target, const uint32_t* handles, uint32_t count) {
+    std::lock_guard<std::mutex> lock(effects_);
+    return effectPool_.setRack(target, handles, count);
+}
+
+int32_t EngineCore::readEffectSpectrum(uint32_t slot, float* outDb, uint32_t count) {
+    // spectrum_ only: the reading side of the taps and the analyzer's arrays, one host thread at a time. The pool
+    // answers the floor itself while no transport is open; a close that races the read is harmless (the windows and
+    // the settings blocks live as long as the engine).
+    std::lock_guard<std::mutex> lock(spectrum_);
+    return effectPool_.readSpectrum(slot, outDb, count);
 }
 
 // --- Capture, takes and monitoring (feature 010, contracts/engine-c-abi-v7.md; research R1-R12) ------------------
@@ -1225,6 +1276,11 @@ void EngineCore::setDevice(std::unique_ptr<AudioDevice> device) {
 std::unique_lock<std::mutex> EngineCore::holdCommandsForTest() { return std::unique_lock<std::mutex>(commands_); }
 
 TransportRenderer* EngineCore::transportRendererForTest() { return telemetryTransport_.load(std::memory_order_acquire); }
+
+int32_t EngineCore::adoptEffectForTest(std::unique_ptr<fx::Effect> effect, const float* params, uint32_t count, uint32_t& outHandle) {
+    std::lock_guard<std::mutex> lock(effects_);
+    return effectPool_.adoptForTest(std::move(effect), params, count, outHandle);
+}
 #endif
 
 }  // namespace tembra

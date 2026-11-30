@@ -14,7 +14,8 @@ struct ComposeView: UIViewControllerRepresentable {
             tunerNoiseGate: launchArgument(prefix: "--tembra-tuner-noise-gate="),
             metronomeSyncopation: launchArgument(prefix: "--tembra-metronome-syncopation="),
             projectsSeed: launchArgument(prefix: "--tembra-projects-seed="),
-            stressTracks: launchArgument(prefix: "--tembra-stress-tracks=")
+            stressTracks: launchArgument(prefix: "--tembra-stress-tracks="),
+            effectsLoad: journeyArgument(prefix: "--tembra-effects-load=")
         )
         context.coordinator.attach(to: controller.view)
         return controller
@@ -26,9 +27,22 @@ struct ComposeView: UIViewControllerRepresentable {
 /// Debug builds accept `--tembra-developer-view=<value>` (spec FR-022 of feature 002), `--tembra-tuner-test-signal=<value>`
 /// (spec FR-032 of feature 003), `--tembra-tuner-noise-gate=<value>` (spec FR-023 of feature 006) and
 /// `--tembra-metronome-syncopation=<value>` (spec FR-037 of feature 004) and `--tembra-projects-seed=<count>` (feature 009,
-/// T121) and `--tembra-stress-tracks=<count>` (feature 012, the stress journey's project) on the command line; Release passes nil for all six.
+/// T121) and `--tembra-stress-tracks=<count>` (feature 012, the stress journey's project) on the command line; Release
+/// and Perf pass nil for all six.
 private func launchArgument(prefix: String) -> String? {
     #if DEBUG
+    return CommandLine.arguments.first { $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) }
+    #else
+    return nil
+    #endif
+}
+
+/// Debug and measurement builds accept `--tembra-effects-load=1` (feature 013, the effects journey's 26-effect load
+/// project; contracts/perf-instrumentation.md): the journey's second phase is measured on the Perf configuration, which
+/// is not a debug build, so this one argument is also read there (the `PERF` condition is set by that configuration
+/// alone). Release passes nil.
+private func journeyArgument(prefix: String) -> String? {
+    #if DEBUG || PERF
     return CommandLine.arguments.first { $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) }
     #else
     return nil

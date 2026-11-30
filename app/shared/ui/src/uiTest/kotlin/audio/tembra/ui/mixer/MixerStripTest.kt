@@ -38,7 +38,6 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.rightClick
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
@@ -51,7 +50,9 @@ import audio.tembra.ui.designsystem.FaderDefaults
 import audio.tembra.ui.designsystem.LevelMeterDefaults
 import audio.tembra.ui.designsystem.enterKeyboardMode
 import audio.tembra.ui.designsystem.rememberFrameTick
+import audio.tembra.ui.effects.EffectsTestTags
 import audio.tembra.ui.session.InputTelemetry
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.DawColors
 import audio.tembra.ui.theme.LocalDawColors
 import audio.tembra.ui.theme.LocalTembraMotion
@@ -61,6 +62,7 @@ import audio.tembra.ui.timeline.ScriptedInputTelemetry
 import audio.tembra.ui.timeline.TimelineCallbacks
 import audio.tembra.ui.timeline.TimelineTestTags
 import audio.tembra.ui.timeline.components.MENU_MOVE_UP
+import audio.tembra.ui.timeline.components.MENU_SETTINGS
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -89,6 +91,7 @@ class MixerStripTest {
         onStripSelect = { calls += "select(${it.value})" },
         onPan = { id, pan -> calls += "pan(${id.value},${pan.readout})" },
         onPanSettled = { calls += "panSettled" },
+        onTrackEffects = { calls += "effects(${it.value})" },
     )
 
     /** The strip shown, held so a test can re-arm or disarm it; the meters' snapshot is written as the sheet root would write it. */
@@ -308,5 +311,27 @@ class MixerStripTest {
         assertTrue(nearX && nearY, "the menu ($topLeft – $bottomRight px) is not at the pointer $click px")
         onNodeWithTag("${TimelineTestTags.TRACK_MENU}.$MENU_MOVE_UP").assertExists()
         assertTrue(calls.none { it.startsWith("select") }, "the secondary click selected the track: $calls")
+    }
+
+    /** Feature 013 (spec FR-057; T082, T121): the strip's track menu offers "Effects" after "Track settings", reading the rack's count. */
+    @Test
+    fun theStripsMenuOffersEffectsAfterTrackSettings() = runComposeUiTest {
+        setStrip(strip = strip.copy(effectCount = 3))
+        onNodeWithTag(MixerTestTags.strip(0)).performMouseInput { rightClick(Offset(30f * density, 150f * density)) }
+        waitForIdle()
+        val settings = onNodeWithTag("${TimelineTestTags.TRACK_MENU}.$MENU_SETTINGS").getUnclippedBoundsInRoot()
+        val effects = onNodeWithTag("timeline.track.menu.effects").assertTextEquals("Effects · 3").getUnclippedBoundsInRoot()
+        assertTrue(effects.top >= settings.bottom - 1.dp, "\"Effects\" $effects is not after \"Track settings\" $settings")
+        onNodeWithTag(EffectsTestTags.TRACK_MENU_EFFECTS).performClick()
+        assertEquals(listOf("effects(t1)"), calls)
+    }
+
+    /** An empty rack reads plain "Effects" (spec FR-057). */
+    @Test
+    fun theStripsMenuReadsEffectsForAnEmptyRack() = runComposeUiTest {
+        setStrip()
+        onNodeWithTag(MixerTestTags.strip(0)).performMouseInput { rightClick(Offset(30f * density, 150f * density)) }
+        waitForIdle()
+        onNodeWithTag(EffectsTestTags.TRACK_MENU_EFFECTS).assertTextEquals("Effects")
     }
 }

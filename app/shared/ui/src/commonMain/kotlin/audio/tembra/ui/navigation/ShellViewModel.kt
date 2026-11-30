@@ -10,9 +10,12 @@ import audio.tembra.ui.drop.DropZone
 import audio.tembra.ui.drop.DroppedItem
 import audio.tembra.ui.drop.OpenedFiles
 import audio.tembra.ui.drop.ProjectFromAudio
+import audio.tembra.ui.effects.MasterEffectsKey
+import audio.tembra.ui.platform.WindowCapabilities
 import audio.tembra.ui.session.DialogRequest
 import audio.tembra.ui.session.PlaybackGuard
 import audio.tembra.ui.session.SessionActivity
+import audio.tembra.ui.tracksettings.SettingsSection
 import audio.tembra.ui.tracksettings.TrackSettingsKey
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
@@ -20,6 +23,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,9 +35,10 @@ import kotlinx.coroutines.launch
  * feature 002).
  *
  * Leaving the Timeline while a project plays asks the [guard] first (spec FR-008a of feature 009): [select] and
- * [back] navigate at once when nothing plays or the target stays on the Timeline (its track settings included);
- * otherwise one named `viewModelScope` launch ([leaveGuarded]) awaits the stop-and-leave answer and navigates only
- * on "Stop and leave". A second request while one is pending is ignored.
+ * [back] navigate at once when nothing plays or the target stays on the Timeline (the screen nested above it
+ * included: a track's settings or the master's effects, feature 013); otherwise one named `viewModelScope` launch
+ * ([leaveGuarded]) awaits the stop-and-leave answer and navigates only on "Stop and leave". A second request while one
+ * is pending is ignored.
  */
 @Inject
 @ContributesIntoMap(AppScope::class)
@@ -43,6 +48,7 @@ class ShellViewModel(
     activity: SessionActivity,
     openedFiles: OpenedFiles,
     private val projectFromAudio: ProjectFromAudio,
+    windowCapabilities: WindowCapabilities,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ShellUiState())
@@ -53,6 +59,13 @@ class ShellViewModel(
 
     /** True while the session works for a noticeable time: the window shows the busy pointer (feature 011, FR-015a). */
     val busy: StateFlow<Boolean> = activity.busy
+
+    /**
+     * The mixer window's requests to show the master effects screen in this window (feature 013, spec FR-059), from the
+     * platform's window capabilities. For one collector, the shell's wiring, which answers each with
+     * [showMasterEffects]; a request made while the shell is not composed waits for it.
+     */
+    val masterEffectsRequests: Flow<Unit> = windowCapabilities.masterEffectsRequests
 
     private var pendingLeave: Job? = null
 
@@ -73,14 +86,15 @@ class ShellViewModel(
     }
 
     /**
-     * Pops the top entry: the track settings back to the Timeline, or any destination back to the start destination.
-     * Reports true when consumed, false on the start destination so the platform handles back (spec FR-010). Leaving
-     * the Timeline is guarded; a "Keep playing" answer leaves the stack as it is, with back still consumed.
+     * Pops the top entry: the nested screen (a track's settings, the master's effects) back to the Timeline, or any
+     * destination back to the start destination. Reports true when consumed, false on the start destination so the
+     * platform handles back (spec FR-010; feature 013, FR-060). Leaving the Timeline is guarded; a "Keep playing"
+     * answer leaves the stack as it is, with back still consumed.
      */
     fun back(): Boolean {
         val state = _uiState.value
-        if (state.trackSettings != null && state.selected == Destination.Timeline) {
-            _uiState.value = state.copy(trackSettings = null)
+        if (state.nested != null && state.selected == Destination.Timeline) {
+            _uiState.value = state.copy(nested = null)
             return true
         }
         if (state.selected == StartDestination) return false
@@ -88,17 +102,56 @@ class ShellViewModel(
         return true
     }
 
-    /** Opens [trackId]'s settings above the Timeline (compact windows); ignored elsewhere. */
-    fun openTrackSettings(trackId: TrackId) {
+    /**
+     * Opens [trackId]'s settings above the Timeline (compact windows), through the door [section] names (feature 013,
+     * spec FR-058): at their top, or with the "Effects" section in view; ignored elsewhere.
+     */
+    fun openTrackSettings(trackId: TrackId, section: SettingsSection = SettingsSection.Top) {
         val state = _uiState.value
         if (state.selected != Destination.Timeline) return
-        _uiState.value = state.copy(trackSettings = TrackSettingsKey(trackId))
+        _uiState.value = state.copy(nested = TrackSettingsKey(trackId, section), inlineTrackSettings = null)
     }
 
-    fun closeTrackSettings() {
+    /**
+     * Opens the master effects screen above the Timeline, at every window width (feature 013, spec FR-004): the "FX"
+     * button of the mixer's master strip; ignored elsewhere. It takes the one nested slot, so it replaces a track's
+     * settings that were open there.
+     */
+    fun openMasterEffects() {
         val state = _uiState.value
-        if (state.trackSettings == null) return
-        _uiState.value = state.copy(trackSettings = null)
+        if (state.selected != Destination.Timeline) return
+        _uiState.value = state.copy(nested = MasterEffectsKey, inlineTrackSettings = null)
+    }
+
+    /**
+     * A track's settings leave the nested screen for the Timeline's inline form (feature 013, spec FR-006): the window
+     * grew to where the Timeline shows settings inline while the screen was on top. The Timeline, which hands the open
+     * form over the other way, is not composed under the screen, so the screen's own entry asks for this: the screen
+     * closes and the Timeline, shown again, is told the track to expand ([ShellUiState.inlineTrackSettings]) and
+     * answers with [inlineTrackSettingsTaken]. What the form held travels as it does the other way: the open card and
+     * the selected band in the racks' store, a typed name through the session's draft. Nothing happens unless a
+     * track's settings are the nested screen: the master's effects stay a screen at every width (spec FR-004).
+     */
+    fun moveTrackSettingsInline() {
+        val state = _uiState.value
+        val settings = state.trackSettings ?: return
+        _uiState.value = state.copy(nested = null, inlineTrackSettings = settings.trackId)
+    }
+
+    /** The Timeline has taken the settings handed over by [moveTrackSettingsInline]: nothing is left to hand over. */
+    fun inlineTrackSettingsTaken() {
+        val state = _uiState.value
+        if (state.inlineTrackSettings == null) return
+        _uiState.value = state.copy(inlineTrackSettings = null)
+    }
+
+    /**
+     * The mixer window's "FX": this window shows the master effects screen whatever it showed. Coming back to the
+     * Timeline from another destination is never questioned, since only leaving a playing project is.
+     */
+    fun showMasterEffects() {
+        select(Destination.Timeline)
+        openMasterEffects()
     }
 
     /**

@@ -1,7 +1,11 @@
 package audio.tembra.ui.session
 
+import audio.tembra.core.effects.EffectId
+import audio.tembra.core.effects.EffectType
 import audio.tembra.core.metronome.MetronomeSettings
+import audio.tembra.core.project.AddEffect
 import audio.tembra.core.project.AddTrack
+import audio.tembra.core.project.AdjustEffect
 import audio.tembra.core.project.AudioAssetId
 import audio.tembra.core.project.Beats
 import audio.tembra.core.project.ClipTemplate
@@ -16,6 +20,7 @@ import audio.tembra.core.project.ImportAsNewTracks
 import audio.tembra.core.project.ImportClips
 import audio.tembra.core.project.ImportToTrack
 import audio.tembra.core.project.MoveClip
+import audio.tembra.core.project.MoveEffect
 import audio.tembra.core.project.MoveTrack
 import audio.tembra.core.project.NewTrackWithClip
 import audio.tembra.core.project.Pan
@@ -24,25 +29,31 @@ import audio.tembra.core.project.PlaybackPolicy
 import audio.tembra.core.project.PlaybackState
 import audio.tembra.core.project.PlaybackTransition
 import audio.tembra.core.project.Project
+import audio.tembra.core.project.ProjectChange
 import audio.tembra.core.project.ProjectEdit
 import audio.tembra.core.project.ProjectEditor
 import audio.tembra.core.project.ProjectId
 import audio.tembra.core.project.RecordTake
+import audio.tembra.core.project.RemoveEffect
 import audio.tembra.core.project.RenameProject
 import audio.tembra.core.project.RenameTrack
 import audio.tembra.core.project.SetCountIn
 import audio.tembra.core.project.SetDescription
+import audio.tembra.core.project.SetEffectOn
+import audio.tembra.core.project.SetEffectSettings
 import audio.tembra.core.project.SetGain
 import audio.tembra.core.project.SetKey
 import audio.tembra.core.project.SetLabel
 import audio.tembra.core.project.SetMasterVolume
 import audio.tembra.core.project.SetMuted
 import audio.tembra.core.project.SetPan
+import audio.tembra.core.project.SetRackOn
 import audio.tembra.core.project.SetSoloed
 import audio.tembra.core.project.SetTempo
 import audio.tembra.core.project.SetTimeSignature
 import audio.tembra.core.project.SplitClip
 import audio.tembra.core.project.TrackId
+import audio.tembra.core.project.anyEffectSounding
 import audio.tembra.core.project.tempoMap
 import audio.tembra.core.recording.RecordingState
 import audio.tembra.data.metronome.MetronomePreferences
@@ -59,12 +70,16 @@ import audio.tembra.data.projects.ProjectViewState
 import audio.tembra.data.projects.WaveformOverview
 import audio.tembra.engine.ArrangementSnapshot
 import audio.tembra.engine.AudioEvent
+import audio.tembra.engine.EffectLevels
+import audio.tembra.engine.EffectsAudio
+import audio.tembra.engine.EngineDispatchers
 import audio.tembra.engine.MetronomeAudio
 import audio.tembra.engine.MixSnapshot
 import audio.tembra.engine.PlayResult
 import audio.tembra.engine.TimelineAudio
 import audio.tembra.engine.TransportOpenResult
 import audio.tembra.engine.TransportSnapshot
+import audio.tembra.engine.perf.AudioHealth
 import audio.tembra.engine.perf.PerfSection
 import audio.tembra.engine.perf.PerfTrace
 import audio.tembra.ui.drop.DropCopy
@@ -101,6 +116,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.time.TimeSource
 
 /**
  * The open project's lifecycle (contracts/project-session.md; spec FR-005 to FR-008a, FR-035, FR-046): open, edit,
@@ -117,6 +133,14 @@ import kotlinx.coroutines.sync.withLock
  * lives in the [RecordingController] beside this class: the session forwards the intents, feeds it the signals only
  * the session sees (a deleted track, the project closing, the host hidden, the transport closed, an interruption,
  * the routes) and applies the take it hands back as one undo step ([RecordingHost]).
+ *
+ * The racks (feature 013, contracts/effects-session.md) add no launch site: [EffectsEngineSync] is called on the
+ * caller's thread for every edit, arrangement and history step, each a bounded store or create on the engine, and only
+ * the bind of a new transport, with its many creates, runs on the engine's blocking dispatcher, inside the transport's
+ * own bind. The overload watch has no loop either: the app's one-second health ticker hands each reading in
+ * ([audioHealthRead]). The equaliser's live spectrum (FR-073, FR-076) adds one launch site, `spectrumPolling`, in the
+ * [SpectrumPoller] beside this class: it runs only while a watched slot's effect is an equaliser and the transport is
+ * open, and reads the engine on the I/O dispatcher, never on this thread.
  */
 @Inject
 @SingleIn(AppScope::class)
@@ -124,13 +148,18 @@ class ProjectSession(
     private val repository: ProjectRepository,
     private val audio: TimelineAudio,
     metronome: MetronomeAudio,
+    private val effects: EffectsAudio,
     private val preferences: MetronomePreferences,
     private val host: BackgroundPlaybackHost,
     private val recording: RecordingController,
     @Named("session") private val scope: CoroutineScope,
-    /** Optional bindings: the graph provides neither, tests pass a scripted reader and the test dispatcher. */
+    /** Optional bindings: the graph provides none of them, tests pass a scripted reader and the test dispatchers. */
     overviewReader: OverviewReader = SystemOverviewReader,
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    /** Where a new transport's racks are created (feature 013): many bounded calls, so never the caller's thread. */
+    private val engineDispatcher: CoroutineDispatcher = EngineDispatchers.blocking,
+    /** What the ten seconds of the overload watch are measured on (feature 013); tests pass the scheduler's virtual time. */
+    clock: TimeSource = TimeSource.Monotonic,
 ) : PlaybackGuard, RecordingHost, SessionActivity {
 
     private val _state = MutableStateFlow(SessionState())
@@ -159,6 +188,19 @@ class ProjectSession(
 
     /** Draw-phase handle for the mixer's meters (feature 012, research R6): one engine read per frame, shared by every strip. */
     val mixTelemetry: MixTelemetry = MixTelemetry(::readMixFrame)
+
+    /**
+     * Draw-phase handle for the effects' live readings (feature 013, research R15): one engine read per frame time,
+     * shared by every card; entry `n` is the effect watched in slot `n` ([watchEffect]).
+     */
+    val effectTelemetry: EffectTelemetry = EffectTelemetry(::readEffectsFrame)
+
+    /**
+     * Draw-phase handle for the live spectrum of what enters a watched equaliser (feature 013, spec FR-073, FR-076):
+     * `read(slot, into)` copies the latest [SpectrumTelemetry.BANDS] levels the session holds for the slot
+     * [watchEffect] returned and never calls the engine; false, at the floor, for a slot whose effect is no equaliser.
+     */
+    val spectrumTelemetry: SpectrumTelemetry get() = spectrum
 
     private val sources = ClipSourceRegistry(audio)
     private val bridge = MetronomeBridge(metronome, audio)
@@ -195,6 +237,33 @@ class ProjectSession(
     private var lastMixFrameNanos = Long.MIN_VALUE
     private val pushedPans = FloatArray(ArrangementSnapshot.MAX_TRACKS)
     private var meterHolders = 0
+
+    // The racks (feature 013, contracts/effects-session.md). The engine holds an effect per handle for the open
+    // transport only; the sync remembers what it gave it and sends what differs. Main thread, except a bind's creates.
+    // The watch slots belong to the cards on show and are pointed at the handles again whenever those change.
+    private val effectsFrameLevels = EffectLevels()
+    private var lastEffectsFrameNanos = Long.MIN_VALUE
+    private val watches = EffectWatchSlots(effects)
+    private val effectsSync = EffectsEngineSync(effects, beforeDestroy = watches::clear)
+    /** True while a bind's creates run on [engineDispatcher]: this thread leaves the sync alone until they return. */
+    private var effectsBinding = false
+
+    // The live spectrum (feature 013, FR-073, FR-076): which held watch slots are an equaliser's, noted when a card
+    // takes the slot, and the poller that reads those the open transport holds, on the I/O dispatcher (not the
+    // engine's serial one, where a read would queue behind a long command) and at most thirty times a second.
+    private val equaliserSlot = BooleanArray(EffectLevels.SLOTS)
+    private val spectrum = SpectrumPoller(effects, ioDispatcher, scope, clock)
+
+    // The overload watch (feature 013, spec FR-056): the stream's under-run count at the last health reading, and the
+    // times of the latest under-runs that happened while an effect sounded. One notice per opened project.
+    private val sessionStarted = clock.markNow()
+    private var lastUnderRuns = UNDER_RUNS_UNKNOWN
+    private val underRunsAtMillis = ArrayDeque<Long>(OVERLOAD_UNDER_RUNS)
+    private var overloadNoticed = false
+
+    /** The overload notices screens have shown since the app started: the `audio.overloadNotices` counter. */
+    var overloadNotices: Long = 0L
+        private set
 
     // --- Lifecycle ---------------------------------------------------------------------------------------------------
 
@@ -252,7 +321,7 @@ class ProjectSession(
                 val next = if (coalesces(edit, lastEdit)) current.copy(present = result.project) else current.push(result.project)
                 lastEdit = edit
                 history = next
-                applyToEngine(result.project, edit)
+                applyToEngine(current.present, result.project, edit)
                 topUpSources(result.project)
                 settle(next)
                 null
@@ -260,21 +329,29 @@ class ProjectSession(
         }
     }
 
-    /** Ends a coalesced run of gain or volume changes: the next one starts a new undo step. */
+    /**
+     * Ends a coalesced run (a fader's, a knob's or a curve handle's drag, a run of key or wheel steps): the next change
+     * starts a new undo step. Called on every gesture's release and, for key and wheel steps, 500 ms after the last.
+     */
     fun closeEditGroup() {
         lastEdit = null
     }
 
-    fun undo() {
-        val current = history ?: return
-        if (!current.canUndo) return
-        restore(current.undo(), current.present)
+    /**
+     * One step back; returns what the step changed, so the screen in front can name it when it is not on show (feature
+     * 013, spec FR-015), or null when there was nothing to undo.
+     */
+    fun undo(): ProjectChange? {
+        val current = history ?: return null
+        if (!current.canUndo) return null
+        return restore(current.undo(), current.present)
     }
 
-    fun redo() {
-        val current = history ?: return
-        if (!current.canRedo) return
-        restore(current.redo(), current.present)
+    /** One step forward again; returns what the step changed, or null when there was nothing to redo. */
+    fun redo(): ProjectChange? {
+        val current = history ?: return null
+        if (!current.canRedo) return null
+        return restore(current.redo(), current.present)
     }
 
     /** The metronome toggle is stored with the project but is not an undo step (spec FR-036). */
@@ -457,6 +534,100 @@ class ProjectSession(
     /** Clears the master's clip latch at the engine's next block (spec FR-012). */
     fun resetMasterClip() = audio.resetMixClip(MixSnapshot.MASTER_INDEX)
 
+    // --- The effects' live readings (feature 013, contracts/effects-session.md "Readings") -----------------------------
+
+    /**
+     * A card that shows [id]'s live readings takes a slot: entry `slot` of what [effectTelemetry] reads is that effect's
+     * from the engine's next block on. Returns the slot, 0…7, shared with every other holder of the same effect, or −1
+     * when the eight are taken by other effects (the card then shows no live marker). Every call is paired with one
+     * [unwatchEffect] of the slot it returned, −1 included. Synchronous: the engine's part is an atomic store, made
+     * again by the session whenever a new transport or an undo gives the effect another handle.
+     *
+     * When the effect is an equaliser the slot also carries its live spectrum ([spectrumTelemetry], FR-073): the
+     * session reads it from the engine while the slot is held and the transport is open, and stops with the last
+     * holder.
+     */
+    fun watchEffect(id: EffectId): Int {
+        val slot = watches.take(id)
+        if (slot == EffectWatchSlots.NONE) return slot
+        equaliserSlot[slot] = history?.present?.isEqualiser(id) == true
+        if (!effectsBinding) pointWatches()  // a bind in flight ends by pointing them
+        return slot
+    }
+
+    /** One holder of [slot] left; the last one empties the engine's slot. −1 (a card that got no slot) does nothing. */
+    fun unwatchEffect(slot: Int) {
+        if (watches.release(slot)) equaliserSlot[slot] = false
+        syncSpectrum()
+    }
+
+    /** The engine's watch slots at the handles of now, and the spectrum's loop at the equalisers among them. */
+    private fun pointWatches() {
+        watches.point(effectsSync.handles)
+        syncSpectrum()
+    }
+
+    /**
+     * Tells the spectrum's poller which slots to read: those an equaliser's card holds while the engine's slot names
+     * that equaliser, which is while the open transport holds it. None while the transport is closed or its racks are
+     * still being created (no slot is pointed then: the bind ends by pointing them). A loop over eight flags; the
+     * poller does nothing when the answer is the one it has.
+     */
+    private fun syncSpectrum() {
+        var mask = 0
+        if (transportOpen && !effectsBinding) {
+            for (slot in equaliserSlot.indices) {
+                if (equaliserSlot[slot] && watches.isPointed(slot)) mask = mask or (1 shl slot)
+            }
+        }
+        spectrum.watch(mask)
+    }
+
+    private fun Project.isEqualiser(id: EffectId): Boolean =
+        masterEffects.chain.any { it.id == id && it.type == EffectType.ParametricEq } ||
+            tracks.any { track -> track.effects.chain.any { it.id == id && it.type == EffectType.ParametricEq } }
+
+    // --- Overload (feature 013, spec FR-056; contracts/effects-session.md "Overload") ----------------------------------
+
+    /**
+     * One reading of the engine's health, handed in once a second by the app's health ticker (`AudioHealthTicker`), the
+     * one-second reader that exists: the session launches nothing for it. The under-runs the open transport's stream
+     * counted since the reading before, while any effect of the project sounds, enter a ten-second window; three or
+     * more in it set [SessionState.effectsOverloaded], until a screen has shown the notice ([overloadNoticeShown]).
+     * A stream's first reading only says where its count stands: no stream ([health] is null), another screen's stream
+     * (the transport is closed) or a count that fell (a new stream) start it afresh. Nothing is switched off.
+     */
+    fun audioHealthRead(health: AudioHealth?) {
+        val project = history?.present
+        if (health == null || project == null || !transportOpen) {
+            lastUnderRuns = UNDER_RUNS_UNKNOWN
+            return
+        }
+        val since = lastUnderRuns
+        lastUnderRuns = health.xruns
+        if (since == UNDER_RUNS_UNKNOWN || health.xruns <= since) return
+        if (overloadNoticed || _state.value.effectsOverloaded || !project.anyEffectSounding) return
+        val now = sessionStarted.elapsedNow().inWholeMilliseconds
+        repeat(minOf(health.xruns - since, OVERLOAD_UNDER_RUNS)) { underRunsAtMillis.addLast(now) }
+        while (underRunsAtMillis.size > OVERLOAD_UNDER_RUNS) underRunsAtMillis.removeFirst()
+        if (underRunsAtMillis.size == OVERLOAD_UNDER_RUNS && now - underRunsAtMillis.first() < OVERLOAD_WINDOW_MS) {
+            _state.update { it.copy(effectsOverloaded = true) }
+        }
+    }
+
+    /**
+     * The screen in front showed the overload notice: the flag goes down so that no other screen shows it again, the
+     * notice is counted (`audio.overloadNotices`), and none follows until another project opens. A call while the flag
+     * is down (a second screen that saw it in the same frame) does nothing.
+     */
+    fun overloadNoticeShown() {
+        if (!_state.value.effectsOverloaded) return
+        overloadNoticed = true
+        overloadNotices++
+        underRunsAtMillis.clear()
+        _state.update { it.copy(effectsOverloaded = false) }
+    }
+
     override suspend fun confirmLeave(): Boolean {
         val phase = recording.state.value.phase
         if (!isPlaying) {
@@ -507,6 +678,7 @@ class ProjectSession(
     private fun detachTransport() {
         if (transportOpen) {
             transportOpen = false
+            unbindEffects()
             // The close runs on the engine's serial dispatcher (T102), under the mutex so a re-attach waits for it; the
             // next screen's start queues behind it on the same dispatcher, which keeps the hand-over ordered.
             scope.launch(CoroutineName("closeTransport")) { transportMutex.withLock { audio.closeTransport() } }
@@ -531,9 +703,9 @@ class ProjectSession(
 
     /**
      * Opens the engine's transport for the open project and gives it everything a fresh transport forgets (tempo,
-     * master, arrangement, click) and the stopped position; true when the transport is open and bound. One open at a
-     * time, and never cancelled once begun: a leave that lands while it runs closes it again as soon as it returns.
-     * False when the host is hidden, the device is busy or it failed.
+     * master, arrangement, click, racks) and the stopped position; true when the transport is open and bound. One open
+     * at a time, and never cancelled once begun: a leave that lands while it runs closes it again as soon as it returns.
+     * False when the host is hidden (also when it left while the racks were created), the device is busy or it failed.
      */
     private suspend fun bindTransport(): Boolean = transportMutex.withLock {
         withContext(NonCancellable) {
@@ -542,6 +714,7 @@ class ProjectSession(
             detached = false
             val project = history?.present ?: return@withContext true
             pushEngine(project, _state.value.metronomeOn)
+            if (!transportOpen) return@withContext false // the host left while the racks were created: the device is closing
             // Play may already have moved the state on from Stopped; either way the engine resumes where the user left.
             when (val playback = _state.value.playback) {
                 is PlaybackState.Stopped -> audio.seek(playback.positionBeats)
@@ -569,14 +742,63 @@ class ProjectSession(
         return true
     }
 
-    /** Everything the engine's transport must hold for [project], in the contract's order. */
-    private fun pushEngine(project: Project, metronomeOn: Boolean) {
+    /**
+     * Everything the engine's transport must hold for [project], in the contract's order. The racks come last (feature
+     * 013): theirs is the one part that leaves the caller's thread, and whatever the project became meanwhile is sent
+     * when it returns.
+     */
+    private suspend fun pushEngine(project: Project, metronomeOn: Boolean) {
         audio.setTempo(project.tempo, project.timeSignature)
         audio.setMaster(project.masterVolume.toLinear())
         pushArrangement(project)
         bridge.apply(settings, project.tempo, project.timeSignature)
         bridge.setEnabled(metronomeOn)
         if (meterHolders > 0) audio.setMetering(true)  // a mixer open across the rebind keeps its meters (feature 012)
+        bindEffects(project)
+    }
+
+    /**
+     * The racks of [project] into the transport that just opened (contracts/effects-session.md "The engine in step"): a
+     * new transport holds no effect, and creating them all is many bounded calls, so they run on [engineDispatcher].
+     * While they do, this thread leaves the racks alone ([inStep]); the bind ends with what the project became
+     * meanwhile, or with nothing bound when the host left and the transport is closing.
+     */
+    private suspend fun bindEffects(project: Project) {
+        if (project.holdsNoEffect()) {
+            effectsSync.bind(project) // nothing to create: no reason to leave the thread
+            return
+        }
+        effectsBinding = true
+        try {
+            withContext(engineDispatcher) { effectsSync.bind(project) }
+        } finally {
+            effectsBinding = false
+        }
+        if (!transportOpen) {
+            unbindEffects()
+            return
+        }
+        val present = history?.present
+        if (present != null && present !== project) effectsSync.restore(project, present)
+        pointWatches() // the cards on show kept their slots: the new handles go into them, and an equaliser's spectrum is read again
+    }
+
+    /** The transport closed or is closing and took the engine's effects and slots with it; a bind in flight sees that when it returns. */
+    private fun unbindEffects() {
+        if (effectsBinding) return
+        effectsSync.unbind()
+        watches.transportClosed()
+        syncSpectrum() // no transport, nothing to read: the spectrum's loop ends here
+    }
+
+    /**
+     * One step of keeping the engine's racks in step, on the caller's thread, and the watch slots after it (an effect
+     * that came back has another handle); left out while a bind runs, which ends with the difference.
+     */
+    private inline fun inStep(step: EffectsEngineSync.() -> Unit) {
+        if (effectsBinding) return
+        effectsSync.step()
+        pointWatches()
     }
 
     // --- Open and close ----------------------------------------------------------------------------------------------
@@ -661,6 +883,10 @@ class ProjectSession(
                 transportOpen = false
             }
         }
+        unbindEffects()
+        lastUnderRuns = UNDER_RUNS_UNKNOWN
+        underRunsAtMillis.clear()
+        overloadNoticed = false // the next project may have its own notice
         sources.closeAll()
         history = null
         opened = null
@@ -701,17 +927,25 @@ class ProjectSession(
         scope.launch(CoroutineName("ensureSources")) { ensureSourcesAndPush() }
     }
 
-    /** The smallest engine update for a settled [edit] (contracts/project-session.md "Engine binding rules"). */
-    private fun applyToEngine(project: Project, edit: ProjectEdit) {
+    /**
+     * The smallest engine update for a settled [edit] that turned [before] into [project] (contracts/project-session.md
+     * "Engine binding rules"; for the seven rack edits contracts/effects-session.md "The engine in step").
+     */
+    private fun applyToEngine(before: Project, project: Project, edit: ProjectEdit) {
         when (edit) {
             is SetGain -> pushTrack(project, edit.id)
             is SetPan -> pushPan(project, edit.id)
             is SetMuted -> pushTrack(project, edit.id)
             is SetSoloed -> project.tracks.indices.forEach { pushTrack(project, it) }
-            is SetTempo, is SetTimeSignature -> pushTempo(project)
+            is SetTempo -> pushTempo(project)
+            is SetTimeSignature -> {
+                pushTempo(project)
+                inStep { apply(before, project, edit) } // a delay in time is held in beats of the signature's unit
+            }
             is SetMasterVolume -> audio.setMaster(project.masterVolume.toLinear())
             is RenameProject, is SetDescription, is SetKey, is RenameTrack, is SetLabel, is SetCountIn -> Unit
             is AddTrack, is MoveTrack, is DeleteTrack, is ImportClips, is SplitClip, is MoveClip, is DeleteClip, is RecordTake -> pushArrangement(project)
+            is AddEffect, is RemoveEffect, is MoveEffect, is SetEffectOn, is SetRackOn, is SetEffectSettings, is AdjustEffect -> inStep { apply(before, project, edit) }
         }
     }
 
@@ -757,6 +991,7 @@ class ProjectSession(
             is ArrangementResult.Mapped -> {
                 audio.setArrangement(result.snapshot)
                 pushPans(project)
+                inStep { afterArrangement(project) } // a rack is the engine's by track index, as a pan is
             }
             ArrangementResult.TooLarge -> _messages.trySend(SessionMessage.ProjectTooLarge)
         }
@@ -769,8 +1004,11 @@ class ProjectSession(
         audio.resetMixClip(MixSnapshot.MASTER_INDEX)
     }
 
-    /** Undo and redo re-push what differs from [before] (the metronome toggle and the count-in stay as they are: not history). */
-    private fun restore(next: EditHistory, before: Project) {
+    /**
+     * Undo and redo re-push what differs from [before] (the metronome toggle and the count-in stay as they are: not
+     * history) and return the step's change.
+     */
+    private fun restore(next: EditHistory, before: Project): ProjectChange? {
         val project = next.present.copy(metronomeOn = before.metronomeOn, countIn = before.countIn)
         val restored = next.copy(present = project)
         lastEdit = null
@@ -781,16 +1019,20 @@ class ProjectSession(
         }
         if (project.masterVolume != before.masterVolume) audio.setMaster(project.masterVolume.toLinear())
         pushArrangement(project)
+        inStep { restore(before, project) }
         topUpSources(project)
         settle(restored)
+        return ProjectChange.between(before, project)
     }
 
-    /** After the history changed: retire what no snapshot references, schedule the save, publish. */
+    /** After the history changed, by an edit, an undo or a redo: retire what no snapshot references, schedule the save, publish one step more. */
     private fun settle(next: EditHistory) {
         retireUnreferenced(next)
         autosave.onEdit()
         val project = next.present
-        _state.update { it.copy(project = project, canUndo = next.canUndo, canRedo = next.canRedo, metronomeOn = project.metronomeOn) }
+        _state.update {
+            it.copy(project = project, canUndo = next.canUndo, canRedo = next.canRedo, metronomeOn = project.metronomeOn, historyStep = it.historyStep + 1)
+        }
     }
 
     private fun retireUnreferenced(next: EditHistory) {
@@ -810,14 +1052,20 @@ class ProjectSession(
         _state.update { it.copy(assetsReady = it.assetsReady.removing(assetId), overviews = it.overviews.removing(assetId), missingAssets = it.missingAssets.removing(assetId)) }
     }
 
-    /** A run of one control's steps is one undo step: a gain or pan drag on one track, a master drag, a tempo scrub (spec FR-035; feature 012 FR-005). */
+    /**
+     * A run of one control's steps is one undo step: a gain or pan drag on one track, a master drag, a tempo scrub (spec
+     * FR-035; feature 012 FR-005), and a run of adjustments of one effect, whichever of its knobs or handles made them
+     * (feature 013, spec FR-014). The six other rack edits are each a step of their own.
+     */
     private fun coalesces(edit: ProjectEdit, last: ProjectEdit?): Boolean = when (edit) {
         is SetGain -> last is SetGain && last.id == edit.id
         is SetPan -> last is SetPan && last.id == edit.id
         is SetMasterVolume -> last is SetMasterVolume
         is SetTempo -> last is SetTempo
+        is AdjustEffect -> last is AdjustEffect && last.target == edit.target && last.id == edit.id
         is AddTrack, is RenameTrack, is SetLabel, is SetMuted, is SetSoloed, is MoveTrack, is DeleteTrack, is ImportClips, is SplitClip,
         is MoveClip, is DeleteClip, is SetTimeSignature, is RenameProject, is SetDescription, is SetKey, is RecordTake, is SetCountIn -> false
+        is AddEffect, is RemoveEffect, is MoveEffect, is SetEffectOn, is SetRackOn, is SetEffectSettings -> false
     }
 
     // --- Playback policy ---------------------------------------------------------------------------------------------
@@ -899,6 +1147,14 @@ class ProjectSession(
             audio.readMix(mixFrameSnapshot)
         }
         into.copyFrom(mixFrameSnapshot)
+    }
+
+    private fun readEffectsFrame(frameNanos: Long, into: EffectLevels) {
+        if (frameNanos != lastEffectsFrameNanos) {
+            lastEffectsFrameNanos = frameNanos
+            effects.readEffects(effectsFrameLevels)
+        }
+        into.copyFrom(effectsFrameLevels)
     }
 
     // --- Observers ---------------------------------------------------------------------------------------------------
@@ -1021,6 +1277,15 @@ class ProjectSession(
         const val NOT_FOUND = "The project could not be found"
         /** `PlayResult.Failed` code when the transport could not be opened (the engine was busy or its device failed). */
         const val NO_TRANSPORT = -1
+
+        /** Before a stream's first health reading its under-run count is not known. */
+        const val UNDER_RUNS_UNKNOWN = -1
+
+        /** Spec FR-056 of feature 013: the sound broke up at least this often … */
+        const val OVERLOAD_UNDER_RUNS = 3
+
+        /** … within this long, while an effect sounded. */
+        const val OVERLOAD_WINDOW_MS = 10_000L
     }
 }
 
@@ -1028,3 +1293,6 @@ class ProjectSession(
  * animator scale), so the open is retried for up to five seconds. */
 private const val ATTACH_ATTEMPTS = 50
 private const val ATTACH_RETRY_MS = 100L
+
+/** True when no rack of the project holds an effect: a transport's bind then has nothing to create. */
+private fun Project.holdsNoEffect(): Boolean = masterEffects.chain.isEmpty() && tracks.all { it.effects.chain.isEmpty() }

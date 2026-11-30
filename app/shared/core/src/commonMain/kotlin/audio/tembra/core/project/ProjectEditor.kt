@@ -1,5 +1,10 @@
 package audio.tembra.core.project
 
+import audio.tembra.core.effects.Effect
+import audio.tembra.core.effects.EffectId
+import audio.tembra.core.effects.EffectRack
+import audio.tembra.core.effects.EffectSettings
+import audio.tembra.core.effects.RackTarget
 import kotlinx.collections.immutable.PersistentList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
@@ -14,7 +19,9 @@ import kotlin.math.max
  * at the current tempo; a split stays strictly inside its clip and more than 0.01 s from both edges; a move stops
  * against its neighbours and never before zero; a cross-track move needs a free span; an import lands at the
  * requested start or the first free span after it; tempo and signature changes leave beats alone; a take replaces
- * what it covers on its track and keeps the parts outside its span (feature 010).
+ * what it covers on its track and keeps the parts outside its span (feature 010); a rack holds at most eight effects,
+ * an effect's settings stay of its own type and inside their ranges, and an effect of a type this version does not
+ * know may only be moved and removed (feature 013).
  */
 object ProjectEditor {
 
@@ -41,6 +48,13 @@ object ProjectEditor {
         is SetKey -> EditResult.Applied(project.copy(key = edit.key))
         is RecordTake -> recordTake(project, edit)
         is SetCountIn -> EditResult.Applied(project.copy(countIn = edit.countIn))
+        is AddEffect -> addEffect(project, edit)
+        is RemoveEffect -> updateEffect(project, edit.target, edit.id) { rack, index -> rack.copy(chain = rack.chain.removingAt(index)) }
+        is MoveEffect -> moveEffect(project, edit)
+        is SetEffectOn -> setEffectOn(project, edit)
+        is SetRackOn -> updateRack(project, edit.target) { it.copy(on = edit.on) }
+        is SetEffectSettings -> setEffectSettings(project, edit.target, edit.id, edit.settings)
+        is AdjustEffect -> setEffectSettings(project, edit.target, edit.id, edit.settings)
     }
 
     // --- Tracks ------------------------------------------------------------------------------------------------------
@@ -295,6 +309,64 @@ object ProjectEditor {
             lengthFrames = clip.lengthFrames - frames,
         )
     }
+
+    // --- Racks (feature 013) -----------------------------------------------------------------------------------------
+
+    /** "Add effect" (spec FR-011): an effect of the type at its defaults, switched on, at the end of a rack that holds fewer than eight. */
+    private fun addEffect(project: Project, edit: AddEffect): EditResult {
+        return updateRack(project, edit.target) { rack ->
+            if (rack.chain.size >= EffectRack.MAX) return EditResult.Rejected(EditRejection.RackFull)
+            rack.copy(chain = rack.chain.adding(Effect(id = edit.id, settings = EffectSettings.defaultOf(edit.type))))
+        }
+    }
+
+    /** Swaps the effect with its neighbour, as [moveTrack] does a track (spec FR-012). */
+    private fun moveEffect(project: Project, edit: MoveEffect): EditResult {
+        return updateEffect(project, edit.target, edit.id) { rack, index ->
+            val neighbour = when (edit.direction) {
+                MoveDirection.Up -> index - 1
+                MoveDirection.Down -> index + 1
+            }
+            if (neighbour !in rack.chain.indices) return EditResult.Rejected(EditRejection.EffectAtEnd)
+            rack.copy(chain = rack.chain.replacingAt(index, rack.chain[neighbour]).replacingAt(neighbour, rack.chain[index]))
+        }
+    }
+
+    /** The effect's own switch (spec FR-013); an effect of a type this version does not know has none (spec FR-038). */
+    private fun setEffectOn(project: Project, edit: SetEffectOn): EditResult {
+        return updateEffect(project, edit.target, edit.id) { rack, index ->
+            val effect = rack.chain[index]
+            if (effect.type == null) return EditResult.Rejected(EditRejection.EffectTypeMismatch)
+            rack.copy(chain = rack.chain.replacingAt(index, effect.copy(on = edit.on)))
+        }
+    }
+
+    /**
+     * Both settings edits (spec FR-014): the settings must be of the effect's own type, which this version knows, and
+     * every value inside its range; the effect's switch stays as it is (spec FR-062).
+     */
+    private fun setEffectSettings(project: Project, target: RackTarget, id: EffectId, settings: EffectSettings): EditResult {
+        return updateEffect(project, target, id) { rack, index ->
+            val effect = rack.chain[index]
+            if (effect.type == null || settings.type != effect.type) return EditResult.Rejected(EditRejection.EffectTypeMismatch)
+            if (!settings.inRange) return EditResult.Rejected(EditRejection.EffectSettingOutOfRange)
+            rack.copy(chain = rack.chain.replacingAt(index, effect.copy(settings = settings)))
+        }
+    }
+
+    /** The rack of [target] replaced by [transform]'s; a track the project does not hold is rejected. */
+    private inline fun updateRack(project: Project, target: RackTarget, transform: (EffectRack) -> EffectRack): EditResult = when (target) {
+        is RackTarget.Track -> updateTrack(project, target.id) { it.copy(effects = transform(it.effects)) }
+        RackTarget.Master -> EditResult.Applied(project.copy(masterEffects = transform(project.masterEffects)))
+    }
+
+    /** As [updateRack], for an edit of the effect [id], whose place in the rack [transform] is given; an effect the rack does not hold is rejected. */
+    private inline fun updateEffect(project: Project, target: RackTarget, id: EffectId, transform: (EffectRack, Int) -> EffectRack): EditResult =
+        updateRack(project, target) { rack ->
+            val index = rack.chain.indexOfFirst { it.id == id }
+            if (index < 0) return EditResult.Rejected(EditRejection.UnknownEffect(id))
+            transform(rack, index)
+        }
 
     // --- Project settings --------------------------------------------------------------------------------------------
 
