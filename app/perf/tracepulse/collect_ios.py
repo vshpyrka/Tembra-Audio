@@ -185,11 +185,16 @@ def _measurements(metric: Dict[str, Any], iterations: Optional[int], test_id: st
 
 
 def collect_round(metrics_json_path: str, cfg: Config, simulator: bool,
-                  iterations: Optional[int] = None, pointer: bool = True, keyboard: bool = True) -> CollectedRound:
+                  iterations: Optional[int] = None, pointer: bool = True, keyboard: bool = True,
+                  instrumented: bool = True) -> CollectedRound:
     """The journeys of one round from the metrics JSON. `iterations` (default from
     tracepulse.yml) must match every metric's measurement count. `pointer` and `keyboard` say
     whether XCUITest synthesizes a pointer (an iPad) and ⌘ keys (an iPad, any simulator) on the
-    device: the windowing journey's menu and chord sections need them."""
+    device: the windowing journey's menu and chord sections need them. `instrumented` is false for
+    the Release configuration, which compiles the tracing facade out: its round has no section, so
+    none is required of it (XCTest delivers no measurement of a signpost that was never emitted,
+    where Macrobenchmark reports a zero; the effects journey on the iPhone 14's Release build,
+    2026-11-30, passed its test and was refused for its six sections)."""
     with open(metrics_json_path) as fh:
         data = json.load(fh)
     if isinstance(data, dict):
@@ -231,6 +236,8 @@ def collect_round(metrics_json_path: str, cfg: Config, simulator: bool,
                 metrics[key] = MetricResult(unit=entry_meta.unit, samples=values, source="xcresult")
     for journey, metrics in journeys.items():
         _drop_frames_without_frames(journey, metrics)
+        if not instrumented:
+            continue
         required = [key for key in _REQUIRED_SECTIONS.get(journey, ())
                     if (pointer or key not in _POINTER_SECTIONS) and (keyboard or key not in _KEYBOARD_SECTIONS)]
         missing = [key for key in required if key not in metrics]

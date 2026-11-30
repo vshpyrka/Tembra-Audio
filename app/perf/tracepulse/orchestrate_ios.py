@@ -483,7 +483,8 @@ def run_round(cfg: Config, device: Device, runner: Runner, clock: Clock, round_d
     try:
         pointer, keyboard = synthesized_inputs(device)
         collected = collect_round(metrics_json, cfg, simulator=simulator, iterations=options.iterations,
-                                  pointer=pointer, keyboard=keyboard)
+                                  pointer=pointer, keyboard=keyboard,
+                                  instrumented=options.configuration != "Release")
     except CollectError as exc:
         outcome = RoundOutcome(status="failed", checks=check_records, fingerprint=fingerprint, journeys=[],
                                badges=[], artifacts=artifacts, failure_reason=f"collection: {exc}",

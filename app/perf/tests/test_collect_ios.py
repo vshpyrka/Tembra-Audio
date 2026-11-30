@@ -202,6 +202,21 @@ def test_an_effects_round_without_one_of_its_sections_is_refused(cfg, tmp_path):
     assert [j.journey for j in collect_round(str(path), cfg, simulator=False).journeys] == ["effects"]
 
 
+def test_a_release_round_is_asked_for_no_section(cfg, tmp_path, caplog):
+    # The Release configuration compiles the tracing facade out, and XCTest delivers no measurement of a signpost
+    # that was never emitted: the journey's test passes and its round holds the duration alone. Neither the required
+    # sections nor the early ones are missed.
+    path = tmp_path / "e.json"
+    path.write_text(json.dumps([_effects_entry("testEffectsJourney", [], 97.0)]))
+    with pytest.raises(CollectError, match="missing its sections"):
+        collect_round(str(path), cfg, simulator=False)
+    with caplog.at_level("WARNING"):
+        result = collect_round(str(path), cfg, simulator=False, instrumented=False)
+    assert [j.journey for j in result.journeys] == ["effects"]
+    assert set(result.journeys[0].metrics) == {"journey.duration_ms"}
+    assert not [r for r in caplog.records if "no measurement of" in r.getMessage()]
+
+
 def test_an_effects_round_without_its_early_one_shot_sections_is_recorded_with_a_warning(cfg, tmp_path, caplog):
     """The iPhone 18 Pro simulator's two measured runs (2026-11-23): the app's signpost log held `timeline.rackOpen`
     and both `timeline.knobDrag` turns, the result bundle a measurement of neither, though of every section the
