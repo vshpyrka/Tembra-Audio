@@ -11,10 +11,15 @@ direction, the detector's two-sided Mann–Whitney p-value (confirmed at alpha 0
 `data/comparisons/<id>/comparison.json` (validated against schema/comparison.schema.json) and
 `comparison.md`. Informational: exit 0 whatever the numbers say; nothing enters the history,
 the records or the store.
+
+A state's results that do not reach this machine (a link that cuts the pull and then the JSON
+too) end the command with exit 3 and stay on the phone; `--resume <comparison id>` finishes that
+comparison in its own folder, collecting the states the cut run measured and measuring the rest.
 """
 
 import json
 import os
+import re
 import statistics
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -28,12 +33,13 @@ from .detect import mw_two_sided_p
 from .device_state import measurement_state
 from .devices import Device, DeviceError, attached, register, resolve
 from .orchestrate_android import (
-    BuildError, PullError, Refused, _clear_media_dir, _discover, _instrument_cmd, _instrument_ok, _pull,
-    _pull_json_only, _run_instrument_detached, _shell, apk_paths, build, doctor, fingerprint, install, media_dir,
+    BuildError, PullError, Refused, _clear_media_dir, _discover, _instrument_cmd, _instrument_ok, _media_listing,
+    _pull, _pull_json_only, _run_instrument_detached, _shell, apk_paths, build, doctor, fingerprint, install,
+    media_dir,
 )
 from .records import JourneyResult, make_round_id
 from .run import _repo_root, git_info
-from .runner import Clock, Runner
+from .runner import Clock, Completed, Runner
 from .scrub import machine_id
 
 EXIT_OK = 0
@@ -80,28 +86,91 @@ def instrument_cmd(cfg: Config, device: Device, state: str, iterations: int, jou
 
 
 def _measure_state(cfg: Config, device: Device, runner: Runner, clock: Clock, state: str, state_dir: str,
-                   app_apk: str, test_apk: str, iterations: int, journeys: Sequence[str]) -> Dict[str, JourneyResult]:
-    print(f"state {state}: fresh install, {len(journeys)} journeys x {iterations} iterations")
-    install(cfg, device, runner, app_apk, test_apk)
-    _clear_media_dir(cfg, device, runner)
-    cmd = instrument_cmd(cfg, device, state, iterations, journeys)
-    fqcn = f"{cfg.android.test_package}.{COMPARISON_CLASS}"
-    _shell(cfg, device, runner, "am", "force-stop", cfg.android.package)
-    res = _run_instrument_detached(cfg, device, runner, clock, cmd, fqcn)
-    os.makedirs(state_dir, exist_ok=True)
+                   app_apk: str, test_apk: str, iterations: int, journeys: Sequence[str],
+                   resuming: bool = False) -> "tuple[Dict[str, JourneyResult], bool]":
+    """One state's journeys, and whether they are the ones a run that was cut measured (`resuming` alone): a state
+    whose instrumentation that run logged as complete is not measured again, its results are collected from the
+    comparison's folder, or from the phone when they never left it."""
     log_path = os.path.join(state_dir, "instrument.log")
-    with open(log_path, "w") as fh:
-        fh.write(f"# {' '.join(cmd)}\n# rc={res.returncode}\n\n{res.stdout}")
-        if res.stderr:
-            fh.write("\n--- stderr ---\n" + res.stderr)
-    try:
-        _pull(cfg, device, runner, state_dir)
-    except PullError as exc:
-        # The comparison reads the benchmark JSON; the traces are a bonus a slow adb may not deliver.
-        print(f"state {state}: {exc}; pulling the benchmark JSON alone")
-        _pull_json_only(cfg, device, runner, state_dir)
+    cmd = instrument_cmd(cfg, device, state, iterations, journeys)
+    before = _measured_before(log_path, cmd) if resuming else None
+    if before is not None:
+        print(f"state {state}: measured before the comparison was cut; collecting its results")
+        res = before
+        if not _discover(state_dir)[0]:
+            _collect_left_on_device(cfg, device, runner, state, state_dir, res)
+    else:
+        print(f"state {state}: fresh install, {len(journeys)} journeys x {iterations} iterations")
+        for stale in _discover(state_dir)[0]:
+            # What a run of this state that did not complete left in a resumed comparison's folder.
+            os.remove(stale)
+        install(cfg, device, runner, app_apk, test_apk)
+        _clear_media_dir(cfg, device, runner)
+        fqcn = f"{cfg.android.test_package}.{COMPARISON_CLASS}"
+        _shell(cfg, device, runner, "am", "force-stop", cfg.android.package)
+        res = _run_instrument_detached(cfg, device, runner, clock, cmd, fqcn)
+        os.makedirs(state_dir, exist_ok=True)
+        with open(log_path, "w") as fh:
+            fh.write(f"# {' '.join(cmd)}\n# rc={res.returncode}\n\n{res.stdout}")
+            if res.stderr:
+                fh.write(_LOG_STDERR_MARK + res.stderr)
+        try:
+            _pull(cfg, device, runner, state_dir)
+        except PullError as exc:
+            # The comparison reads the benchmark JSON; the traces are a bonus a slow adb may not deliver.
+            print(f"state {state}: {exc}; pulling the benchmark JSON alone")
+            _json_alone(cfg, device, runner, state, state_dir)
     if not _instrument_ok(res):
         raise StateFailed(f"state {state}: instrumentation did not complete (rc={res.returncode}); see {log_path}")
+    return _collected(cfg, state, state_dir, journeys), before is not None
+
+
+_LOG_STDERR_MARK = "\n--- stderr ---\n"
+_LOG_RC_RE = re.compile(r"^# rc=(-?\d+)$", re.MULTILINE)
+_OUTPUT_FILE_RE = re.compile(r"additionalTestOutputFile_(\S+?)=")
+
+
+def _measured_before(log_path: str, cmd: Sequence[str]) -> Optional[Completed]:
+    """The instrumentation result a run that was cut logged for a state, read back from the state's `instrument.log`.
+    None, so that the state is measured anew, when the state has no log, when its run did not complete, or when the
+    log is of another command than `cmd` (another device, other journeys or iterations)."""
+    if not os.path.isfile(log_path):
+        return None
+    with open(log_path) as fh:
+        header, _, body = fh.read().partition("\n\n")
+    rc = _LOG_RC_RE.search(header)
+    if rc is None or header.splitlines()[0] != f"# {' '.join(cmd)}":
+        return None
+    stdout, _, stderr = body.partition(_LOG_STDERR_MARK)
+    res = Completed(int(rc.group(1)), stdout, stderr)
+    return res if _instrument_ok(res) else None
+
+
+def _collect_left_on_device(cfg: Config, device: Device, runner: Runner, state: str, state_dir: str,
+                            res: Completed) -> None:
+    """The benchmark JSON of a state measured before the cut, still on the phone: the phone keeps a class's output
+    until the next class clears it, so what lies there is this state's only while it holds the trace files this
+    state's log names. Anything else there belongs to a later run, and the state cannot be finished."""
+    named = {name for name in _OUTPUT_FILE_RE.findall(res.stdout) if name.endswith(".perfetto-trace")}
+    try:
+        listed = set(_media_listing(cfg, device, runner))
+    except PullError as exc:
+        raise StateFailed(f"state {state}: {exc}") from exc
+    if not named or not named <= listed:
+        raise StateFailed(f"state {state}: the phone no longer holds the output its log names ({media_dir(cfg)} "
+                          f"has {len(named & listed)} of its {len(named)} traces); run the comparison anew")
+    _json_alone(cfg, device, runner, state, state_dir)
+
+
+def _json_alone(cfg: Config, device: Device, runner: Runner, state: str, state_dir: str) -> None:
+    try:
+        _pull_json_only(cfg, device, runner, state_dir)
+    except PullError as exc:
+        raise StateFailed(f"state {state}: its results did not reach this machine ({exc}); they stay on the phone "
+                          f"until the next run, and `--resume` with this comparison's id collects them") from exc
+
+
+def _collected(cfg: Config, state: str, state_dir: str, journeys: Sequence[str]) -> Dict[str, JourneyResult]:
     json_paths, _traces = _discover(state_dir)
     try:
         collected = collect_round(json_paths, cfg)
@@ -202,8 +271,12 @@ def render_markdown(data: Dict[str, Any]) -> str:
              f"Device {data['device']['model']} ({data['device']['device_id']}), build {data['build']['commit'][:12]}"
              f"{' (dirty)' if data['build']['dirty'] else ''}, states {', '.join(states)}, "
              f"{data['iterations']} iterations per journey, journeys {', '.join(data['journeys'])}. "
-             f"Change is `profile` vs `none`; confirmed means two-sided Mann–Whitney p < {ALPHA}.", "",
-             "| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+             f"Change is `profile` vs `none`; confirmed means two-sided Mann–Whitney p < {ALPHA}.", ""]
+    if data.get("resumed"):
+        lines += [f"Finished with `--resume`: the state{'s' if len(data['resumed']) > 1 else ''} "
+                  f"{', '.join(data['resumed'])} had been measured by the run that was cut and "
+                  f"{'were' if len(data['resumed']) > 1 else 'was'} not measured again.", ""]
+    lines += ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for key, m in data["metrics"].items():
         row = [key, _fmt(m["by_state"]["none"]["median"]), _fmt(m["by_state"]["profile"]["median"])]
         if with_full:
@@ -261,8 +334,20 @@ def main(args, cfg: Config, paths, runner: Runner, clock: Clock) -> Tuple[int, P
         raise DeviceError(f"unknown journey {unknown[0]!r} (comparable: {', '.join(comparable)})")
     iterations = args.iterations or cfg.collection.iterations
     states = list(DEFAULT_STATES) + ([FULL_STATE] if args.with_full else [])
+    if args.resume:
+        comparisons = os.path.join(paths.data_dir, "comparisons")
+        if _started_of(args.resume) is None or not os.path.isdir(os.path.join(comparisons, args.resume)):
+            raise DeviceError(f"no comparison {args.resume!r} to resume under {comparisons}")
     with measurement_state(cfg, device, runner, clock):
         return _compare(args, cfg, paths, runner, clock, device, journeys, iterations, states)
+
+
+def _started_of(comparison_id: str) -> Optional[datetime]:
+    """When a comparison started, from its id (`make_round_id`: `<UTC stamp>_<device>`); None for another shape."""
+    try:
+        return datetime.strptime(comparison_id.split("_", 1)[0], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
 
 
 def _compare(args, cfg: Config, paths, runner: Runner, clock: Clock, device: Device, journeys: List[str],
@@ -278,8 +363,9 @@ def _compare(args, cfg: Config, paths, runner: Runner, clock: Clock, device: Dev
         return EXIT_REFUSED, payload
     java_home = next((c.value for c in checks if c.name == "java_home"), None)
 
-    started = datetime.now(timezone.utc)
-    comparison_id = make_round_id(started, device.device_id)
+    # A comparison a lost link cut keeps its id, its folder and its start, and its measured states with them.
+    started = _started_of(args.resume) if args.resume else datetime.now(timezone.utc)
+    comparison_id = args.resume or make_round_id(started, device.device_id)
     comparison_dir = os.path.join(paths.data_dir, "comparisons", comparison_id)
     os.makedirs(comparison_dir, exist_ok=True)
     payload["comparison_id"] = comparison_id
@@ -302,11 +388,14 @@ def _compare(args, cfg: Config, paths, runner: Runner, clock: Clock, device: Dev
 
     results: Dict[str, Dict[str, JourneyResult]] = {}
     artifacts: Dict[str, Dict[str, str]] = {}
+    resumed: List[str] = []
     for state in states:
         state_dir = os.path.join(comparison_dir, state)
         try:
-            results[state] = _measure_state(cfg, device, runner, clock, state, state_dir, app_apk, test_apk,
-                                            iterations, journeys)
+            results[state], taken_over = _measure_state(cfg, device, runner, clock, state, state_dir, app_apk,
+                                                        test_apk, iterations, journeys, resuming=bool(args.resume))
+            if taken_over:
+                resumed.append(state)
         except (StateFailed, BuildError) as exc:
             print(f"failed: {exc}")
             payload["failed"] = str(exc)
@@ -327,6 +416,8 @@ def _compare(args, cfg: Config, paths, runner: Runner, clock: Clock, device: Dev
         "driver": machine_id(), "states": states, "iterations": iterations, "journeys": journeys,
         "metrics": {key: m.to_dict() for key, m in metrics.items()}, "artifacts": artifacts,
     }
+    if resumed:
+        data["resumed"] = resumed
     validate(data)
     json_path = os.path.join(comparison_dir, "comparison.json")
     with open(json_path, "w") as fh:
