@@ -1,0 +1,74 @@
+{
+ "artifacts": [
+  {
+   "kind": "xcresult",
+   "path": "app/perf/data/rounds/20261130T191246Z_013-track-effects/perf.xcresult"
+  },
+  {
+   "kind": "xcodebuild_log",
+   "path": "app/perf/data/rounds/20261130T191246Z_013-track-effects/xcodebuild-test.log"
+  }
+ ],
+ "badges": [],
+ "build": {
+  "branch": "HEAD",
+  "commit": "ed9176bd16b80bd189183d85a1bd5a67ab45c465",
+  "dirty": false,
+  "type": "Perf"
+ },
+ "checks": [
+  {
+   "limit": null,
+   "name": "xcode",
+   "passed": true,
+   "value": null
+  },
+  {
+   "limit": null,
+   "name": "device_attached",
+   "passed": true,
+   "value": null
+  },
+  {
+   "limit": null,
+   "name": "xcode_supports_device",
+   "passed": true,
+   "value": null
+  },
+  {
+   "limit": null,
+   "name": "unlocked",
+   "passed": true,
+   "value": null
+  }
+ ],
+ "device": {
+  "device_id": "00008110-001049660E3A401E",
+  "kind": "device",
+  "model": "iPhone 14",
+  "platform": "ios",
+  "reference": true
+ },
+ "failure_reason": "1: Failed to install or launch the test runner. (Underlying Error: Unable to Install \u201cTembraPerfTests-Runner\u201d. Failed to install embedded profile for com.tembraaudio<team>.perftests.xctrunner : 0xe8008011 (This provisioning profile has expired.). (Underlying Error: Failed to install the app on the device. (Underlying Error: Unable to Install \u201cTembraPerfTests-Runner\u201d. This app cannot be installed because its integrity could not be verified. Failed to install embedded profile for com.tembraaudio<team>.perftests.xctrunner : 0xe8008011 (This provisioning profile has expired.). (Underlying Error: Failed to install embedded profile for com.tembraaudio<team>.perftests.xctrunner : 0xe8008011 (This provisioning profile has expired.)))))",
+ "fingerprint": {
+  "os_build": "24B156",
+  "os_version": "27.2.1"
+ },
+ "finished_at": "2026-11-30T22:37:00Z",
+ "gate": [],
+ "journeys": [],
+ "label": "013-track-effects",
+ "machine": {
+  "hostname": "machine-9e6d924f",
+  "os": "Darwin 27.2.0",
+  "tool_version": "0.2.0"
+ },
+ "round_id": "20261130T191246Z_013-track-effects",
+ "schema_version": 1,
+ "session": {
+  "index": 1,
+  "size": 5
+ },
+ "started_at": "2026-11-30T19:12:46Z",
+ "status": "failed"
+}
