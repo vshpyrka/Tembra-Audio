@@ -14,10 +14,11 @@ import XCTest
 /// close the mixer; undo until nothing is left (the document is the same across iterations); pause; skip to start.
 ///
 /// `runLoad`, the phase `effects-load`: open the load project (eight tracks, 26 effects; built by the launch that
-/// carried `--tembra-effects-load=1`) from its card, play, open the first track's effects, open its equaliser and drag
-/// the second node out and back for thirty seconds, pause. The drags return the node to where it stood, so the
-/// document holds the same values after every iteration; `reopenDemo` then puts the demo back as the open project,
-/// outside the measurement.
+/// carried `--tembra-effects-load=1`) from its card, play, open the first track's effects, open its equaliser, pause,
+/// skip to the start and play again (the loops are 31 s long, and a seek while playing would be counted as
+/// starvation), drag the second node out and back for thirty seconds, pause. The drags return the node to where it
+/// stood, so the document holds the same values after every iteration; `reopenDemo` then puts the demo back as the
+/// open project, outside the measurement.
 ///
 /// **Repeatable.** A pass that dies half-way leaves effects on the demo, and the cards are addressed by place. So each
 /// phase first puts things as it needs them (`prepare`, `prepareLoad`): once per journey, before the first pass's
@@ -142,8 +143,14 @@ final class EffectsJourney {
         }
         let reach = host.reveal(Anchors.effectsPlot(0)).width * Self.loadShare
         let node = host.reveal(Anchors.effectsHandle(0, Self.secondNode)).centre
-        // The loops are 31 s long: from the start again, so that all eight sound for the whole of the drag.
+        // The loops are 31 s long: from the start again, so that all eight sound for the whole of the drag. Paused for
+        // it: a seek while the project plays leaves every clip dry for the callbacks its reader needs to arrive at the
+        // new place (feature 009's seek), and the starvation counter, which this phase exists to read at zero (SC-005),
+        // counts each of them: 8 to 48 a pass on the Pixel 6 Pro (2026-11-29), all within a second of that seek and
+        // none in the thirty seconds after it. A seek while stopped is primed before Play is answered.
+        turnPlay(app, playing: false)
         app.tapFound(Anchors.transportSkipStart)
+        turnPlay(app, playing: true)
         let until = Date().addingTimeInterval(Self.loadDragSeconds)
         while Date() < until {
             drag(app, from: node, by: CGVector(dx: reach, dy: 0), seconds: 0.5)
@@ -281,6 +288,19 @@ final class EffectsJourney {
     private func pauseIfPlaying(_ app: XCUIApplication) {
         let play = app.findAnchor(Anchors.transportPlay)
         if play.label == Self.pauseLabel { play.tap() }
+    }
+
+    /// A tap on the play button and the wait for it to say what the tap was for: it is named for what its next tap
+    /// does, "Pause" while the project plays. Fails the journey loudly when the transport does not follow.
+    private func turnPlay(_ app: XCUIApplication, playing: Bool, file: StaticString = #filePath, line: UInt = #line) {
+        let play = app.findAnchor(Anchors.transportPlay, file: file, line: line)
+        play.tap()
+        let deadline = Date().addingTimeInterval(Anchors.resultTimeout)
+        while (play.label == Self.pauseLabel) != playing && Date() < deadline {
+            Thread.sleep(forTimeInterval: Anchors.stillPause)
+        }
+        XCTAssertEqual(play.label == Self.pauseLabel, playing,
+                       "the transport did not \(playing ? "start" : "pause") after a tap on its play button", file: file, line: line)
     }
 
     // MARK: Steps

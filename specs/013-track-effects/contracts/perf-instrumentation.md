@@ -68,8 +68,13 @@ which makes `EffectsLoadProjectSeeder` build SC-005's project once under a fixed
 tracks each playing a demo loop; an equaliser and a compressor on every track; a reverb on
 tracks 1, 4 and 7, a delay on 2, 5 and 8, a distortion on 3 and 6; an equaliser and a
 compressor on the master: 26 effects). Open it from `projects.card.effectsLoad`; play; open
-the first track's effects; drag the equaliser's second node for thirty seconds; pause. The
-`stress`, `timeline` and `mixer` journeys are unchanged.
+the first track's effects; pause, skip to the start and play again; drag the equaliser's
+second node for thirty seconds; pause. The loops are 31 s long, so the drag begins at their
+start; the journey pauses for that skip because a seek while the project plays leaves every
+clip dry for the callbacks its reader needs to arrive at the new place (feature 009's seek),
+and the starvation counter counts each of them (the round of 2026-11-29 on the Pixel 6 Pro
+read 8 to 48 a pass, all within a second of that seek and none in the thirty seconds after
+it). The `stress`, `timeline` and `mixer` journeys are unchanged.
 
 On a phone one card is open at a time, so each added card is the open one; the drivers wait
 for the card's plot (`effects.plot.<i>`) before touching it and use `withShortIdleWaits`, as
