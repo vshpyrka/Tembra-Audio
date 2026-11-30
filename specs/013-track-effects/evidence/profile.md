@@ -77,18 +77,41 @@ comparison was resumed with it: `none` was collected from the phone (ten pieces)
 `profile` was measured (51 min 52 s) and its JSON came the same way. No trace of either state is on this
 machine; the comparison does not read them.
 
-## After the card's fix (`64073e7f`): not regenerated
+## Regenerated after the card's fix (`64073e7f`)
 
-The profile committed is the one generated at `432e566e`. `64073e7f`, found on the screenshot set the same
-afternoon, changes one covered file, `EffectCard.kt`: it adds the function `HeaderAndBody` and its measure
-block, and the lambdas of `EffectCard` are numbered anew. Of the profile's 39 246 rules, 41 name
-`EffectCardKt`; those among them that name a renumbered lambda no longer match, and the new function has no
-rule, so that code is compiled by the runtime on its first uses instead of ahead. The coverage test still
-passes; the release builds of `64073e7f` on the devices are compiled from this profile (`speed-profile`).
+`64073e7f`, found on the screenshot set the same afternoon, changes one covered file, `EffectCard.kt` (a new
+function, `HeaderAndBody`, and the lambdas of `EffectCard` numbered anew), so the profile was generated again
+and committed as `c791ce79`. It is the profile in the release builds on the five Android devices since that
+evening.
 
-`profile generate` was run twice more on the Pixel 6 Pro through the tunnel, at 15:38 and at 17:47, and both
-failed in the generator's `journeys` test with `device offline` after 18 and 11 minutes: Gradle's test runner
-holds one adb connection for the whole run, and the tunnel's link to the phone dropped under it (the
-morning's run of 29 minutes got through). The pipeline restored the committed files both times. To do with
-the phone on USB: `uv run tracepulse profile generate --device pixel6`, then `profile verify`, and commit the
-two files.
+- 39 051 baseline rules (39 246 before; 1 289 lines added, 1 484 removed) and 27 404 startup rules (27 887
+  before; 299 added, 782 removed). Under `audio/tembra/ui/effects/` 1 062 rules, under `audio/tembra/ui/curve/`
+  148; the startup profile holds 32 of the first. Fifty rules name `EffectCardKt` (41 before), `HeaderAndBody`
+  among them.
+- `BaselineProfileCoverageTest` passes on the files (7 tests).
+- `profile verify` on the `perf` build with this profile: `assets/dexopt/baseline.prof` present (14 029 bytes,
+  0.1 %), recognised (result 1), the app compiled from it (`speed-profile`).
+- Not compared again: the comparison above is of the profile of `432e566e`.
+
+How it was generated. `profile generate` runs Gradle's connected test, which holds one adb connection for the
+whole collection, and the tunnel's link to the phone dropped under it twice that afternoon (`device offline`
+after 18 and 11 minutes; the pipeline restored the committed files both times; the morning's run of 29
+minutes had got through). The device step was therefore run detached, and everything else by the plugin:
+
+1. The generation variants the failed runs had built (`androidApp-nonMinifiedRelease.apk`,
+   `perf-benchmarks-nonMinifiedRelease.apk`, the code of `64073e7f`) installed with adb.
+2. `am instrument -e class audio.tembra.perf.BaselineProfileGenerator -e androidx.benchmark.enabledRules
+   BaselineProfile -e androidx.benchmark.suppressErrors DEBUGGABLE -e additionalTestOutputDir …` under `nohup`
+   on the phone (airplane mode, 60 Hz, run conditions), its end awaited through short polls: both tests
+   passed in 35 min 17 s.
+3. The two texts the tests wrote (`…_startup-startup-prof-….txt`, 2.9 MB; `…_journeys-baseline-prof-….txt`,
+   4.4 MB) fetched in gzipped pieces and checked against the phone's checksums.
+4. The texts put where the plugin's collect task puts a run's
+   (`perf-benchmarks/build/intermediates/baselineprofiles/nonMinifiedRelease/`, under their device names), and
+   `./gradlew -Ptembra.perf=true :androidApp:generateBaselineProfile -x
+   :perf-benchmarks:connectedNonMinifiedReleaseAndroidTest -x
+   :perf-benchmarks:collectNonMinifiedReleaseBaselineProfile`: the plugin's `mergeBaselineProfile` and
+   `copyBaselineProfileIntoSrc` wrote the two files. The same command on the morning's collected texts, run
+   first, found both tasks up to date against the committed files: the path gives what a whole run gives.
+
+With the phone on USB, `uv run tracepulse profile generate --device pixel6` does all of this in one command.
