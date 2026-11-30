@@ -40,6 +40,13 @@
       "description": "in measurement order; `full` present only with --with-full"
     },
     "iterations": { "type": "integer", "minimum": 1 },
+    "resumed": {
+      "type": "array",
+      "items": { "enum": ["none", "profile", "full"] },
+      "minItems": 1,
+      "uniqueItems": true,
+      "description": "present only for a comparison finished with --resume: the states the run that was cut had measured, which were not measured again"
+    },
     "journeys": { "type": "array", "items": { "enum": ["startup", "tuner", "metronome", "timeline", "recording", "mixer", "effects", "stress"] }, "minItems": 1 },
     "metrics": {
       "type": "object",

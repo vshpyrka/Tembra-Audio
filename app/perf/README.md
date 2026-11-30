@@ -90,7 +90,7 @@ uv run tracepulse report --public --out <file>      # the page published on GitH
 uv run tracepulse status [--series [--label <label>] [--last N]]  # cache, unpublished records, branch state (+ CoV per series: one label, last N rounds)
 uv run tracepulse inject R1 | revert R1 | revert --all  # the regression-injection self-test
 uv run tracepulse profile generate --device pixel6      # baseline + startup profile from the journeys into androidApp/src/main/generated/baselineProfiles/
-uv run tracepulse profile compare --device pixel6 [--with-full] [--journeys …] [--iterations N] [--no-build --apk … --test-apk …]
+uv run tracepulse profile compare --device pixel6 [--with-full] [--journeys …] [--iterations N] [--no-build --apk … --test-apk …] [--resume <id>]
                                                         # one build, no profile vs shipped profile (+ fully optimised): data/comparisons/<id>/comparison.md
 uv run tracepulse profile verify --device pixel6 [--apk …] [--build-type perf|release]
                                                         # the installed build carries, recognises and is compiled from its profile
@@ -482,6 +482,15 @@ the cold-start first frame: `startup.ttid_ms: <none> → <profile> ms (<change> 
 exits 0 whatever the numbers say; a worse metric is a finding to record in the feature's evidence, not a
 reason to change the comparison. `--no-build --apk … --test-apk …` reuses artifacts an agent built through
 `gradle-run`.
+
+A comparison reads the benchmark JSON; the traces are a bonus. Where the link does not carry a state's traces (an ssh
+tunnel cuts an `adb pull` above some 4 MB), the pull fails three times and the JSON is fetched alone, in pieces of a
+megabyte checked against the phone's checksum, once the phone is back on adb's list. A state whose results still do
+not arrive ends the command with exit 3 and leaves them on the phone, where they stay until the next run clears
+them: `--resume <comparison id>` with the same device, journeys and iterations then finishes that comparison in its
+own folder. A state the cut run measured is collected (from the folder, or from the phone when its log's traces are
+still there) instead of measured again, the others are measured, and `comparison.json` names the states taken over
+in `resumed`. A state whose run failed, or whose log is of another command, is measured anew.
 
 **Keep rules** (`androidApp/src/main/keepRules/tembra.keep`): the shrunk build is accepted only after a round's four
 journeys complete on it and every primary destination is screenshot-verified at compact and expanded widths

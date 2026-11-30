@@ -9,10 +9,14 @@ the log in the round directory), and the journeys are the four Tembra benchmark
 classes. Every host and device interaction goes through the injectable `Runner`.
 """
 
+import base64
+import binascii
 import glob
+import hashlib
 import logging
 import os
 import re
+import shlex
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -105,6 +109,12 @@ DETACHED_CMD_TIMEOUT_S = 60
 PULL_TIMEOUT_S = 2400
 PULL_ATTEMPTS = 3
 PULL_WAIT_FOR_DEVICE_S = 180
+# The benchmark JSON alone, for a link that drops a larger transfer (the tunnel cuts `adb pull` above some 4 MB): pieces
+# of a megabyte, each asked for again when it arrives cut, and a listing asked again while the phone is away.
+PIECE_BYTES = 1 << 20
+PIECE_ATTEMPTS = 6
+PIECE_TIMEOUT_S = 120
+LISTING_ATTEMPTS = 4
 BUILD_TIMEOUT_S = 3600
 
 
@@ -574,16 +584,84 @@ def _pull(cfg: Config, device: Device, runner: Runner, dest: str) -> None:
 
 def _pull_json_only(cfg: Config, device: Device, runner: Runner, dest: str) -> None:
     """The benchmark JSON files alone, one by one: what a comparison needs when a slow adb (an ssh tunnel, 2026-11-09)
-    will not deliver a class's traces. Raises PullError when there is none or one does not arrive."""
+    will not deliver a class's traces. Raises PullError when there is none or one does not arrive.
+
+    The pull that failed before this has just taken the phone off adb's list, so the phone is waited for and a listing
+    that did not run is made again: on 2026-11-30 the listing was asked at once, read nothing and reported "no
+    benchmarkData.json" with a 9.6 MB one on the phone. A file of that size is itself more than the tunnel carries in
+    one `adb pull`, so each file comes in pieces (`_fetch_in_pieces`)."""
     os.makedirs(dest, exist_ok=True)
-    listing = _shell(cfg, device, runner, "ls", media_dir(cfg), timeout=60).stdout
-    names = [name for name in listing.split() if name.endswith("-benchmarkData.json")]
+    names = [name for name in _media_listing(cfg, device, runner) if name.endswith("-benchmarkData.json")]
     if not names:
         raise PullError(f"no benchmarkData.json in {media_dir(cfg)}")
     for name in names:
-        completed = runner.run(_adb(cfg, device) + ["pull", media_dir(cfg) + name, dest], timeout=300)
-        if completed.returncode != 0:
-            raise PullError(f"adb pull of {name} returned {completed.returncode}")
+        _fetch_in_pieces(cfg, device, runner, media_dir(cfg) + name, os.path.join(dest, name))
+
+
+def _media_listing(cfg: Config, device: Device, runner: Runner) -> List[str]:
+    """The names in the benchmark output directory on the phone. A listing that did not run (the phone away) is not an
+    empty directory: the phone is waited for and asked again, and PullError says so when it never answers."""
+    detail = ""
+    for _attempt in range(LISTING_ATTEMPTS):
+        runner.run(_adb(cfg, device) + ["wait-for-device"], timeout=PULL_WAIT_FOR_DEVICE_S)
+        listing = _shell(cfg, device, runner, "ls", media_dir(cfg), timeout=60)
+        if listing.returncode == 0:
+            return listing.stdout.split()
+        detail = (listing.stderr or listing.stdout or "").strip()
+    raise PullError(f"the listing of {media_dir(cfg)} failed {LISTING_ATTEMPTS} times" + (f": {detail}" if detail else ""))
+
+
+def _fetch_in_pieces(cfg: Config, device: Device, runner: Runner, remote: str, local: str) -> None:
+    """One file from the phone in pieces of `PIECE_BYTES`, for a link that drops a larger transfer: each piece is read
+    with `dd` and sent as base64 text (the runner's output is text), asked for again once the phone is back when it
+    arrives cut, and the whole is checked against the phone's own checksum before it takes its name. Raises PullError
+    when the size or a piece does not arrive, or the checksum differs."""
+    adb = _adb(cfg, device)
+    name = os.path.basename(remote)
+    quoted = shlex.quote(remote)
+
+    def asked(command: str) -> str:
+        """The first word of a short command's output, asked again after the phone is back when it did not run."""
+        for _attempt in range(PIECE_ATTEMPTS):
+            answer = runner.run(adb + ["shell", command], timeout=DETACHED_CMD_TIMEOUT_S)
+            if answer.returncode == 0 and answer.stdout.split():
+                return answer.stdout.split()[0]
+            runner.run(adb + ["wait-for-device"], timeout=PULL_WAIT_FOR_DEVICE_S)
+        raise PullError(f"`{command}` did not answer in {PIECE_ATTEMPTS} attempts")
+
+    size_text = asked(f"stat -c %s {quoted}")
+    if not size_text.isdigit():
+        raise PullError(f"the size of {name} on the phone reads {size_text!r}")
+    size = int(size_text)
+    pieces = (size + PIECE_BYTES - 1) // PIECE_BYTES
+    digest = hashlib.md5()
+    part = local + ".part"
+    with open(part, "wb") as fh:
+        for index in range(pieces):
+            expected = min(PIECE_BYTES, size - index * PIECE_BYTES)
+            read = f"dd if={quoted} bs={PIECE_BYTES} skip={index} count=1 2>/dev/null | base64"
+            for _attempt in range(PIECE_ATTEMPTS):
+                sent = runner.run(adb + ["shell", read], timeout=PIECE_TIMEOUT_S)
+                data = _decoded(sent.stdout) if sent.returncode == 0 else None
+                if data is not None and len(data) == expected:
+                    break
+                runner.run(adb + ["wait-for-device"], timeout=PULL_WAIT_FOR_DEVICE_S)
+            else:
+                raise PullError(f"piece {index + 1} of {pieces} of {name} did not arrive whole in {PIECE_ATTEMPTS} attempts")
+            fh.write(data)
+            digest.update(data)
+    on_phone = asked(f"md5sum {quoted}")
+    if digest.hexdigest() != on_phone:
+        raise PullError(f"{name} arrived with the checksum {digest.hexdigest()}, the phone's is {on_phone}")
+    os.replace(part, local)
+
+
+def _decoded(text: str) -> Optional[bytes]:
+    """The bytes of a base64 text as the phone's `base64` wraps it; None when the text is cut inside a group."""
+    try:
+        return base64.b64decode("".join(text.split()), validate=True)
+    except (binascii.Error, ValueError):
+        return None
 
 
 def _clear_media_dir(cfg: Config, device: Device, runner: Runner) -> None:
