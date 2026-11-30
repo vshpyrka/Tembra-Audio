@@ -208,7 +208,11 @@ on both.
 What each platform can and cannot check: Android enforces the whole device protocol from the host
 (battery, temperature, 60 Hz, airplane mode, awake, unlocked); iOS checks thermal state and battery
 inside the runner, cannot pin the refresh rate or set airplane mode, and records the network state
-instead of refusing. Android frames are per-frame percentiles (Macrobenchmark); iOS frames are
+instead of refusing. The iOS checks are made at each test's start, and a long test leaves the phone
+warm for the next (the effects journey's two phases on the iPhone 14, 2026-11-29), so a test first
+gives a phone that is not `nominal` time to cool, with the app closed (up to twenty minutes a test
+and forty a run, `Preflight.waitUntilCool`), and refuses only when it is still warm after that;
+charge the phone before a round, a battery that charges from low warms it too. Android frames are per-frame percentiles (Macrobenchmark); iOS frames are
 hitch-based (`XCTOSSignpostMetric` animation intervals) and exist only while the interval holds
 frames: the metronome's `tempoChange` is a 0.1 ms state update with no drawn animation on iOS, so its
 hitch columns report zero frames in every iteration and the collector drops the family with a warning
