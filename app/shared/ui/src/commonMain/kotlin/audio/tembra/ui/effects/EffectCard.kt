@@ -24,9 +24,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.isSpecified
 import audio.tembra.core.effects.EqSettings
 import audio.tembra.core.metronome.Tempo
@@ -98,7 +101,10 @@ internal fun EffectCard(
             .onSecondaryClick(effect.id) { position -> menu.openAt(position, density) },
         testTag = EffectsTestTags.card(index),
     ) {
-        Column(modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = dim.value }) {
+        HeaderAndBody(
+            limit = if (layout.plotBeside) viewportHeight else Dp.Unspecified,
+            modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = dim.value },
+        ) {
             EffectCardHeader(
                 effect = effect,
                 onToggleCard = { callbacks.onToggleCard(effect.id) },
@@ -149,6 +155,35 @@ internal fun EffectCard(
 }
 
 /**
+ * A card's header with its body under it, as a column places them. With a [limit], the height the card may take in
+ * its host, the body is given what the header leaves of it as the header measures: a header is taller than its 56 dp
+ * at a larger font size, and a body sized from the 56 dp then pushed the card's end under the transport bar (the
+ * largest font in a short window, 2026-11-30). The body is never given less than the plot's least height. Without a
+ * limit the body is as tall as it asks. A body that has closed is not in [content], and the header stands alone.
+ */
+@Composable
+private fun HeaderAndBody(limit: Dp, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Layout(content = content, modifier = modifier) { measurables, constraints ->
+        val loose = constraints.copy(minHeight = 0)
+        val header = measurables.first().measure(loose)
+        val room = when {
+            limit.isSpecified -> (limit.roundToPx() - header.height).coerceAtLeast(EffectCardDefaults.PlotMinHeight.roundToPx())
+            loose.hasBoundedHeight -> (loose.maxHeight - header.height).coerceAtLeast(0)
+            else -> Constraints.Infinity
+        }
+        val bodies = measurables.drop(1).map { it.measure(loose.copy(maxHeight = room)) }
+        val height = header.height + bodies.sumOf { it.height }
+        layout(header.width, constraints.constrainHeight(height)) {
+            var y = 0
+            (listOf(header) + bodies).forEach { placeable ->
+                placeable.placeRelative(0, y)
+                y += placeable.height
+            }
+        }
+    }
+}
+
+/**
  * Inside a `LookaheadScope`, reports no height in the pass that measures the layout aimed at while [absent]: what is
  * on its way out (a closing body, a card leaving its rack) still draws and shrinks, and what stands under it moves to
  * where it will stand in the same time instead of waiting for the room. Outside such a scope, and while not [absent],
@@ -181,11 +216,9 @@ private fun EffectCardBody(
     // The plot tells the card, not the rack, that one of its handles is held: the card's knobs then follow it (spec FR-043).
     val plotCallbacks = remember(callbacks, hold) { callbacks.copy(onHeld = hold.onHeld) }
     if (layout.plotBeside) {
-        val height = when {
-            viewportHeight.isSpecified -> (viewportHeight - EffectCardDefaults.RowHeight).coerceAtLeast(EffectCardDefaults.PlotMinHeight)
-            else -> EffectCardDefaults.PlotHeight
-        }
-        Row(modifier = Modifier.fillMaxWidth().height(height)) {
+        // With a viewport the card gives the body what its header leaves of it ([HeaderAndBody]), and the body fills that.
+        val height = if (viewportHeight.isSpecified) Modifier.fillMaxHeight() else Modifier.height(EffectCardDefaults.PlotHeight)
+        Row(modifier = Modifier.fillMaxWidth().then(height)) {
             EffectPlot(
                 effect = effect,
                 callbacks = plotCallbacks,

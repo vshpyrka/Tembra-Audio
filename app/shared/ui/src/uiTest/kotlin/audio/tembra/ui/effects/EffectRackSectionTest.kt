@@ -11,6 +11,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -40,6 +41,7 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
@@ -84,6 +86,9 @@ class EffectRackSectionTest {
     private val across = mutableStateOf(SECTION_WIDTH)
     private val scroll = ScrollState(0)
 
+    /** The height of the host's viewport the section is told, held in state like the layout and the width. */
+    private val tall = mutableStateOf(Dp.Unspecified)
+
     /**
      * The section [width] wide (the test window may be narrower: the host keeps its width and tests read bounds from
      * the host's own corner); inside a scrolling viewport [viewport] tall when one is given, as its hosts place it.
@@ -98,13 +103,18 @@ class EffectRackSectionTest {
         callbacks: RackCallbacks = recorder.callbacks,
         reduceMotion: Boolean = true,
         viewportHeight: Dp = Dp.Unspecified,
+        fontScale: Float = 1f,
     ) {
         shown.value = rack
         form.value = layout
         across.value = width
+        tall.value = viewportHeight
         setContent {
             TembraTheme {
-                CompositionLocalProvider(LocalTembraMotion provides TembraMotion(standardEasing = LinearEasing, reduceMotion = reduceMotion)) {
+                CompositionLocalProvider(
+                    LocalTembraMotion provides TembraMotion(standardEasing = LinearEasing, reduceMotion = reduceMotion),
+                    LocalDensity provides Density(LocalDensity.current.density, fontScale),
+                ) {
                     val wide = Modifier.requiredWidth(across.value).testTag(HOST)
                     val host = if (viewport == null) wide else wide.height(viewport).verticalScroll(scroll)
                     Column(host) {
@@ -115,7 +125,7 @@ class EffectRackSectionTest {
                             spectrum = RackFixtures.NoSpectrum,
                             layout = form.value,
                             showHistory = showHistory,
-                            viewportHeight = viewportHeight,
+                            viewportHeight = tall.value,
                         )
                     }
                 }
@@ -674,6 +684,29 @@ class EffectRackSectionTest {
         assertTrue(boundsOf(EffectsTestTags.band(0, 0)).left >= card.left + card.width / 2 - 1.dp, "the equaliser's rows are not beside the plot")
         onNodeWithTag(EffectsTestTags.knob(0, "gain")).performSemanticsAction(SemanticsActions.SetProgress) { it(0.75f) }
         assertNear(9f, (recorder.adjusted.single().second as EqSettings).bands[1].gainDb, "the gain set beside the plot")
+    }
+
+    /**
+     * Spec SC-010 (the largest font size in a short window): the header is taller than its 56 dp there, and the body
+     * takes what that header leaves of the viewport, so the card still ends where the viewport does. A body sized from
+     * the 56 dp left the card as much taller as the header had grown, its plot's axis under the transport bar.
+     */
+    @Test
+    fun inAShortWindowAtTheLargestFontTheCardStillFillsTheViewportAndNoMore() = runComposeUiTest {
+        val viewport = 300.dp
+        setSection(RackFixtures.rackOf(EffectType.ParametricEq), width = 700.dp, layout = SIDEWAYS, viewportHeight = viewport, fontScale = 2f)
+        val card = boundsOf(EffectsTestTags.card(0))
+        val header = boundsOf(EffectsTestTags.cardHeader(0))
+        assertTrue(header.height > ROW_HEIGHT + 8.dp, "the header (${header.height}) has not grown with the font: the case is not the one meant")
+        assertNearDp(viewport, card.height, "the open card at the largest font")
+        val plot = boundsOf(EffectsTestTags.plot(0))
+        assertTrue(plot.top >= header.bottom - 1.dp && plot.bottom <= card.bottom + 1.dp, "the plot (${plot.top} to ${plot.bottom}) is outside the card's body (${header.bottom} to ${card.bottom})")
+        assertNearDp(card.bottom - header.bottom, plot.height, "the plot is as tall as the body")
+        // A viewport the header leaves less of than the plot's least height: the plot keeps that height, and the card is taller.
+        tall.value = 160.dp
+        waitForIdle()
+        val short = boundsOf(EffectsTestTags.card(0))
+        assertNearDp(boundsOf(EffectsTestTags.cardHeader(0)).height + 120.dp, short.height, "the card where the plot's least height does not fit")
     }
 
     /** A host that gives no height: the plot beside the knobs keeps the height it has above them. */
