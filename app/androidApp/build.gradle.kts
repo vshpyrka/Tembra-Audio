@@ -139,6 +139,13 @@ dependencies {
     // Feature 011's desktop tests (androidTest/.../desktop/: window resize, minimum, full screen, focus return) read the
     // free-form window's bounds with WindowMetricsCalculator.
     androidTestImplementation(libs.androidx.window)
+    // The app itself ships androidx.window through Material 3 adaptive, and the build holds the test classpath to the
+    // app's own versions: with the catalogue's 1.5.1 for the tests alone and 1.5.0 arriving for the app, the device
+    // tests' classpath did not resolve ("strictly 1.5.0", after the update of 2026-11). The constraint gives the app's
+    // classpath the catalogue's version too, so one line moves both.
+    constraints {
+        implementation(libs.androidx.window)
+    }
     // PointerShapesDesktopTest starts a long import through the session, which takes beats from the domain module.
     androidTestImplementation(project(":shared:core"))
     // BaselineProfileCoverageTest (feature 008, FR-011): a JVM test over two text files of this module. The JUnit 4
