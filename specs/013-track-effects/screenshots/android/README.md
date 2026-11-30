@@ -9,7 +9,7 @@ baseline-profile generation and the perf rounds, which run this module's tests, 
 captures never press Play. The status bar is in demo mode (noon, full battery; the desktop image's bar does not follow
 it), entered by the class and left again.
 
-The Pixel Tablet's pictures show its demo as the tablet holds it (three pictures, nothing added or removed: see its
+The Pixel Tablet's set was taken once the owner had allowed the Reverb its demo carried to be removed (see its
 section).
 
 ## How a set is taken
@@ -77,21 +77,19 @@ sets only.
 
 ## Pixel Tablet (`127.0.0.1:7103` through the Pi's tunnel, Android 17, 2560 × 1600 px at 320 dpi, 1280 × 800 dp)
 
-The release build installed that day (the code of `432e566e`), the tablet turned to landscape for the run (`wm user-rotation lock 1`,
-then `wm user-rotation free`), run conditions applied first. The pictures lie in the test package's storage and came
+The release build of `64073e7f`, the tablet turned to landscape for the run (`wm user-rotation lock 1`, then
+`wm user-rotation free`), run conditions applied first. The pictures lie in the test package's storage and came
 through the tunnel with `run-as`; the notification icons beside the clock are painted out with the bar's own colour.
 
-The tablet's demo carries a Reverb on its first track, which this session did not put there. The run of the whole
-set stopped at it (the rule above), and the tablet's pictures are the three of `effects-as-found`:
+The tablet's demo carried a Reverb on its first track that this session had not put there, and the first run of the
+set stopped at it (the rule above). With the owner's word of 2026-11-30 the set was taken with
+`-e tembra.screenshots.clear 1`: the run removed that Reverb, and left the rack empty as every run does.
 
 | Files (`pixel-tablet/`) | Notes |
 |---|---|
-| `1280dp-effects-as-found` | the expanded layout: the rack under its track from the section's header, the collapsed Reverb in the first of the two columns, "Add effect" across both, the next tracks under the row |
-| `1280dp-effects-as-found-inline` | the inline row from its top: name, instrument, gain, pan, mute and solo, then the rack, which the overview strip's edge cuts where the list scrolls on |
-| `1280dp-mixer-fx` | the mixer with four strips and the master strip's "FX" |
+| `1280dp-effects-picker`, `1280dp-effects-distortion`, `1280dp-effects-eq`, `1280dp-effects-compressor`, `1280dp-effects-reverb`, `1280dp-effects-delay`, `1280dp-effects-rack`, `1280dp-effects-inline`, `1280dp-mixer-fx`, `1280dp-effects-master`, `1280dp-effects-largest-font`, `1280dp-effects-largest-font-end` | the expanded layout: the settings are the inline row under their track and the rack stands in two columns, every card open. `effects-inline` is the row from its top (name, instrument, gain, pan, mute and solo, then the rack's first cards), `effects-rack` the two columns from the section's header. At the largest font the equaliser's card is taller than what the row shows of it, so it has a second picture |
 
-Not on the tablet: the five cards open, the picker and the largest font. They need the rack emptied (or a copy of
-the demo to work on), which is the owner's to allow.
+No `curve-gallery` (a release build) and no `effects-landscape` (not a phone's window).
 
 ## The release build played on each device (T166; `release-check/`)
 
@@ -105,12 +103,12 @@ holds effects already is played through as it is, with nothing added or removed.
 |---|---|---|
 | Pixel 6 Pro, Android 17 | `pixel-6-pro.png` | passed. A clean install: the run added its reverb and removed it. The first Play asked whether the app may send notifications; the run answers "Allow" (the first run of this check did not know the dialog and failed on it, the app played on behind it) |
 | Pixel 7 Pro, Android 17 | `pixel-7-pro.png` | passed, played through the one Reverb its demo's first track holds |
-| Pixel Tablet, Android 17 | `pixel-tablet.png` | passed, played through the one Reverb its demo holds (the inline row; notification icons painted out) |
+| Pixel Tablet, Android 17 | `pixel-tablet.png` | passed, played through the one Reverb its demo held then (the inline row; notification icons painted out). That Reverb was removed afterwards, with the owner's word, for the tablet's set |
 | OPPO CPH2239, Android 11 | `oppo-cph2239.png` | passed, played through the one Reverb its demo holds (ColorOS refuses the demo-mode status bar) |
 | Redmi Note 5, Android 9 | `redmi-note-5.png` | passed, played through the **eight** Reverbs its demo's first track holds, a full rack |
 
 The Reverbs on the four devices are not this session's: its installs kept each device's projects, and it added no
-effect to them. They are left as they are.
+effect to them. Those on the Pixel 7 Pro, the OPPO and the Redmi are left as they are.
 
 ## Review against SC-010
 
@@ -139,7 +137,9 @@ listed where the card has a picture that shows it whole.
 
 Not judged: the desktop image's own status bar at `font_scale 2.0` in the crop of `small-window-effects-largest-font`.
 
-The tablet's three pictures are clean.
+The tablet's twelve: `1280dp-effects-largest-font` and its `-end` show the ruler's badge "1.1" clipped, as the
+desktop window's does; the others are clean (the cards under the overview strip in `1280dp-effects-rack` and
+`1280dp-effects-inline` are what scrolls on, and each card has its own picture).
 
 ## What the emulators' projects show
 
@@ -149,13 +149,6 @@ The tablet's three pictures are clean.
 
 ## Not in this set
 
-- **The Pixel Tablet's whole set** (the five cards open, the picker, the master's screen, the largest font): its
-  demo's first track holds a Reverb that is not this session's, and the set starts from an empty rack. With the
-  owner's word, `-e tembra.screenshots.clear 1` takes it (prefix `1280dp`, the tablet in landscape:
-  `wm user-rotation lock 1`, then `wm user-rotation free`).
-- `effects-inline` on a physical device with an empty rack: the desktop window's `window-effects-inline` is the
-  set's picture of the two columns under a track; the tablet's `1280dp-effects-as-found-inline` shows the row with
-  the one card the tablet holds.
 - `effects-inline` on the Pixel 6 Pro: at 840 dp the Timeline's content is 744 dp wide.
 - `effects-inline` on the fold: its content is under 840 dp wide in both postures.
 - `effects-landscape` outside the closed fold: the class turns a phone's window only (a shorter side under 600 dp)
