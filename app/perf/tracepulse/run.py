@@ -19,7 +19,7 @@ from .history import PublishError
 from .orchestrate_android import BuildError, JourneyFailed, Refused, RoundOptions, RoundOutcome
 from .records import DeviceInfo, JourneyResult, MetricResult, RoundRecord, instrumented_build, make_round_id
 from .runner import Clock, Runner
-from .scrub import default_scrub, machine_id
+from .scrub import default_scrub, machine_id, mask_team, signing_team
 from .store import Store, split_series_key
 from .text import gate_limit, gate_observed
 
@@ -83,6 +83,11 @@ def _now_iso(ts: Optional[int] = None) -> str:
     return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _shown(cfg: Config, text: str) -> str:
+    """A failure text as the terminal and a session's log show it: the signing team masked, as in the record."""
+    return mask_team(text, signing_team(cfg.root))
+
+
 def git_info(repo_root: str, runner: Runner) -> Dict[str, Any]:
     """`build.commit`, `build.branch`, `build.dirty` of the repository the round measures."""
     commit = runner.run(["git", "-C", repo_root, "rev-parse", "HEAD"], timeout=60).stdout.strip()
@@ -144,8 +149,8 @@ def assemble_record(cfg: Config, device: Device, outcome: RoundOutcome, label: s
         session=dict(session), failure_reason=outcome.failure_reason, badges=badges,
         gate=[], artifacts=list(outcome.artifacts),
     )
-    # perf-history is public: no host name and no home-directory path leave this function
-    return RoundRecord.from_dict(default_scrub(record.to_dict(), _repo_root(cfg)))
+    # perf-history is public: no host name, no home-directory path and no signing team leave this function
+    return RoundRecord.from_dict(default_scrub(record.to_dict(), _repo_root(cfg), signing_team(cfg.root)))
 
 
 # ============================================================
@@ -211,12 +216,12 @@ def run_session(cfg: Config, paths, device: Device, label: str, rounds: int, opt
             except Refused as exc:
                 result.refused = str(exc)
                 result.exit_status = EXIT_REFUSED
-                print(f"  refused: {exc}")
+                print(f"  refused: {_shown(cfg, str(exc))}")
                 return result
             except BuildError as exc:
                 result.failed = str(exc)
                 result.exit_status = EXIT_FAILED
-                print(f"  build failed: {exc}")
+                print(f"  build failed: {_shown(cfg, str(exc))}")
                 return result
         last_started: Optional[int] = None
         for index in range(1, rounds + 1):
@@ -236,17 +241,17 @@ def run_session(cfg: Config, paths, device: Device, label: str, rounds: int, opt
             except Refused as exc:
                 result.refused = str(exc)
                 result.exit_status = EXIT_REFUSED
-                print(f"  refused: {exc}")
+                print(f"  refused: {_shown(cfg, str(exc))}")
                 break
             except JourneyFailed as exc:
                 outcome = exc.outcome
                 result.failed = exc.reason
                 exit_status = EXIT_FAILED
-                print(f"  failed: {exc.reason}")
+                print(f"  failed: {_shown(cfg, exc.reason)}")
             except BuildError as exc:
                 result.failed = str(exc)
                 result.exit_status = EXIT_FAILED
-                print(f"  build failed: {exc}")
+                print(f"  build failed: {_shown(cfg, str(exc))}")
                 break
             record = assemble_record(cfg, device, outcome, label, round_id, started_at, _now_iso(clock.now()),
                                      session, build, injected)
