@@ -32,9 +32,9 @@ simulator. Debug-like Perf build, demo project, microphone granted, simulator in
   snackbar "Connect headphones to monitor the input" shows; monitorOn is therefore the suspended state too.
 - countIn: caught as soon as the readout began with "Count-in" or the take appeared; the readout may already be moving.
 - micDenied: iPhone 18 Pro only (2026-11-01, `iphone-18-pro/ios-micDenied.png`: snackbar "Microphone access is needed to record"
-  with "Open settings"). The simulator runs the app under the signed bundle id `audio.tembra.appA1B2C3D4E5` (the
+  with "Open settings"). The simulator runs the app under the signed bundle id `audio.tembra.app<TEAM_ID>` (the
   team-suffixed install), so the permission must be revoked for that id, not `audio.tembra.app`:
-  `xcrun simctl privacy <udid> revoke microphone audio.tembra.appA1B2C3D4E5`, run the state with
+  `xcrun simctl privacy <udid> revoke microphone audio.tembra.app<TEAM_ID>`, run the state with
   `TEST_RUNNER_TEMBRA_STATES=micDenied` (the test taps "+ Track" and the arm toggle, declines a system alert if one shows),
   then `grant` again. Not taken on the iPad or the Duo.
 - barRecord432 on the iPhone 18 Pro: the bar has no Record at 402 pt portrait (Record sits in the armed track's header);
