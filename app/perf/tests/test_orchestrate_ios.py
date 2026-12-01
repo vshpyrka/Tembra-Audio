@@ -1,8 +1,9 @@
 """The iOS round (research D6): one `xcodebuild build-for-testing` per session, then
-per round `devicectl` uninstall + install + warm-up launch, `xcodebuild
-test-without-building` with the result bundle under the round, `xcresulttool get
-test-results metrics` and `export attachments`; simulators go through `simctl`;
-the bundle id carries the team suffix from Config.xcconfig."""
+per round `devicectl` uninstall + install + warm-up launch, one `xcodebuild
+test-without-building` per journey, each with its result bundle and its log under
+the round, `xcresulttool get test-results metrics` and `export attachments` for
+each; simulators go through `simctl`; the bundle id carries the team suffix from
+Config.xcconfig."""
 
 import json
 import os
@@ -13,10 +14,10 @@ import pytest
 from conftest import Completed, FakeClock, TableRunner
 from tracepulse.config import DEFAULT_CONFIG_PATH, load_config
 from tracepulse.devices import Device
-from tracepulse.orchestrate_android import JourneyFailed, Refused
+from tracepulse.orchestrate_android import BuildError, JourneyFailed, Refused
 from tracepulse.orchestrate_ios import (
-    IosRoundOptions, bundle_id_with_team, build_for_testing, doctor, find_attachment, run_round, xctestrun_path,
-    journey_test_classes,
+    JOURNEY_TIMEOUT_S, Invocation, IosRoundOptions, bundle_id_with_team, build_for_testing, doctor, find_attachment,
+    round_invocations, run_round, xctestrun_path,
 )
 
 FIXTURES = os.path.join(os.path.dirname(__file__), "fixtures")
@@ -147,6 +148,22 @@ def _xcode_rules(cfg, round_dir, refused=False, simulator=False, fail_journey=Fa
     ]
 
 
+def _measured(runner):
+    """The measured run's invocations in the order they ran: (what `-only-testing` named, the whole command)."""
+    out = []
+    for cmd in runner.commands():
+        if cmd[:2] != ["xcodebuild", "test-without-building"]:
+            continue
+        only = next(a for a in cmd if a.startswith("-only-testing:"))[len("-only-testing:TembraPerfTests/"):]
+        if not only.startswith(("AudioTracePass", "EffectsHealthPass")):
+            out.append((only, cmd))
+    return out
+
+
+def _bundle(cmd):
+    return os.path.basename(cmd[cmd.index("-resultBundlePath") + 1])
+
+
 def test_bundle_id_gains_the_team_suffix(cfg):
     assert bundle_id_with_team(cfg) == "com.tembraaudioA1B2C3D4E5"
 
@@ -165,20 +182,152 @@ def test_build_for_testing_once_per_session_and_the_xctestrun_is_found(cfg, tmp_
     assert path.endswith(".xctestrun") and xctestrun_path(os.path.join(round_dir, "DerivedData")) == path
 
 
+def test_the_measured_run_is_one_invocation_per_journey_in_the_configured_order(cfg):
+    """One `xcodebuild test-without-building` per journey: in one invocation for the whole round XCTest's measurement
+    service has more to read the longer the runner has lived (iPhone 14, 2026-12-01: the windowing journey took 60
+    minutes as the run's second test and 13.5 as its first, and the effects journey's load phase stood still at its
+    first Play in three full rounds of three)."""
+    invocations = round_invocations(cfg, cfg.journeys)
+    assert [i.name for i in invocations] == ["facade", "startup", "tuner", "metronome", "timeline", "recording", "mixer",
+                                             "effects", "effects-load", "windowing", "stress"]
+    by_name = {i.name: i for i in invocations}
+    assert by_name["startup"] == Invocation("startup", "TembraPerfTests/StartupPerfTests")
+    assert by_name["stress"].only == "TembraPerfTests/StressPerfTests" and by_name["stress"].skip == ()
+    # the facade's self-checks measure no journey and open a round of every journey only
+    assert by_name["facade"] == Invocation("facade", "TembraPerfTests/FacadeSelfCheckTests", journey=False)
+    assert [i.name for i in round_invocations(cfg, ["recording", "stress"])] == ["recording", "stress"]
+    # a `--journeys` list runs in the order it gives
+    assert [i.only for i in round_invocations(cfg, ["windowing", "startup"])] == [
+        "TembraPerfTests/WindowingPerfTests", "TembraPerfTests/StartupPerfTests"]
+
+
+def test_a_phase_runs_by_itself_and_is_left_out_of_its_journeys_run(cfg):
+    """Feature 013: the effects journey's class holds two tests, and each is an invocation of its own."""
+    journey, phase = round_invocations(cfg, ["effects"])
+    assert journey == Invocation("effects", "TembraPerfTests/EffectsPerfTests",
+                                 skip=("TembraPerfTests/EffectsPerfTests/testEffectsLoadJourney",))
+    assert phase == Invocation("effects-load", "TembraPerfTests/EffectsPerfTests/testEffectsLoadJourney")
+
+
+def test_a_journey_without_a_test_class_is_refused_before_anything_runs(cfg):
+    with pytest.raises(BuildError) as exc:
+        round_invocations(cfg, ["tuner", "not-a-journey"])
+    assert "not-a-journey" in str(exc.value)
+
+
 def test_a_subset_round_runs_only_the_journeys_test_classes(cfg, tmp_path):
     """`--journeys tuner` runs TunerPerfTests alone: the classes left out cannot refuse the round (the thermal gate is
     per test, and the 20-minute recording journey leaves the phone hot for whatever follows it)."""
-    assert journey_test_classes(cfg, cfg.journeys) is None
-    assert journey_test_classes(cfg, ["recording", "stress"]) == ["RecordingPerfTests", "StressPerfTests"]
-    assert journey_test_classes(cfg, ["tuner", "not-a-journey"]) is None
     round_dir = str(tmp_path / "r1")
     runner = TableRunner(_xcode_rules(cfg, round_dir))
     xctestrun = build_for_testing(cfg, IPHONE, runner, os.path.join(round_dir, "DerivedData"), "Perf")
-    outcome = run_round(cfg, IPHONE, runner, FakeClock(), round_dir, IosRoundOptions(journeys=["tuner"], xctestrun=xctestrun))
-    twb = runner.commands()[runner.index_of("xcodebuild", "test-without-building")]
-    assert "-only-testing:TembraPerfTests/TunerPerfTests" in twb
-    assert "-only-testing:TembraPerfTests" not in twb and not any(a.startswith("-skip-testing") for a in twb)
+    outcome = run_round(cfg, IPHONE, runner, FakeClock(), round_dir,
+                        IosRoundOptions(journeys=["tuner"], xctestrun=xctestrun, audio_trace=False))
+    (only, twb), = _measured(runner)
+    assert only == "TunerPerfTests" and not any(a.startswith("-skip-testing") for a in twb)
     assert [j.journey for j in outcome.journeys] == ["tuner"]
+
+
+def test_each_invocation_has_its_own_bundle_log_attachments_and_time_limit(cfg, tmp_path):
+    round_dir = str(tmp_path / "r1")
+    runner = TableRunner(_xcode_rules(cfg, round_dir))
+    outcome = run_round(cfg, IPHONE, runner, FakeClock(), round_dir,
+                        IosRoundOptions(journeys=cfg.journeys, xctestrun="x.xctestrun", audio_trace=False))
+    measured = _measured(runner)
+    names = ["facade", "startup", "tuner", "metronome", "timeline", "recording", "mixer", "effects", "effects-load",
+             "windowing", "stress"]
+    assert [_bundle(cmd) for _only, cmd in measured] == [f"{name}.xcresult" for name in names]
+    assert [only for only, _cmd in measured] == [
+        "FacadeSelfCheckTests", "StartupPerfTests", "TunerPerfTests", "MetronomePerfTests", "TimelinePerfTests",
+        "RecordingPerfTests", "MixerPerfTests", "EffectsPerfTests", "EffectsPerfTests/testEffectsLoadJourney",
+        "WindowingPerfTests", "StressPerfTests"]
+    effects = next(cmd for only, cmd in measured if only == "EffectsPerfTests")
+    assert "-skip-testing:TembraPerfTests/EffectsPerfTests/testEffectsLoadJourney" in effects
+    for name in names:
+        assert os.path.isfile(os.path.join(round_dir, f"xcodebuild-test-{name}.log")), name
+        assert os.path.isfile(os.path.join(round_dir, "attachments", name, "preflight.json")), name
+    # 90 minutes an invocation, where the single invocation of the whole round had four hours
+    assert JOURNEY_TIMEOUT_S == 90 * 60
+    limits = {c["timeout"] for c in runner.calls if c["cmd"][:2] == ["xcodebuild", "test-without-building"]}
+    assert limits == {JOURNEY_TIMEOUT_S}
+    # one summary, one export and one metrics query a bundle; the facade's bundle is asked for no metrics
+    assert runner.count("xcresulttool", "get", "test-results", "summary") == len(names)
+    assert runner.count("xcresulttool", "export", "attachments") == len(names)
+    assert runner.count("xcresulttool", "get", "test-results", "metrics") == len(names) - 1
+    assert runner.index_of("xcresulttool", "get", "test-results", "metrics", "facade.xcresult") == -1
+    kinds = [a["kind"] for a in outcome.artifacts]
+    assert kinds.count("xcresult") == len(names) and kinds.count("xcodebuild_log") == len(names)
+    assert kinds.count("metrics_json") == 1
+
+
+def test_the_metrics_are_joined_from_every_bundle_each_giving_its_own_journey(cfg, tmp_path):
+    """Every bundle is asked for its metrics, and of what it answers only the tests of its own journey are taken."""
+    round_dir = str(tmp_path / "r1")
+    runner = TableRunner(_xcode_rules(cfg, round_dir))
+    outcome = run_round(cfg, IPHONE, runner, FakeClock(), round_dir,
+                        IosRoundOptions(journeys=["tuner", "startup"], xctestrun="x.xctestrun", audio_trace=False))
+    with open(os.path.join(round_dir, "metrics.json")) as fh:
+        entries = json.load(fh)
+    classes = [e["testIdentifier"].split("/")[1] for e in entries]
+    assert classes and set(classes) == {"TunerPerfTests", "StartupPerfTests"}
+    assert classes == sorted(classes, key=["TunerPerfTests", "StartupPerfTests"].index), "in the order the journeys ran"
+    assert len(entries) == len({e["testIdentifier"] for e in entries}), "no test twice"
+    assert [j.journey for j in outcome.journeys] == ["startup", "tuner"]
+
+
+def test_a_bundle_that_gives_no_metrics_is_a_failed_collection(cfg, tmp_path):
+    round_dir = str(tmp_path / "r1")
+    rules = _xcode_rules(cfg, round_dir)
+    rules.insert(0, (lambda cmd: cmd[:5] == ["xcrun", "xcresulttool", "get", "test-results", "metrics"] and
+                     "tuner.xcresult" in " ".join(cmd), Completed(1, "", "Error: root ID is missing")))
+    with pytest.raises(JourneyFailed) as exc:
+        run_round(cfg, IPHONE, TableRunner(rules), FakeClock(), round_dir,
+                  IosRoundOptions(journeys=["startup", "tuner"], xctestrun="x.xctestrun", audio_trace=False))
+    assert exc.value.journey == "collection" and "tuner" in exc.value.reason
+    assert exc.value.outcome.failure_reason.startswith("collection: tuner")
+
+
+def test_a_failing_journey_ends_the_round_there_and_its_reason_names_it(cfg, tmp_path):
+    round_dir = str(tmp_path / "r1")
+    rules = _xcode_rules(cfg, round_dir)
+    failing = "metronome.xcresult"
+    rules.insert(0, (lambda cmd: cmd[:2] == ["xcodebuild", "test-without-building"] and failing in " ".join(cmd),
+                     lambda cmd: (os.makedirs(cmd[cmd.index("-resultBundlePath") + 1], exist_ok=True),
+                                  Completed(65, "** TEST FAILED **\n"))[1]))
+    rules.insert(0, (lambda cmd: cmd[:5] == ["xcrun", "xcresulttool", "get", "test-results", "summary"] and
+                     failing in " ".join(cmd),
+                     Completed(0, json.dumps({"testFailures": [{
+                         "testIdentifier": "TembraPerfTests/MetronomePerfTests/testMetronomeJourney()",
+                         "message": "XCTAssertTrue failed - perf anchor 'metronome.tempo' not found within 10.0 s"}]}))))
+    runner = TableRunner(rules)
+    with pytest.raises(JourneyFailed) as exc:
+        run_round(cfg, IPHONE, runner, FakeClock(), round_dir, IosRoundOptions(journeys=cfg.journeys, xctestrun="x.xctestrun"))
+    assert exc.value.journey == "metronome"
+    assert exc.value.reason == ("metronome: TembraPerfTests/MetronomePerfTests/testMetronomeJourney(): XCTAssertTrue failed - "
+                                "perf anchor 'metronome.tempo' not found within 10.0 s")
+    assert exc.value.outcome.status == "failed" and exc.value.outcome.failure_reason == exc.value.reason
+    assert exc.value.outcome.journeys == []
+    assert [only for only, _cmd in _measured(runner)] == ["FacadeSelfCheckTests", "StartupPerfTests", "TunerPerfTests",
+                                                          "MetronomePerfTests"], "nothing runs after the failure"
+    assert runner.index_of("xcresulttool", "get", "test-results", "metrics") == -1
+    assert runner.index_of("xctrace", "record") == -1
+    # what ran before it stays under the round, and the failed round's fingerprint is the phone's latest preflight
+    assert os.path.isdir(os.path.join(round_dir, "tuner.xcresult"))
+    assert exc.value.outcome.fingerprint["thermal_state"] == "nominal"
+
+
+def test_an_invocation_that_outlasts_its_limit_fails_the_round_with_the_journey_and_the_limit(cfg, tmp_path):
+    """The runner ends a tool at its time limit with status 124, as it did the single four-hour invocation of
+    2026-12-01 (`xcodebuild test-without-building rc=124`, with nothing to say which journey)."""
+    round_dir = str(tmp_path / "r1")
+    rules = _xcode_rules(cfg, round_dir)
+    rules.insert(0, (lambda cmd: cmd[:2] == ["xcodebuild", "test-without-building"] and "effects-load.xcresult" in " ".join(cmd),
+                     Completed(124, "", "timed out after 5400s")))
+    with pytest.raises(JourneyFailed) as exc:
+        run_round(cfg, IPHONE, TableRunner(rules), FakeClock(), round_dir,
+                  IosRoundOptions(journeys=["effects"], xctestrun="x.xctestrun", audio_trace=False))
+    assert exc.value.journey == "effects-load"
+    assert exc.value.reason == "effects-load: no result within 90 minutes (xcodebuild test-without-building was ended)"
 
 
 def _with_the_effects_tests(rules, health_after):
@@ -232,15 +381,15 @@ def test_each_phase_of_the_effects_journey_gets_its_own_health_reading(cfg, tmp_
     """Feature 013 (contracts/perf-instrumentation.md: the counters are read in both phases). The app writes one
     `engine-health.json`; after the measured run it is the stress journey's, so each phase is driven once more by
     `EffectsHealthPass` and the file is pulled after it."""
-    assert journey_test_classes(cfg, ["effects"]) == ["EffectsPerfTests"]
     round_dir = str(tmp_path / "r1")
     rules = _with_the_effects_tests(_xcode_rules(cfg, round_dir), {None: 1900, "testEffectsPhase": 2500, "testEffectsLoadPhase": 3700})
     runner = TableRunner(rules)
     outcome = run_round(cfg, IPHONE, runner, FakeClock(), round_dir, IosRoundOptions(journeys=cfg.journeys, xctestrun="x.xctestrun"))
     assert [j.journey for j in outcome.journeys] == ["startup", "tuner", "metronome", "timeline", "effects", "effects-load", "stress"]
     cmds = runner.commands()
-    measured = runner.index_of("xcodebuild", "test-without-building", "-only-testing:TembraPerfTests", "-skip-testing")
-    assert "-skip-testing:TembraPerfTests/EffectsHealthPass" in cmds[measured], "the measured run never runs the passes"
+    assert not any("EffectsHealthPass" in only for only, _cmd in _measured(runner)), "the measured run never runs the passes"
+    # the stress journey is the measured run's last invocation: the file pulled after it is its own
+    measured = runner.index_of("xcodebuild", "test-without-building", "-only-testing:TembraPerfTests/StressPerfTests")
     first = runner.index_of("xcodebuild", "test-without-building", "-only-testing:TembraPerfTests/EffectsHealthPass/testEffectsPhase")
     second = runner.index_of("xcodebuild", "test-without-building", "-only-testing:TembraPerfTests/EffectsHealthPass/testEffectsLoadPhase")
     audio_pass = runner.index_of("xcodebuild", "test-without-building", "-only-testing:TembraPerfTests/AudioTracePass")
@@ -264,8 +413,7 @@ def test_a_round_of_the_effects_journey_alone_runs_its_class_and_both_passes(cfg
     runner = TableRunner(rules)
     outcome = run_round(cfg, IPHONE, runner, FakeClock(), round_dir,
                         IosRoundOptions(journeys=["effects"], xctestrun="x.xctestrun", audio_trace=False))
-    measured = runner.commands()[runner.index_of("xcodebuild", "test-without-building")]
-    assert "-only-testing:TembraPerfTests/EffectsPerfTests" in measured and not any(a.startswith("-skip-testing") for a in measured)
+    assert [only for only, _cmd in _measured(runner)] == ["EffectsPerfTests", "EffectsPerfTests/testEffectsLoadJourney"]
     assert [j.journey for j in outcome.journeys] == ["effects", "effects-load"], "the phase is recorded with its journey"
     by_name = {j.journey: j for j in outcome.journeys}
     assert by_name["effects"].metrics["audio.max_callback_us"].samples == [2500.0] * 20
@@ -307,8 +455,10 @@ def test_round_runs_install_warm_up_test_and_collects(cfg, tmp_path):
     uninstall = runner.index_of("devicectl", "device", "uninstall", "app", "com.tembraaudioA1B2C3D4E5")
     install = runner.index_of("devicectl", "device install", "app")
     launch = runner.index_of("devicectl", "device", "process", "launch", "--terminate-existing", "com.tembraaudioA1B2C3D4E5")
-    test = runner.index_of("xcodebuild", "test-without-building")
-    assert 0 <= uninstall < install < launch < test
+    test = runner.index_of("xcodebuild", "test-without-building", "-only-testing:TembraPerfTests/StartupPerfTests")
+    first = runner.index_of("xcodebuild", "test-without-building")
+    assert 0 <= uninstall < install < launch < first < test
+    assert "-only-testing:TembraPerfTests/FacadeSelfCheckTests" in cmds[first], "the facade's self-checks open a full round"
     # `--device` goes before the bundle id: `process launch` hands everything after the bundle to the app
     assert cmds[launch][:7] == ["xcrun", "devicectl", "device", "process", "launch", "--device", UDID]
     assert cmds[launch][-1] == "com.tembraaudioA1B2C3D4E5"
@@ -318,10 +468,10 @@ def test_round_runs_install_warm_up_test_and_collects(cfg, tmp_path):
     twb = cmds[test]
     assert twb[twb.index("-xctestrun") + 1] == xctestrun
     assert twb[twb.index("-destination") + 1] == f"platform=iOS,id={UDID}"
-    assert twb[twb.index("-resultBundlePath") + 1] == os.path.join(round_dir, "perf.xcresult")
-    assert "-only-testing:TembraPerfTests" in twb
+    assert twb[twb.index("-resultBundlePath") + 1] == os.path.join(round_dir, "startup.xcresult")
+    assert "-only-testing:TembraPerfTests/StartupPerfTests" in twb
     assert runner.index_of("xcresulttool", "get", "test-results", "metrics", "--compact") > test
-    assert runner.index_of("xcresulttool", "export", "attachments") > test
+    assert runner.index_of("xcresulttool", "export", "attachments") > first
     assert [j.journey for j in outcome.journeys] == ["startup", "tuner", "metronome", "timeline", "stress"]
     assert outcome.fingerprint["thermal_state"] == "nominal" and outcome.fingerprint["network_state"] == "none"
     assert outcome.fingerprint["os_version"] == "27.0.1" and outcome.fingerprint["battery_level"] == 0.83
@@ -330,14 +480,12 @@ def test_round_runs_install_warm_up_test_and_collects(cfg, tmp_path):
     stress = next(j for j in outcome.journeys if j.journey == "stress")
     assert stress.metrics["audio.callbacks"].summary["median"] == 1200.0 and stress.metrics["audio.callbacks"].source == "engine-health"
     assert outcome.app_size_bytes is None, "size is opt-in on iOS"
-    # the audio-trace pass: the measured run skips AudioTracePass, the pass runs it alone while xctrace records
-    assert any("-skip-testing:TembraPerfTests/AudioTracePass" in c for c in cmds if c[:2] == ["xcodebuild", "test-without-building"])
-    # The 30-minute recording soak (feature 010, T096) runs by hand only, never in a measured round.
-    assert any("-skip-testing:TembraPerfTests/RecordingSoakTests" in c for c in cmds if c[:2] == ["xcodebuild", "test-without-building"])
-    assert any("-skip-testing:TembraPerfTests/ColdLaunchHitchTests" in c for c in cmds if c[:2] == ["xcodebuild", "test-without-building"])
-    # Feature 013: the measured run never runs the effects health passes, and a round that measured no effects
-    # journey (this fixture's metrics predate it) runs none afterwards.
-    assert any("-skip-testing:TembraPerfTests/EffectsHealthPass" in c for c in cmds if c[:2] == ["xcodebuild", "test-without-building"])
+    # The measured run names its journeys' classes and no other: never the audio-trace pass (which runs alone while
+    # xctrace records), the 30-minute recording soak (feature 010, T096: by hand only), the cold-launch hitch driver
+    # or the effects health passes.
+    measured_classes = {only.split("/")[0] for only, _cmd in _measured(runner)}
+    assert not measured_classes & {"AudioTracePass", "RecordingSoakTests", "ColdLaunchHitchTests", "EffectsHealthPass"}
+    # Feature 013: a round that measured no effects journey (this fixture's metrics predate it) runs no health pass.
     assert runner.index_of("xcodebuild", "test-without-building", "-only-testing:TembraPerfTests/EffectsHealthPass") == -1
     audio_pass = runner.index_of("xcodebuild", "test-without-building", "-only-testing:TembraPerfTests/AudioTracePass")
     record = runner.index_of("xctrace", "record", "--all-processes", f"--device {UDID}")
@@ -373,8 +521,8 @@ def test_untrusted_runner_profile_refuses_the_round_after_waiting_it_out(cfg, tm
     assert "runner_trusted" in str(exc.value) and "VPN & Device Management" in str(exc.value)
     assert sum(1 for c in runner.commands() if c[:2] == ["xcodebuild", "test-without-building"]) == 3
     assert clock.sleeps.count(120) == 2, "two waits between the three attempts"
-    assert os.path.isfile(os.path.join(round_dir, "xcodebuild-test-attempt1.log")) and \
-        os.path.isfile(os.path.join(round_dir, "xcodebuild-test-attempt2.log"))
+    assert os.path.isfile(os.path.join(round_dir, "xcodebuild-test-facade-attempt1.log")) and \
+        os.path.isfile(os.path.join(round_dir, "xcodebuild-test-facade-attempt2.log"))
 
 
 def test_a_passing_denial_of_the_runner_costs_the_round_one_wait(cfg, tmp_path):
@@ -392,8 +540,33 @@ def test_a_passing_denial_of_the_runner_costs_the_round_one_wait(cfg, tmp_path):
     runner, clock = TableRunner(rules), FakeClock()
     outcome = run_round(cfg, IPHONE, runner, clock, round_dir, IosRoundOptions(journeys=cfg.journeys, xctestrun="x.xctestrun"))
     assert outcome.status == "succeeded" and clock.sleeps.count(120) == 1
-    assert os.path.isfile(os.path.join(round_dir, "xcodebuild-test-attempt1.log"))
-    assert os.path.isfile(os.path.join(round_dir, "xcodebuild-test.log")) and os.path.isdir(os.path.join(round_dir, "perf.xcresult"))
+    assert os.path.isfile(os.path.join(round_dir, "xcodebuild-test-facade-attempt1.log"))
+    assert os.path.isfile(os.path.join(round_dir, "xcodebuild-test-facade.log")) and \
+        os.path.isdir(os.path.join(round_dir, "facade.xcresult"))
+
+
+def test_a_denial_in_the_middle_of_the_round_is_waited_out_for_that_journey(cfg, tmp_path):
+    """The wait is each invocation's own: a journey denied two hours into a round is tried again, by itself."""
+    round_dir = str(tmp_path / "r1")
+    rules = _xcode_rules(cfg, round_dir)
+    real_twb = next(resp for match, resp in rules if callable(match) and match(["xcodebuild", "test-without-building"]))
+    denied = []
+
+    def flaky(cmd):
+        if "timeline.xcresult" in " ".join(cmd) and not denied:
+            denied.append(cmd)
+            return UNTRUSTED
+        return real_twb(cmd)
+
+    rules.insert(0, (lambda cmd: cmd[:2] == ["xcodebuild", "test-without-building"], flaky))
+    runner, clock = TableRunner(rules), FakeClock()
+    outcome = run_round(cfg, IPHONE, runner, clock, round_dir,
+                        IosRoundOptions(journeys=cfg.journeys, xctestrun="x.xctestrun", audio_trace=False))
+    assert outcome.status == "succeeded" and clock.sleeps.count(120) == 1
+    assert [only for only, _cmd in _measured(runner)].count("TimelinePerfTests") == 2
+    assert [only for only, _cmd in _measured(runner)].count("TunerPerfTests") == 1
+    assert os.path.isfile(os.path.join(round_dir, "xcodebuild-test-timeline-attempt1.log"))
+    assert os.path.isfile(os.path.join(round_dir, "xcodebuild-test-timeline.log"))
 
 
 def test_anchor_failure_is_a_failed_round(cfg, tmp_path):
@@ -426,17 +599,9 @@ def test_a_round_of_some_journeys_runs_only_their_test_classes(cfg, tmp_path):
     round_dir = str(tmp_path / "r-subset")
     runner = TableRunner(_xcode_rules(cfg, round_dir))
     xctestrun = build_for_testing(cfg, IPHONE, runner, os.path.join(round_dir, "DerivedData"), "Perf")
-    run_round(cfg, IPHONE, runner, FakeClock(), round_dir, IosRoundOptions(journeys=["windowing", "startup"], xctestrun=xctestrun))
-    twb = runner.commands()[runner.index_of("xcodebuild", "test-without-building")]
-    assert "-only-testing:TembraPerfTests/WindowingPerfTests" in twb
-    assert "-only-testing:TembraPerfTests/StartupPerfTests" in twb
-    assert "-only-testing:TembraPerfTests" not in twb
-
-
-def test_journey_test_classes_cover_the_windowing_journey(cfg):
-    from tracepulse.orchestrate_ios import journey_test_classes
-    assert journey_test_classes(cfg, ["windowing"]) == ["WindowingPerfTests"]
-    assert journey_test_classes(cfg, ["windowing", "startup"]) == ["WindowingPerfTests", "StartupPerfTests"]
+    run_round(cfg, IPHONE, runner, FakeClock(), round_dir,
+              IosRoundOptions(journeys=["windowing", "startup"], xctestrun=xctestrun, audio_trace=False))
+    assert [only for only, _cmd in _measured(runner)] == ["WindowingPerfTests", "StartupPerfTests"]
 
 
 def test_doctor_checks_pairing_xcode_support_and_lock_state_only(cfg, tmp_path):
