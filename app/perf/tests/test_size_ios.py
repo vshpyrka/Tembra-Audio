@@ -21,7 +21,7 @@ REPORT = os.path.join(FIXTURES, "App Thinning Size Report.txt")
 def cfg(tmp_path):
     root = tmp_path / "app"
     (root / "iosApp" / "Configuration").mkdir(parents=True)
-    (root / "iosApp" / "Configuration" / "Config.xcconfig").write_text("TEAM_ID=P5QJJ5Y5V7\nBUNDLE_ID=com.tembraaudio\n")
+    (root / "iosApp" / "Configuration" / "Config.xcconfig").write_text("TEAM_ID=A1B2C3D4E5\nBUNDLE_ID=com.tembraaudio\n")
     shutil.copy(DEFAULT_CONFIG_PATH, root / "tracepulse.yml")
     return load_config(str(root / "tracepulse.yml"))
 
@@ -38,12 +38,12 @@ def test_parse_thinning_report_picks_the_variant():
 
 
 def test_export_options_plist_has_development_method_and_thinning(tmp_path):
-    path = export_options_plist(str(tmp_path / "export.plist"), team_id="P5QJJ5Y5V7")
+    path = export_options_plist(str(tmp_path / "export.plist"), team_id="A1B2C3D4E5")
     with open(path) as fh:
         text = fh.read()
     assert "<key>method</key>" in text and "<string>development</string>" in text
     assert "<key>thinning</key>" in text and "<string>&lt;thin-for-all-variants&gt;</string>" in text
-    assert "<key>teamID</key>" in text and "P5QJJ5Y5V7" in text
+    assert "<key>teamID</key>" in text and "A1B2C3D4E5" in text
 
 
 def test_measure_runs_archive_and_export_once_and_caches_by_commit(cfg, tmp_path):

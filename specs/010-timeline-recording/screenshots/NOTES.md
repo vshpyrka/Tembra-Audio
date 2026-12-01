@@ -29,7 +29,7 @@ own suite 353 green, 1 skipped, the one pre-existing failure (the stale `regress
 
 | Target | Build | Installed | Commit |
 |---|---|---|---|
-| iPhone 18 Pro, iPad Pro 13-inch (M5), iPhone Duo simulators | `tools/release-ios.sh --no-launch` (Release, iphonesimulator) | yes, `audio.tembra.appP5QJJ5Y5V7` | 44b58bc (2026-11-01 22:58–23:10; the first attempt at 22:55 raced a concurrent simulator build and was retried) |
+| iPhone 18 Pro, iPad Pro 13-inch (M5), iPhone Duo simulators | `tools/release-ios.sh --no-launch` (Release, iphonesimulator) | yes, `audio.tembra.app<TEAM_ID>` | 44b58bc (2026-11-01 22:58–23:10; the first attempt at 22:55 raced a concurrent simulator build and was retried) |
 | iPhone 14 | `tools/release-ios.sh --no-launch` (Release, iphoneos) | yes (installed while locked, not launched) | 44b58bc (2026-11-01 23:10) |
 | Pixel Tablet, Redmi Note 5, OPPO CPH2239, fold emulator | `./gradlew :androidApp:assembleRelease` at 22:55 (R8, the committed baseline profile) + `tools/release-android.sh --no-build --no-launch` | yes (the Redmi runs from the APK with the JIT, as before: its profile broadcast returns 1) | 20e974f (2026-11-01 22:57) |
 | Pixel 6 Pro | `tools/release-android.sh --no-build --no-launch --serial 19021FDEE001AH` | yes, 2026-11-02 00:30, compiled from the baseline profile | 20e974f tree (the 22:55 APK) |
@@ -43,7 +43,7 @@ each target reporting `audio.tembra.app/audio.tembra.android.MainActivity` as th
 | Pixel 6 Pro, Pixel Tablet, OPPO CPH2239, fold emulator | `./gradlew :androidApp:assembleRelease` at 08:22 (R8, the regenerated baseline profile, 25 MB) + `tools/release-android.sh --no-build` | yes, 08:30, compiled from the baseline profile (speed-profile); the OPPO refused the brightness settings (dimmed by hand), its profile compile worked this time | 0630113 tree |
 | Redmi Note 5 | same | yes, 08:30, runs from the APK with the JIT (profile broadcast result 1); it refused `set_dnd` | 0630113 tree |
 | Pixel 7 Pro | same, after its reference round | yes, 08:40, compiled from the baseline profile (speed-profile) | 0630113 tree |
-| iPhone 14, iPhone 18 Pro, iPad Pro 13-inch (M5), iPhone Duo | `tools/release-ios.sh` (Release, iphoneos + iphonesimulator) | yes, 09:17, launched on all four (`audio.tembra.appP5QJJ5Y5V7`, pids reported by devicectl and launchctl) | c9dbb96 tree |
+| iPhone 14, iPhone 18 Pro, iPad Pro 13-inch (M5), iPhone Duo | `tools/release-ios.sh` (Release, iphoneos + iphonesimulator) | yes, 09:17, launched on all four (`audio.tembra.app<TEAM_ID>`, pids reported by devicectl and launchctl) | c9dbb96 tree |
 
 ## Owner findings of 2026-11-02 (Phase 10: T098–T101)
 

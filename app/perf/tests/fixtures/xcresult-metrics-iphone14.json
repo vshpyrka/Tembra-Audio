@@ -9,8 +9,8 @@
     },
     "metrics": [
      {
-      "displayName": "Absolute Memory Physical (appP5QJJ5Y5V7)",
-      "identifier": "com.apple.dt.XCTMetric_Memory-com.tembraaudioP5QJJ5Y5V7.physical_absolute",
+      "displayName": "Absolute Memory Physical (appA1B2C3D4E5)",
+      "identifier": "com.apple.dt.XCTMetric_Memory-com.tembraaudioA1B2C3D4E5.physical_absolute",
       "measurements": [
        120637.28,
        120751.968,
@@ -36,8 +36,8 @@
       "unitOfMeasurement": "kB"
      },
      {
-      "displayName": "Memory Peak Physical (appP5QJJ5Y5V7)",
-      "identifier": "com.apple.dt.XCTMetric_Memory-com.tembraaudioP5QJJ5Y5V7.physical_peak",
+      "displayName": "Memory Peak Physical (appA1B2C3D4E5)",
+      "identifier": "com.apple.dt.XCTMetric_Memory-com.tembraaudioA1B2C3D4E5.physical_peak",
       "measurements": [
        125060.96,
        124585.824,
@@ -117,8 +117,8 @@
       "unitOfMeasurement": "hitches"
      },
      {
-      "displayName": "CPU Time (appP5QJJ5Y5V7)",
-      "identifier": "com.apple.dt.XCTMetric_CPU-com.tembraaudioP5QJJ5Y5V7.time",
+      "displayName": "CPU Time (appA1B2C3D4E5)",
+      "identifier": "com.apple.dt.XCTMetric_CPU-com.tembraaudioA1B2C3D4E5.time",
       "measurements": [
        6.389701,
        6.347688,
@@ -144,8 +144,8 @@
       "unitOfMeasurement": "s"
      },
      {
-      "displayName": "CPU Instructions Retired (appP5QJJ5Y5V7)",
-      "identifier": "com.apple.dt.XCTMetric_CPU-com.tembraaudioP5QJJ5Y5V7.instructions_retired",
+      "displayName": "CPU Instructions Retired (appA1B2C3D4E5)",
+      "identifier": "com.apple.dt.XCTMetric_CPU-com.tembraaudioA1B2C3D4E5.instructions_retired",
       "measurements": [
        14027545.56,
        14071388.534,
@@ -171,8 +171,8 @@
       "unitOfMeasurement": "kI"
      },
      {
-      "displayName": "Memory Physical (appP5QJJ5Y5V7)",
-      "identifier": "com.apple.dt.XCTMetric_Memory-com.tembraaudioP5QJJ5Y5V7.physical",
+      "displayName": "Memory Physical (appA1B2C3D4E5)",
+      "identifier": "com.apple.dt.XCTMetric_Memory-com.tembraaudioA1B2C3D4E5.physical",
       "measurements": [
        120637.28,
        120751.968,
@@ -360,8 +360,8 @@
       "unitOfMeasurement": "s"
      },
      {
-      "displayName": "CPU Cycles (appP5QJJ5Y5V7)",
-      "identifier": "com.apple.dt.XCTMetric_CPU-com.tembraaudioP5QJJ5Y5V7.cycles",
+      "displayName": "CPU Cycles (appA1B2C3D4E5)",
+      "identifier": "com.apple.dt.XCTMetric_CPU-com.tembraaudioA1B2C3D4E5.cycles",
       "measurements": [
        10281900.592,
        10206843.156,
@@ -404,8 +404,8 @@
     },
     "metrics": [
      {
-      "displayName": "Absolute Memory Physical (appP5QJJ5Y5V7)",
-      "identifier": "com.apple.dt.XCTMetric_Memory-com.tembraaudioP5QJJ5Y5V7.physical_absolute",
+      "displayName": "Absolute Memory Physical (appA1B2C3D4E5)",
+      "identifier": "com.apple.dt.XCTMetric_Memory-com.tembraaudioA1B2C3D4E5.physical_absolute",
       "measurements": [
        120637.28,
        120751.968,
@@ -431,8 +431,8 @@
       "unitOfMeasurement": "kB"
      },
      {
-      "displayName": "Memory Peak Physical (appP5QJJ5Y5V7)",
-      "identifier": "com.apple.dt.XCTMetric_Memory-com.tembraaudioP5QJJ5Y5V7.physical_peak",
+      "displayName": "Memory Peak Physical (appA1B2C3D4E5)",
+      "identifier": "com.apple.dt.XCTMetric_Memory-com.tembraaudioA1B2C3D4E5.physical_peak",
       "measurements": [
        125060.96,
        124585.824,
@@ -512,8 +512,8 @@
       "unitOfMeasurement": "hitches"
      },
      {
-      "displayName": "CPU Time (appP5QJJ5Y5V7)",
-      "identifier": "com.apple.dt.XCTMetric_CPU-com.tembraaudioP5QJJ5Y5V7.time",
+      "displayName": "CPU Time (appA1B2C3D4E5)",
+      "identifier": "com.apple.dt.XCTMetric_CPU-com.tembraaudioA1B2C3D4E5.time",
       "measurements": [
        6.389701,
        6.347688,
@@ -539,8 +539,8 @@
       "unitOfMeasurement": "s"
      },
      {
-      "displayName": "CPU Instructions Retired (appP5QJJ5Y5V7)",
-      "identifier": "com.apple.dt.XCTMetric_CPU-com.tembraaudioP5QJJ5Y5V7.instructions_retired",
+      "displayName": "CPU Instructions Retired (appA1B2C3D4E5)",
+      "identifier": "com.apple.dt.XCTMetric_CPU-com.tembraaudioA1B2C3D4E5.instructions_retired",
       "measurements": [
        14027545.56,
        14071388.534,
@@ -566,8 +566,8 @@
       "unitOfMeasurement": "kI"
      },
      {
-      "displayName": "Memory Physical (appP5QJJ5Y5V7)",
-      "identifier": "com.apple.dt.XCTMetric_Memory-com.tembraaudioP5QJJ5Y5V7.physical",
+      "displayName": "Memory Physical (appA1B2C3D4E5)",
+      "identifier": "com.apple.dt.XCTMetric_Memory-com.tembraaudioA1B2C3D4E5.physical",
       "measurements": [
        120637.28,
        120751.968,
@@ -755,8 +755,8 @@
       "unitOfMeasurement": "s"
      },
      {
-      "displayName": "CPU Cycles (appP5QJJ5Y5V7)",
-      "identifier": "com.apple.dt.XCTMetric_CPU-com.tembraaudioP5QJJ5Y5V7.cycles",
+      "displayName": "CPU Cycles (appA1B2C3D4E5)",
+      "identifier": "com.apple.dt.XCTMetric_CPU-com.tembraaudioA1B2C3D4E5.cycles",
       "measurements": [
        10281900.592,
        10206843.156,
@@ -826,8 +826,8 @@
       "unitOfMeasurement": "s"
      },
      {
-      "displayName": "Memory Physical (appP5QJJ5Y5V7)",
-      "identifier": "com.apple.dt.XCTMetric_Memory-com.tembraaudioP5QJJ5Y5V7.physical",
+      "displayName": "Memory Physical (appA1B2C3D4E5)",
+      "identifier": "com.apple.dt.XCTMetric_Memory-com.tembraaudioA1B2C3D4E5.physical",
       "measurements": [
        124880.688,
        126044,
@@ -853,8 +853,8 @@
       "unitOfMeasurement": "kB"
      },
      {
-      "displayName": "CPU Time (appP5QJJ5Y5V7)",
-      "identifier": "com.apple.dt.XCTMetric_CPU-com.tembraaudioP5QJJ5Y5V7.time",
+      "displayName": "CPU Time (appA1B2C3D4E5)",
+      "identifier": "com.apple.dt.XCTMetric_CPU-com.tembraaudioA1B2C3D4E5.time",
       "measurements": [
        3.025891,
        3.212715,
@@ -961,8 +961,8 @@
       "unitOfMeasurement": "s"
      },
      {
-      "displayName": "Absolute Memory Physical (appP5QJJ5Y5V7)",
-      "identifier": "com.apple.dt.XCTMetric_Memory-com.tembraaudioP5QJJ5Y5V7.physical_absolute",
+      "displayName": "Absolute Memory Physical (appA1B2C3D4E5)",
+      "identifier": "com.apple.dt.XCTMetric_Memory-com.tembraaudioA1B2C3D4E5.physical_absolute",
       "measurements": [
        124880.688,
        126044,
@@ -988,8 +988,8 @@
       "unitOfMeasurement": "kB"
      },
      {
-      "displayName": "CPU Cycles (appP5QJJ5Y5V7)",
-      "identifier": "com.apple.dt.XCTMetric_CPU-com.tembraaudioP5QJJ5Y5V7.cycles",
+      "displayName": "CPU Cycles (appA1B2C3D4E5)",
+      "identifier": "com.apple.dt.XCTMetric_CPU-com.tembraaudioA1B2C3D4E5.cycles",
       "measurements": [
        5044672.41,
        5349628.825,
@@ -1015,8 +1015,8 @@
       "unitOfMeasurement": "kC"
      },
      {
-      "displayName": "Memory Peak Physical (appP5QJJ5Y5V7)",
-      "identifier": "com.apple.dt.XCTMetric_Memory-com.tembraaudioP5QJJ5Y5V7.physical_peak",
+      "displayName": "Memory Peak Physical (appA1B2C3D4E5)",
+      "identifier": "com.apple.dt.XCTMetric_Memory-com.tembraaudioA1B2C3D4E5.physical_peak",
       "measurements": [
        127469.36,
        129353.568,
@@ -1042,8 +1042,8 @@
       "unitOfMeasurement": "kB"
      },
      {
-      "displayName": "CPU Instructions Retired (appP5QJJ5Y5V7)",
-      "identifier": "com.apple.dt.XCTMetric_CPU-com.tembraaudioP5QJJ5Y5V7.instructions_retired",
+      "displayName": "CPU Instructions Retired (appA1B2C3D4E5)",
+      "identifier": "com.apple.dt.XCTMetric_CPU-com.tembraaudioA1B2C3D4E5.instructions_retired",
       "measurements": [
        8363507.01,
        8667226.819,

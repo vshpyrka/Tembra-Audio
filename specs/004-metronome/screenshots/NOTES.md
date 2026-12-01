@@ -287,7 +287,7 @@ return.
 | Leave the destination | iPhone 17 simulator | **Pass (simulator)** | Click running, tap Tuner (the microphone prompt was answered "Don't Allow"), back on Metronome: "Start metronome" |
 | Force quit | Pixel 6 Pro | **Pass** | Tempo raised to 121, click running (`piid:1511 state:started`), `am force-stop`: no pid, no player, no service, no focus. Relaunch: 121 BPM kept, "Start metronome". Tempo set back to 120 |
 | Force quit | iPhone 17 simulator | **Pass (simulator)** | Click running, `simctl terminate`: the process and its `coreaudiod` assertion gone; relaunch "Start metronome" (settings persistence is shown on the Pixel row) |
-| Every row | iPhone 14 | **Needs the user** | The B12 Debug build is installed on the phone (bundle `audio.tembra.appP5QJJ5Y5V7`), but `devicectl device process launch` refused: "the device was not, or could not be, unlocked". Steps below |
+| Every row | iPhone 14 | **Needs the user** | The B12 Debug build is installed on the phone (bundle `audio.tembra.app<TEAM_ID>`), but `devicectl device process launch` refused: "the device was not, or could not be, unlocked". Steps below |
 
 The Pixel screen-lock run happened before the notification permission was granted (the Notification Stop row, later
 in the same session), so it shows the click and the foreground service surviving the lock without the notification.
@@ -321,7 +321,7 @@ Android, on the Pixel 6 Pro with the B12 build (installed):
 iOS, on the iPhone 14 (unlock the phone, then from the repository root):
 
 ```sh
-xcrun devicectl device process launch --device 48CD2B09-42B3-5156-9DD4-658E30BD0C1C audio.tembra.appP5QJJ5Y5V7
+xcrun devicectl device process launch --device 48CD2B09-42B3-5156-9DD4-658E30BD0C1C audio.tembra.app<TEAM_ID>
 ```
 
 (To rebuild first: `cd app/iosApp && xcodebuild -project iosApp.xcodeproj -scheme iosApp -configuration Debug
