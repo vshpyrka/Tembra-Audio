@@ -53,7 +53,10 @@ TEST_CASE("whole sets written from four threads reach a reader as one write or n
     }
     stop.store(true, std::memory_order_release);
     for (std::thread& writer : writers) writer.join();
-    REQUIRE(copies == 2000);
+    // How many sets a busy machine takes in the ten seconds is its own business (a hosted runner took 1 228 with the
+    // simulator's tests beside it); what is asked for is that none of those it took was a mix.
+    INFO("took " << copies << " sets");
+    REQUIRE(copies >= 200);
     CHECK(mixed == 0);
     CHECK(oddVersions == 0);
     // Every writer has finished its last set: the version is even again.
@@ -101,7 +104,12 @@ TEST_CASE("presets pushed from four threads are applied by a rack as one whole s
     }
     stop.store(true, std::memory_order_release);
     for (std::thread& writer : writers) writer.join();
-    REQUIRE(applied == 20000);
+    // What is asked for is that no applied set is a mix of two; how many sets a machine applies in the time is its own
+    // business. A developer's machine reaches the 20 000 in under a second, a hosted macOS runner with three cores and
+    // the simulator's tests beside it applied 4 216 to 9 149 in the twenty seconds (2026-12-01). The fault this case
+    // caught showed in about one applied set of two hundred, so a thousand is five times what it takes to meet it.
+    INFO("applied " << applied << " sets");
+    REQUIRE(applied >= 1000);
     CHECK(mixed == 0);
 }
 

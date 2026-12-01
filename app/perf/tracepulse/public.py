@@ -1,14 +1,15 @@
-"""The public build of the report: no build-machine host names, no local paths.
+"""The public build of the report: no build-machine host names, no local paths, no signing team.
 
 The page is published on GitHub Pages, so `publicise` drops each round's
 `machine`, empties `artifacts`, replaces any machine value (and its first DNS label) quoted in a string
-with "build machine" and shortens home-directory paths to `~/`."""
+with "build machine", shortens home-directory paths to `~/` and masks the team suffix of a bundle identifier
+(a record written before the scrub knew of it, see scrub.py)."""
 
 import copy
 import re
 from typing import Any, Dict, List, Set
 
-from .scrub import shorten_home
+from .scrub import TEAM_IN_BUNDLE_ID, mask_team, shorten_home
 
 _MACHINE_TEXT = "build machine"
 
@@ -38,6 +39,8 @@ def leaks(text: str, terms: List[str]) -> List[str]:
     for term in terms:
         if term.lower() in lowered:
             found.append(f"host name {term!r}")
+    if TEAM_IN_BUNDLE_ID.search(text):
+        found.append("signing team in a bundle identifier")
     return found
 
 
@@ -49,7 +52,7 @@ def publicise(data: Dict[str, Any]) -> Dict[str, Any]:
         if isinstance(value, str):
             for machine in machines:
                 value = machine.sub(_MACHINE_TEXT, value)
-            return shorten_home(value)
+            return mask_team(shorten_home(value))
         if isinstance(value, list):
             return [clean(v) for v in value]
         if isinstance(value, dict):
