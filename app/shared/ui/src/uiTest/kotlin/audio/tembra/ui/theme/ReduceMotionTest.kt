@@ -2,7 +2,7 @@ package audio.tembra.ui.theme
 
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.v2.runComposeUiTest
+import audio.tembra.ui.testing.runComposeUiTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 

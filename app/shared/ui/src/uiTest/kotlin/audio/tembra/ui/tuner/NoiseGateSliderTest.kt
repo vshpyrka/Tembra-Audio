@@ -50,7 +50,6 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
@@ -58,6 +57,7 @@ import androidx.compose.ui.unit.width
 import audio.tembra.core.tuner.NoiseGate
 import audio.tembra.ui.designsystem.distanceTo
 import audio.tembra.ui.designsystem.enterKeyboardMode
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.LocalTembraMotion
 import audio.tembra.ui.theme.TembraMotion
 import audio.tembra.ui.theme.TembraTheme

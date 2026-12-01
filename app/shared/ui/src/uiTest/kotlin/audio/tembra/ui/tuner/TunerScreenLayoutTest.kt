@@ -30,7 +30,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.DpSize
@@ -47,6 +46,7 @@ import audio.tembra.ui.designsystem.averageColorAt
 import audio.tembra.ui.designsystem.enterKeyboardMode
 import audio.tembra.ui.designsystem.largeFonts
 import audio.tembra.ui.platform.MicrophonePermissionStatus
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraTheme
 import kotlin.math.abs
 import kotlin.math.roundToInt

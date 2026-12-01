@@ -4,9 +4,9 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.v2.runComposeUiTest
 import audio.tembra.core.metronome.Tempo
 import audio.tembra.ui.metronome.TapCaption
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.components.TEMPO_DIAL_TAG
 import audio.tembra.ui.timeline.components.TEMPO_DIALOG_TAG

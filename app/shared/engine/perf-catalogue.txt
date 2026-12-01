@@ -62,3 +62,16 @@ ENGINE_PAN_APPLY engine engine.panApply
 # Feature 012: the master clamp and the meter frames the UI missed (ABI revision 8).
 AUDIO_MASTER_CLIPS counter audio.masterClips
 AUDIO_METER_FRAMES_DROPPED counter audio.meterFramesDropped
+# Feature 013 (track and master effects, contracts/perf-instrumentation.md): a rack's first frame on a track and on the master, an added card, the handle, knob and glide animations, a card's move, the setting apply, the rack's process time in the host timing test.
+TIMELINE_RACK_OPEN timeline timeline.rackOpen
+TIMELINE_MASTER_RACK_OPEN timeline timeline.masterRackOpen
+TIMELINE_EFFECT_ADD timeline timeline.effectAdd
+TIMELINE_CURVE_DRAG timeline timeline.curveDrag
+TIMELINE_KNOB_DRAG timeline timeline.knobDrag
+TIMELINE_CURVE_GLIDE timeline timeline.curveGlide
+TIMELINE_CARD_MOVE timeline timeline.cardMove
+ENGINE_SETTING_APPLY engine engine.settingApply
+ENGINE_RACK_PROCESS engine engine.rackProcess
+# Feature 013: the blocks the renderer's finite guard replaced by silence (ABI revision 9's health field) and the overload notices a screen showed.
+AUDIO_BROKEN_OUTPUT counter audio.brokenOutput
+AUDIO_OVERLOAD_NOTICES counter audio.overloadNotices

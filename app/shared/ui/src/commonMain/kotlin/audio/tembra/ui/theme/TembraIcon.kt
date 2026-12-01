@@ -5,10 +5,13 @@ import audio.tembra.ui.resources.ic_add_24
 import audio.tembra.ui.resources.ic_arrow_left_24
 import audio.tembra.ui.resources.ic_arrow_right_24
 import audio.tembra.ui.resources.ic_audio_file_24
+import audio.tembra.ui.resources.ic_bolt_24
 import audio.tembra.ui.resources.ic_check_24
 import audio.tembra.ui.resources.ic_close_24
+import audio.tembra.ui.resources.ic_compress_24
 import audio.tembra.ui.resources.ic_content_copy_24
 import audio.tembra.ui.resources.ic_content_cut_24
+import audio.tembra.ui.resources.ic_equalizer_24
 import audio.tembra.ui.resources.ic_expand_less_24
 import audio.tembra.ui.resources.ic_expand_more_24
 import audio.tembra.ui.resources.ic_fullscreen_24
@@ -44,9 +47,11 @@ import audio.tembra.ui.resources.ic_piano_24
 import audio.tembra.ui.resources.ic_play_arrow_24
 import audio.tembra.ui.resources.ic_play_arrow_fill_24
 import audio.tembra.ui.resources.ic_playlist_add_24
+import audio.tembra.ui.resources.ic_power_settings_new_24
 import audio.tembra.ui.resources.ic_radio_button_checked_24
 import audio.tembra.ui.resources.ic_redo_24
 import audio.tembra.ui.resources.ic_remove_24
+import audio.tembra.ui.resources.ic_repeat_24
 import audio.tembra.ui.resources.ic_search_24
 import audio.tembra.ui.resources.ic_sensors_24
 import audio.tembra.ui.resources.ic_settings_24
@@ -59,6 +64,7 @@ import audio.tembra.ui.resources.ic_tune_24
 import audio.tembra.ui.resources.ic_tuning_fork_24
 import audio.tembra.ui.resources.ic_undo_24
 import audio.tembra.ui.resources.ic_volume_up_24
+import audio.tembra.ui.resources.ic_waves_24
 import audio.tembra.ui.resources.ic_zoom_in_24
 import audio.tembra.ui.resources.ic_zoom_out_24
 import org.jetbrains.compose.resources.DrawableResource
@@ -143,4 +149,12 @@ enum class TembraIcon(internal val resource: DrawableResource) {
     Headphones(Res.drawable.ic_headphones_24),
     // Feature 012 (the mixer): the toolbar's Mixer button, the design's sliders glyph (spec FR-017).
     InstantMix(Res.drawable.ic_instant_mix_24),
+    // Feature 013 (track and master effects, contracts/effects-ui.md "Design conformance", spec FR-067): the glyphs of
+    // the effect cards and the picker, and the power glyph.
+    Bolt(Res.drawable.ic_bolt_24),
+    Equalizer(Res.drawable.ic_equalizer_24),
+    Compress(Res.drawable.ic_compress_24),
+    Waves(Res.drawable.ic_waves_24),
+    Repeat(Res.drawable.ic_repeat_24),
+    Power(Res.drawable.ic_power_settings_new_24),
 }

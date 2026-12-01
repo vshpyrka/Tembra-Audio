@@ -257,7 +257,7 @@ actual class NativeAudioEngine(
     override val audioState: AudioState
         get() = AudioState.fromNative(nativeAudioState())
 
-    /** Reused by every [audioHealth]: [callbacks, lastUs, maxUs, overBudget, xruns, realtime, avgUs, starvation, clipsActive, inputOverruns, recordBacklog, inputXruns, masterClips]. */
+    /** Reused by every [audioHealth]: [callbacks, lastUs, maxUs, overBudget, xruns, realtime, avgUs, starvation, clipsActive, inputOverruns, recordBacklog, inputXruns, masterClips, brokenOutput]. */
     private val healthFields = LongArray(HEALTH_FIELDS)
 
     override fun audioHealth(): AudioHealth? {
@@ -276,6 +276,7 @@ actual class NativeAudioEngine(
             recordBacklog = healthFields[10].toInt(),
             inputXruns = healthFields[11].toInt(),
             masterClips = healthFields[12].toInt(),
+            brokenOutput = healthFields[13],
         )
     }
 
@@ -530,6 +531,65 @@ actual class NativeAudioEngine(
         nativeMixerResetClip(index)
     }
 
+    // --- Effects (feature 013, contracts/engine-c-abi-v9.md "Kotlin seam") -------------------------------------------
+    // Synchronous, no dispatcher hop: create, destroy and rack take the engine's effects mutex for under a millisecond,
+    // the switches and settings are atomic stores, the read is a seqlock copy. The shim copies the settings and handles
+    // on its stack, so nothing here allocates.
+
+    /** Reused by every [readEffects]: [activeMask] and [block]; the levels land in the reader's own arrays. */
+    private val effectInts = IntArray(EFFECT_INTS)
+    private val effectLongs = LongArray(EFFECT_LONGS)
+
+    /** The shim answers the handle or a negative error; a refusal is 0 on the seam. */
+    override fun createEffect(kind: Int, values: FloatArray, count: Int): Int = nativeEffectCreate(kind, values, count).coerceAtLeast(0)
+
+    override fun destroyEffect(handle: Int) {
+        destroyEffectResult(handle)
+    }
+
+    /** The engine's own answer to a destroy (0, or a negative `tembra_error`); internal so device tests can see a refusal. */
+    internal fun destroyEffectResult(handle: Int): Int = nativeEffectDestroy(handle)
+
+    override fun setRack(target: Int, handles: IntArray, count: Int) {
+        nativeRackSet(target, handles, count)
+    }
+
+    override fun setRackOn(target: Int, on: Boolean) {
+        nativeRackSetEnabled(target, on)
+    }
+
+    override fun setEffectOn(handle: Int, on: Boolean) {
+        nativeEffectSetEnabled(handle, on)
+    }
+
+    override fun setEffectParam(handle: Int, index: Int, value: Float) {
+        nativeEffectSetParam(handle, index, value)
+    }
+
+    override fun setEffectParams(handle: Int, values: FloatArray, count: Int) {
+        nativeEffectSetParams(handle, values, count)
+    }
+
+    override fun watchEffect(slot: Int, handle: Int) {
+        nativeEffectsWatch(slot, handle)
+    }
+
+    override fun readEffects(into: EffectLevels) {
+        nativeEffectsRead(into.reductionDb, into.inputDb, effectInts, effectLongs)
+        into.activeMask = effectInts[0]
+        into.block = effectLongs[0]
+    }
+
+    /**
+     * ABI revision 10. The shim analyses into an array on its stack and copies the levels into [into], so nothing is
+     * allocated and no Java array is pinned; a refusal writes nothing there, and the floor is filled in here.
+     */
+    override fun readSpectrum(slot: Int, into: FloatArray): Boolean {
+        if (nativeEffectsReadSpectrum(slot, into) == 0) return true
+        into.fill(EffectsAudio.SPECTRUM_FLOOR_DB)
+        return false
+    }
+
     override suspend fun inspect(path: String): AudioInfo? = withContext(Dispatchers.IO) {
         val ints = IntArray(CLIP_INFO_INTS)
         val longs = LongArray(CLIP_INFO_LONGS)
@@ -609,16 +669,28 @@ actual class NativeAudioEngine(
     private external fun nativeMixerSetMetering(enabled: Boolean): Int
     private external fun nativeMixerRead(ints: IntArray, peaks: FloatArray, rms: FloatArray, master: FloatArray, longs: LongArray)
     private external fun nativeMixerResetClip(index: Int): Int
+    private external fun nativeEffectCreate(kind: Int, values: FloatArray, count: Int): Int
+    private external fun nativeEffectDestroy(handle: Int): Int
+    private external fun nativeRackSet(target: Int, handles: IntArray, count: Int): Int
+    private external fun nativeRackSetEnabled(target: Int, enabled: Boolean): Int
+    private external fun nativeEffectSetEnabled(handle: Int, enabled: Boolean): Int
+    private external fun nativeEffectSetParam(handle: Int, index: Int, value: Float): Int
+    private external fun nativeEffectSetParams(handle: Int, values: FloatArray, count: Int): Int
+    private external fun nativeEffectsWatch(slot: Int, handle: Int): Int
+    private external fun nativeEffectsRead(reduction: FloatArray, input: FloatArray, ints: IntArray, longs: LongArray)
+    private external fun nativeEffectsReadSpectrum(slot: Int, bands: FloatArray): Int
 
     private companion object {
         const val READING_FIELDS = 9
         const val TICK_FIELDS = 7
         const val CUSTOM_INFO_FIELDS = 4
         const val CUSTOM_MS_FIELDS = 2
-        const val HEALTH_FIELDS = 13
+        const val HEALTH_FIELDS = 14
         const val MIX_INTS = 3
         const val MIX_MASTER = 4
         const val MIX_LONGS = 2
+        const val EFFECT_INTS = 1
+        const val EFFECT_LONGS = 1
         const val TRANSPORT_LONGS = 7
         const val TRANSPORT_DOUBLES = 2
         const val CAPTURE_INTS = 10

@@ -13,6 +13,7 @@ import audio.tembra.ui.App
 import audio.tembra.ui.devtools.DeveloperViewRequest
 import audio.tembra.ui.metronome.MetronomeDebugRequest
 import audio.tembra.engine.perf.PerfBuild
+import audio.tembra.ui.projects.EffectsLoadProjectRequest
 import audio.tembra.ui.projects.ProjectsSeedRequest
 import audio.tembra.ui.projects.StressProjectRequest
 import audio.tembra.ui.shortcuts.systemShortcutGroups
@@ -49,6 +50,9 @@ class MainActivity : ComponentActivity() {
         // A recreated activity carries the intent it was started with: it was delivered then.
         appGraph.androidDroppedFilesReader.attach(this)
         if (savedInstanceState == null) appGraph.androidOpenedFiles.deliver(intent)
+        // The mixer window's "FX" brings this window forward with a request for the master effects screen (feature 013,
+        // spec FR-059); it arrives here when the activity had to be created for it.
+        appGraph.androidWindowCapabilities.deliver(intent)
         // Debug builds accept the "tembra.developer.view" extra (feature 002, spec FR-022), the "tembra.tuner.testSignal"
         // extra (feature 003, spec FR-032), the "tembra.tuner.noiseGate" extra (feature 006, spec FR-023) and the
         // "tembra.metronome.syncopation" extra (feature 004, spec FR-037); the shrinker removes these branches from
@@ -69,20 +73,27 @@ class MainActivity : ComponentActivity() {
         val projectsSeed = if (BuildConfig.DEBUG) ProjectsSeedRequest.parse(intent.getStringExtra("tembra.projects.seed")) else null
         // "tembra.stress.tracks" builds the stress journey's 24-track project; the measurement build runs that journey (feature 012).
         val stressProject = if (BuildConfig.DEBUG || PerfBuild.PERF_ENABLED) StressProjectRequest.parse(intent.getStringExtra("tembra.stress.tracks")) else null
+        // "tembra.effects.load" builds the effects journey's load project, eight tracks with 26 effects (feature 013, spec SC-005).
+        val effectsLoadProject = if (BuildConfig.DEBUG || PerfBuild.PERF_ENABLED) EffectsLoadProjectRequest.parse(effectsLoadExtra()) else null
         setContent {
             // This activity rotates in place (configChanges), which leaves Compose's window size one rotation behind on some
             // devices (API 28 and 30 seen); the wrapper hands every adaptive layout the laid-out window instead.
             ProvideLaidOutWindowSize {
-                App(appGraph = appGraph, developerView = request, tunerTestSignal = testSignal, tunerNoiseGate = noiseGate, metronomeDebug = metronomeDebug, projectsSeed = projectsSeed, stressProject = stressProject)
+                App(appGraph = appGraph, developerView = request, tunerTestSignal = testSignal, tunerNoiseGate = noiseGate, metronomeDebug = metronomeDebug, projectsSeed = projectsSeed, stressProject = stressProject, effectsLoadProject = effectsLoadProject)
             }
         }
     }
+
+    // The load project's extra as text, whether it was given as a string (`--es tembra.effects.load 1`) or as a number (`--ei`).
+    private fun effectsLoadExtra(): String? =
+        intent.getStringExtra(EFFECTS_LOAD_EXTRA) ?: intent.getIntExtra(EFFECTS_LOAD_EXTRA, 0).takeIf { it != 0 }?.toString()
 
     // One task, one activity (singleTask): files opened while the app runs arrive here (feature 011, research R22).
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         appGraph.androidOpenedFiles.deliver(intent)
+        appGraph.androidWindowCapabilities.deliver(intent)
     }
 
     // Window changes reach the activity without recreating it (configChanges): the full-screen item follows the mode.
@@ -115,5 +126,10 @@ class MainActivity : ComponentActivity() {
         // no project view of its own to stay for.
         if (isFinishing) appGraph.androidWindowCapabilities.closeMixerWindow()
         super.onDestroy()
+    }
+
+    private companion object {
+        /** The extra that asks a debug or measurement build for the effects journey's load project (feature 013). */
+        const val EFFECTS_LOAD_EXTRA = "tembra.effects.load"
     }
 }

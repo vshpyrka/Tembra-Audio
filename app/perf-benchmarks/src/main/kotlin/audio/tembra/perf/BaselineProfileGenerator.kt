@@ -5,6 +5,7 @@ import androidx.benchmark.macro.junit4.BaselineProfileRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
+import audio.tembra.perf.journeys.EffectsJourney
 import audio.tembra.perf.journeys.MetronomeJourney
 import audio.tembra.perf.journeys.MixerJourney
 import audio.tembra.perf.journeys.RecordingJourney
@@ -70,6 +71,10 @@ class BaselineProfileGenerator {
         TimelineJourney().run(device)
         RecordingJourney().run(device)
         MixerJourney().run(device)
+        // Feature 013: the effects journey's first phase (the racks, the five plots, their handles and knobs); its load
+        // phase runs the same code paths on a project a debug or measurement build alone can build. A new journey each
+        // time: it first removes what a collection that was cut short left on the demo's racks.
+        EffectsJourney().run(device)
         StressJourney().run(device)
     }
 }

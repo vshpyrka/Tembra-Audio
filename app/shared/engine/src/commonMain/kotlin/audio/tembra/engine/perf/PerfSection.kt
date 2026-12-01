@@ -7,6 +7,7 @@ package audio.tembra.engine.perf
  * entries are feature 009's (contracts/perf-instrumentation.md); TRANSPORT_MASTER_POPUP came with its design iteration D1.
  * The arm, record, count-in, take-frame, monitor and alignment entries are feature 010's (timeline recording).
  * SHELL_WINDOW_RELAYOUT, SHELL_SHORTCUT_NAVIGATE and TIMELINE_CONTEXT_MENU are feature 011's (large screens and desktop).
+ * The rack, effect-add, curve, knob, card-move, setting-apply and rack-process entries are feature 013's (track and master effects).
  */
 enum class PerfSection(val family: PerfFamily) {
     TUNER_LOAD(PerfFamily.TUNER),
@@ -50,4 +51,16 @@ enum class PerfSection(val family: PerfFamily) {
     TIMELINE_PAN_TURN(PerfFamily.TIMELINE),
     TRANSPORT_MASTER_DRAG(PerfFamily.TRANSPORT),
     ENGINE_PAN_APPLY(PerfFamily.ENGINE),
+    // Feature 013 (track and master effects, contracts/perf-instrumentation.md): a rack's first frame on a track and on
+    // the master, an added card's first draw, the handle, knob and glide animations, a card's move, the engine's setting
+    // apply, and the rack's process time, which only the host timing test emits (the callback never traces).
+    TIMELINE_RACK_OPEN(PerfFamily.TIMELINE),
+    TIMELINE_MASTER_RACK_OPEN(PerfFamily.TIMELINE),
+    TIMELINE_EFFECT_ADD(PerfFamily.TIMELINE),
+    TIMELINE_CURVE_DRAG(PerfFamily.TIMELINE),
+    TIMELINE_KNOB_DRAG(PerfFamily.TIMELINE),
+    TIMELINE_CURVE_GLIDE(PerfFamily.TIMELINE),
+    TIMELINE_CARD_MOVE(PerfFamily.TIMELINE),
+    ENGINE_SETTING_APPLY(PerfFamily.ENGINE),
+    ENGINE_RACK_PROCESS(PerfFamily.ENGINE),
 }

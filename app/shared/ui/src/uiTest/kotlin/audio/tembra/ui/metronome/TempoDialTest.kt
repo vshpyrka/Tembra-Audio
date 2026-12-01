@@ -35,7 +35,6 @@ import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.metronome.TempoMarking
@@ -45,6 +44,7 @@ import audio.tembra.ui.designsystem.luminance
 import audio.tembra.ui.designsystem.enterKeyboardMode
 import audio.tembra.ui.metronome.components.TempoDial
 import audio.tembra.ui.metronome.components.TempoDialGeometry
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraTheme
 import kotlin.math.PI
 import kotlin.math.abs

@@ -11,7 +11,7 @@ from tracepulse.__main__ import main
 from tracepulse.analysis import analyze_all
 from tracepulse.config import DEFAULT_CONFIG_PATH, load_config
 from tracepulse.gate import record_all_gates
-from tracepulse.public import publicise
+from tracepulse.public import leaks, publicise
 from tracepulse.records import RoundRecord
 from tracepulse.report import PublicLeak, generate_report, report_data
 from tracepulse.store import Store
@@ -101,6 +101,16 @@ def test_publicise_shortens_paths_without_a_trailing_slash():
     data = {"devices": [], "a": "cd '/Users/someone' failed", "b": "home is /home/runner", "c": "/Users/x/y"}
     out = publicise(data)
     assert (out["a"], out["b"], out["c"]) == ("cd '~' failed", "home is ~", "~/y")
+
+
+def test_publicise_masks_the_signing_team_in_a_bundle_identifier():
+    data = {"devices": [], "a": "Unable to launch com.example.appA1B2C3D4E5.perftests.xctrunner (made-up team)"}
+    assert publicise(data)["a"] == "Unable to launch com.example.app<team>.perftests.xctrunner (made-up team)"
+
+
+def test_a_team_suffix_is_a_leak_named_without_quoting_it():
+    assert leaks("x com.example.appA1B2C3D4E5.perftests.xctrunner y", []) == ["signing team in a bundle identifier"]
+    assert leaks("audio.tembra.perf.EffectsJourneyBenchmark on 00008110-001049660E3A401E, com.example.app<team>", []) == []
 
 
 def test_the_seeded_fingerprint_path_reaches_the_private_page(store, cfg):

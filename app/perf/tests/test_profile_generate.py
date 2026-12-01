@@ -15,7 +15,8 @@ import pytest
 from conftest import Completed, FakeClock, TableRunner
 from test_orchestrate_android import PIXEL, SERIAL, _device_rules
 from tracepulse.config import DEFAULT_CONFIG_PATH, load_config
-from tracepulse.profile_generate import EXIT_FAILED, EXIT_OK, EXIT_REFUSED, main
+from tracepulse.orchestrate_android import BUILD_TIMEOUT_S
+from tracepulse.profile_generate import EXIT_FAILED, EXIT_OK, EXIT_REFUSED, GENERATE_TIMEOUT_S, main
 
 FIXTURES = os.path.join(os.path.dirname(__file__), "fixtures", "profile")
 GENERATE_TASK = ":androidApp:generateBaselineProfile"
@@ -157,6 +158,16 @@ def test_generation_runs_the_plugin_task_from_the_gradle_root_with_android_seria
     assert generate["cmd"] == ["./gradlew", "--console=plain", "-Ptembra.perf=true", GENERATE_TASK]
     assert generate["cwd"] == cfg.root
     assert generate["env"]["ANDROID_SERIAL"] == SERIAL
+
+
+def test_generation_is_given_longer_than_a_build_and_the_coverage_test_is_not(cfg, paths, tmp_path):
+    _write_profiles(cfg, OLD_BASELINE, OLD_STARTUP)
+    runner = TableRunner(_rules(tmp_path, cfg))
+    _run(cfg, paths, runner)
+    generate, coverage = _gradle_calls(runner)
+    assert generate["timeout"] == GENERATE_TIMEOUT_S
+    assert GENERATE_TIMEOUT_S >= 3 * 3600, "fifteen passes of the seven journeys and the build before them"
+    assert coverage["timeout"] == BUILD_TIMEOUT_S
 
 
 def test_the_coverage_test_runs_after_a_successful_generation(cfg, paths, tmp_path):

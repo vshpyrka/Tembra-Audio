@@ -1,5 +1,6 @@
 package audio.tembra.core.project
 
+import audio.tembra.core.effects.EffectRack
 import kotlinx.collections.immutable.PersistentList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.serialization.SerialName
@@ -7,10 +8,12 @@ import kotlinx.serialization.Serializable
 
 /**
  * A track (spec FR-019 to FR-024): a name, an optional instrument label, one of the six palette colours, a gain, the
- * mute and solo toggles, its clips in start order and, since feature 012 (spec FR-006), its pan. Name length and the
- * pan's range are rules of `ProjectEditor` (rejecting) and `ProjectValidator` (reporting), not of the constructor, so
- * a document with a bad name or pan can still be reported. Field order is the contract's wire order: `pan` was
- * appended after `clips` with a default, so a document from before feature 012 reads as centred.
+ * mute and solo toggles, its clips in start order, since feature 012 (spec FR-006) its pan and since feature 013
+ * (spec FR-009) its rack of effects. Name length, the pan's range and the rack's rules are rules of `ProjectEditor`
+ * (rejecting) and `ProjectValidator` (reporting), not of the constructor, so a document with a bad name, pan or rack
+ * can still be reported. Field order is the contract's wire order: `pan` was appended after `clips` and `effects`
+ * after `pan`, each with a default, so a document from before feature 012 reads as centred and one from before
+ * feature 013 with an empty rack.
  */
 @Serializable
 data class Track(
@@ -23,6 +26,7 @@ data class Track(
     @SerialName("soloed") val soloed: Boolean = false,
     @SerialName("clips") @Serializable(with = PersistentListSerializer::class) val clips: PersistentList<Clip> = persistentListOf(),
     @SerialName("pan") val pan: Pan = Pan.Centre,
+    @SerialName("effects") val effects: EffectRack = EffectRack.Empty,
 ) {
     init {
         require(colorIndex in 0 until PALETTE_SIZE) { "colorIndex must be 0..${PALETTE_SIZE - 1}, was $colorIndex" }

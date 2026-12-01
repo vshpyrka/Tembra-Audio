@@ -1,6 +1,7 @@
 package audio.tembra.ui.shortcuts
 
 import androidx.compose.ui.input.key.Key
+import audio.tembra.ui.effects.EffectsCopy
 
 /** The shortcut sheet's and the system lists' words (feature 011, spec FR-022). */
 internal object ShortcutCopy {
@@ -13,6 +14,7 @@ internal object ShortcutCopy {
         ShortcutScope.Everywhere -> "Everywhere"
         ShortcutScope.Timeline -> "Timeline"
         ShortcutScope.Mixer -> "Mixer"
+        ShortcutScope.Effects -> EffectsCopy.effects
         ShortcutScope.Tuner -> "Tuner"
         ShortcutScope.Metronome -> "Metronome"
         ShortcutScope.Projects -> "Projects"
@@ -53,6 +55,16 @@ internal object ShortcutCopy {
     const val mixerHome = "Fader to 0 dB, or a focused knob to the centre"
     const val mixerMute = "Mute or unmute the focused strip"
     const val mixerSolo = "Solo the focused strip"
+    // Feature 013 (FR-057, FR-065): the door to the selected track's rack, and the keys of an effect's focused knob or
+    // curve handle. A knob has one setting, which every arrow steps; a handle has one along each direction.
+    const val trackEffects = EffectsCopy.openEffects
+    const val effectStepUp = "One step up on the focused knob or curve handle"
+    const val effectStepDown = "One step down on the focused knob or curve handle"
+    const val effectStepLeft = "One step left on a focused curve handle, or down on a knob"
+    const val effectStepRight = "One step right on a focused curve handle, or up on a knob"
+    const val effectPageUp = "One page up on the focused knob or curve handle"
+    const val effectPageDown = "One page down on the focused knob or curve handle"
+    const val effectHome = "The focused knob or curve handle back to its default"
     const val startStop = "Start or stop the metronome"
     const val tempoUp = "Tempo up 1 BPM"
     const val tempoDown = "Tempo down 1 BPM"

@@ -48,6 +48,33 @@ add_executable(tembra_engine_tests
     mix_params_test.cpp
     mixer_abi_test.cpp
     mix_meter_test.cpp
+    # Feature 013 (effects, contracts/engine-c-abi-v9.md and effect-dsp.md): the filters and the five effects against the
+    # oracle's fixtures, presence, the idle gate, the fuzz, the timing bound, the settings block, the pool, the ABI,
+    # the rack and the renderer's rules.
+    biquad_test.cpp
+    delay_line_test.cpp
+    eq_effect_test.cpp
+    compressor_effect_test.cpp
+    distortion_effect_test.cpp
+    reverb_effect_test.cpp
+    delay_effect_test.cpp
+    effect_presence_test.cpp
+    effect_idle_test.cpp
+    effect_fuzz_test.cpp
+    effect_timing_test.cpp
+    effect_params_test.cpp
+    effect_pool_test.cpp
+    effects_abi_test.cpp
+    effect_rack_test.cpp
+    effects_renderer_test.cpp
+    # Revision 10 (contracts/engine-c-abi-v9.md "Revision 10"): the spectrum of what enters a watched equaliser, the
+    # callback's taps and the host's analysis.
+    effect_spectrum_test.cpp
+    # T129's host twin: the device case's steps through the ABI against a scripted input.
+    monitored_echoes_test.cpp
+    # The one replacement of operator new and operator delete in this binary (alloc_hook.h): counts while a test arms
+    # it on its own thread, around the calls that belong to the audio callback.
+    alloc_hook.cpp
 )
 target_include_directories(tembra_engine_tests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../src
@@ -92,6 +119,12 @@ set(TEMBRA_RT_SOURCES
     # come in through the strip, the renderer and the meter).
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/mixer/mix_meter.cpp
 )
+# Feature 013: every effects source is real-time code except the ABI forwarders (they carry the engine.settingApply
+# trace scope), the pool (host side: create, retire, free) and the spectrum's analysis (host side: the transform on
+# the reading thread). The spectrum's taps, which the callback fills, are a header the racks' and the pool's units hold.
+file(GLOB TEMBRA_EFFECTS_RT_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../src/effects/*.cpp)
+list(FILTER TEMBRA_EFFECTS_RT_SOURCES EXCLUDE REGEX "/(effects_abi|effect_pool|spectrum_analyzer)\\.cpp$")
+list(APPEND TEMBRA_RT_SOURCES ${TEMBRA_EFFECTS_RT_SOURCES})
 add_library(tembra_rt_poison OBJECT ${TEMBRA_RT_SOURCES})
 target_include_directories(tembra_rt_poison PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../include

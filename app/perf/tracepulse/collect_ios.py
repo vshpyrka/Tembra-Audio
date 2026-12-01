@@ -26,6 +26,12 @@ _TEST_JOURNEYS = {
     "StressPerfTests": "stress",
     "WindowingPerfTests": "windowing",
     "MixerPerfTests": "mixer",
+    "EffectsPerfTests": "effects",
+}
+# Feature 013, as on Android: the test of a journey's further phase is recorded under the phase's own name
+# (`catalogue.JOURNEY_PHASES`); the class's other test is the journey itself.
+_TEST_PHASES = {
+    ("EffectsPerfTests", "testEffectsLoadJourney"): "effects-load",
 }
 _STARTUP_TESTS = {"testColdLaunchToFirstFrame": "ttid", "testColdLaunchToResponsive": "ttfd"}
 # Feature 011, as on Android: a windowing round fails when a window change, the right-click menu or a destination chord
@@ -36,6 +42,24 @@ _REQUIRED_SECTIONS = {
     # Feature 012, as on Android: a mixer round fails when the sheet never opened, closed or drew a frame, or no fader moved.
     "mixer": ("section.timeline.mixerOpen.sum_ms", "section.timeline.mixerClose.sum_ms",
               "section.timeline.mixerFrame.sum_ms", "section.timeline.faderDrag.sum_ms"),
+    # Feature 013: an effects round fails when the master's rack never opened, no card was added or moved, no handle
+    # was dragged, no curve glided, or no setting reached the engine. Two of the contract's eight sections are in
+    # `_EXPECTED_SECTIONS` below instead.
+    "effects": ("section.timeline.masterRackOpen.sum_ms", "section.timeline.effectAdd.sum_ms",
+                "section.timeline.curveDrag.sum_ms", "section.timeline.curveGlide.sum_ms",
+                "section.timeline.cardMove.sum_ms", "section.engine.settingApply.sum_ms"),
+    # Its load phase drags one handle for thirty seconds: that section and the setting's apply.
+    "effects-load": ("section.timeline.curveDrag.sum_ms", "section.engine.settingApply.sum_ms"),
+}
+# Sections a journey emits in its first seconds and not again, which XCTest may deliver no measurement for. On the
+# iPhone 18 Pro simulator (2026-11-23, two measured runs of the effects journey, about 70 s an iteration) the app's
+# signpost log held `timeline.rackOpen` once, `timeline.knobDrag` twice and `transport.play` once, and neither result
+# bundle held a measurement of them, while every section emitted again later in the iteration was measured (by one of
+# its intervals, not their sum). No phone round has shown whether the iPhone 14 does the same, so their absence is
+# reported and does not fail the round; Android requires all eight (`collect_android._REQUIRED`).
+_EXPECTED_SECTIONS = {
+    "effects": ("section.timeline.rackOpen.sum_ms", "section.timeline.knobDrag.sum_ms"),
+    "effects-load": ("section.timeline.rackOpen.sum_ms",),
 }
 # Sections only a pointer reaches: an iPhone has none (XCUITest: "Pointer events are not supported for this device").
 _POINTER_SECTIONS = {"section.timeline.contextMenu.sum_ms"}
@@ -46,7 +70,7 @@ _KEYBOARD_SECTIONS = {"section.shell.shortcutNavigate.sum_ms"}
 # "<Column> (<name>)". An animation interval adds `.animation.frame.rate`, `.animation.frame.count`,
 # `.animation.hitch.number`, `.animation.hitch.time.ratio` and `.animation.hitches.total.duration`
 # (iPhone 14, iOS 27.0.1, Xcode 27.1, 2026-10-11). Memory and CPU carry the bundle id on a phone
-# (`XCTMetric_Memory-com.tembraaudioA1B2C3D4E5.physical_peak`) and not on the simulator
+# (`XCTMetric_Memory-com.tembraaudio<TEAM_ID>.physical_peak`) and not on the simulator
 # (`XCTMetric_Memory.physical_peak`), so they are told by their last component.
 _SECTION_RE = re.compile(r"XCTMetric_OSSignpost-(?P<name>[a-z]+\.[A-Za-z0-9]+)(?P<rest>(?:\.[A-Za-z0-9_]+)*)$")
 _ANIMATION_COLUMNS = {
@@ -62,6 +86,7 @@ _HEALTH_KEYS = {
     "input_overruns": "audio.input_overruns", "record_backlog": "audio.record_backlog",
     "take_alignment_ms": "audio.take_alignment_ms", "monitor_delay_ms": "audio.monitor_delay_ms",
     "master_clips": "audio.master_clips", "meter_frames_dropped": "audio.meter_frames_dropped",
+    "broken_output": "audio.broken_output", "overload_notices": "audio.overload_notices",
 }
 
 
@@ -79,7 +104,7 @@ def journey_of_test(identifier: str) -> Optional[Tuple[str, Optional[str]]]:
     cls, name = parts[-2], parts[-1].rstrip("()")
     if cls == "StartupPerfTests" and name in _STARTUP_TESTS:
         return "startup", _STARTUP_TESTS[name]
-    journey = _TEST_JOURNEYS.get(cls)
+    journey = _TEST_PHASES.get((cls, name)) or _TEST_JOURNEYS.get(cls)
     return (journey, None) if journey else None
 
 
@@ -160,11 +185,16 @@ def _measurements(metric: Dict[str, Any], iterations: Optional[int], test_id: st
 
 
 def collect_round(metrics_json_path: str, cfg: Config, simulator: bool,
-                  iterations: Optional[int] = None, pointer: bool = True, keyboard: bool = True) -> CollectedRound:
+                  iterations: Optional[int] = None, pointer: bool = True, keyboard: bool = True,
+                  instrumented: bool = True) -> CollectedRound:
     """The journeys of one round from the metrics JSON. `iterations` (default from
     tracepulse.yml) must match every metric's measurement count. `pointer` and `keyboard` say
     whether XCUITest synthesizes a pointer (an iPad) and ⌘ keys (an iPad, any simulator) on the
-    device: the windowing journey's menu and chord sections need them."""
+    device: the windowing journey's menu and chord sections need them. `instrumented` is false for
+    the Release configuration, which compiles the tracing facade out: its round has no section, so
+    none is required of it (XCTest delivers no measurement of a signpost that was never emitted,
+    where Macrobenchmark reports a zero; the effects journey on the iPhone 14's Release build,
+    2026-11-30, passed its test and was refused for its six sections)."""
     with open(metrics_json_path) as fh:
         data = json.load(fh)
     if isinstance(data, dict):
@@ -206,17 +236,24 @@ def collect_round(metrics_json_path: str, cfg: Config, simulator: bool,
                 metrics[key] = MetricResult(unit=entry_meta.unit, samples=values, source="xcresult")
     for journey, metrics in journeys.items():
         _drop_frames_without_frames(journey, metrics)
+        if not instrumented:
+            continue
         required = [key for key in _REQUIRED_SECTIONS.get(journey, ())
                     if (pointer or key not in _POINTER_SECTIONS) and (keyboard or key not in _KEYBOARD_SECTIONS)]
         missing = [key for key in required if key not in metrics]
         if missing:
             raise CollectError(f"journey {journey} is missing its sections: {missing}")
+        unmeasured = [key for key in _EXPECTED_SECTIONS.get(journey, ()) if key not in metrics]
+        if unmeasured:
+            logger.warning("%s: no measurement of %s in the result bundle (sections the journey emits once, in its "
+                           "first seconds); the round is recorded without them", journey, ", ".join(unmeasured))
     if not journeys:
         raise CollectError(f"no journey test with metrics in {metrics_json_path}")
     results = [JourneyResult(journey=j, iterations=max(len(m.samples) for m in ms.values()), metrics=ms)
                for j, ms in journeys.items()]
-    order = {"startup": 0, "tuner": 1, "metronome": 2, "timeline": 3, "recording": 4, "mixer": 5, "stress": 6, "windowing": 7}
-    results.sort(key=lambda r: order.get(r.journey, 9))
+    order = {"startup": 0, "tuner": 1, "metronome": 2, "timeline": 3, "recording": 4, "mixer": 5, "effects": 6, "effects-load": 7,
+             "stress": 8, "windowing": 9}
+    results.sort(key=lambda r: order.get(r.journey, len(order)))
     badges = (["simulator"] if simulator else []) + (["short-iterations"] if short else [])
     return CollectedRound(journeys=results, badges=badges, thermal_seconds=0.0)
 
@@ -263,7 +300,8 @@ def refusal_from_failures(failures: Sequence[Dict[str, Any]]) -> Optional[Refusa
 
 
 def engine_health(path: str) -> Dict[str, float]:
-    """`engine-health.json` → the nine `audio.*` values (zeros when no stream was open or the file predates ABI 6)."""
+    """`engine-health.json` → the seventeen `audio.*` values (zeros when no stream was open, and for the fields a file
+    of an earlier ABI revision lacks)."""
     with open(path) as fh:
         data = json.load(fh)
     health = data.get("health", {})

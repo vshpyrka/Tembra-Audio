@@ -1,13 +1,18 @@
 package audio.tembra.ui.navigation
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
@@ -15,6 +20,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -34,19 +40,37 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import audio.tembra.core.effects.EffectType
+import audio.tembra.core.effects.RackTarget
+import audio.tembra.core.project.AddEffect
+import audio.tembra.core.project.TrackId
 import audio.tembra.ui.designsystem.enterKeyboardMode
+import audio.tembra.ui.drop.FakeProjectFromAudio
+import audio.tembra.ui.drop.NoOpenedFiles
+import audio.tembra.ui.effects.EffectsTestTags
+import audio.tembra.ui.effects.MasterEffectsKey
+import audio.tembra.ui.platform.FakeWindowCapabilities
+import audio.tembra.ui.session.FakePlaybackGuard
+import audio.tembra.ui.session.FakeSessionActivity
+import audio.tembra.ui.testing.runComposeUiTest
+import audio.tembra.ui.theme.LocalTembraMotion
+import audio.tembra.ui.theme.TembraMotion
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.TimelineLayout
 import audio.tembra.ui.timeline.TimelineTestTags
+import audio.tembra.ui.tracksettings.SettingsSection
+import audio.tembra.ui.tracksettings.TrackSettingsKey
+import audio.tembra.ui.tracksettings.TrackSettingsTestTags
 import dev.zacsweers.metrox.viewmodel.LocalMetroViewModelFactory
 import kotlin.math.abs
 import kotlin.test.Test
@@ -282,6 +306,168 @@ class NavigationShellTest {
         // A few frames later (well under the 300 ms fade) the switch is complete: no outgoing screen remains.
         onNodeWithTag("screen.projects").assertIsDisplayed()
         onNodeWithTag("screen.timeline").assertDoesNotExist()
+    }
+
+    /**
+     * Feature 013 (spec FR-004, FR-060; T110): the master effects entry shows above the Timeline inside the shell's
+     * frame, at any width, with the navigation still in place, and its back control reports Back to the shell.
+     */
+    @Test
+    fun theMasterEffectsEntryShowsAboveTheTimelineAndGoesBack() = runComposeUiTest {
+        var state by mutableStateOf(ShellUiState())
+        var backs = 0
+        withShellLocals { NavigationShellContent(state, LayoutMode.BottomBar, onSelect = {}, onBack = { backs++ }) }
+        onNodeWithTag("screen.timeline").assertExists()
+        state = ShellUiState(nested = MasterEffectsKey)
+        waitForIdle()
+        onNodeWithTag("screen.masterEffects").assertIsDisplayed()
+        onNodeWithTag("screen.timeline").assertDoesNotExist()
+        onNodeWithTag("nav.item.timeline").assertIsSelected()
+        onNodeWithTag("masterEffects.close").performClick()
+        assertEquals(1, backs)
+        state = ShellUiState()
+        waitForIdle()
+        onNodeWithTag("screen.timeline").assertIsDisplayed()
+        onNodeWithTag("screen.masterEffects").assertDoesNotExist()
+    }
+
+    // --- Feature 013, spec FR-006 (T184): the settings follow the window across 840 dp from the screen too ---------------
+
+    // Made by the tests that use them: the others compose the shell over no project and no ViewModel of its own.
+    private val effectsFactory by lazy { TestViewModelFactory() }
+    private val shell by lazy { ShellViewModel(FakePlaybackGuard(), FakeSessionActivity(), NoOpenedFiles, FakeProjectFromAudio(), FakeWindowCapabilities()) }
+    private var windowWidth by mutableStateOf(360.dp)
+
+    /**
+     * The shell in a window [windowWidth] wide and 700 dp tall over the demo project, its state and its screens'
+     * requests the shell's own ViewModel's, as in the app; without motion, so a screen is there or gone at once.
+     * Returns the first track, which has [effect] in its rack.
+     */
+    private fun ComposeUiTest.setShellOverTheDemo(effect: EffectType): TrackId {
+        setContent {
+            LaunchedEffect(effectsFactory) { effectsFactory.openDemo() }
+            val owner = remember { TestViewModelStoreOwner() }
+            CompositionLocalProvider(LocalViewModelStoreOwner provides owner, LocalMetroViewModelFactory provides effectsFactory) {
+                TembraTheme {
+                    CompositionLocalProvider(LocalTembraMotion provides TembraMotion(reduceMotion = true)) {
+                        val state by shell.uiState.collectAsState()
+                        Box(Modifier.requiredSize(windowWidth, 700.dp)) {
+                            NavigationShellContent(
+                                state = state,
+                                layoutMode = LayoutMode.BottomBar,
+                                onSelect = shell::select,
+                                onBack = { shell.back() },
+                                onOpenTrackSettings = shell::openTrackSettings,
+                                onTrackSettingsInline = shell::moveTrackSettingsInline,
+                                onInlineTrackSettingsTaken = shell::inlineTrackSettingsTaken,
+                                onOpenMasterEffects = shell::openMasterEffects,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        waitUntil(timeoutMillis = 5_000) { effectsFactory.project != null }
+        val first = effectsFactory.project!!.tracks.first().id
+        runOnUiThread { effectsFactory.edit(AddEffect(RackTarget.Track(first), effect)) }
+        waitForIdle()
+        return first
+    }
+
+    /**
+     * A window that grows past 840 dp while a track's settings screen is on top moves the settings inline under the
+     * track, the open card and the selected band kept; until 2026-11-24 the screen stayed, because the Timeline, which
+     * hands the form over, is not composed under it. Shrunk again, the window has the screen back.
+     */
+    @Test
+    fun aWindowThatGrowsWhileATracksSettingsScreenIsOnTopMovesThemInline() = runComposeUiTest {
+        val track = setShellOverTheDemo(EffectType.ParametricEq)
+        runOnUiThread { shell.openTrackSettings(track, SettingsSection.Effects) }
+        waitForIdle()
+        onNodeWithTag(TrackSettingsTestTags.ROOT).assertExists()
+        onNodeWithTag("screen.timeline").assertDoesNotExist()
+        onNodeWithTag(EffectsTestTags.cardHeader(0)).performScrollTo().performClick()
+        onNodeWithTag(EffectsTestTags.band(0, 2)).performScrollTo().performClick()
+        onNodeWithTag(EffectsTestTags.band(0, 2)).assertIsSelected()
+
+        windowWidth = 1000.dp
+        waitForIdle()
+
+        onNodeWithTag(TrackSettingsTestTags.ROOT).assertDoesNotExist()
+        onNodeWithTag("screen.timeline").assertExists()
+        onNodeWithTag(TrackSettingsTestTags.INLINE).assertExists()
+        // The card is open, since its band rows are there, and the band chosen on the screen is the selected one.
+        onNodeWithTag(EffectsTestTags.band(0, 2)).assertIsSelected()
+        onNodeWithTag(EffectsTestTags.band(0, 0)).assertIsNotSelected()
+        assertEquals(ShellUiState(), shell.uiState.value, "the screen is closed and the Timeline has taken the settings")
+
+        windowWidth = 360.dp
+        waitForIdle()
+
+        onNodeWithTag(TrackSettingsTestTags.ROOT).assertExists()
+        onNodeWithTag(TrackSettingsTestTags.INLINE).assertDoesNotExist()
+        onNodeWithTag(EffectsTestTags.band(0, 2)).assertIsSelected()
+        assertEquals(ShellUiState(nested = TrackSettingsKey(track)), shell.uiState.value)
+    }
+
+    /** Spec FR-042: a name typed on the screen and not yet committed is not lost on the way to the inline form. */
+    @Test
+    fun aNameTypedOnTheScreenIsKeptWhenTheSettingsMoveInline() = runComposeUiTest {
+        val track = setShellOverTheDemo(EffectType.Delay)
+        runOnUiThread { shell.openTrackSettings(track) }
+        waitForIdle()
+        onNodeWithTag(TrackSettingsTestTags.NAME).performTextReplacement("Kit")
+        waitForIdle()
+
+        windowWidth = 1000.dp
+        waitForIdle()
+
+        onNodeWithTag(TrackSettingsTestTags.INLINE).assertExists()
+        val shown = onNodeWithTag(TrackSettingsTestTags.NAME).fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text
+        assertEquals("Kit", shown, "the inline form's name field")
+        assertEquals("Kit", effectsFactory.project!!.tracks.first().name, "the track's name once the screen has gone")
+    }
+
+    /** A window that is wide from the start: a settings screen that is shown there all the same goes inline at once. */
+    @Test
+    fun aTracksSettingsScreenShownInAWideWindowGoesInline() = runComposeUiTest {
+        windowWidth = 1000.dp
+        val track = setShellOverTheDemo(EffectType.Compressor)
+        runOnUiThread { shell.openTrackSettings(track) }
+        waitForIdle()
+        onNodeWithTag(TrackSettingsTestTags.ROOT).assertDoesNotExist()
+        onNodeWithTag(TrackSettingsTestTags.INLINE).assertExists()
+        assertEquals(ShellUiState(), shell.uiState.value)
+    }
+
+    /** Spec FR-004: the master's effects are a screen at every window width, a growing one included. */
+    @Test
+    fun theMasterEffectsScreenStaysAScreenWhenTheWindowGrows() = runComposeUiTest {
+        setShellOverTheDemo(EffectType.Distortion)
+        runOnUiThread { shell.openMasterEffects() }
+        waitForIdle()
+        onNodeWithTag("screen.masterEffects").assertExists()
+
+        windowWidth = 1000.dp
+        waitForIdle()
+
+        onNodeWithTag("screen.masterEffects").assertExists()
+        onNodeWithTag("screen.timeline").assertDoesNotExist()
+        assertEquals(ShellUiState(nested = MasterEffectsKey), shell.uiState.value)
+    }
+
+    /** A window that grows but stays under 840 dp, or grows wide while it is short, keeps the screen: the Timeline's own rule (spec FR-041). */
+    @Test
+    fun aWindowThatStaysUnderTheInlineLayoutKeepsTheSettingsScreen() = runComposeUiTest {
+        val track = setShellOverTheDemo(EffectType.Reverb)
+        runOnUiThread { shell.openTrackSettings(track) }
+        waitForIdle()
+
+        windowWidth = 800.dp
+        waitForIdle()
+
+        onNodeWithTag(TrackSettingsTestTags.ROOT).assertExists()
+        assertEquals(ShellUiState(nested = TrackSettingsKey(track)), shell.uiState.value)
     }
 
     @Test

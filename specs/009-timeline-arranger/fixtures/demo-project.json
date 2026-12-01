@@ -62,7 +62,11 @@
             "name": "drums"
           }
         ],
-        "pan": 0
+        "pan": 0,
+        "effects": {
+          "on": true,
+          "chain": []
+        }
       },
       {
         "id": "7d1c0a2e-0000-4000-8000-000000000002",
@@ -82,7 +86,11 @@
             "name": "bass"
           }
         ],
-        "pan": 0
+        "pan": 0,
+        "effects": {
+          "on": true,
+          "chain": []
+        }
       },
       {
         "id": "7d1c0a2e-0000-4000-8000-000000000003",
@@ -102,7 +110,11 @@
             "name": "keys"
           }
         ],
-        "pan": 0
+        "pan": 0,
+        "effects": {
+          "on": true,
+          "chain": []
+        }
       },
       {
         "id": "7d1c0a2e-0000-4000-8000-000000000004",
@@ -130,9 +142,17 @@
             "name": "pad"
           }
         ],
-        "pan": 0
+        "pan": 0,
+        "effects": {
+          "on": true,
+          "chain": []
+        }
       }
     ],
-    "countIn": "ONE_BAR"
+    "countIn": "ONE_BAR",
+    "masterEffects": {
+      "on": true,
+      "chain": []
+    }
   }
 }

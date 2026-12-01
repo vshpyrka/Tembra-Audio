@@ -2,12 +2,44 @@ import Network
 import UIKit
 import XCTest
 
-/// The device checks the host cannot read (spec FR-004): thermal state (must be nominal) and battery level (at least
-/// the minimum on devices; not checked on simulators) refuse the round with a failure message starting
-/// `PERF-REFUSED:`; the network state is recorded, never refused. Everything lands in the `preflight.json`
-/// attachment the collector exports.
+/// The device checks the host cannot read (spec FR-004): thermal state (must be nominal; a warm phone is first given
+/// time to cool, `waitUntilCool`) and battery level (at least the minimum on devices; not checked on simulators)
+/// refuse the round with a failure message starting `PERF-REFUSED:`; the network state is recorded, never refused.
+/// Everything lands in the `preflight.json` attachment the collector exports.
 enum Preflight {
     static let batteryMinimum: Float = 0.5
+
+    // A test that follows a long one finds the phone warm. The iPhone 14 on 2026-11-29: `fair` after the twenty minutes
+    // of the effects journey's load phase, `serious` after the forty-three of its first phase, so that nine rounds of
+    // nine passed their first test and were refused at their second; twenty minutes later each next round began
+    // nominal. So a phone that is not nominal is given time to cool before the preflight decides, with nothing of the
+    // app running; a round still measures nothing on a phone that is warm.
+
+    /// The longest one test waits for the phone to cool.
+    static let coolingLimit: TimeInterval = 20 * 60
+    /// What all the tests of one run may wait together: a phone that does not cool refuses the run, it does not hold it.
+    static let coolingBudget: TimeInterval = 40 * 60
+    static let coolingPoll: TimeInterval = 10
+    private static var coolingSpent: TimeInterval = 0
+
+    /// Waits until the thermal state is nominal, for at most `coolingLimit` and what is left of `coolingBudget`;
+    /// `beforeWaiting` runs once, only when there is something to wait for. Answers the seconds waited.
+    @discardableResult
+    static func waitUntilCool(beforeWaiting: () -> Void = {}) -> TimeInterval {
+        let first = ProcessInfo.processInfo.thermalState
+        let allowed = min(coolingLimit, coolingBudget - coolingSpent)
+        if first == .nominal || allowed <= 0 { return 0 }
+        beforeWaiting()
+        let began = Date()
+        while ProcessInfo.processInfo.thermalState != .nominal && Date().timeIntervalSince(began) < allowed {
+            Thread.sleep(forTimeInterval: coolingPoll)
+        }
+        let waited = Date().timeIntervalSince(began)
+        coolingSpent += waited
+        NSLog("TembraPerf: the phone was %@; waited %.0f s for it to cool, it is %@ now",
+              thermalName(first), waited, thermalName(ProcessInfo.processInfo.thermalState))
+        return waited
+    }
 
     struct Result {
         let thermalState: String

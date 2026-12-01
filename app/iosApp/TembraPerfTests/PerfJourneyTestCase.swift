@@ -1,7 +1,8 @@
 import XCTest
 
-/// Base of every performance test: runs the preflight in `setUp`, attaches `preflight.json` (kept always) and refuses
-/// the round with `PERF-REFUSED:` when a check fails; launches the app with the `-perf` argument.
+/// Base of every performance test: lets a warm phone cool and runs the preflight in `setUp`, attaches `preflight.json`
+/// (kept always) and refuses the round with `PERF-REFUSED:` when a check fails; launches the app with the `-perf`
+/// argument.
 class PerfJourneyTestCase: XCTestCase {
     var app: XCUIApplication!
 
@@ -11,6 +12,9 @@ class PerfJourneyTestCase: XCTestCase {
         // A round runs at the lowest brightness (the owner's rule for every target); the runner is the only remote
         // control a physical phone offers, and simulators ignore the value.
         UIScreen.main.brightness = 0
+        // The test before may have left the phone warm: the app it left running is closed, and the phone cools before
+        // the preflight decides.
+        Preflight.waitUntilCool { XCUIApplication().terminate() }
         let preflight = Preflight.run()
         let attachment = XCTAttachment(string: preflight.json)
         attachment.name = "preflight.json"

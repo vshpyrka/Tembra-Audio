@@ -32,7 +32,6 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -40,6 +39,7 @@ import audio.tembra.core.metronome.BeatUnit
 import audio.tembra.core.metronome.Subdivision
 import audio.tembra.ui.designsystem.enterKeyboardMode
 import audio.tembra.ui.metronome.components.SubdivisionTiles
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraIcon
 import audio.tembra.ui.theme.TembraTheme
 import kotlin.math.abs

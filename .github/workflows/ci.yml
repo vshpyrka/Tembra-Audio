@@ -39,6 +39,11 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Tools' tests and the effect fixtures
+        # The Python tools' own tests (standard library only, a few seconds), first because they need nothing set up.
+        # They hold tools/effects_oracle.py to the effects' DSP contract and fail when either generated fixture file
+        # is stale (tools/make-effect-fixtures.py --check): the engine's and the plots' tests read those files.
+        run: python3 -m unittest discover -s tools/tests
       - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
           distribution: temurin
@@ -123,8 +128,13 @@ jobs:
       - name: Size Gradle for the runner
         # Kotlin/Native compiles inside the Gradle daemon; the runner has 7 GB and the simulator needs some of it.
         run: printf '%s\n' 'org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8' 'kotlin.daemon.jvmargs=-Xmx1536m' >> ~/.gradle/gradle.properties
-      - name: iOS simulator tests and C++ engine tests
-        run: ./gradlew checkIos engineHostTest -Ptembra.iosSimulator="$IOS_SIMULATOR" $GRADLE_GATES
+      - name: C++ engine tests
+        # By themselves, before the simulator's: the suite holds cases with a time budget (the overview builder's 3 s)
+        # and cases that race four threads, and beside the Kotlin/Native build and the simulator on the runner's three
+        # cores they ran out of both (2026-12-01: 5 s for the 3 s budget, a quarter of the sets a case waits for).
+        run: ./gradlew engineHostTest $GRADLE_GATES
+      - name: iOS simulator tests
+        run: ./gradlew checkIos -Ptembra.iosSimulator="$IOS_SIMULATOR" $GRADLE_GATES
 
   renovate-config:
     name: Renovate config

@@ -25,6 +25,9 @@ object MixerCopy {
     const val clippedTapToReset = LevelMeterCopy.clipped
     const val openInWindow = "Open in a window"
 
+    /** The letters on the master strip's button to the master's rack (feature 013, spec FR-059); its name is `EffectsCopy.masterEffects`. */
+    const val fx = "FX"
+
     /** The handle's state: which height the sheet stands at. */
     const val halfHeight = "Half height"
     const val fullHeight = "Full height"

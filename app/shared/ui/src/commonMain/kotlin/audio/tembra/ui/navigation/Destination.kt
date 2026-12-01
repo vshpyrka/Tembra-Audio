@@ -23,9 +23,10 @@ enum class Destination(
     ;
 
     /**
-     * Whether the destination shows the transport bar and so keeps the engine's transport (constitution v1.3.2: the
-     * Timeline, and Effects and Pads once they exist; never Tuner, Metronome, Projects or Profile, whose audio needs
-     * an idle engine).
+     * Whether the destination shows the transport bar and so keeps the engine's transport (constitution v1.3.6: the
+     * Timeline, and Pads once it exists, with the screens opened from them, which are entries above the Timeline and
+     * not destinations: a track's settings and, since feature 013, the master's effects; never Tuner, Metronome,
+     * Projects or Profile, whose audio needs an idle engine). Effects is not a destination (v1.3.6).
      */
     val hostsTransport: Boolean get() = this == Timeline
 }

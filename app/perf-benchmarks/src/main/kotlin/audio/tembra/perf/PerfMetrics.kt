@@ -42,6 +42,19 @@ object PerfMetrics {
         "timeline.mixerOpen", "timeline.mixerClose", "timeline.mixerFrame", "timeline.faderDrag", "timeline.panTurn",
         "transport.masterDrag", "engine.panApply", "transport.play", "timeline.playheadFrame", "timeline.projectSave",
     )
+    // Feature 013 (contracts/perf-instrumentation.md): the effects' sections (the seven on the Timeline's screens and
+    // the engine's setting apply) and the timeline ones the journey plays over. `engine.rackProcess` is the host timing
+    // test's alone: the callback never traces.
+    private val effectsSections = listOf(
+        "timeline.rackOpen", "timeline.masterRackOpen", "timeline.effectAdd", "timeline.curveDrag", "timeline.knobDrag",
+        "timeline.curveGlide", "timeline.cardMove", "engine.settingApply", "transport.play", "timeline.playheadFrame",
+        "timeline.projectSave",
+    )
+    // Its load phase (name `effectsLoad`, trace `journey.effectsLoad`) opens the load project and one rack and drags one handle.
+    private val effectsLoadSections = listOf(
+        "timeline.rackOpen", "timeline.curveDrag", "engine.settingApply", "timeline.projectOpen", "transport.play",
+        "timeline.playheadFrame", "timeline.projectSave",
+    )
     private val stressSections = tunerSections + metronomeSections + listOf("timeline.scroll", "timeline.playheadFrame", "transport.play", "timeline.mixerFrame")
 
     fun journey(name: String): List<Metric> = listOf(
@@ -59,6 +72,8 @@ object PerfMetrics {
         "stress" -> stressSections
         "windowing" -> windowingSections
         "mixer" -> mixerSections
+        "effects" -> effectsSections
+        "effectsLoad" -> effectsLoadSections
         else -> emptyList()
     }
 }

@@ -59,6 +59,8 @@ internal fun MixerWindowScreen(onProjectGone: () -> Unit, modifier: Modifier = M
             onMasterSettled = viewModel::gestureSettled,
             onResetTrackClip = viewModel::resetTrackClip,
             onResetMasterClip = viewModel::resetMasterClip,
+            // The one door this window has (feature 013, spec FR-059): the main window comes forward on the master's effects.
+            onMasterEffects = viewModel::openMasterEffects,
         )
     }
     MixerWindowContent(state = state, callbacks = callbacks, telemetry = viewModel.mixTelemetry, inputTelemetry = viewModel.inputTelemetry, modifier = modifier)

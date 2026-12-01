@@ -20,8 +20,8 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.swipeUp
-import androidx.compose.ui.test.v2.runComposeUiTest
 import audio.tembra.core.project.GainDb
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.components.GAIN_DESCRIPTION
 import audio.tembra.ui.timeline.components.GainReadout

@@ -29,7 +29,6 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
@@ -41,6 +40,7 @@ import audio.tembra.engine.AudioState
 import audio.tembra.ui.platform.MicrophonePermissionStatus
 import audio.tembra.ui.posture.TabletopFold
 import audio.tembra.ui.posture.VerticalFold
+import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.theme.WindowWidth
 import kotlin.math.abs

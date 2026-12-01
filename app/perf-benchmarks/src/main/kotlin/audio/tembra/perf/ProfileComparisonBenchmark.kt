@@ -6,6 +6,7 @@ import androidx.benchmark.macro.junit4.MacrobenchmarkRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.tracing.trace
+import audio.tembra.perf.journeys.EffectsJourney
 import audio.tembra.perf.journeys.MetronomeJourney
 import audio.tembra.perf.journeys.MixerJourney
 import audio.tembra.perf.journeys.RecordingJourney
@@ -149,6 +150,26 @@ class ProfileComparisonBenchmark {
             },
         ) {
             trace("journey.mixer") { journey.run(device) }
+        }
+    }
+
+    /** Feature 013: the effects journey's first phase; its load phase is a round's, not a comparison's. */
+    @Test
+    fun effects() {
+        val state = state()
+        val journey = EffectsJourney()
+        benchmarkRule.measureRepeated(
+            packageName = PerfMetrics.PACKAGE,
+            metrics = PerfMetrics.journey("effects"),
+            compilationMode = state.compilationMode(),
+            startupMode = StartupMode.WARM,
+            iterations = iterations(),
+            setupBlock = {
+                pressHome()
+                startActivityAndWait()
+            },
+        ) {
+            trace("journey.effects") { journey.run(device) }
         }
     }
 

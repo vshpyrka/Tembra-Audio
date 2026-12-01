@@ -13,6 +13,7 @@ import audio.tembra.ui.drop.FakeProjectFromAudio
 import audio.tembra.ui.drop.NoOpenedFiles
 import audio.tembra.ui.navigation.TestViewModelFactory
 import audio.tembra.ui.session.FakePlaybackGuard
+import audio.tembra.ui.platform.FakeWindowCapabilities
 import audio.tembra.ui.session.FakeSessionActivity
 import audio.tembra.ui.theme.TembraTheme
 import dev.zacsweers.metrox.viewmodel.LocalMetroViewModelFactory
@@ -35,7 +36,7 @@ class AndroidBackTest {
             // The real destinations compose their ViewModels from the graph; the shell test factory stands in for it.
             val factory = remember { TestViewModelFactory() }
             CompositionLocalProvider(LocalMetroViewModelFactory provides factory) {
-                TembraTheme { NavigationShell(viewModel = ShellViewModel(FakePlaybackGuard(), FakeSessionActivity(), NoOpenedFiles, FakeProjectFromAudio()), layoutMode = LayoutMode.BottomBar) }
+                TembraTheme { NavigationShell(viewModel = ShellViewModel(FakePlaybackGuard(), FakeSessionActivity(), NoOpenedFiles, FakeProjectFromAudio(), FakeWindowCapabilities()), layoutMode = LayoutMode.BottomBar) }
             }
         }
         rule.onNodeWithTag("nav.item.projects").performClick()

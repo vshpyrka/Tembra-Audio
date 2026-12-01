@@ -68,6 +68,8 @@ internal fun TrackHeaderCompact(
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     onDelete: () -> Unit,
+    /** The menu's "Effects": the track's settings with its rack in view (feature 013, spec FR-057). */
+    onEffects: () -> Unit = {},
     onArm: (Boolean) -> Unit = {},
     onRecord: () -> Unit = {},
     recordState: RecordButtonState = RecordButtonState.Idle,
@@ -160,12 +162,14 @@ internal fun TrackHeaderCompact(
             isLast = isLast,
             onDismiss = { onMenuOpen(false) },
             onSettings = onSettings,
+            onEffects = onEffects,
             onAddAudio = onAddAudio,
             onMoveUp = onMoveUp,
             onMoveDown = onMoveDown,
             onDelete = onDelete,
             testTag = TimelineTestTags.TRACK_MENU,
             canReorder = canReorder,
+            effectCount = track.effectCount,
             offset = menuOffset,
         ) {
             TransportButton(
