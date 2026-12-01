@@ -185,7 +185,7 @@ batch of update pull requests and merges each one whose checks all pass.
 | Job (`.github/workflows/ci.yml`) | Runner | Runs on | Command (from `app/`) |
 |---|---|---|---|
 | Android host tests and release build | `ubuntu-24.04` | every push, every pull request to `main` | `python3 -m unittest discover -s tools/tests` first (the tools' own tests, seconds: a stale effect fixture of feature 013 fails here), then `checkAndroidHost :androidApp:assembleRelease`, then R8's Configuration Analyzer scores on the run's summary page (`tools/r8-config-summary.py`) and the full report as the run's `configanalyzer.html` artifact, kept 30 days |
-| iOS simulator and C++ engine tests | `macos-26` (or `vars.CI_MACOS_RUNNER`) | every pull request to `main` | `checkIos engineHostTest` on the newest iPhone simulator |
+| iOS simulator and C++ engine tests | `macos-26` (or `vars.CI_MACOS_RUNNER`) | every pull request to `main` | `engineHostTest`, then `checkIos` on the newest iPhone simulator: two steps, so that the C++ suite's timed and threaded cases do not share the runner's three cores with the Kotlin/Native build and the simulator |
 | Renovate config | `ubuntu-24.04` | every push, every pull request to `main` | `renovate-config-validator --strict` |
 | Google Play testing (`.github/workflows/play-closed-testing.yml`) | `ubuntu-24.04` | every push to `main` that changes the Android app, or by hand | `checkAndroidHost :androidApp:bundleRelease`, then signs with the upload key, releases on Google Play's internal testing track and deletes the run's bundle |
 
