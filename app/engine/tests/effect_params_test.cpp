@@ -101,7 +101,12 @@ TEST_CASE("presets pushed from four threads are applied by a rack as one whole s
     }
     stop.store(true, std::memory_order_release);
     for (std::thread& writer : writers) writer.join();
-    REQUIRE(applied == 20000);
+    // What is asked for is that no applied set is a mix of two; how many sets a machine applies in the time is its own
+    // business. A developer's machine reaches the 20 000 in under a second, a hosted macOS runner with three cores and
+    // the simulator's tests beside it applied 4 216 to 9 149 in the twenty seconds (2026-12-01). The fault this case
+    // caught showed in about one applied set of two hundred, so a thousand is five times what it takes to meet it.
+    INFO("applied " << applied << " sets");
+    REQUIRE(applied >= 1000);
     CHECK(mixed == 0);
 }
 
