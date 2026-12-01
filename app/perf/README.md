@@ -229,6 +229,14 @@ ended it, with a `cpu_resource` report of the service at 99 % of a core each tim
 `xcrun devicectl device info files --device <udid> --domain-type systemCrashLogs`). The same phase alone, in a fresh
 invocation, passes in 21 minutes. No full round of ten journeys had finished in the four hours.
 
+Every invocation launches the test runner anew, and the phone may answer a launch with "Enter iPhone Passcode for
+XCTest: Enable UI Automation" (after an iOS update, and again some hours after the passcode was last entered:
+seventeen on 2026-12-02, in a round's ninth invocation). The runner gives up after a minute ("Timed out while enabling
+automation mode"). Only a person at the phone can answer, so the invocation waits: it runs again every five minutes
+for up to twelve hours and prints "the phone asks for its passcode to enable UI Automation (<journey>)" each time;
+the round goes on from that journey once the passcode has been entered, and fails only if nobody came. A session of
+several rounds takes most of a day: enter the passcode shortly before starting one.
+
 What each platform can and cannot check: Android enforces the whole device protocol from the host
 (battery, temperature, 60 Hz, airplane mode, awake, unlocked); iOS checks thermal state and battery
 inside the runner, cannot pin the refresh rate or set airplane mode, and records the network state

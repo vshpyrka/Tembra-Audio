@@ -336,6 +336,20 @@ def _untrusted(res: Completed) -> bool:
     return res.returncode != 0 and any(m in res.stdout or m in res.stderr for m in _TRUST_MARKERS)
 
 
+# The phone shows "Enter iPhone Passcode for XCTest: Enable UI Automation" and the runner gives up after a minute.
+# It asked after an iOS update and again seventeen hours after the passcode was last entered (2026-12-01 08:28, then
+# 2026-12-02 01:32, in the ninth invocation of a round). Only a person at the phone can answer, so an invocation waits
+# for them instead of failing a round whose earlier journeys have already run: it tries again every five minutes for
+# up to twelve hours, and says so each time.
+_AUTOMATION_MARKER = "Timed out while enabling automation mode"
+AUTOMATION_RETRY_WAIT_S = 300
+AUTOMATION_RETRY_LIMIT_S = 12 * 3600
+
+
+def _awaits_passcode(res: Completed) -> bool:
+    return res.returncode != 0 and (_AUTOMATION_MARKER in res.stdout or _AUTOMATION_MARKER in res.stderr)
+
+
 def _xcresulttool(runner: Runner, *args: str) -> Completed:
     return runner.run(["xcrun", "xcresulttool", *args], timeout=TOOL_TIMEOUT_S)
 
@@ -446,6 +460,16 @@ def _measured_invocation(cfg: Config, device: Device, runner: Runner, clock: Clo
         os.replace(log, os.path.join(round_dir, f"xcodebuild-test-{invocation.name}-attempt{attempt}.log"))
         shutil.rmtree(result_bundle, ignore_errors=True)
         clock.sleep(TRUST_RETRY_WAIT_S)
+        res = test_without_building(cfg, device, runner, xctestrun, result_bundle, log, only=invocation.only,
+                                    skip=invocation.skip)
+    waited = 0
+    while _awaits_passcode(res) and waited < AUTOMATION_RETRY_LIMIT_S:
+        print(f"  the phone asks for its passcode to enable UI Automation ({invocation.name}); it has been asked for "
+              f"{waited // 60} min, trying again in {AUTOMATION_RETRY_WAIT_S // 60} min", flush=True)
+        os.replace(log, os.path.join(round_dir, f"xcodebuild-test-{invocation.name}-passcode.log"))
+        shutil.rmtree(result_bundle, ignore_errors=True)
+        clock.sleep(AUTOMATION_RETRY_WAIT_S)
+        waited += AUTOMATION_RETRY_WAIT_S
         res = test_without_building(cfg, device, runner, xctestrun, result_bundle, log, only=invocation.only,
                                     skip=invocation.skip)
     return res, result_bundle, log

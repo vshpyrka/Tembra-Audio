@@ -545,6 +545,45 @@ def test_a_passing_denial_of_the_runner_costs_the_round_one_wait(cfg, tmp_path):
         os.path.isdir(os.path.join(round_dir, "facade.xcresult"))
 
 
+PASSCODE = Completed(65, "TembraPerfTests-Runner encountered an error (The test runner failed to initialize for UI testing. "
+                         "(Underlying Error: Timed out while enabling automation mode.))")
+
+
+def test_a_journey_waits_at_the_phones_passcode_prompt_and_goes_on_when_it_is_answered(cfg, tmp_path, capsys):
+    """2026-12-02 01:32: the ninth invocation of a round met "Enter iPhone Passcode for XCTest: Enable UI Automation"."""
+    round_dir = str(tmp_path / "r1")
+    rules = _xcode_rules(cfg, round_dir)
+    real_twb = next(resp for match, resp in rules if callable(match) and match(["xcodebuild", "test-without-building"]))
+    asked = []
+
+    def prompt_then_answered(cmd):
+        if "recording.xcresult" in " ".join(cmd) and len(asked) < 3:
+            asked.append(cmd)
+            return PASSCODE
+        return real_twb(cmd)
+
+    rules.insert(0, (lambda cmd: cmd[:2] == ["xcodebuild", "test-without-building"], prompt_then_answered))
+    runner, clock = TableRunner(rules), FakeClock()
+    outcome = run_round(cfg, IPHONE, runner, clock, round_dir, IosRoundOptions(journeys=cfg.journeys, xctestrun="x.xctestrun"))
+    assert outcome.status == "succeeded"
+    assert clock.sleeps.count(300) == 3, "one wait of five minutes for each time the prompt stood unanswered"
+    said = capsys.readouterr().out
+    assert said.count("the phone asks for its passcode to enable UI Automation (recording)") == 3
+    assert os.path.isfile(os.path.join(round_dir, "xcodebuild-test-recording-passcode.log"))
+    assert os.path.isdir(os.path.join(round_dir, "recording.xcresult"))
+
+
+def test_a_passcode_prompt_nobody_answers_fails_the_round_after_twelve_hours(cfg, tmp_path):
+    round_dir = str(tmp_path / "r1")
+    rules = _xcode_rules(cfg, round_dir)
+    rules.insert(0, (lambda cmd: cmd[:2] == ["xcodebuild", "test-without-building"], PASSCODE))
+    runner, clock = TableRunner(rules), FakeClock()
+    with pytest.raises(JourneyFailed) as exc:
+        run_round(cfg, IPHONE, runner, clock, round_dir, IosRoundOptions(journeys=cfg.journeys, xctestrun="x.xctestrun"))
+    assert exc.value.reason.startswith("facade: "), "the round fails on the invocation that was never let in"
+    assert clock.sleeps.count(300) == 12 * 3600 // 300
+
+
 def test_a_denial_in_the_middle_of_the_round_is_waited_out_for_that_journey(cfg, tmp_path):
     """The wait is each invocation's own: a journey denied two hours into a round is tried again, by itself."""
     round_dir = str(tmp_path / "r1")
