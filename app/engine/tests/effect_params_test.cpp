@@ -53,7 +53,10 @@ TEST_CASE("whole sets written from four threads reach a reader as one write or n
     }
     stop.store(true, std::memory_order_release);
     for (std::thread& writer : writers) writer.join();
-    REQUIRE(copies == 2000);
+    // How many sets a busy machine takes in the ten seconds is its own business (a hosted runner took 1 228 with the
+    // simulator's tests beside it); what is asked for is that none of those it took was a mix.
+    INFO("took " << copies << " sets");
+    REQUIRE(copies >= 200);
     CHECK(mixed == 0);
     CHECK(oddVersions == 0);
     // Every writer has finished its last set: the version is even again.
