@@ -124,6 +124,12 @@ build with tracing on, during the journey's drags):
 - or another measure for Android than the single longest callback, such as no callback over the burst and
   an average under a stated share.
 
+Since 2026-11-30 the first of these is in the engine: a session with a target of 30 % of the burst, opened
+and reported from a host thread. In three passes of the load phase on this phone the longest callback was
+42 to 56 % of the burst, for 0.19 W more while that project plays; the demo without effects is not moved.
+The measurements, the trial with a target of half the burst and what is still to be confirmed by a labelled
+round: [callback-hint.md](callback-hint.md).
+
 ## The iPhone 14
 
 `uv run tracepulse run --device iphone14 --label 013-track-effects-fable --journeys effects --rounds 1

@@ -546,6 +546,37 @@ of its phase that taps "write engine health" while the phase's project still pla
 iterations as the stress journey's is. A pass that fails costs the round that phase's `audio.*` series and nothing
 else; a Release round, whose build has no such control, runs no pass.
 
+On Android 13 and later the engine keeps a performance-hint session for the output callback's thread, with a target
+of 30 % of the burst (`engine/src/platform/android/callback_hint.h`; measured in
+`specs/013-track-effects/evidence/callback-hint.md`). It decides which cores a heavy project's callbacks run on, so a
+comparison across it is a comparison of two schedules: `adb shell setprop debug.tembra.hint 0` before the app opens
+its output measures without the session, another number sets the target's share of the burst, and an empty value
+gives the build's own. The property lasts until the phone restarts; clear it after the measurement. `adb shell dumpsys
+performance_hint` lists the session (the app's PID, the callback's thread, `TargetDurationNanos`).
+
+### After a run that was stopped
+
+A benchmark killed from outside (a stopped `am instrument`, a dropped tunnel, a force-stop) leaves two things on the
+phone that fail the next run with a message about something else:
+
+- **Its trace processor.** Macrobenchmark's `trace_processor_shell -D --http-port 9001` and a `perfetto
+  --background-wait` stay alive, and a parse that was cut short poisons every later one: "Failed unrecoverably while
+  parsing in a previous Parse call". `adb shell 'pkill -f trace_processor_shel[l]'` and `adb shell "pkill -f 'perfetto
+  --background-wai[t]'"` end them (the brackets keep the pattern from matching the shell that runs it).
+- **Its fingers.** A run stopped in the middle of a gesture leaves its injected pointers down in the system's input
+  dispatcher, and the display then takes no touch at all, the next run's and a hand's alike: the app draws, answers
+  nothing, and no error is logged anywhere ("perf anchor … not found" in the next run). `adb shell dumpsys input`
+  shows it under `TouchStatesByDisplay` as `DeviceId(-1): touchingPointers=[…]`; the `input` command cannot end it,
+  and a screen-off does not either. The benchmarks' APK carries the step that does:
+
+  ```sh
+  adb shell am instrument -w -e class audio.tembra.perf.LiftInjectedPointers -e tembra.liftPointers 2 \
+      audio.tembra.perf/androidx.test.runner.AndroidJUnitRunner
+  ```
+
+  with the count of pointers the dump shows. It is skipped without the argument, so a round and a profile generation
+  never run it.
+
 ## Lane times (SC-008)
 
 Measured on 2026-10-11 on the Apple Silicon Mac through `gradle-run`, `--rerun-tasks --warning-mode all`,
