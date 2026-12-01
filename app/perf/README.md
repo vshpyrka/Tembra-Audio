@@ -106,13 +106,21 @@ compiles the instrumentation out (`PerfBuild.PERF_ENABLED` false, no `TEMBRA_TRA
 Gradle phase passes no `tembra.perf`), and the stress journey skips the absent "write engine health"
 control.
 
-Records carry no host name and no home path, because `perf-history` is public. Before a record is stored or
+Records carry no host name, no home path and no signing team, because `perf-history` is public. Before a record is stored or
 published, every string in it is scrubbed (`tracepulse/scrub.py`): a path under the repository becomes
 repository-relative (`app/perf/data/rounds/…`), any other `/Users/<name>/…` or `/home/<name>/…` becomes `~/…`, and
 the host name, with and without `.local`, becomes the machine id. `machine.hostname` holds that id too:
 `machine-` and eight hex digits of a hash of the Mac's hardware UUID (`/etc/machine-id` on Linux), the same on every
 round from one machine, or `machine-unknown` when neither can be read. Records written before 2026-11-14 named the
 Mac; that day the branch was rewritten once with the same scrub.
+
+Since 2026-12-01 the scrub also takes out the Apple signing team. The Xcode project builds the device bundle
+identifier as `${BUNDLE_ID}${TEAM_ID}`, so Xcode's and the phone's texts for a runner that cannot be installed or
+launched name the team, and a failed round's `failure_reason` carried it (three rounds of October and one of
+2026-11-30, masked at the branch's head on 2026-12-01; the commits before that still hold it). The team read from
+`iosApp/Configuration/Config.xcconfig` becomes `<team>` wherever it stands, and so does the ten-character suffix of
+any bundle identifier, which holds on a machine without that file. The failure texts a run prints go through the same
+mask.
 
 `report --public` drops each round's `machine` (the machine id) and the `artifacts` list (local paths of
 traces). In every other string of the embedded data it replaces each machine's host name, with and without `.local`
