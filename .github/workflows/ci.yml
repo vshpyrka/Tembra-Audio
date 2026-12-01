@@ -128,8 +128,13 @@ jobs:
       - name: Size Gradle for the runner
         # Kotlin/Native compiles inside the Gradle daemon; the runner has 7 GB and the simulator needs some of it.
         run: printf '%s\n' 'org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8' 'kotlin.daemon.jvmargs=-Xmx1536m' >> ~/.gradle/gradle.properties
-      - name: iOS simulator tests and C++ engine tests
-        run: ./gradlew checkIos engineHostTest -Ptembra.iosSimulator="$IOS_SIMULATOR" $GRADLE_GATES
+      - name: C++ engine tests
+        # By themselves, before the simulator's: the suite holds cases with a time budget (the overview builder's 3 s)
+        # and cases that race four threads, and beside the Kotlin/Native build and the simulator on the runner's three
+        # cores they ran out of both (2026-12-01: 5 s for the 3 s budget, a quarter of the sets a case waits for).
+        run: ./gradlew engineHostTest $GRADLE_GATES
+      - name: iOS simulator tests
+        run: ./gradlew checkIos -Ptembra.iosSimulator="$IOS_SIMULATOR" $GRADLE_GATES
 
   renovate-config:
     name: Renovate config

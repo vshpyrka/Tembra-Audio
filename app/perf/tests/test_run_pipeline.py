@@ -16,6 +16,7 @@ from tracepulse.records import JourneyResult, MetricResult, RoundRecord
 from tracepulse.run import (
     EXIT_FAILED, EXIT_OK, EXIT_REFUSED, SessionDeps, _repo_root, acquire_lock, git_info, run_session,
 )
+from tracepulse import run as run_module
 from tracepulse.scrub import machine_id
 from tracepulse.__main__ import Paths
 
@@ -146,6 +147,27 @@ def test_the_record_carries_no_host_name_or_home_path(cfg, paths):
     assert {"kind": "trace", "path": "app/perf/data/rounds/r1/startup.perfetto-trace"} in rec.artifacts
     assert rec.checks[-1]["value"] == "~/Library/Java/jdk-21/Contents/Home"
     assert rec.failure_reason == f"adb on {machine_id()} wrote ~/x.log"
+
+
+def test_a_failed_round_names_no_signing_team_in_its_record_or_on_the_terminal(cfg, paths, monkeypatch, capsys):
+    team = "A1B2C3D4E5"  # made up
+    monkeypatch.setattr(run_module, "signing_team", lambda _app_root: team)
+    reason = (f"1: Failed to install or launch the test runner. Failed to install embedded profile for "
+              f"com.tembraaudio{team}.perftests.xctrunner : 0xe8008011 (team {team})")
+
+    def fail(*_a, **_k):
+        outcome = _outcome(status="failed")
+        outcome.failure_reason = reason
+        raise JourneyFailed("startup", reason, outcome)
+
+    deps, history, _ = _deps(fail)
+    result = run_session(cfg, paths, PIXEL, "x", 1, RoundOptions(journeys=cfg.journeys), _git_runner(), FakeClock(), deps)
+    assert result.exit_status == EXIT_FAILED
+    rec: RoundRecord = history.published[0]
+    assert team not in rec.to_json()
+    assert rec.failure_reason == ("1: Failed to install or launch the test runner. Failed to install embedded profile for "
+                                  "com.tembraaudio<team>.perftests.xctrunner : 0xe8008011 (team <team>)")
+    assert team not in capsys.readouterr().out
 
 
 def test_a_release_round_records_its_type_and_no_section(cfg, paths):
