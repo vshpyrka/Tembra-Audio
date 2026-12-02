@@ -41,9 +41,9 @@ downloads on first use), Jinja2, jsonschema. None of it ships in the app.
   profile must be trusted once on the phone (Settings → General → VPN & Device Management) or the round
   is refused with "not been explicitly trusted" (exit 2). A trusted phone denies a runner launch the
   same way for minutes at a time (2026-10-12: the same products denied at 11:37, launched at 11:41;
-  denied at 12:14 and 12:15, launched at 12:21), so a round retries the measured run twice, two
+  denied at 12:14 and 12:15, launched at 12:21), so a round retries a denied journey twice, two
   minutes apart, before it refuses; the denied attempts' logs stay under the round as
-  `xcodebuild-test-attempt<n>.log`. The selected Xcode's iOS SDK must be at
+  `xcodebuild-test-<journey>-attempt<n>.log`. The selected Xcode's iOS SDK must be at
   least as new as the phone's iOS: Xcode 26.6 (SDK 26.5) installs and launches the app on an iOS
   27.0.1 phone through `devicectl` but every XCUITest launch dies with CoreDevice error 10004 ("the
   process identifier of the launched application could not be determined"); `doctor` refuses the
@@ -71,6 +71,7 @@ uv run tracepulse run --device pixel6 --label <feature> [--rounds 5] [--journeys
 uv run tracepulse run --device pixel6 --label <feature> --no-build --apk <app.apk> --test-apk <benchmarks.apk>
                                                         # reuse artifacts built elsewhere (an agent builds through the gradle-run wrapper)
 uv run tracepulse run --device iphone14 --label <feature> [--size] [--no-build --xctestrun <path>]
+                                                        # one `xcodebuild test-without-building` per journey (below);
                                                         # `--journeys` on iOS runs only those journeys' test classes; the windowing
                                                         # journey's menu and chord steps need a synthesized pointer (iPad) and ⌘ keys
                                                         # (iPad, any simulator), so a physical iPhone records the relayout section only
@@ -213,6 +214,30 @@ source, gate default and screening gate; families marked non-comparable (startup
 cpu) never share an axis across platforms; sections and audio health are the same instrumentation
 on both.
 
+An iOS round's measured run is one `xcodebuild test-without-building` per journey, in the order `tracepulse.yml`
+gives them (`orchestrate_ios.round_invocations`): the journey's XCTest class by itself, a further phase's test by
+itself and left out of its journey's run, and before them, in a round of every journey, the tracing facade's two
+self-checks. Each has its own result bundle (`<journey>.xcresult`), its own log (`xcodebuild-test-<journey>.log`,
+written when it ends), its own attachments (`attachments/<journey>/`) and its own limit of 90 minutes; an invocation
+that fails is run once more, as an Android journey is (its first attempt's bundle, log and attachments kept as
+`<journey>-failed1`), and a second failure ends the round, with the journey in the failure's reason. Until 2026-12-01 the whole round was one
+invocation of four hours, and on the iPhone 14 it did not hold: XCTest's measurement service
+(`MetricMeasurementHelper`, which reads the signposts behind `measure(metrics:)`) has more to read the longer its
+runner has lived. The windowing journey took 13.5 minutes as a run's first test (2026-11-30) and 60 as its second
+(2026-12-01), 44.6 of them waiting for the app to be idle; and in all three full rounds of those two days the
+effects journey's load phase stood still at its first Play, two to three hours in, until its one-hour allowance
+ended it, with a `cpu_resource` report of the service at 99 % of a core each time (the phone's reports:
+`xcrun devicectl device info files --device <udid> --domain-type systemCrashLogs`). The same phase alone, in a fresh
+invocation, passes in 21 minutes. No full round of ten journeys had finished in the four hours.
+
+Every invocation launches the test runner anew, and the phone may answer a launch with "Enter iPhone Passcode for
+XCTest: Enable UI Automation" (after an iOS update, and again some hours after the passcode was last entered:
+seventeen on 2026-12-02, in a round's ninth invocation). The runner gives up after a minute ("Timed out while enabling
+automation mode"). Only a person at the phone can answer, so the invocation waits: it runs again every five minutes
+for up to twelve hours and prints "the phone asks for its passcode to enable UI Automation (<journey>)" each time;
+the round goes on from that journey once the passcode has been entered, and fails only if nobody came. A session of
+several rounds takes most of a day: enter the passcode shortly before starting one.
+
 What each platform can and cannot check: Android enforces the whole device protocol from the host
 (battery, temperature, 60 Hz, airplane mode, awake, unlocked); iOS checks thermal state and battery
 inside the runner, cannot pin the refresh rate or set airplane mode, and records the network state
@@ -265,7 +290,7 @@ record --instrument 'Audio Client' --instrument 'Audio Server' --all-processes` 
 system-wide for 75 s (never `--launch`, which hung in spike 3), and `AudioTracePass` drives one
 unmeasured stress journey on the running process; `audio.trace`, `audio-ioproc.xml` and
 `audio-io-cycle-client.xml` land under the round and `audio.ioproc_p99_us` (advisory) joins the
-stress journey. The measured run skips that class. System-wide rather than `--attach <pid>`, the
+stress journey. The measured run never names that class. System-wide rather than `--attach <pid>`, the
 spike-3 design: the Xcode 27.1 beta's xctrace finds no process on the iOS 27.0.1 phone by pid or by
 name ("Cannot find process for provided pid", every R1 round of 2026-10-12), and an attached
 recording with Xcode 26.6's xctrace (which does attach) reaches only the first 10 s of the HAL's
@@ -393,7 +418,8 @@ got 50 % slower (first hint)" for a 2 → 3 µs step.
    `catalogue.JOURNEYS_MEASURED`; its test method in `orchestrate_android.PHASE_METHOD_OF` (a journey with phases
    runs one `am instrument -e class <class>#<method>` per phase, each with its own window, retry, cooldown and pull
    directory `<class>-<method>`); `collect_android._PHASE_OF_METHOD`, `_JOURNEY_SECTION` (the trace section, whose name
-   cannot carry the phase's hyphen) and `_REQUIRED`; `collect_ios._TEST_PHASES`, `_REQUIRED_SECTIONS` and `order`;
+   cannot carry the phase's hyphen) and `_REQUIRED`; `collect_ios._TEST_PHASES` (from which the iOS round also learns
+   the test to run by itself for the phase), `_REQUIRED_SECTIONS` and `order`;
    `report._JOURNEY_ORDER`, `overview.JOURNEY_ORDER` and the round record schema's journey enum; `PerfMetrics.sectionsOf`
    and `Metrics.sections(of:)` under the trace's name (`effectsLoad`). A phase is recorded as a journey of its own, so
    every series of it keeps its catalogue key; it is never named in `tracepulse.yml` or `--journeys`, it runs, is
@@ -538,9 +564,10 @@ belong to three journeys (`catalogue.AUDIO_JOURNEYS`): `stress` and both phases 
 3 733 µs) are what the labelled sessions read. On Android each phase's counters come from the traces of its own
 instrumentation (`<round>/EffectsJourneyBenchmark-effectsJourney/`, `…-effectsLoadJourney/`), one sample per
 iteration. On iOS the app writes one `engine-health.json`, which after the measured run holds what the last
-health-writing test left (the stress journey's, XCTest running the classes in alphabetical order); so after the
-measured run, and after the stress journey's file is pulled, the round runs `EffectsHealthPass/testEffectsPhase` and
-`…/testEffectsLoadPhase` one at a time (`-only-testing`; the measured run skips the class), each one unmeasured pass
+health-writing test left (the stress journey's: it is the last journey of the run, and the effects journey's tests
+write none); so after the measured run, and after the stress journey's file is pulled, the round runs
+`EffectsHealthPass/testEffectsPhase` and `…/testEffectsLoadPhase` one at a time (`-only-testing`; the measured run
+never names the class), each one unmeasured pass
 of its phase that taps "write engine health" while the phase's project still plays, and pulls the file after each as
 `effects-engine-health.json` and `effects-load-engine-health.json`: one reading per phase, repeated for the phase's
 iterations as the stress journey's is. A pass that fails costs the round that phase's `audio.*` series and nothing

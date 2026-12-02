@@ -2,12 +2,13 @@
 
 Per session one `xcodebuild build-for-testing` (scheme TembraPerf, configuration
 Perf) into the round's DerivedData; per round a fresh install through `devicectl`
-(simulators: `simctl`), one unmeasured warm-up launch, `xcodebuild
-test-without-building` with the result bundle under the round, then
-`xcresulttool get test-results metrics` (the per-iteration values), `get
+(simulators: `simctl`), one unmeasured warm-up launch, then one `xcodebuild
+test-without-building` per journey (`round_invocations`), each with its own
+result bundle and log under the round, and for each bundle `xcresulttool get
 test-results summary` (failures; `PERF-REFUSED:` refuses the round), `export
-attachments` (`preflight.json` → the fingerprint) and the end-of-journey
-`engine-health.json` pulled from the app container. The host cannot read thermal
+attachments` (`preflight.json` → the fingerprint) and `get test-results metrics`
+(the per-iteration values), and the end-of-journey `engine-health.json` pulled
+from the app container. The host cannot read thermal
 state or battery level, so the preflight inside the runner checks them. Every tool
 call goes through the injectable `Runner`.
 """
@@ -22,9 +23,11 @@ import threading
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from .catalogue import with_phases
+from .catalogue import JOURNEY_PHASES, with_phases
 from .collect_android import CollectError
-from .collect_ios import collect_round, engine_health, parse_preflight, refusal_from_failures
+from .collect_ios import (
+    collect_round, engine_health, journey_of_test, metric_entries, parse_preflight, phase_tests, refusal_from_failures,
+)
 from .config import Config
 from .devices import Device
 from .orchestrate_android import BuildError, Check, JourneyFailed, Refused, RoundOutcome
@@ -34,13 +37,12 @@ from .runner import Clock, Completed, Runner
 logger = logging.getLogger("tracepulse.orchestrate_ios")
 
 BUILD_TIMEOUT_S = 3600
-# A round of all seven journeys runs about 90 minutes on the iPhone 14 since features 010 and 011 (the stress journey
-# records a take: 23 minutes; tuner, the facade self-checks, startup, metronome, windowing, timeline, recording); the
-# 60-minute limit cut the first full post-merge round of 010 short in windowing (2026-11-05). Feature 013's effects
-# journey adds about a hundred taps and drags an iteration in its first phase and a thirty-second drag in its second:
-# an estimated 70 minutes more at XCUITest's second and a half per element (2026-11-23; no phone round has timed it
-# yet), so the limit is four hours.
-TEST_TIMEOUT_S = 14400
+# One invocation: one journey or phase (or a short pass). The longest on the iPhone 14 are the effects journey's first
+# phase (47 minutes), the stress journey (43) and the timeline journey (43), measured on 2026-11-30 and 2026-12-01; a
+# test that hangs is ended by its own one-hour allowance, so the window is 90 minutes, as Android's instrumentation
+# has. Until 2026-12-01 the whole round was one invocation with a four-hour limit, and no round of all ten journeys
+# finished in it: see `round_invocations`.
+JOURNEY_TIMEOUT_S = 5400
 TOOL_TIMEOUT_S = 300
 # One unmeasured stress journey (~25 s of taps) plus the runner's attach and set-up; xctrace stops by itself.
 AUDIO_TRACE_SECONDS = 75
@@ -53,10 +55,14 @@ RECORDING_SOAK_TEST = "RecordingSoakTests"
 # after the measured run, one test at a time, each followed by a pull of `engine-health.json` (`_effects_health`).
 EFFECTS_HEALTH_TEST = "EffectsHealthPass"
 EFFECTS_HEALTH_METHODS = {"effects": "testEffectsPhase", "effects-load": "testEffectsLoadPhase"}
+# The tracing facade's two self-checks (a section measured by name, an animation interval): a round of every
+# configured journey runs them first, as the whole-target run did; a round of some journeys leaves them out.
+FACADE_SELF_CHECK_TEST = "FacadeSelfCheckTests"
+FACADE_SELF_CHECK = "facade"
 
-# The XCTest class that drives each journey: a round for a subset of the journeys (`--journeys recording`) runs only
-# these classes, so the classes left out cannot refuse the round (the thermal gate is per test, and a 20-minute
-# recording journey leaves the phone at "serious" for the classes that would follow it).
+# The XCTest class that drives each journey. A round runs the classes of its journeys and no other (`--journeys
+# recording` runs one), so a class left out cannot refuse the round (the thermal gate is per test, and a 20-minute
+# recording journey leaves the phone at "serious" for whatever follows it).
 JOURNEY_TEST_CLASSES = {
     "startup": "StartupPerfTests",
     "tuner": "TunerPerfTests",
@@ -70,16 +76,48 @@ JOURNEY_TEST_CLASSES = {
 }
 
 
-def journey_test_classes(cfg: Config, journeys: Sequence[str]) -> Optional[List[str]]:
-    """The classes to run for a strict subset of the configured journeys; None for the whole target (every
-    configured journey, or a journey without a known class). Feature 011 met the same need on the iPhone 14: a
-    one-journey trial ran the whole target for an hour."""
+@dataclass(frozen=True)
+class Invocation:
+    """One `xcodebuild test-without-building` of a round's measured run: the journey or phase it measures (its name
+    is the name of its result bundle and its log), what `-only-testing` selects and what `-skip-testing` leaves out
+    of that. `journey` is false for the facade's self-checks, which measure no journey."""
+    name: str
+    only: str
+    skip: Tuple[str, ...] = ()
+    journey: bool = True
+
+
+def round_invocations(cfg: Config, journeys: Sequence[str]) -> List[Invocation]:
+    """The measured run of a round of `journeys`: one invocation per journey, in the order given (the configured
+    order unless `--journeys` says otherwise; `stress` is configured last, as on Android), and one more for each
+    further phase of a journey measured in phases, each phase's test by itself and left out of its journey's run.
+    A round of every configured journey begins with the facade's self-checks.
+
+    One invocation per journey because one for the whole round does not hold on a phone. XCTest's measurement
+    service (`MetricMeasurementHelper`, which reads the signposts for `measure(metrics:)`) has more to read the longer
+    its runner has lived: on the iPhone 14 the windowing journey took 13.5 minutes as the run's first test
+    (2026-11-30) and 60 as its second (2026-12-01), 44.6 of them waiting for the app to be idle, and in all three
+    full rounds of those two days the effects journey's load phase stood still at its first Play, two to three hours
+    in, until its one-hour allowance ended it, with the service at 99 % of a core (a `cpu_resource` report each time,
+    a jetsam event once). The same phase by itself, in a fresh invocation, passes in 21 minutes. A fresh invocation
+    also gives each journey its own time limit, its own log while the round runs, and a fixed order."""
+    target = cfg.ios.test_target
+    phases_of = phase_tests()
+    invocations: List[Invocation] = []
     if set(journeys) >= set(cfg.journeys):
-        return None
-    classes = [JOURNEY_TEST_CLASSES.get(j) for j in journeys]
-    if any(c is None for c in classes):
-        return None
-    return [c for c in classes if c is not None]
+        invocations.append(Invocation(FACADE_SELF_CHECK, f"{target}/{FACADE_SELF_CHECK_TEST}", journey=False))
+    for journey in journeys:
+        cls = JOURNEY_TEST_CLASSES.get(journey)
+        if cls is None:
+            raise BuildError(f"the journey {journey!r} has no XCTest class (orchestrate_ios.JOURNEY_TEST_CLASSES)")
+        phases = JOURNEY_PHASES.get(journey, ())
+        for phase in phases:
+            if phase not in phases_of:
+                raise BuildError(f"the phase {phase!r} of {journey!r} has no XCTest method (collect_ios._TEST_PHASES)")
+        own = tuple(f"{target}/{phases_of[p][0]}/{phases_of[p][1]}" for p in phases if phases_of[p][0] == cls)
+        invocations.append(Invocation(journey, f"{target}/{cls}", skip=own))
+        invocations.extend(Invocation(p, f"{target}/{phases_of[p][0]}/{phases_of[p][1]}") for p in phases)
+    return invocations
 # A "not trusted" runner launch is retried this many times, this far apart, before the round refuses.
 TRUST_RETRIES = 2
 TRUST_RETRY_WAIT_S = 120
@@ -278,22 +316,13 @@ def synthesized_inputs(device: Device) -> Tuple[bool, bool]:
 
 
 def test_without_building(cfg: Config, device: Device, runner: Runner, xctestrun: str, result_bundle: str,
-                          log_path: str, only: Optional[str] = None,
-                          classes: Optional[Sequence[str]] = None) -> Completed:
-    """The measured run (`only=None`: the whole target minus the audio-trace pass and the cold-launch hitch driver,
-    or just `classes`, the journeys' test classes of a subset round) or one named test."""
+                          log_path: str, only: str, skip: Sequence[str] = ()) -> Completed:
+    """One invocation: the class or the test `only` names (`<target>/<Class>[/<method>]`), without the tests `skip`
+    names, into its own result bundle, with its output kept as `log_path`."""
     cmd = ["xcodebuild", "test-without-building", "-xctestrun", xctestrun, "-destination", _destination(device),
-           "-resultBundlePath", result_bundle]
-    if only is not None:
-        cmd += [f"-only-testing:{only}"]
-    elif classes:
-        cmd += [f"-only-testing:{cfg.ios.test_target}/{cls}" for cls in classes]
-    else:
-        cmd += [f"-only-testing:{cfg.ios.test_target}", f"-skip-testing:{cfg.ios.test_target}/{AUDIO_TRACE_TEST}",
-                f"-skip-testing:{cfg.ios.test_target}/{COLD_LAUNCH_HITCH_TEST}",
-                f"-skip-testing:{cfg.ios.test_target}/{RECORDING_SOAK_TEST}",
-                f"-skip-testing:{cfg.ios.test_target}/{EFFECTS_HEALTH_TEST}"]
-    res = runner.run(cmd, cwd=_ios_dir(cfg), timeout=TEST_TIMEOUT_S)
+           "-resultBundlePath", result_bundle, f"-only-testing:{only}"]
+    cmd += [f"-skip-testing:{test}" for test in skip]
+    res = runner.run(cmd, cwd=_ios_dir(cfg), timeout=JOURNEY_TIMEOUT_S)
     with open(log_path, "w") as fh:
         fh.write(f"# {' '.join(cmd)}\n# rc={res.returncode}\n\n{res.stdout}\n--- stderr ---\n{res.stderr}")
     return res
@@ -305,6 +334,24 @@ _TRUST_MARKERS = ("not been explicitly trusted", "Developer App Certificate is n
 
 def _untrusted(res: Completed) -> bool:
     return res.returncode != 0 and any(m in res.stdout or m in res.stderr for m in _TRUST_MARKERS)
+
+
+# The phone shows "Enter iPhone Passcode for XCTest: Enable UI Automation" and the runner gives up after a minute.
+# It asked after an iOS update and again seventeen hours after the passcode was last entered (2026-12-01 08:28, then
+# 2026-12-02 01:32, in the ninth invocation of a round). Only a person at the phone can answer, so an invocation waits
+# for them instead of failing a round whose earlier journeys have already run: it tries again every five minutes for
+# up to twelve hours, and says so each time.
+_AUTOMATION_MARKER = "Timed out while enabling automation mode"
+# An invocation that fails is run this many times in all before the round fails, as an Android journey is (2026-12-02
+# 11:50: a round's first test failed inside XCTest, "Failed to determine whether continuity display is enabled: Timed
+# out while checking for continuity enablement", on a phone that had just refused the runner twice as not trusted).
+JOURNEY_ATTEMPTS = 2
+AUTOMATION_RETRY_WAIT_S = 300
+AUTOMATION_RETRY_LIMIT_S = 12 * 3600
+
+
+def _awaits_passcode(res: Completed) -> bool:
+    return res.returncode != 0 and (_AUTOMATION_MARKER in res.stdout or _AUTOMATION_MARKER in res.stderr)
 
 
 def _xcresulttool(runner: Runner, *args: str) -> Completed:
@@ -396,6 +443,55 @@ def _audio_trace(cfg: Config, device: Device, runner: Runner, clock: Clock, roun
     return path
 
 
+def _measured_invocation(cfg: Config, device: Device, runner: Runner, clock: Clock, round_dir: str, xctestrun: str,
+                         invocation: Invocation) -> Tuple[Completed, str, str]:
+    """One invocation of the measured run, its result bundle (`<name>.xcresult`) and its log
+    (`xcodebuild-test-<name>.log`) under the round.
+
+    SpringBoard denies a runner launch as "not trusted" in two shapes: for good, until the developer profile is
+    trusted in Settings, and for a few minutes at a time on an otherwise trusted phone (2026-10-12: the same runner
+    products were denied at 11:37 and launched at 11:41, denied at 12:14 and 12:15 and launched at 12:21). An
+    invocation waits that out before the round refuses; the denied attempts' logs stay under the round."""
+    result_bundle = os.path.join(round_dir, f"{invocation.name}.xcresult")
+    log = os.path.join(round_dir, f"xcodebuild-test-{invocation.name}.log")
+    res = test_without_building(cfg, device, runner, xctestrun, result_bundle, log, only=invocation.only,
+                                skip=invocation.skip)
+    for attempt in range(1, TRUST_RETRIES + 1):
+        if not _untrusted(res):
+            break
+        logger.warning("the phone denied the runner as not trusted (%s, attempt %d of %d); retrying in %d s",
+                       invocation.name, attempt, TRUST_RETRIES + 1, TRUST_RETRY_WAIT_S)
+        os.replace(log, os.path.join(round_dir, f"xcodebuild-test-{invocation.name}-attempt{attempt}.log"))
+        shutil.rmtree(result_bundle, ignore_errors=True)
+        clock.sleep(TRUST_RETRY_WAIT_S)
+        res = test_without_building(cfg, device, runner, xctestrun, result_bundle, log, only=invocation.only,
+                                    skip=invocation.skip)
+    waited = 0
+    while _awaits_passcode(res) and waited < AUTOMATION_RETRY_LIMIT_S:
+        print(f"  the phone asks for its passcode to enable UI Automation ({invocation.name}); it has been asked for "
+              f"{waited // 60} min, trying again in {AUTOMATION_RETRY_WAIT_S // 60} min", flush=True)
+        os.replace(log, os.path.join(round_dir, f"xcodebuild-test-{invocation.name}-passcode.log"))
+        shutil.rmtree(result_bundle, ignore_errors=True)
+        clock.sleep(AUTOMATION_RETRY_WAIT_S)
+        waited += AUTOMATION_RETRY_WAIT_S
+        res = test_without_building(cfg, device, runner, xctestrun, result_bundle, log, only=invocation.only,
+                                    skip=invocation.skip)
+    return res, result_bundle, log
+
+
+def _bundle_metrics(runner: Runner, result_bundle: str, invocation: Invocation) -> List[Dict[str, Any]]:
+    """The metrics of one invocation's result bundle: the entries of the tests that measure its journey or phase."""
+    res = _xcresulttool(runner, "get", "test-results", "metrics", "--path", result_bundle, "--compact")
+    try:
+        data = json.loads(res.stdout or "null")
+    except ValueError:
+        data = None
+    if data is None:
+        raise CollectError(f"{invocation.name}: xcresulttool gave no metrics for {os.path.basename(result_bundle)}")
+    return [entry for entry in metric_entries(data)
+            if (journey_of_test(entry.get("testIdentifier") or entry.get("identifier") or "") or (None,))[0] == invocation.name]
+
+
 # ============================================================
 # the round
 # ============================================================
@@ -423,73 +519,93 @@ def run_round(cfg: Config, device: Device, runner: Runner, clock: Clock, round_d
         raise
     warm_up(cfg, device, runner, clock)
 
-    result_bundle = os.path.join(round_dir, "perf.xcresult")
-    log = os.path.join(round_dir, "xcodebuild-test.log")
-    classes = journey_test_classes(cfg, options.journeys)
-    res = test_without_building(cfg, device, runner, xctestrun, result_bundle, log, classes=classes)
-    # SpringBoard denies a runner launch as "not trusted" in two shapes: for good, until the developer profile is
-    # trusted in Settings, and for a few minutes at a time on an otherwise trusted phone (2026-10-12: the same runner
-    # products were denied at 11:37 and launched at 11:41, denied at 12:14 and 12:15 and launched at 12:21). A round
-    # waits that out before it refuses; the attempts' logs and bundles stay under the round.
-    for attempt in range(1, TRUST_RETRIES + 1):
-        if not _untrusted(res):
-            break
-        logger.warning("the phone denied the runner as not trusted (attempt %d of %d); retrying in %d s",
-                       attempt, TRUST_RETRIES + 1, TRUST_RETRY_WAIT_S)
-        os.replace(log, os.path.join(round_dir, f"xcodebuild-test-attempt{attempt}.log"))
-        shutil.rmtree(result_bundle, ignore_errors=True)
-        clock.sleep(TRUST_RETRY_WAIT_S)
-        res = test_without_building(cfg, device, runner, xctestrun, result_bundle, log, classes=classes)
-    artifacts.append({"kind": "xcresult", "path": result_bundle})
-    artifacts.append({"kind": "xcodebuild_log", "path": log})
-
-    # A runner the phone will not launch is a device precondition, not a measurement: refuse, publish nothing.
-    if _untrusted(res):
-        raise Refused(checks + [Check("runner_trusted", False,
-                                      "the TembraPerfTests runner's profile is not trusted on the phone: Settings → General → "
-                                      "VPN & Device Management → trust the developer profile, then rerun")])
-    failures = _failures(runner, result_bundle)
-    attachments_dir = os.path.join(round_dir, "attachments")
-    _xcresulttool(runner, "export", "attachments", "--path", result_bundle, "--output-path", attachments_dir)
     fingerprint: Dict[str, Any] = {"os_version": device.os_version or "unknown"}
     if device.os_build:
         fingerprint["os_build"] = device.os_build
-    preflight = find_attachment(attachments_dir, "preflight.json")
-    if preflight:
-        fingerprint.update(parse_preflight(preflight))
-    check_records = [c.as_record() for c in checks]
-    for name in ("thermal_state", "battery_level"):
-        if name in fingerprint:
-            check_records.append({"name": name, "passed": True, "value": fingerprint[name],
-                                  "limit": "nominal" if name == "thermal_state" else 0.5})
 
-    refusal = refusal_from_failures(failures)
-    if refusal is not None:
-        failing = Check(refusal.check, False, refusal.message)
-        raise Refused(checks + [failing])
-    if res.returncode != 0 or failures:
-        reason = failures[0]["message"] if failures else f"xcodebuild test-without-building rc={res.returncode}"
-        reason = f"{failures[0]['testIdentifier']}: {reason}" if failures else reason
-        outcome = RoundOutcome(status="failed", checks=check_records, fingerprint=fingerprint, journeys=[],
-                               badges=[], artifacts=artifacts, failure_reason=reason, build_type=options.configuration)
-        raise JourneyFailed("journey", reason, outcome)
+    def check_records() -> List[Dict[str, Any]]:
+        records = [c.as_record() for c in checks]
+        for name in ("thermal_state", "battery_level"):
+            if name in fingerprint:
+                records.append({"name": name, "passed": True, "value": fingerprint[name],
+                                "limit": "nominal" if name == "thermal_state" else 0.5})
+        return records
+
+    def failed(reason: str) -> RoundOutcome:
+        return RoundOutcome(status="failed", checks=check_records(), fingerprint=fingerprint, journeys=[], badges=[],
+                            artifacts=artifacts, failure_reason=reason, build_type=options.configuration)
+
+    # The measured run: one invocation per journey (`round_invocations` says why). An invocation that fails is run
+    # once more, as an Android journey is; a second failure ends the round, and what the invocations before it
+    # measured stays under the round and is not recorded.
+    measured: List[Tuple[Invocation, str]] = []
+    for invocation in round_invocations(cfg, options.journeys):
+        for attempt in range(1, JOURNEY_ATTEMPTS + 1):
+            began = clock.now()
+            res, result_bundle, log = _measured_invocation(cfg, device, runner, clock, round_dir, xctestrun, invocation)
+            logger.info("measured run: %s ended with %d after %d s", invocation.name, res.returncode, clock.now() - began)
+            # A runner the phone will not launch is a device precondition, not a measurement: refuse, publish nothing.
+            if _untrusted(res):
+                raise Refused(checks + [Check("runner_trusted", False,
+                                              "the TembraPerfTests runner's profile is not trusted on the phone: Settings → "
+                                              "General → VPN & Device Management → trust the developer profile, then rerun")])
+            failures = _failures(runner, result_bundle)
+            attachments_dir = os.path.join(round_dir, "attachments", invocation.name)
+            _xcresulttool(runner, "export", "attachments", "--path", result_bundle, "--output-path", attachments_dir)
+            preflight = find_attachment(attachments_dir, "preflight.json")
+            if preflight:  # every test attaches one; the fingerprint keeps the latest
+                fingerprint.update(parse_preflight(preflight))
+            refusal = refusal_from_failures(failures)
+            if refusal is not None:
+                raise Refused(checks + [Check(refusal.check, False, refusal.message)])
+            if res.returncode == 0 and not failures:
+                artifacts.append({"kind": "xcresult", "path": result_bundle})
+                artifacts.append({"kind": "xcodebuild_log", "path": log})
+                break
+            if failures:
+                reason = f"{failures[0]['testIdentifier']}: {failures[0]['message']}"
+            elif res.returncode == 124:
+                reason = (f"no result within {JOURNEY_TIMEOUT_S // 60} minutes (xcodebuild test-without-building was "
+                          f"ended)")
+            else:
+                reason = f"xcodebuild test-without-building rc={res.returncode}"
+            reason = f"{invocation.name}: {reason}"
+            # A passcode prompt nobody answered in twelve hours is not run again.
+            if attempt == JOURNEY_ATTEMPTS or _awaits_passcode(res):
+                artifacts.append({"kind": "xcresult", "path": result_bundle})
+                artifacts.append({"kind": "xcodebuild_log", "path": log})
+                raise JourneyFailed(invocation.name, reason, failed(reason))
+            # The failed attempt's bundle, log and attachments are kept beside the next one's under their own names.
+            kept = f"{invocation.name}-failed{attempt}"
+            print(f"  {reason}; running {invocation.name} once more", flush=True)
+            kept_bundle = os.path.join(round_dir, f"{kept}.xcresult")
+            kept_log = os.path.join(round_dir, f"xcodebuild-test-{kept}.log")
+            if os.path.exists(result_bundle):
+                os.replace(result_bundle, kept_bundle)
+            if os.path.exists(log):
+                os.replace(log, kept_log)
+            if os.path.isdir(attachments_dir):
+                os.replace(attachments_dir, os.path.join(round_dir, "attachments", kept))
+            artifacts.append({"kind": "xcresult", "path": kept_bundle})
+            artifacts.append({"kind": "xcodebuild_log", "path": kept_log})
+        if invocation.journey:
+            measured.append((invocation, result_bundle))
 
     metrics_json = os.path.join(round_dir, "metrics.json")
-    res = _xcresulttool(runner, "get", "test-results", "metrics", "--path", result_bundle, "--compact")
-    with open(metrics_json, "w") as fh:
-        fh.write(res.stdout)
-    artifacts.append({"kind": "metrics_json", "path": metrics_json})
     simulator = device.kind == "simulator"
     try:
+        entries: List[Dict[str, Any]] = []
+        for invocation, result_bundle in measured:
+            entries.extend(_bundle_metrics(runner, result_bundle, invocation))
+        with open(metrics_json, "w") as fh:
+            json.dump(entries, fh)
+        artifacts.append({"kind": "metrics_json", "path": metrics_json})
         pointer, keyboard = synthesized_inputs(device)
         collected = collect_round(metrics_json, cfg, simulator=simulator, iterations=options.iterations,
                                   pointer=pointer, keyboard=keyboard,
                                   instrumented=options.configuration != "Release")
     except CollectError as exc:
-        outcome = RoundOutcome(status="failed", checks=check_records, fingerprint=fingerprint, journeys=[],
-                               badges=[], artifacts=artifacts, failure_reason=f"collection: {exc}",
-                               build_type=options.configuration)
-        raise JourneyFailed("collection", str(exc), outcome) from exc
+        raise JourneyFailed("collection", str(exc), failed(f"collection: {exc}")) from exc
 
     wanted = with_phases(options.journeys)
     journeys = [j for j in collected.journeys if j.journey in wanted]
@@ -512,7 +628,7 @@ def run_round(cfg: Config, device: Device, runner: Runner, clock: Clock, round_d
             merged["audio.ioproc_p99_us"] = MetricResult(unit="us", samples=[p99] * stress.iterations, source="xctrace")
             journeys[journeys.index(stress)] = JourneyResult(journey="stress", iterations=stress.iterations, metrics=merged)
 
-    return RoundOutcome(status="succeeded", checks=check_records, fingerprint=fingerprint, journeys=journeys,
+    return RoundOutcome(status="succeeded", checks=check_records(), fingerprint=fingerprint, journeys=journeys,
                         badges=collected.badges, artifacts=artifacts, app_size_bytes=None,
                         build_type=options.configuration)
 
@@ -538,10 +654,10 @@ def _effects_health(cfg: Config, device: Device, runner: Runner, round_dir: str,
                     journeys: Sequence[JourneyResult]) -> Dict[str, str]:
     """The effects journey's counters (feature 013, contracts/perf-instrumentation.md: read in both phases). The app
     writes one `engine-health.json`, and after the measured run it holds what the last health-writing test left (the
-    stress journey's: XCTest runs the classes in alphabetical order). So each phase the round measured is driven once
+    stress journey's: the effects journey's tests write none). So each phase the round measured is driven once
     more, unmeasured, by `EffectsHealthPass`, which taps "write engine health" while the phase's project still plays,
-    and the file is pulled after it as `<phase>-engine-health.json`. The measured run skips that class. A pass that
-    fails costs the round nothing but the phase's `audio.*` series."""
+    and the file is pulled after it as `<phase>-engine-health.json`. The measured run never names that class. A pass
+    that fails costs the round nothing but the phase's `audio.*` series."""
     pulled: Dict[str, str] = {}
     for phase, method in EFFECTS_HEALTH_METHODS.items():
         if not any(j.journey == phase for j in journeys):

@@ -1,6 +1,6 @@
-"""iOS collection (research D6): the result bundle's metrics JSON
-(`xcrun xcresulttool get test-results metrics --compact`) → journeys keyed by the
-catalogue; the `preflight.json` attachment → fingerprint; a test failure whose
+"""iOS collection (research D6): the result bundles' metrics JSON
+(`xcrun xcresulttool get test-results metrics --compact`, one bundle per journey,
+their entries joined by the orchestrator) → journeys keyed by the catalogue; the `preflight.json` attachment → fingerprint; a test failure whose
 message starts `PERF-REFUSED:` → refusal (exit 2, no record); `engine-health.json`
 → the `audio.*` series. Pure parsing; the orchestrator runs the tools.
 """
@@ -94,6 +94,19 @@ _HEALTH_KEYS = {
 class Refusal:
     check: str
     message: str
+
+
+def phase_tests() -> Dict[str, Tuple[str, str]]:
+    """The XCTest class and method that measure each further phase of a journey (`catalogue.JOURNEY_PHASES`): what the
+    orchestrator runs by itself for the phase and leaves out of the journey's own run."""
+    return {phase: test for test, phase in _TEST_PHASES.items()}
+
+
+def metric_entries(data: Any) -> List[Dict[str, Any]]:
+    """The per-test entries of `xcresulttool get test-results metrics`, whichever of its shapes the output has."""
+    if isinstance(data, dict):
+        data = data.get("tests") or data.get("testWithMetrics") or data.get("metrics") or []
+    return list(data or [])
 
 
 def journey_of_test(identifier: str) -> Optional[Tuple[str, Optional[str]]]:
@@ -196,9 +209,7 @@ def collect_round(metrics_json_path: str, cfg: Config, simulator: bool,
     where Macrobenchmark reports a zero; the effects journey on the iPhone 14's Release build,
     2026-11-30, passed its test and was refused for its six sections)."""
     with open(metrics_json_path) as fh:
-        data = json.load(fh)
-    if isinstance(data, dict):
-        data = data.get("tests") or data.get("testWithMetrics") or data.get("metrics") or []
+        data = metric_entries(json.load(fh))
     iterations = cfg.collection.iterations if iterations is None else iterations
     journeys: Dict[str, Dict[str, MetricResult]] = {}
     short = False
