@@ -218,8 +218,9 @@ An iOS round's measured run is one `xcodebuild test-without-building` per journe
 gives them (`orchestrate_ios.round_invocations`): the journey's XCTest class by itself, a further phase's test by
 itself and left out of its journey's run, and before them, in a round of every journey, the tracing facade's two
 self-checks. Each has its own result bundle (`<journey>.xcresult`), its own log (`xcodebuild-test-<journey>.log`,
-written when it ends), its own attachments (`attachments/<journey>/`) and its own limit of 90 minutes; the first
-that fails ends the round, with the journey in the failure's reason. Until 2026-12-01 the whole round was one
+written when it ends), its own attachments (`attachments/<journey>/`) and its own limit of 90 minutes; an invocation
+that fails is run once more, as an Android journey is (its first attempt's bundle, log and attachments kept as
+`<journey>-failed1`), and a second failure ends the round, with the journey in the failure's reason. Until 2026-12-01 the whole round was one
 invocation of four hours, and on the iPhone 14 it did not hold: XCTest's measurement service
 (`MetricMeasurementHelper`, which reads the signposts behind `measure(metrics:)`) has more to read the longer its
 runner has lived. The windowing journey took 13.5 minutes as a run's first test (2026-11-30) and 60 as its second

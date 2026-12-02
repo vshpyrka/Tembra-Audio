@@ -342,6 +342,10 @@ def _untrusted(res: Completed) -> bool:
 # for them instead of failing a round whose earlier journeys have already run: it tries again every five minutes for
 # up to twelve hours, and says so each time.
 _AUTOMATION_MARKER = "Timed out while enabling automation mode"
+# An invocation that fails is run this many times in all before the round fails, as an Android journey is (2026-12-02
+# 11:50: a round's first test failed inside XCTest, "Failed to determine whether continuity display is enabled: Timed
+# out while checking for continuity enablement", on a phone that had just refused the runner twice as not trusted).
+JOURNEY_ATTEMPTS = 2
 AUTOMATION_RETRY_WAIT_S = 300
 AUTOMATION_RETRY_LIMIT_S = 12 * 3600
 
@@ -531,30 +535,33 @@ def run_round(cfg: Config, device: Device, runner: Runner, clock: Clock, round_d
         return RoundOutcome(status="failed", checks=check_records(), fingerprint=fingerprint, journeys=[], badges=[],
                             artifacts=artifacts, failure_reason=reason, build_type=options.configuration)
 
-    # The measured run: one invocation per journey (`round_invocations` says why). The first that fails ends the
-    # round; what the ones before it measured stays under the round and is not recorded.
+    # The measured run: one invocation per journey (`round_invocations` says why). An invocation that fails is run
+    # once more, as an Android journey is; a second failure ends the round, and what the invocations before it
+    # measured stays under the round and is not recorded.
     measured: List[Tuple[Invocation, str]] = []
     for invocation in round_invocations(cfg, options.journeys):
-        began = clock.now()
-        res, result_bundle, log = _measured_invocation(cfg, device, runner, clock, round_dir, xctestrun, invocation)
-        logger.info("measured run: %s ended with %d after %d s", invocation.name, res.returncode, clock.now() - began)
-        artifacts.append({"kind": "xcresult", "path": result_bundle})
-        artifacts.append({"kind": "xcodebuild_log", "path": log})
-        # A runner the phone will not launch is a device precondition, not a measurement: refuse, publish nothing.
-        if _untrusted(res):
-            raise Refused(checks + [Check("runner_trusted", False,
-                                          "the TembraPerfTests runner's profile is not trusted on the phone: Settings → General → "
-                                          "VPN & Device Management → trust the developer profile, then rerun")])
-        failures = _failures(runner, result_bundle)
-        attachments_dir = os.path.join(round_dir, "attachments", invocation.name)
-        _xcresulttool(runner, "export", "attachments", "--path", result_bundle, "--output-path", attachments_dir)
-        preflight = find_attachment(attachments_dir, "preflight.json")
-        if preflight:  # every test attaches one; the fingerprint keeps the latest
-            fingerprint.update(parse_preflight(preflight))
-        refusal = refusal_from_failures(failures)
-        if refusal is not None:
-            raise Refused(checks + [Check(refusal.check, False, refusal.message)])
-        if res.returncode != 0 or failures:
+        for attempt in range(1, JOURNEY_ATTEMPTS + 1):
+            began = clock.now()
+            res, result_bundle, log = _measured_invocation(cfg, device, runner, clock, round_dir, xctestrun, invocation)
+            logger.info("measured run: %s ended with %d after %d s", invocation.name, res.returncode, clock.now() - began)
+            # A runner the phone will not launch is a device precondition, not a measurement: refuse, publish nothing.
+            if _untrusted(res):
+                raise Refused(checks + [Check("runner_trusted", False,
+                                              "the TembraPerfTests runner's profile is not trusted on the phone: Settings → "
+                                              "General → VPN & Device Management → trust the developer profile, then rerun")])
+            failures = _failures(runner, result_bundle)
+            attachments_dir = os.path.join(round_dir, "attachments", invocation.name)
+            _xcresulttool(runner, "export", "attachments", "--path", result_bundle, "--output-path", attachments_dir)
+            preflight = find_attachment(attachments_dir, "preflight.json")
+            if preflight:  # every test attaches one; the fingerprint keeps the latest
+                fingerprint.update(parse_preflight(preflight))
+            refusal = refusal_from_failures(failures)
+            if refusal is not None:
+                raise Refused(checks + [Check(refusal.check, False, refusal.message)])
+            if res.returncode == 0 and not failures:
+                artifacts.append({"kind": "xcresult", "path": result_bundle})
+                artifacts.append({"kind": "xcodebuild_log", "path": log})
+                break
             if failures:
                 reason = f"{failures[0]['testIdentifier']}: {failures[0]['message']}"
             elif res.returncode == 124:
@@ -563,7 +570,24 @@ def run_round(cfg: Config, device: Device, runner: Runner, clock: Clock, round_d
             else:
                 reason = f"xcodebuild test-without-building rc={res.returncode}"
             reason = f"{invocation.name}: {reason}"
-            raise JourneyFailed(invocation.name, reason, failed(reason))
+            # A passcode prompt nobody answered in twelve hours is not run again.
+            if attempt == JOURNEY_ATTEMPTS or _awaits_passcode(res):
+                artifacts.append({"kind": "xcresult", "path": result_bundle})
+                artifacts.append({"kind": "xcodebuild_log", "path": log})
+                raise JourneyFailed(invocation.name, reason, failed(reason))
+            # The failed attempt's bundle, log and attachments are kept beside the next one's under their own names.
+            kept = f"{invocation.name}-failed{attempt}"
+            print(f"  {reason}; running {invocation.name} once more", flush=True)
+            kept_bundle = os.path.join(round_dir, f"{kept}.xcresult")
+            kept_log = os.path.join(round_dir, f"xcodebuild-test-{kept}.log")
+            if os.path.exists(result_bundle):
+                os.replace(result_bundle, kept_bundle)
+            if os.path.exists(log):
+                os.replace(log, kept_log)
+            if os.path.isdir(attachments_dir):
+                os.replace(attachments_dir, os.path.join(round_dir, "attachments", kept))
+            artifacts.append({"kind": "xcresult", "path": kept_bundle})
+            artifacts.append({"kind": "xcodebuild_log", "path": kept_log})
         if invocation.journey:
             measured.append((invocation, result_bundle))
 

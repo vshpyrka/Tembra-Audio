@@ -287,7 +287,7 @@ def test_a_bundle_that_gives_no_metrics_is_a_failed_collection(cfg, tmp_path):
     assert exc.value.outcome.failure_reason.startswith("collection: tuner")
 
 
-def test_a_failing_journey_ends_the_round_there_and_its_reason_names_it(cfg, tmp_path):
+def test_a_journey_that_fails_twice_ends_the_round_there_and_its_reason_names_it(cfg, tmp_path):
     round_dir = str(tmp_path / "r1")
     rules = _xcode_rules(cfg, round_dir)
     failing = "metronome.xcresult"
@@ -308,12 +308,43 @@ def test_a_failing_journey_ends_the_round_there_and_its_reason_names_it(cfg, tmp
     assert exc.value.outcome.status == "failed" and exc.value.outcome.failure_reason == exc.value.reason
     assert exc.value.outcome.journeys == []
     assert [only for only, _cmd in _measured(runner)] == ["FacadeSelfCheckTests", "StartupPerfTests", "TunerPerfTests",
-                                                          "MetronomePerfTests"], "nothing runs after the failure"
+                                                          "MetronomePerfTests", "MetronomePerfTests"], \
+        "the failed journey runs once more, and nothing runs after its second failure"
+    assert os.path.isfile(os.path.join(round_dir, "xcodebuild-test-metronome-failed1.log"))
+    assert os.path.isdir(os.path.join(round_dir, "metronome-failed1.xcresult"))
     assert runner.index_of("xcresulttool", "get", "test-results", "metrics") == -1
     assert runner.index_of("xctrace", "record") == -1
     # what ran before it stays under the round, and the failed round's fingerprint is the phone's latest preflight
     assert os.path.isdir(os.path.join(round_dir, "tuner.xcresult"))
     assert exc.value.outcome.fingerprint["thermal_state"] == "nominal"
+
+
+def test_a_journey_that_fails_once_is_run_again_and_the_round_goes_on(cfg, tmp_path, capsys):
+    """2026-12-02 11:50: a round's first test failed inside XCTest ("Failed to determine whether continuity display is
+    enabled"); the same invocation run again passes, as an Android journey's second attempt does."""
+    round_dir = str(tmp_path / "r1")
+    rules = _xcode_rules(cfg, round_dir)
+    real_twb = next(resp for match, resp in rules if callable(match) and match(["xcodebuild", "test-without-building"]))
+    failed_once = []
+
+    def once(cmd):
+        if "facade.xcresult" in " ".join(cmd) and not failed_once:
+            failed_once.append(cmd)
+            os.makedirs(cmd[cmd.index("-resultBundlePath") + 1], exist_ok=True)
+            return Completed(65, "Failed to determine whether continuity display is enabled: Timed out while checking for "
+                                 "continuity enablement.\n** TEST EXECUTE FAILED **\n")
+        return real_twb(cmd)
+
+    rules.insert(0, (lambda cmd: cmd[:2] == ["xcodebuild", "test-without-building"], once))
+    runner = TableRunner(rules)
+    outcome = run_round(cfg, IPHONE, runner, FakeClock(), round_dir, IosRoundOptions(journeys=cfg.journeys, xctestrun="x.xctestrun"))
+    assert outcome.status == "succeeded"
+    assert [only for only, _cmd in _measured(runner)][:2] == ["FacadeSelfCheckTests", "FacadeSelfCheckTests"]
+    assert "running facade once more" in capsys.readouterr().out
+    assert os.path.isfile(os.path.join(round_dir, "xcodebuild-test-facade-failed1.log"))
+    assert os.path.isdir(os.path.join(round_dir, "facade-failed1.xcresult")) and os.path.isdir(os.path.join(round_dir, "facade.xcresult"))
+    paths = [a["path"] for a in outcome.artifacts]
+    assert os.path.join(round_dir, "facade-failed1.xcresult") in paths and os.path.join(round_dir, "facade.xcresult") in paths
 
 
 def test_an_invocation_that_outlasts_its_limit_fails_the_round_with_the_journey_and_the_limit(cfg, tmp_path):
