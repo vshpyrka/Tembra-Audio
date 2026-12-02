@@ -1,0 +1,89 @@
+{
+ "artifacts": [
+  {
+   "kind": "xcresult",
+   "path": "app/perf/data/rounds/20261202T094259Z_013-track-effects/facade.xcresult"
+  },
+  {
+   "kind": "xcodebuild_log",
+   "path": "app/perf/data/rounds/20261202T094259Z_013-track-effects/xcodebuild-test-facade.log"
+  }
+ ],
+ "badges": [],
+ "build": {
+  "branch": "perf/ios-one-invocation-per-journey",
+  "commit": "ffe048b6325d050bb544c2f5a082316b9fb721e5",
+  "dirty": false,
+  "type": "Perf"
+ },
+ "checks": [
+  {
+   "limit": null,
+   "name": "xcode",
+   "passed": true,
+   "value": null
+  },
+  {
+   "limit": null,
+   "name": "device_attached",
+   "passed": true,
+   "value": null
+  },
+  {
+   "limit": null,
+   "name": "xcode_supports_device",
+   "passed": true,
+   "value": null
+  },
+  {
+   "limit": null,
+   "name": "unlocked",
+   "passed": true,
+   "value": null
+  },
+  {
+   "limit": "nominal",
+   "name": "thermal_state",
+   "passed": true,
+   "value": "nominal"
+  },
+  {
+   "limit": 0.5,
+   "name": "battery_level",
+   "passed": true,
+   "value": 1.0
+  }
+ ],
+ "device": {
+  "device_id": "00008110-001049660E3A401E",
+  "kind": "device",
+  "model": "iPhone 14",
+  "platform": "ios",
+  "reference": true
+ },
+ "failure_reason": "facade: 1: Failed to determine whether continuity display is enabled: Timed out while checking for continuity enablement.",
+ "fingerprint": {
+  "battery_level": 1.0,
+  "network_state": "wifi",
+  "os_build": "24B156",
+  "os_version": "27.2.1",
+  "thermal_state": "nominal"
+ },
+ "finished_at": "2026-12-02T09:54:44Z",
+ "gate": [],
+ "journeys": [],
+ "label": "013-track-effects",
+ "machine": {
+  "hostname": "machine-9e6d924f",
+  "os": "Darwin 27.2.0",
+  "tool_version": "0.2.0"
+ },
+ "round_id": "20261202T094259Z_013-track-effects",
+ "schema_version": 1,
+ "session": {
+  "index": 1,
+  "size": 5
+ },
+ "started_at": "2026-12-02T09:42:59Z",
+ "status": "failed"
+}
