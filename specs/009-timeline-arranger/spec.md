@@ -36,7 +36,7 @@ mixing behaviour used in the requirements and success criteria.
 | Vertical playhead line through the ruler and every track | Both timeline screens | **Kept** (FR-009) |
 | Expanded fourth track ("Pad Filter" with a chevron) showing an automation curve with "LPF Cutoff", "Resonance", "Drive" and a Speed/Ease/Blend tooltip | Both timeline screens | Automation is **excluded** (effects and automation feature). The **inline expansion itself is kept** for expanded windows as the place where a track's settings and the effects placeholder open (FR-042) |
 | Right-hand "Categories" / "Bass loops" panel with a bank of loop tiles | Tablet timeline screen (a strip of the same tiles under the tracks on the phone) | **Excluded**: the loop library is the Pads feature |
-| Transport bar at the bottom: a speaker glyph with a volume slider ("78%"); skip-to-start, rewind, play/pause and fast-forward buttons; the readout "00:00.00 / 00:42.20"; a metronome toggle reading "Off"; a speed pill "1x"; on the tablet projects screen also a loop button, a "preview bus" slider, "124 BPM", "DSP 4%" and "Offline cache OK" | Tablet timeline screen in full; the phone timeline and both projects screens show parts of it | **Kept** on Timeline and the track settings screen: master volume (FR-007; D1: a speaker button with a popup slider on phones), skip to start, step back and forward by one bar, play/pause (FR-004 to FR-006), the position and length readout (FR-010), the metronome toggle (FR-038). Playback speed, loop, the preview bus, the load and cache readouts are **excluded** (later features or drift). The transport bar is **not** shown on Projects in this feature (Assumptions) |
+| Transport bar at the bottom: a speaker glyph with a volume slider ("78%"); skip-to-start, rewind, play/pause and fast-forward buttons; the readout "00:00.00 / 00:42.20"; a metronome toggle reading "Off"; a speed pill "1x"; on the tablet projects screen also a loop button, a "preview bus" slider, "124 BPM", "DSP 4%" and "Offline cache OK" | Tablet timeline screen in full; the phone timeline and both projects screens show parts of it | **Kept** on Timeline and the track settings screen: master volume (FR-007; D1: a speaker button with a popup slider on phones), skip to start, step back and forward by one bar, play/pause (FR-004 to FR-006), the position and length readout (FR-010), the metronome toggle (FR-038; since 2026-12-03 a button that opens the metronome sheet with the click's switch). Playback speed, loop, the preview bus, the load and cache readouts are **excluded** (later features or drift). The transport bar is **not** shown on Projects in this feature (Assumptions) |
 | Top bar with menu, logo, the project name ("Music project - 001") with a cloud glyph, help, sync, share and avatar | Both timeline screens | **Kept** only as feature 002 already decided it: the top bar shows the project name as the Timeline title (FR-002). Cloud, sync, share, help and the avatar are collaboration and are **excluded** |
 | Bottom navigation (phone) and rail (tablet) with Timeline, Tuner, Effects, Pads, Remote, Projects | Both timeline screens | **Excluded**: the navigation was decided in feature 002 |
 | Track effects screen: a header "Track 1: Lead Guitar" with an A/B switch and a preset menu, then a rack of effect cards (Distortion, Parametric EQ, Compressor, Studio Reverb) each with a power button and controls, and an "Insert FX plugin" button | Both track-effects screens | **Deferred**: this feature opens the place where this screen will live, with the track's settings at the top and a placeholder for the effects rack (FR-041 to FR-043); the effects themselves are the effects and automation feature |
@@ -195,6 +195,34 @@ they are). The amendment names this specification.
   mostly vertical only zooms. The owner also asked for the fit to be animated: it runs over
   about 300 ms and a press stops it.
 
+### Session 2026-12-03 (the owner's review on the Android desktop emulator)
+
+- Q: The "Snap" pill sits in the wide toolbar as a red button. → A: The owner: "move it instead
+  into the more menu". At every width the toolbar's overflow menu holds "Snap: <value>", which
+  opens the snap sheet; no width shows the pill any more (FR-018, FR-055).
+- Q: The master volume slider shows its handle but no colour on its left. → A: The owner: "there
+  is no color on the left side from the tick". The master volume's track is filled in `primary`
+  from its start to the handle; the other sliders keep their unfilled track (FR-007).
+- Q: Playback runs on in silence after the last clip. → A: The owner: "stop playing the tracks
+  when you get to the end of all tracks". Playback stops by itself at the end of the last clip
+  and the playhead returns to where that playback began (the owner's choice among back to the
+  start, back to where Play began and staying at the end); a seek, skip or bar step while
+  playing starts a new run from the new position. Play pressed at or after the end starts from
+  the beginning. A running take or count-in never stops it, a project without clips never
+  stops, and the metronome being on changes nothing (FR-005, scenario 8 of User Story 1).
+- Q: The metronome has two buttons, one in the toolbar and one in the transport bar. → A: The
+  owner first asked to keep the toolbar's, then: "we can keep it only at the bottom. When I
+  click on it, it should open the menu and I can enable and disable the metronome and set the
+  metronome settings. We can get rid of the one that is in the top bar, and that will work for
+  both large and small screen sizes." The transport bar's metronome button opens the metronome
+  sheet, which now starts with the click's on/off switch; the toolbar's metronome button and
+  the overflow's "Metronome settings" are gone at every width (FR-004, FR-038, FR-039, FR-055).
+- Q: In wide windows the inline track settings cover the column of track headers. → A: The
+  owner: "show this effects menu where the actual timeline with tracks is, and I don't want to
+  cover the left panel". The inline form still opens beneath the track and pushes the following
+  tracks down, but it takes only the lanes' area, pinned to the visible lanes; the header column
+  stays uncovered beside it (FR-042).
+
 ## User Scenarios & Testing *(mandatory)*
 
 The users of this feature are musicians arranging a song from imported audio on a phone held in
@@ -255,9 +283,12 @@ to start and seek behave as specified. Delivers a working multitrack player.
    audio; **When** the user chooses another destination inside the app, **Then** a dialog asks
    whether to stop playback and leave: "Stop and leave" pauses at the current position and
    navigates, "Keep playing" stays on Timeline with the music running.
-8. **Given** the playhead reaches the end of the last clip, **When** playback continues,
-   **Then** it keeps running in silence (so the metronome can keep clicking) until the user
-   stops it, and the position readout keeps counting past the project length.
+8. **Given** playback started from a position before the end of the last clip, **When** the
+   playhead reaches that end, **Then** playback stops by itself with no click, the play button
+   shows play and the playhead returns to where that playback began (the last Play, or the last
+   seek, skip or bar step made while playing); Play pressed at or after the end starts from the
+   beginning. A running take or count-in never stops this way, a project without clips plays on,
+   and the metronome being on changes nothing (amended 2026-12-03).
 
 ---
 
@@ -414,12 +445,13 @@ Delivers a clip editor.
 ### User Story 5 - Play along with the metronome at the project tempo (Priority: P2)
 
 The project runs at 124 BPM in 4/4, shown at the left end of the ruler. The musician turns the
-transport bar's metronome toggle on and presses play; the click from the Metronome destination
+transport bar's metronome button, switches the click on in the sheet it opens and presses play; the click from the Metronome destination
 (its sound, subdivision, accents and style) sounds in time with the clips at the project's
 tempo, the bar numbers in the ruler and the beats of the click agree, and the accent falls on
 beat 1 of each bar. Tapping the tempo readout opens the tempo control; the clips keep their bar
-positions as the tempo changes. Long-pressing the metronome toggle (or opening it from the
-toolbar's menu) shows the metronome's own settings for the click without leaving the timeline.
+positions as the tempo changes. The same sheet, opened from the metronome button (the only
+metronome entry on Timeline since 2026-12-03), shows the metronome's own settings for the click
+without leaving the timeline.
 
 **Why this priority**: The user asked for the metronome from the timeline with its
 configuration; the constitution already decided it is the same click driven by the project's
@@ -436,12 +468,12 @@ destination shows the same settings. Delivers tempo-locked play-along.
 1. **Given** a project, **When** the ruler is read, **Then** its left end shows the project
    tempo as a whole number with "BPM" and the time signature (for example "124 BPM", "4/4"),
    and both are tappable.
-2. **Given** the metronome toggle is off and playback runs, **When** the user turns the toggle
-   on, **Then** the click starts on the next beat at the project tempo with the accent on beat 1
+2. **Given** the click is off and playback runs, **When** the user turns it on with the
+   switch in the metronome sheet, **Then** the click starts on the next beat at the project tempo with the accent on beat 1
    of the ruler's bars, using the sound, subdivision, accent pattern and style currently set in
-   the Metronome destination; turning it off stops the click on the next beat; the toggle's
-   state is remembered per project.
-3. **Given** the metronome toggle is on and playback is stopped, **When** the user presses play,
+   the Metronome destination; turning it off stops the click on the next beat; the switch's
+   state is remembered per project and the transport bar's metronome button shows it.
+3. **Given** the click is on and playback is stopped, **When** the user presses play,
    **Then** the first click and the first audio start together, and every later click is within
    a millisecond of its beat relative to the audio.
 4. **Given** the tempo readout is tapped, **When** the user sets a new tempo with the tempo
@@ -453,8 +485,8 @@ destination shows the same settings. Delivers tempo-locked play-along.
 5. **Given** the time signature is tapped, **When** the user chooses one of the metronome's six
    signatures, **Then** the ruler's bars and beat ticks follow, the click's accent pattern
    follows the metronome's rules for that signature, and clip positions in beats are unchanged.
-6. **Given** the metronome toggle is long-pressed (or the toolbar menu's "Metronome settings"
-   chosen), **When** the sheet opens, **Then** it offers the Metronome destination's sound
+6. **Given** the transport bar's metronome button is tapped, **When** the sheet opens,
+   **Then** it offers the click's on/off switch and the Metronome destination's sound
    picker, subdivision, accent cells and style with the tempo and time signature shown
    read-only as the project's; a change made here is visible in the Metronome destination and
    the other way round.
@@ -712,15 +744,22 @@ clips, overlaps or hides behind the transport bar.
   settings screen, above the navigation bar in compact windows and spanning the content width
   in expanded windows, and MUST contain, left to right: the master volume slider with its
   percentage, skip-to-start, step-back-one-bar, play/pause, step-forward-one-bar, the position
-  and length readout, and the metronome toggle. On a bar 600 dp wide or more the controls MUST
+  and length readout, and the metronome button (FR-038; a toggle until 2026-12-03). On a bar
+  600 dp wide or more the controls MUST
   stay together, centred in the bar (the owner's request of 2026-11-10). It MUST NOT contain a
   playback speed or loop control.
 - **FR-005**: Play MUST start sound within 100 ms of the press from the playhead position, with
   every clip whose span contains that position starting mid-clip at the right point, and the
   button MUST show pause while playing. Pause MUST stop within 10 ms with a short fade so there
   is no click, keep the playhead where it stopped, and show play. Play again MUST continue from
-  the paused position. Playback past the end of the last clip MUST continue in silence until
-  stopped.
+  the paused position. When the playhead reaches the end of the last clip, playback MUST stop
+  as a pause does and the playhead MUST return to where that playback began: the position of
+  the last Play, or of the last seek, skip or bar step made while playing. Play pressed at or
+  after the end of the last clip MUST start from the beginning. Playback MUST NOT stop this way
+  while a take records or a count-in runs (the rule applies again to the longer project once
+  the take ends and playback continues), nor in a project without clips; the metronome being on
+  changes nothing (amended 2026-12-03, the owner's review; it replaces "continue in silence
+  until stopped").
 - **FR-006**: Skip-to-start MUST move the playhead to the beginning; step-back and step-forward
   MUST move it by one bar (to the previous or next bar line); all three MUST work while
   playing, continuing from the new position within 100 ms with no artefact.
@@ -730,6 +769,8 @@ clips, overlaps or hides behind the transport bar.
   bar MUST show it as a speaker button whose state is the percentage; tapping the button MUST
   open a popup above the bar holding the same slider and the percentage, closed by a tap
   outside, Escape or Back; from 600 dp the slider MUST be inline in the bar (D1, 2026-10-26).
+  The slider's track MUST be filled in `primary` from its start to the handle, in both forms
+  (amended 2026-12-03).
 - **FR-008**: Playback MUST continue while the screen is locked or another app is in front until
   the user pauses it, a call or another app takes the audio, or the output route is lost
   (headphones unplugged); after an interruption it MUST NOT resume by itself. Connecting a new
@@ -814,8 +855,9 @@ clips, overlaps or hides behind the transport bar.
 - **FR-017**: The playhead, the clips and the waveforms MUST stay aligned with the ruler at
   every zoom level and scroll position, with no visible drift between the ruler's time row and
   the readout.
-- **FR-018**: The toolbar's grid picker, labelled "Snap" with its value (for example
-  "Snap: Bar"; D1), MUST offer Bar, 1/4, 1/8, 1/16 and Off, default 1/16, remembered per
+- **FR-018**: The grid picker, labelled "Snap" with its value (for example "Snap: Bar"; D1)
+  and reached from the toolbar's overflow menu at every width (since 2026-12-03 no width shows
+  it as a pill in the toolbar row; the entry opens the snap sheet), MUST offer Bar, 1/4, 1/8, 1/16 and Off, default 1/16, remembered per
   project; when on, the grid MUST snap ruler taps, playhead drags, clip moves and splits to the
   nearest grid line; the faint density grid of FR-014 MUST be drawn in the track area and, over
   it, the snap lines at the picked resolution in a distinct stronger stroke, so that a change of
@@ -922,15 +964,19 @@ clips, overlaps or hides behind the transport bar.
 - **FR-037**: The metronome sheet (FR-039) MUST show the time signature and offer the
   metronome's six signatures (D1: it is no longer on the ruler or in the toolbar); a change MUST redraw the bars and beat ticks, follow the metronome's accent rules
   for the signature, and leave clip positions in beats unchanged.
-- **FR-038**: The transport bar's metronome toggle MUST switch the click on and off, remembered
+- **FR-038** (amended 2026-12-03): The transport bar's metronome button MUST show whether the
+  click is on (its disc filled while on) and a tap MUST open the metronome sheet (FR-039), whose
+  first row is the click's on/off switch; the switch MUST turn the click on and off, remembered
   per project, default off; the click MUST be the Metronome destination's click (the same sound
   set, custom sound, Accent/Click/Sub levels, subdivision, accent pattern and style) driven by
   the project's tempo and time signature, with beat 1 of each ruler bar an accent; it MUST
   start on the next beat when switched on during playback and together with the first audio
   when playback starts with it on; it MUST be silent while playback is stopped.
-- **FR-039**: A long press on the toggle, or "Metronome settings" in the toolbar menu, MUST open
-  a sheet with the Metronome destination's sound picker, subdivision, accent cells and style
-  controls, with the tempo shown read-only as the project's and the time signature chosen there
+- **FR-039** (amended 2026-12-03): The transport bar's metronome button is the metronome's only
+  entry on Timeline, at every width (the toolbar's metronome button and the overflow's
+  "Metronome settings" were removed); a tap on it MUST open a sheet with the click's on/off
+  switch (FR-038) and the Metronome destination's sound picker, subdivision, accent cells and
+  style controls, with the tempo shown read-only as the project's and the time signature chosen there
   (FR-037, D1); changes made
   there MUST be the same settings the Metronome destination shows and changes.
 - **FR-040**: The standalone Metronome destination MUST keep its own tempo and settings as
@@ -956,7 +1002,10 @@ clips, overlaps or hides behind the transport bar.
   both forms hold the rack (its FR-002), the resize moves the rack with its open cards, its
   selected band and its place in the list (its FR-006, FR-007), and the settings opened through
   "Effects" or the key "E" show the section's header at the top of what is visible (its
-  FR-058).
+  FR-058). Since 2026-12-03 (the owner's review) the inline form MUST take only the lanes'
+  area: it starts at the lanes' left edge, spans the visible lanes and stays pinned to them
+  (it neither scrolls sideways nor zooms with the lanes), the playhead and grid lines do not
+  draw over it, and the column of track headers stays uncovered beside it.
 - **FR-043**: Edits in the settings MUST apply at once to the header and playback, each field
   being one undo step.
 
@@ -1046,10 +1095,12 @@ clips, overlaps or hides behind the transport bar.
 
 - **FR-055**: In windows narrower than 600 dp the toolbar MUST show "+ Track", the scissors,
   undo, redo, the tempo pill (D1) and an overflow menu holding "Add audio…", "Add audio as new
-  track", the "Snap" picker, the "Overview strip" entry and "Metronome settings" (D1); headers MUST be compact (colour dot, name,
+  track", the "Snap" picker, the "Overview strip" entry (D1; "Metronome settings" left the menu
+  on 2026-12-03, the transport bar's metronome button opens the sheet, FR-039); headers MUST be compact (colour dot, name,
   label chip, M, S, menu) at least 56 dp tall with the gain in the settings; at least three
   tracks and the ruler MUST be visible above the transport bar on a phone in portrait at the
-  default font scale. In windows 840 dp or wider every toolbar control MUST be visible, headers
+  default font scale. In windows 840 dp or wider every toolbar control MUST be visible except
+  the "Snap" picker, which stays in the overflow menu at every width (2026-12-03), headers
   MUST form a column of at least 200 dp with the gain readout and a chevron, and the ruler and
   clips MUST scroll beside them. Between 600 and 839 dp the compact rules apply with the full
   toolbar when it fits. In windows at least 600 dp wide and shorter than 480 dp the ruler, at
