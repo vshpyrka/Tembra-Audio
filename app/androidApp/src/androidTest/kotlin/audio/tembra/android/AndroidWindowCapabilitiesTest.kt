@@ -80,6 +80,27 @@ class AndroidWindowCapabilitiesTest {
         awaitClosed(capabilities)
     }
 
+    /**
+     * Spec FR-021a: the mixer window's way back (the header's button, Back and Escape all call it) brings the timeline
+     * window forward, removes the mixer's task and reports the window closed, so the Mixer button opens the sheet again.
+     */
+    @Test
+    fun closingTheMixerWindowToTheTimelineEndsItsTaskAndBringsTheMainWindowForward() {
+        DesktopWindow.assumeFreeform()
+        DesktopWindow.launchFreeform()
+        DesktopApp.find(PerfAnchors.TIMELINE_TRACK_MENU_FIRST)
+        val capabilities = graph.androidWindowCapabilities
+        instrumentation.runOnMainSync { capabilities.openMixerWindow() }
+        awaitResumed<MixerWindowActivity>()
+        assertTrue(capabilities.mixerWindowOpen.value)
+        instrumentation.runOnMainSync { capabilities.closeMixerWindowToTimeline() }
+        awaitResumed<MainActivity>()
+        awaitClosed(capabilities)
+        awaitTaskCount(1)
+        assertEquals("the mixer window's task outlived its way back", 1, DesktopWindow.taskCount())
+        assertFalse(capabilities.mixerWindowOpen.value)
+    }
+
     private fun awaitTaskCount(expected: Int) {
         val deadline = SystemClock.uptimeMillis() + TIMEOUT_MS
         while (SystemClock.uptimeMillis() < deadline && DesktopWindow.taskCount() != expected) SystemClock.sleep(100)

@@ -2,6 +2,7 @@ package audio.tembra.ui.theme
 
 import audio.tembra.ui.resources.Res
 import audio.tembra.ui.resources.ic_add_24
+import audio.tembra.ui.resources.ic_arrow_back_24
 import audio.tembra.ui.resources.ic_arrow_left_24
 import audio.tembra.ui.resources.ic_arrow_right_24
 import audio.tembra.ui.resources.ic_audio_file_24
@@ -91,6 +92,8 @@ enum class TembraIcon(internal val resource: DrawableResource) {
     VolumeUp(Res.drawable.ic_volume_up_24),
     ExpandMore(Res.drawable.ic_expand_more_24),
     ArrowLeft(Res.drawable.ic_arrow_left_24),
+    // The mixer window's way back to the Timeline (feature 012, spec FR-021a).
+    ArrowBack(Res.drawable.ic_arrow_back_24),
     ArrowRight(Res.drawable.ic_arrow_right_24),
     Settings(Res.drawable.ic_settings_24),
     // Metronome glyphs (feature 004, research R10): steppers, tap tempo, subdivisions and the five click sounds.
