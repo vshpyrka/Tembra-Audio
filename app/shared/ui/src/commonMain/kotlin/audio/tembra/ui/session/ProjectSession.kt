@@ -33,6 +33,7 @@ import audio.tembra.core.project.ProjectChange
 import audio.tembra.core.project.ProjectEdit
 import audio.tembra.core.project.ProjectEditor
 import audio.tembra.core.project.ProjectId
+import audio.tembra.core.project.lengthBeats
 import audio.tembra.core.project.RecordTake
 import audio.tembra.core.project.RemoveEffect
 import audio.tembra.core.project.RenameProject
@@ -160,6 +161,12 @@ class ProjectSession(
     private val engineDispatcher: CoroutineDispatcher = EngineDispatchers.blocking,
     /** What the ten seconds of the overload watch are measured on (feature 013); tests pass the scheduler's virtual time. */
     clock: TimeSource = TimeSource.Monotonic,
+    /**
+     * How often the end-of-project watcher reads the engine position while playing. Tests that never let virtual time
+     * run dry pass [Long.MAX_VALUE], which `delay` never schedules: the watcher then never fires and never keeps a
+     * scheduler busy.
+     */
+    private val endWatchIntervalMs: Long = END_WATCH_INTERVAL_MS,
 ) : PlaybackGuard, RecordingHost, SessionActivity {
 
     private val _state = MutableStateFlow(SessionState())
@@ -207,6 +214,10 @@ class ProjectSession(
     private val overviews = OverviewTracker(repository, overviewReader, ioDispatcher, scope, ::onOverview)
     private val autosave = AutosaveScheduler(scope, save = ::persist)
     private val seekRequests = Channel<Beats>(Channel.CONFLATED)
+
+    // The end-of-project stop: where the current run began (the position it returns to) and the watcher that stops it.
+    private var runStartBeats = Beats.Zero
+    private var endWatchJob: Job? = null
     private val importMutex = Mutex()
 
     private var started = false
@@ -476,6 +487,10 @@ class ProjectSession(
             recording.cancel()
             return
         }
+        // At or past the end of the last clip a run would stop at once: start from the beginning instead.
+        val stopped = _state.value.playback as? PlaybackState.Stopped
+        val length = history?.present?.lengthBeats
+        if (stopped != null && length != null && length > Beats.Zero && stopped.positionBeats >= length) dispatch(PlaybackEvent.Seek(Beats.Zero))
         dispatch(PlaybackEvent.Play)
     }
 
@@ -1074,12 +1089,13 @@ class ProjectSession(
         val before = _state.value.playback
         val outcome = PlaybackPolicy.onEvent(before, event)
         _state.update { it.copy(playback = outcome.state) }
+        trackRunStart(before, event, outcome.transition)
         when (val transition = outcome.transition) {
             PlaybackTransition.Start -> {
                 if (before is PlaybackState.Stopped && meterHolders > 0) resetLatches()
                 if (startJob?.isActive != true) startJob = scope.launch(CoroutineName("startPlayback")) { startPlayback() }
             }
-            PlaybackTransition.BecomePlaying -> Unit
+            PlaybackTransition.BecomePlaying -> startEndWatch()
             PlaybackTransition.StopWithMessage -> {
                 host.release()
                 _messages.trySend(SessionMessage.StartFailed)
@@ -1088,6 +1104,48 @@ class ProjectSession(
             is PlaybackTransition.Seek -> seekRequests.trySend(transition.beats)
             PlaybackTransition.None -> Unit
         }
+    }
+
+    /**
+     * The return point of the end-of-project stop: the position this run began from. A Play (or a take that starts
+     * playback) begins a run at the stopped position; a seek, skip or bar step starts a new run from its target.
+     */
+    private fun trackRunStart(before: PlaybackState, event: PlaybackEvent, transition: PlaybackTransition) {
+        if (transition is PlaybackTransition.Seek) {
+            runStartBeats = transition.beats
+        } else if (event == PlaybackEvent.Play || event == PlaybackEvent.RecordStarted) {
+            if (before is PlaybackState.Stopped) runStartBeats = before.positionBeats
+        }
+    }
+
+    /** Watches the engine position while playing and stops at the end of the last clip (live length, never during a take). */
+    private fun startEndWatch() {
+        if (endWatchJob?.isActive == true) return
+        endWatchJob = scope.launch(CoroutineName("watchProjectEnd")) {
+            while (_state.value.playback == PlaybackState.Playing) {
+                delay(endWatchIntervalMs)
+                if (_state.value.playback != PlaybackState.Playing) break
+                if (reachedEnd()) {
+                    stopAtEnd()
+                    break
+                }
+            }
+        }
+    }
+
+    private fun reachedEnd(): Boolean {
+        when (recording.state.value.phase) {
+            is RecordingState.PreRoll, is RecordingState.Recording, is RecordingState.Finalising -> return false
+            RecordingState.Disarmed, is RecordingState.Arming, is RecordingState.Armed -> Unit
+        }
+        val length = history?.present?.lengthBeats ?: return false
+        return length > Beats.Zero && readEnginePosition() >= length
+    }
+
+    /** The same stop as Pause, then the playhead goes back to where the run began. */
+    private fun stopAtEnd() {
+        dispatch(PlaybackEvent.Pause)
+        dispatch(PlaybackEvent.Seek(runStartBeats))
     }
 
     /** Runs once per Start; a pause that lands while it waits for the transport ends it before the engine plays. */
@@ -1291,6 +1349,9 @@ class ProjectSession(
 
 /** Taking the device back: the previous screen's stream closes as it leaves (after the navigation fade, longer under an
  * animator scale), so the open is retried for up to five seconds. */
+/** The end-of-project watcher's reading interval in production: a stop that lands within one reading of the end. */
+const val END_WATCH_INTERVAL_MS = 30L
+
 private const val ATTACH_ATTEMPTS = 50
 private const val ATTACH_RETRY_MS = 100L
 
