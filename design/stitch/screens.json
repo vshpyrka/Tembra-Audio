@@ -667,6 +667,26 @@
       "height": 1800,
       "screenshot": "https://stitch.googleapis.com/v1/projects/12040171611712589599/files/17660296246496848037:download",
       "source": "app capture 2026-12-03 (large-screen fixes, Android 17 desktop emulator)"
+    },
+    {
+      "slug": "large-screen-fixes/phone-timeline-overflow",
+      "screenId": "10617242383039974221",
+      "title": "Tembra Audio - Phone · Timeline overflow (large-screen fixes)",
+      "device": "MOBILE",
+      "width": 1080,
+      "height": 2424,
+      "screenshot": "https://stitch.googleapis.com/v1/projects/12040171611712589599/files/10617242383039973842:download",
+      "source": "app capture 2026-12-04 (large-screen fixes, Pixel 9 Pro Fold outer display, 20e6993f)"
+    },
+    {
+      "slug": "large-screen-fixes/phone-metronome-sheet",
+      "screenId": "10617242383039972326",
+      "title": "Tembra Audio - Phone · Metronome sheet (large-screen fixes)",
+      "device": "MOBILE",
+      "width": 1080,
+      "height": 2424,
+      "screenshot": "https://stitch.googleapis.com/v1/projects/12040171611712589599/files/10617242383039971947:download",
+      "source": "app capture 2026-12-04 (large-screen fixes, Pixel 9 Pro Fold outer display, 20e6993f)"
     }
   ],
   "uploadedReferenceScreens": [
