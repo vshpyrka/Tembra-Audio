@@ -58,6 +58,7 @@ import audio.tembra.core.project.CountIn
 import audio.tembra.core.project.RecordTake
 import audio.tembra.core.recording.RecordingState
 import audio.tembra.core.recording.TakeStopReason
+import audio.tembra.engine.TakeInfo
 import audio.tembra.engine.AudioEvent
 import audio.tembra.engine.EffectLevels
 import audio.tembra.engine.FakeAudioEngine
@@ -1785,6 +1786,40 @@ class ProjectSessionTest {
         engine.nextTransport.positionBeats = demoLength + 10.0
         advanceTimeBy(500)
         assertEquals(PlaybackState.Playing, session.state.value.playback)
+    }
+
+    /** After a take ends and playback runs on, the end is the new, longer project's: past the old end, then the new one. */
+    @Test
+    fun afterATakeEndsPlaybackRunsToTheNewLongerEnd() = recordingTest {
+        watching()
+        armDrums()
+        session.record()
+        runCurrent()
+        engine.endPreRoll()
+        advanceTimeBy(101)
+        assertIs<RecordingState.Recording>(session.state.value.recording.phase)
+        val oldEnd = demoLength
+        // The take runs past the old end, which nothing stops; it is forty seconds long, longer than the demo's last clip.
+        engine.nextTransport.positionBeats = oldEnd + 40.0
+        advanceTimeBy(100)
+        assertEquals(PlaybackState.Playing, session.state.value.playback)
+        engine.recordStopResult = TakeInfo(
+            startFrames = 0L, startBeats = 0.0, frames = 40L * 48_000, channels = 1, sampleRate = 48_000,
+            alignmentFrames = 0L, stopReason = TakeStopReason.User,
+        )
+        session.stopRecording()
+        runCurrent()
+        val newEnd = session.state.value.project!!.lengthBeats.value
+        assertTrue(newEnd > oldEnd, "the take lengthened the project ($newEnd beats, was $oldEnd)")
+        assertEquals(PlaybackState.Playing, session.state.value.playback, "the take ended and playback went on")
+        // Past the old end and short of the new one: still playing.
+        engine.nextTransport.positionBeats = (oldEnd + newEnd) / 2
+        advanceTimeBy(100)
+        assertEquals(PlaybackState.Playing, session.state.value.playback)
+        // At the new end it stops and returns to where the run began.
+        engine.nextTransport.positionBeats = newEnd + 0.01
+        advanceTimeBy(100)
+        assertEquals(PlaybackState.Stopped(Beats.Zero), session.state.value.playback)
     }
 
     @Test
