@@ -167,6 +167,16 @@ enum Anchors {
 extension XCUIApplication {
     /// Pauses when the project still plays: the play button is named "Pause" then. Playback stops by itself at the end of
     /// the last clip and returns to where the run began, so a tap on Play meant as a pause would start it again.
+    /// Starts the project again, from where the last run began, when the transport is on show and idle: playback stops by
+    /// itself at the end of the last clip, and a journey whose steps outlast the project wants its edits to keep sounding.
+    func keepPlaying() {
+        let play = anchor(Anchors.transportPlay)
+        guard play.exists, play.label != "Pause" else { return }
+        play.tap()
+        let deadline = Date().addingTimeInterval(Anchors.resultTimeout)
+        while play.label != "Pause" && Date() < deadline { Thread.sleep(forTimeInterval: Anchors.stillPause) }
+    }
+
     func pauseIfPlaying(file: StaticString = #filePath, line: UInt = #line) {
         let play = findAnchor(Anchors.transportPlay, file: file, line: line)
         if play.label == "Pause" { play.tap() }
