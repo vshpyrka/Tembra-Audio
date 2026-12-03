@@ -1,9 +1,12 @@
 package audio.tembra.ui.timeline.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.windowInsetsStartWidth
@@ -150,16 +153,23 @@ internal fun TrackList(
                     inputTelemetry = inputTelemetry,
                 )
                 // The expanded layout's inline settings under the open track (spec FR-041); the chevron collapses it. The
-                // playhead leaves the row out (feature 011): the row reports where it is, and clears it when it goes.
+                // playhead leaves the form out (feature 011): the form reports where it is, and clears it when it goes.
                 if (layout.inlineSettings && state.expandedTrack == track.id) {
                     if (playheadMask != null) DisposableEffect(playheadMask) { onDispose { playheadMask.hole = null } }
-                    TrackSettingsInlineRow(
-                        trackId = track.id,
-                        onCollapse = { callbacks.onExpandTrack(null) },
-                        modifier = if (playheadMask != null) Modifier.onGloballyPositioned { playheadMask.hole = it.boundsInRoot() } else Modifier,
-                        section = state.expandedSection,
-                        onMessage = callbacks.onRackMessage,
-                    )
+                    // The form takes the lanes' area only (spec FR-042 as amended): the header column keeps its own surface and
+                    // runs on beside it, empty. The form is not inside anything that scrolls sideways, so it stays on the
+                    // visible lanes whatever the lanes' scroll and zoom.
+                    Box(Modifier.fillMaxWidth().background(TembraTheme.daw.surfaceLevel1)) {
+                        TrackSettingsInlineRow(
+                            trackId = track.id,
+                            onCollapse = { callbacks.onExpandTrack(null) },
+                            modifier = Modifier.padding(start = TembraTheme.spacing.headerColumnWidth).then(
+                                if (playheadMask != null) Modifier.onGloballyPositioned { playheadMask.hole = it.boundsInRoot() } else Modifier,
+                            ),
+                            section = state.expandedSection,
+                            onMessage = callbacks.onRackMessage,
+                        )
+                    }
                 }
             }
         }
