@@ -4,10 +4,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.material3.Text
 import androidx.compose.runtime.remember
@@ -62,6 +65,9 @@ internal fun MixerWindowContent(
         modifier = modifier
             .fillMaxSize()
             .background(daw.surfaceLevel2)
+            // The window draws edge to edge: its content keeps clear of the status bar, the cutout and the gesture bar
+            // (spec FR-026), so the header's back button is never under the clock; the strips get the height left.
+            .windowInsetsPadding(WindowInsets.safeDrawing)
             // Escape leaves the window as the back button does; the window's own back gesture is the host's.
             .onPreviewKeyEvent { event ->
                 if (event.key != Key.Escape) return@onPreviewKeyEvent false
