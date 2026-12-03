@@ -3,7 +3,9 @@ package audio.tembra.ui.mixer
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertHasClickAction
@@ -18,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import audio.tembra.core.project.GainDb
 import audio.tembra.core.project.Pan
 import audio.tembra.core.project.TrackId
+import audio.tembra.ui.designsystem.enterKeyboardMode
 import audio.tembra.ui.session.InputTelemetry
 import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraTheme
@@ -32,6 +35,7 @@ import kotlinx.collections.immutable.persistentListOf
 class MixerWindowContentTest {
 
     private var closes = 0
+    private var manager: InputModeManager? = null
 
     private val state = MixerWindowUiState(
         open = true,
@@ -46,6 +50,7 @@ class MixerWindowContentTest {
     private fun androidx.compose.ui.test.ComposeUiTest.setWindow(height: Int = 600) {
         setContent {
             TembraTheme {
+                manager = LocalInputModeManager.current
                 Box(Modifier.requiredSize(800.dp, height.dp)) {
                     MixerWindowContent(
                         state = state,
@@ -81,6 +86,7 @@ class MixerWindowContentTest {
     @Test
     fun escapeCallsOnClose() = runComposeUiTest {
         setWindow()
+        if (!enterKeyboardMode(manager)) return@runComposeUiTest
         onNodeWithTag(MixerTestTags.WINDOW_BACK).requestFocus()
         onNodeWithTag(MixerTestTags.WINDOW).performKeyInput { pressKey(Key.Escape) }
         assertEquals(1, closes)

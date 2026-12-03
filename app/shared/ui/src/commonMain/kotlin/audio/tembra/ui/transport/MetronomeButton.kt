@@ -61,7 +61,7 @@ internal fun MetronomeButton(
     val description = TransportCopy.metronome
     val ring = spacing.focusRingWidth
     val ringColor = colors.primary
-    TembraTooltip(text = TransportCopy.metronomeSettings, interactionSource = source, modifier = modifier) {
+    TembraTooltip(text = description, interactionSource = source, modifier = modifier) {
         Box(
             modifier = Modifier
                 .size(spacing.touchTargetMin)

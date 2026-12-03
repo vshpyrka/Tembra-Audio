@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
@@ -120,7 +121,11 @@ class TimelineToolbarTest {
                 )
             }
         }
-        onNodeWithTag(MixerTestTags.TOOLBAR_BUTTON).assertDoesNotExist()
+        // The compact tail composes the button to measure it and leaves it unplaced when the row has no room.
+        assertTrue(
+            onAllNodesWithTag(MixerTestTags.TOOLBAR_BUTTON).fetchSemanticsNodes().none { it.layoutInfo.isPlaced },
+            "the Mixer button sits in a row that has no room for it",
+        )
         onNodeWithTag(TimelineTestTags.OVERFLOW_BUTTON).performSemanticsAction(SemanticsActions.OnClick)
         onNodeWithTag("${MixerTestTags.OVERFLOW_BUTTON}.check", useUnmergedTree = true).assertExists()
         onNodeWithTag(MixerTestTags.OVERFLOW_BUTTON).performSemanticsAction(SemanticsActions.OnClick)
