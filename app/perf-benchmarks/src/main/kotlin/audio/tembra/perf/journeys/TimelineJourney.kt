@@ -11,6 +11,7 @@ import audio.tembra.perf.journeys.Anchors.anchor
 import audio.tembra.perf.journeys.Anchors.pauseIfPlaying
 import audio.tembra.perf.journeys.Anchors.tap
 import audio.tembra.perf.journeys.Anchors.tapProjectCard
+import audio.tembra.perf.journeys.Anchors.toggleMetronomeClick
 
 /**
  * The timeline journey (feature 009, contracts/perf-instrumentation.md): open Projects, open the demo card, wait for
@@ -60,8 +61,9 @@ class TimelineJourney {
         device.tap(Anchors.TIMELINE_TRACK_SETTINGS)
         device.tap(Anchors.TIMELINE_SETTINGS_CLOSE)
         device.anchor(Anchors.TIMELINE_ROOT)
-        device.tap(Anchors.TRANSPORT_METRONOME)
-        device.tap(Anchors.TRANSPORT_METRONOME)
+        // The click on, then off, each through the metronome settings sheet (sheet open, switch, Back).
+        device.toggleMetronomeClick()
+        device.toggleMetronomeClick()
         adjustMasterVolume(device)
         dragOverviewWindow(device)
         zoomOverviewStrip(device)

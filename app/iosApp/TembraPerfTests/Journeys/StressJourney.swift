@@ -19,7 +19,7 @@ struct StressJourney {
         let stress = stressCard.waitForExistence(timeout: 5)
         if stress { stressCard.tap() } else { app.tapAnchor(Anchors.projectsCardDemo) }
         app.waitForAnchor(Anchors.timelineRoot)
-        app.tapAnchor(Anchors.transportMetronome)
+        app.toggleMetronomeClick()
         // From the start: the previous iteration left the playhead where it stopped, and playback stops by itself at the end.
         app.tapAnchor(Anchors.transportSkipStart)
         app.tapAnchor(Anchors.transportPlay)

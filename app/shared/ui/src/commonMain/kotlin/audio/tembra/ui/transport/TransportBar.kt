@@ -130,9 +130,8 @@ internal fun TransportBar(
                 maxWidth = readoutMax,
                 countInBeatsLeft = state.countInBeatsLeft,
             )
-            MetronomeToggle(
+            MetronomeButton(
                 on = state.metronomeOn,
-                onToggle = callbacks.onMetronomeToggle,
                 onSettings = callbacks.onMetronomeSettings,
                 enabled = enabled,
             )

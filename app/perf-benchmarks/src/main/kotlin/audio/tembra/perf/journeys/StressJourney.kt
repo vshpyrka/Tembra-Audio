@@ -10,6 +10,7 @@ import audio.tembra.perf.journeys.Anchors.anchor
 import audio.tembra.perf.journeys.Anchors.tap
 import audio.tembra.perf.journeys.Anchors.tapIfPresent
 import audio.tembra.perf.journeys.Anchors.tapProjectCard
+import audio.tembra.perf.journeys.Anchors.toggleMetronomeClick
 
 /**
  * The stress journey (spec FR-007; extended by feature 009): the demo project plays with the click on while the lane
@@ -27,7 +28,7 @@ class StressJourney {
         val stress = device.wait(Until.hasObject(By.res(Anchors.PROJECTS_CARD_STRESS)), STRESS_CARD_TIMEOUT_MS)
         device.tapProjectCard(if (stress) Anchors.PROJECTS_CARD_STRESS else Anchors.PROJECTS_CARD_DEMO)
         device.anchor(Anchors.TIMELINE_ROOT)
-        device.tap(Anchors.TRANSPORT_METRONOME)
+        device.toggleMetronomeClick()
         // From the start: the previous iteration left the playhead where it stopped, and playback stops by itself at the end.
         device.tap(Anchors.TRANSPORT_SKIP_START)
         device.tap(Anchors.TRANSPORT_PLAY)

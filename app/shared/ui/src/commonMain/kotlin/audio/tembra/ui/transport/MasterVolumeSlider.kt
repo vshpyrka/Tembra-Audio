@@ -45,7 +45,8 @@ import kotlin.math.roundToInt
  * 16 dp `primary` handle ([TembraSliderThumb], as the tempo slider and the noise gate). Arrows move it 1 %, the page
  * keys 10 %; it reads "Master volume, 80 percent" and keeps Material's range semantics for `setProgress`. Changes
  * reach [onVolume] while dragging, so the engine's 10 ms ramp follows the finger (SC-006). The wide bar shows it inline
- * ([MasterVolumeInline]); the phone bar inside the speaker button's pop-up ([MasterVolumePopup]).
+ * ([MasterVolumeInline]); the phone bar inside the speaker button's pop-up ([MasterVolumePopup]). The track's part
+ * from its start to the handle's centre is drawn in `primary`, the rest stays `surfaceContainerHighest`.
  */
 @Composable
 internal fun MasterVolumeSlider(
@@ -84,19 +85,38 @@ internal fun MasterVolumeSlider(
                 if (delta != 0) offer(current + delta)
                 delta != 0
             },
-        valueRange = 0f..100f,
+        valueRange = VolumeRange,
         steps = 99,
         interactionSource = source,
         thumb = { TembraSliderThumb(source) },
-        track = {
+        track = { sliderState ->
+            // Material lays the track out between the handle's centre at 0 % and at 100 %, so a fraction of the track's
+            // width ends under the handle's centre on both platforms; the value is read from the slider's own state, so
+            // the fill follows the finger without a frame's lag.
+            val fraction = masterFillFraction(sliderState.value, VolumeRange)
             Box(
                 Modifier
                     .fillMaxWidth()
                     .height(TembraSliderDefaults.TrackHeight)
                     .background(colors.surfaceContainerHighest, CircleShape),
-            )
+            ) {
+                if (fraction > 0f) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth(fraction)
+                            .height(TembraSliderDefaults.TrackHeight)
+                            .background(colors.primary, CircleShape),
+                    )
+                }
+            }
         },
     )
+}
+
+/** The share of the track in `primary`: [value] in [range] as a fraction, 0 at the start and 1 at the end. */
+internal fun masterFillFraction(value: Float, range: ClosedFloatingPointRange<Float>): Float {
+    val span = range.endInclusive - range.start
+    return if (span <= 0f) 0f else ((value - range.start) / span).coerceIn(0f, 1f)
 }
 
 /**
@@ -173,6 +193,9 @@ private fun rememberMasterPercentWidth(): Dp {
 
 internal const val TAG = PerfAnchors.TRANSPORT_MASTER
 internal const val MASTER_PERCENT_TAG = "transport.master.percent"
+
+/** The slider's range in percent. */
+private val VolumeRange = 0f..100f
 
 /** The page keys move the volume by ten, the arrows by one. */
 private const val PAGE_STEP = 10

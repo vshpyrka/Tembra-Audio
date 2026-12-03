@@ -21,7 +21,8 @@ class PerfAnchorsCatalogueTest {
         // the stress project's card), the library's grid (2026-11-13) and 23 from feature 013 (the effects). Feature 013's
         // contract counts "67 → 90": it was written before the grid's anchor made the base 68. The presets list of a card's
         // menu (T137, contracts/effects-ui.md "EffectCardMenu", amended 2026-11-16) is the twenty-fourth of feature 013.
-        assertEquals(92, PerfAnchors.all.size)
+        // The metronome sheet's switch (2026-12-03) is the ninety-third.
+        assertEquals(93, PerfAnchors.all.size)
     }
 
     @Test

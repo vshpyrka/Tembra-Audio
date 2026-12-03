@@ -1,6 +1,6 @@
 package audio.tembra.ui.transport
 
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -29,14 +29,14 @@ import audio.tembra.ui.theme.TembraIcons
 import audio.tembra.ui.theme.TembraTheme
 
 /**
- * The transport's metronome toggle (spec FR-038, FR-039): a 44 dp round `Switch` whose disc fills in
- * `secondaryContainer` while [on]; a tap toggles ([onToggle]), a long press opens the metronome settings sheet
- * ([onSettings]). Its name says what a tap does ("Turn metronome on/off"); its state reads "On"/"Off".
+ * The transport's metronome button, the metronome's only entry point at every width (spec FR-038, FR-039): a 44 dp
+ * round button whose disc fills in `secondaryContainer` while the click is [on]; a tap opens the metronome settings
+ * sheet ([onSettings]), where the click is switched on and off. It is a Button named "Metronome" whose state reads
+ * "On"/"Off" and whose click action reads "Open metronome settings".
  */
 @Composable
-internal fun MetronomeToggle(
+internal fun MetronomeButton(
     on: Boolean,
-    onToggle: () -> Unit,
     onSettings: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
@@ -58,10 +58,10 @@ internal fun MetronomeToggle(
         hovered -> colors.onSurface
         else -> colors.onSurfaceVariant
     }
-    val description = if (on) TransportCopy.metronomeOff else TransportCopy.metronomeOn
+    val description = TransportCopy.metronome
     val ring = spacing.focusRingWidth
     val ringColor = colors.primary
-    TembraTooltip(text = description, interactionSource = source, modifier = modifier) {
+    TembraTooltip(text = TransportCopy.metronomeSettings, interactionSource = source, modifier = modifier) {
         Box(
             modifier = Modifier
                 .size(spacing.touchTargetMin)
@@ -70,13 +70,13 @@ internal fun MetronomeToggle(
                     if (fill != null) drawCircle(color = fill, radius = radius)
                     if (focused) drawFocusRing(ringColor, ring.toPx(), CornerRadius(radius))
                 }
-                .pointerHoverIcon(PointerIcon.Hand).combinedClickable(
+                .pointerHoverIcon(PointerIcon.Hand).clickable(
                     interactionSource = source,
                     indication = null,
                     enabled = enabled,
-                    role = Role.Switch,
-                    onLongClick = onSettings,
-                    onClick = onToggle,
+                    onClickLabel = TransportCopy.openMetronomeSettings,
+                    role = Role.Button,
+                    onClick = onSettings,
                 )
                 .semantics {
                     contentDescription = description

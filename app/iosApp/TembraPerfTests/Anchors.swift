@@ -55,6 +55,8 @@ enum Anchors {
     static let transportRecord = "transport.record"
     static let timelineMonitor = "timeline.toolbar.monitor"
     static let timelineOverflowMonitor = "timeline.toolbar.overflow.monitor"
+    static let timelineMetronomeSheet = "timeline.metronomeSheet"
+    static let timelineMetronomeSwitch = "timeline.metronomeSheet.switch"
     static let metronomeCountIn = "metronome.sheet.countIn"
     static let timelineClipTake = "timeline.clip.take"
     static let snackbarMicrophoneSettings = "snackbar.microphone.settings"
@@ -185,6 +187,19 @@ extension XCUIApplication {
 
     func tapAnchor(_ tag: String, file: StaticString = #filePath, line: UInt = #line) {
         waitForAnchor(tag, file: file, line: line).tap()
+    }
+
+    /// Turns the metronome click on or off. The transport's metronome button opens the metronome settings sheet, where the
+    /// click's switch is: tap the button, wait for the switch, tap it, drag the sheet down by its top edge and wait until
+    /// it is gone.
+    func toggleMetronomeClick(file: StaticString = #filePath, line: UInt = #line) {
+        tapAnchor(Anchors.transportMetronome, file: file, line: line)
+        waitForAnchor(Anchors.timelineMetronomeSwitch, file: file, line: line).tap()
+        let sheet = anchor(Anchors.timelineMetronomeSheet)
+        let top = sheet.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.02))
+        top.press(forDuration: 0.05, thenDragTo: top.withOffset(CGVector(dx: 0, dy: 600)))
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: anchor(Anchors.timelineMetronomeSwitch))
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: Anchors.timeout), .completed, "the metronome settings sheet did not close", file: file, line: line)
     }
 
     /// A point in screen coordinates (an element's `frame`), reached from the app's origin rather than through an
