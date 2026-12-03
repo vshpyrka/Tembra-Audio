@@ -67,6 +67,7 @@ class ProjectSessionBusyTest {
         scope = scope,
         overviewReader = { WaveformOverview(channels = 1, frames = 512, completedBaseBuckets = 2, levels = emptyList()) },
         ioDispatcher = dispatcher,
+        endWatchIntervalMs = Long.MAX_VALUE, // the end-of-project watcher would keep virtual time from running dry
     )
 
     @AfterTest

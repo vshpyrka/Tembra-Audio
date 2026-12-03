@@ -105,6 +105,7 @@ class ProjectSessionSpectrumTest {
         ioDispatcher = background,
         engineDispatcher = EngineTestDispatcher(dispatcher, engine),
         clock = dispatcher.scheduler.timeSource,
+        endWatchIntervalMs = Long.MAX_VALUE, // the end-of-project watcher would keep virtual time from running dry
     )
 
     private val eqId = EffectId("eq")
