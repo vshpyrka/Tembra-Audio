@@ -73,9 +73,9 @@ class RackAgreementTest {
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(dispatcher)
-        screen = TrackSettingsViewModel(session, store)
-        inline = TrackSettingsViewModel(session, store)
-        master = MasterEffectsViewModel(session, store)
+        screen = TrackSettingsViewModel(session, store, FakeMetronomePreferences())
+        inline = TrackSettingsViewModel(session, store, FakeMetronomePreferences())
+        master = MasterEffectsViewModel(session, store, FakeMetronomePreferences())
         timeline = TimelineViewModel(session, FakeAudioFilePicker(), FakeMetronomePreferences(), FakeTimelinePreferences(), FakeWindowControls(), FakeWindowCapabilities(), store)
     }
 

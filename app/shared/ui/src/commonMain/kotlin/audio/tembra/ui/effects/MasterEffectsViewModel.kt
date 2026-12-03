@@ -6,7 +6,10 @@ import audio.tembra.core.effects.EffectId
 import audio.tembra.core.effects.RackTarget
 import audio.tembra.ui.session.EffectTelemetry
 import audio.tembra.ui.session.SpectrumTelemetry
+import audio.tembra.data.metronome.MetronomePreferences
 import audio.tembra.ui.session.ProjectSession
+import audio.tembra.ui.transport.MetronomeSheetController
+import audio.tembra.ui.transport.MetronomeSheetUi
 import audio.tembra.ui.session.TransportTelemetry
 import audio.tembra.ui.transport.TransportUiState
 import dev.zacsweers.metro.AppScope
@@ -32,9 +35,13 @@ import kotlinx.coroutines.flow.stateIn
 @Inject
 @ContributesIntoMap(AppScope::class)
 @ViewModelKey
-class MasterEffectsViewModel(private val session: ProjectSession, store: RackViewStore) : ViewModel() {
+class MasterEffectsViewModel(private val session: ProjectSession, store: RackViewStore, preferences: MetronomePreferences) : ViewModel() {
 
     private val transport = NestedTransport(session, viewModelScope)
+
+    /** The metronome settings sheet the transport bar's metronome button opens, the Timeline's own (shared controller). */
+    val metronome = MetronomeSheetController(session, preferences, viewModelScope)
+    val metronomeUi: StateFlow<MetronomeSheetUi?> = metronome.ui.stateIn(viewModelScope, SharingStarted.Eagerly, metronome.current)
     private val rack = RackController(session, store, viewModelScope, RackTarget.Master)
 
     val uiState: StateFlow<MasterEffectsUiState> = combine(transport.state, rack.ui, ::mapState)
@@ -68,6 +75,7 @@ class MasterEffectsViewModel(private val session: ProjectSession, store: RackVie
     /** The screen is shown or left: the position mirror runs while it is shown; leaving ends the rack's open undo step, never playback. */
     fun screenVisible(visible: Boolean) {
         transport.shown(visible)
+        metronome.shown(visible)
         if (!visible) rack.hidden()
     }
 

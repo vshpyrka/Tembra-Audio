@@ -28,7 +28,10 @@ import audio.tembra.ui.effects.RackUi
 import audio.tembra.ui.effects.RackViewStore
 import audio.tembra.ui.session.EffectTelemetry
 import audio.tembra.ui.session.SpectrumTelemetry
+import audio.tembra.data.metronome.MetronomePreferences
 import audio.tembra.ui.session.ProjectSession
+import audio.tembra.ui.transport.MetronomeSheetController
+import audio.tembra.ui.transport.MetronomeSheetUi
 import audio.tembra.ui.session.SessionState
 import audio.tembra.ui.session.TransportTelemetry
 import audio.tembra.ui.transport.TransportUiState
@@ -55,10 +58,14 @@ import kotlinx.coroutines.flow.update
 @Inject
 @ContributesIntoMap(AppScope::class)
 @ViewModelKey
-class TrackSettingsViewModel(private val session: ProjectSession, store: RackViewStore) : ViewModel() {
+class TrackSettingsViewModel(private val session: ProjectSession, store: RackViewStore, preferences: MetronomePreferences) : ViewModel() {
 
     private val view = MutableStateFlow(TrackSettingsViewState())
     private val transport = NestedTransport(session, viewModelScope)
+
+    /** The metronome settings sheet the transport bar's metronome button opens, the Timeline's own (shared controller). */
+    val metronome = MetronomeSheetController(session, preferences, viewModelScope)
+    val metronomeUi: StateFlow<MetronomeSheetUi?> = metronome.ui.stateIn(viewModelScope, SharingStarted.Eagerly, metronome.current)
 
     /** The track's rack (feature 013): pointed at the track by [open], its cards' state in the store that outlives this ViewModel. */
     private val rack = RackController(session, store, viewModelScope)
@@ -112,6 +119,7 @@ class TrackSettingsViewModel(private val session: ProjectSession, store: RackVie
 
     fun screenVisible(visible: Boolean) {
         transport.shown(visible)
+        metronome.shown(visible)
         if (!visible) {
             commitName()
             rack.hidden()

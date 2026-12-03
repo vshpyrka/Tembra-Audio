@@ -38,6 +38,10 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.assert
+import audio.tembra.ui.perf.PerfAnchors
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
@@ -408,6 +412,39 @@ class NavigationShellTest {
         onNodeWithTag(TrackSettingsTestTags.INLINE).assertDoesNotExist()
         onNodeWithTag(EffectsTestTags.band(0, 2)).assertIsSelected()
         assertEquals(ShellUiState(nested = TrackSettingsKey(track)), shell.uiState.value)
+    }
+
+    /**
+     * The transport bar's metronome button opens the metronome settings sheet on the nested screens as on the Timeline:
+     * the sheet carries the click's switch, which turns the click on and off, and its dismissal leaves the screen.
+     */
+    private fun ComposeUiTest.metronomeSheetOpensFrom(open: () -> Unit, screenTag: String) {
+        mainClock.autoAdvance = true
+        open()
+        waitForIdle()
+        onNodeWithTag(screenTag).assertExists()
+        onNodeWithTag(PerfAnchors.TIMELINE_METRONOME_SWITCH).assertDoesNotExist()
+        onNodeWithTag(PerfAnchors.TRANSPORT_METRONOME).performClick()
+        waitForIdle()
+        onNodeWithTag(PerfAnchors.TIMELINE_METRONOME_SWITCH).assertIsOff().performClick()
+        waitForIdle()
+        onNodeWithTag(PerfAnchors.TIMELINE_METRONOME_SWITCH).assertIsOn()
+        onNodeWithTag(PerfAnchors.TRANSPORT_METRONOME).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "On"))
+        onNodeWithTag(PerfAnchors.TIMELINE_METRONOME_SWITCH).performClick()
+        waitForIdle()
+        onNodeWithTag(PerfAnchors.TIMELINE_METRONOME_SWITCH).assertIsOff()
+    }
+
+    @Test
+    fun theTrackSettingsScreensMetronomeButtonOpensTheMetronomeSheet() = runComposeUiTest {
+        val track = setShellOverTheDemo(EffectType.Delay)
+        metronomeSheetOpensFrom({ runOnUiThread { shell.openTrackSettings(track) } }, TrackSettingsTestTags.ROOT)
+    }
+
+    @Test
+    fun theMasterEffectsScreensMetronomeButtonOpensTheMetronomeSheet() = runComposeUiTest {
+        setShellOverTheDemo(EffectType.Delay)
+        metronomeSheetOpensFrom({ runOnUiThread { shell.openMasterEffects() } }, PerfAnchors.MASTER_EFFECTS_ROOT)
     }
 
     /** Spec FR-042: a name typed on the screen and not yet committed is not lost on the way to the inline form. */

@@ -1,6 +1,7 @@
 package audio.tembra.ui.effects
 
 import androidx.compose.ui.unit.dp
+import audio.tembra.data.metronome.FakeMetronomePreferences
 import audio.tembra.core.effects.DistortionSettings
 import audio.tembra.core.effects.EffectType
 import audio.tembra.core.effects.RackTarget
@@ -48,7 +49,7 @@ class MasterEffectsViewModelTest {
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(dispatcher)
-        viewModel = MasterEffectsViewModel(session, store)
+        viewModel = MasterEffectsViewModel(session, store, FakeMetronomePreferences())
     }
 
     @AfterTest
@@ -103,6 +104,20 @@ class MasterEffectsViewModelTest {
         assertEquals(listOf<EffectType?>(EffectType.Compressor, EffectType.Reverb), chain().map { it.type })
         assertEquals(listOf("createEffect(4)=2", "setRack(64,[1,2])"), bed.engine.calls.takeLast(2), "the master is the engine's target 64")
         assertEquals(emptyList(), session.state.value.project?.tracks?.flatMap { it.effects.chain }, "no track's rack is touched")
+    }
+
+    /** The transport bar's metronome button opens the Timeline's sheet here too: its state follows the session and its switch toggles the click. */
+    @Test
+    fun theMetronomeSheetsStateFollowsTheSessionAndItsSwitchTogglesTheClick() = test {
+        runCurrent()
+        assertEquals(false, viewModel.metronomeUi.value?.on)
+        viewModel.metronome.toggle()
+        runCurrent()
+        assertEquals(true, viewModel.metronomeUi.value?.on)
+        assertTrue(ui().transport.metronomeOn)
+        viewModel.metronome.setTimeSignature(audio.tembra.core.metronome.TimeSignature.ThreeFour)
+        runCurrent()
+        assertEquals(audio.tembra.core.metronome.TimeSignature.ThreeFour, viewModel.metronomeUi.value?.signature)
     }
 
     @Test
@@ -182,7 +197,7 @@ class MasterEffectsViewModelTest {
         viewModel.screenVisible(false)
         runCurrent()
 
-        val again = MasterEffectsViewModel(session, store)
+        val again = MasterEffectsViewModel(session, store, FakeMetronomePreferences())
         again.screenVisible(true)
         runCurrent()
         again.screenVisible(false)
@@ -247,7 +262,7 @@ class MasterEffectsViewModelTest {
         viewModel.rackScrolled(512)
         viewModel.screenVisible(false)
 
-        val again = MasterEffectsViewModel(session, store)
+        val again = MasterEffectsViewModel(session, store, FakeMetronomePreferences())
         assertEquals(512, again.rackScroll)
     }
 
