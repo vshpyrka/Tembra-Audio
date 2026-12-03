@@ -18,7 +18,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import audio.tembra.core.project.GridSize
 import audio.tembra.core.recording.MonitorState
 import audio.tembra.ui.designsystem.MenuItemSpec
 import audio.tembra.ui.designsystem.TembraMenu
@@ -37,13 +36,14 @@ import audio.tembra.ui.transport.TransportButton
  * The 48 dp toolbar above the ruler (contracts/timeline-screen.md "Layouts"; spec FR-036, FR-055, D1). Every width
  * shows "+ Track", the scissors, undo, redo, the tempo pill ([onTempo] opens the tempo dialog) and the overflow
  * button (tagged `timeline.toolbar.overflow.button`). Compact and landscape windows keep "Add audio…", "Add audio as
- * new track", "Snap: <value>" ([onSnapSheet] opens the snap sheet), "Overview strip" and "Metronome settings" behind
- * the overflow; there the targets sit edge to edge and the tempo pill takes the room the buttons leave, right-aligned,
+ * new track", "Snap: <value>" ([onSnapSheet] opens the snap sheet) and "Overview strip" behind the overflow; there the targets sit edge to edge and the tempo pill takes the room the buttons leave, right-aligned,
  * so it stays whole and the overflow button keeps its 44 dp at twice the font size on a 360 dp phone (FR-055). Medium
  * and expanded windows show the full row: "Add audio…" and "Add audio as new track" after "+ Track" and, at the right
- * end, the "Snap" pill, the tempo pill and the metronome settings button, with only "Overview strip" in the overflow
- * (the device preference lives nowhere else). Since feature 010 the input monitoring toggle follows the scissors in the
- * full row and is a checked "Monitor input" row in the compact overflow (spec FR-016). "Overview strip" is checked while the strip shows and a tap flips it
+ * end, the tempo pill, with "Snap: <value>" (the same row as on compact), "Overview strip" and "Full screen" in the
+ * overflow, in that order (the device preference lives nowhere else). The metronome has one entry point at every width:
+ * the transport bar's button, which opens the metronome settings sheet (spec FR-036). Since feature 010 the input monitoring toggle follows the scissors in the
+ * full row and is a checked "Monitor input" row in the compact overflow (spec FR-016). The compact overflow's checked "Mixer" row appears only when the compact tail left the Mixer button out of the row
+ * for lack of room, so the mixer stays reachable (spec FR-017). "Overview strip" is checked while the strip shows and a tap flips it
  * through [onOverviewStripShown] (FR-015; T151). The scissors are enabled only while a split is possible (spec
  * FR-032), undo and redo while the history allows (FR-035).
  */
@@ -58,10 +58,8 @@ internal fun TimelineToolbar(
     onUndo: () -> Unit,
     onRedo: () -> Unit,
     onTempo: () -> Unit,
-    onGrid: (GridSize) -> Unit,
     onSnapSheet: () -> Unit,
     onOverviewStripShown: (shown: Boolean) -> Unit,
-    onMetronomeSettings: () -> Unit,
     onFullScreen: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     /** Input monitoring (feature 010, spec FR-016): the toggle after the scissors from 600 dp, a checked overflow row below. */
@@ -74,6 +72,9 @@ internal fun TimelineToolbar(
     val spacing = TembraTheme.spacing
     val full = layout == TimelineLayout.Expanded || layout == TimelineLayout.Medium
     var overflowOpen by remember { mutableStateOf(false) }
+    // Written by the compact tail's layout, read when the overflow opens (after a click, so settled); not snapshot state.
+    val mixerPlacement = remember { MixerPlacement() }
+    val snap = MenuItemSpec(SNAP, TimelineCopy.snapEntry(state.grid.label), TembraIcon.GridOn, enabled = state.loaded)
     val overviewStrip = MenuItemSpec(OVERVIEW_STRIP, TimelineCopy.overviewStrip, TembraIcon.SwapHoriz, selected = state.overviewStripShown)
     // Feature 011 (spec FR-010a): last in the menu, only where the platform offers app-requested full screen.
     val fullScreen = when (state.fullScreenItem) {
@@ -82,16 +83,15 @@ internal fun TimelineToolbar(
         FullScreenItem.Exit -> MenuItemSpec(FULL_SCREEN, TimelineCopy.exitFullScreen, TembraIcon.FullscreenExit)
     }
     val overflowItems = if (full) {
-        listOfNotNull(overviewStrip, fullScreen)
+        listOfNotNull(snap, overviewStrip, fullScreen)
     } else {
         listOfNotNull(
             MenuItemSpec(ADD_AUDIO, TimelineCopy.addAudio, TembraIcon.AudioFile, enabled = state.canImport),
             MenuItemSpec(ADD_AUDIO_NEW, TimelineCopy.addAudioAsNewTrack, TembraIcon.PlaylistAdd, enabled = state.canImport),
-            MenuItemSpec(SNAP, TimelineCopy.snapEntry(state.grid.label), TembraIcon.GridOn, enabled = state.loaded),
+            snap,
             MenuItemSpec(MONITOR, TimelineCopy.monitorInput, TembraIcon.Headphones, enabled = state.loaded, selected = state.monitor != MonitorState.Off),
-            MenuItemSpec(MIXER, MixerCopy.mixer, TembraIcon.InstantMix, enabled = state.loaded, selected = state.mixer.open),
+            if (mixerPlacement.inRow) null else MenuItemSpec(MIXER, MixerCopy.mixer, TembraIcon.InstantMix, enabled = state.loaded, selected = state.mixer.open),
             overviewStrip,
-            MenuItemSpec(METRONOME, TimelineCopy.metronomeSettings, TembraIcon.Metronome, enabled = state.loaded),
             fullScreen,
         )
     }
@@ -136,7 +136,6 @@ internal fun TimelineToolbar(
                         MONITOR -> onMonitorToggle()
                         MIXER -> onMixerToggle()
                         OVERVIEW_STRIP -> onOverviewStripShown(!state.overviewStripShown)
-                        METRONOME -> onMetronomeSettings()
                         FULL_SCREEN -> onFullScreen(state.fullScreenItem == FullScreenItem.Enter)
                     }
                 },
@@ -148,15 +147,14 @@ internal fun TimelineToolbar(
         if (full) {
             mixerButton()
             Spacer(Modifier.weight(1f))
-            GridPicker(grid = state.grid, onGrid = onGrid)
             TempoPill(tempo = state.tempo, onClick = onTempo, enabled = state.canEditTempo)
-            TransportButton(icon = TembraIcon.Metronome, description = TimelineCopy.metronomeSettings, onClick = onMetronomeSettings, enabled = state.loaded, testTag = TimelineTestTags.METRONOME_SETTINGS)
             overflowMenu()
         } else {
             CompactTail(
                 mixer = mixerButton,
                 pill = { TempoPill(tempo = state.tempo, onClick = onTempo, enabled = state.canEditTempo) },
                 overflow = overflowMenu,
+                placement = mixerPlacement,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -167,13 +165,14 @@ internal fun TimelineToolbar(
  * The compact row's tail: the Mixer button, the tempo pill and the overflow button (feature 012, spec FR-017, FR-026).
  * The pill takes its own width (125 dp at twice the font size on a 360 dp phone, feature 011's rule) and the Mixer
  * button yields to it: when the three do not fit the room, the button stays out of the row and the overflow's Mixer row
- * serves. Decided in the layout phase from the pill's intrinsic width, so no width or font-size threshold is hard-coded.
+ * serves ([placement] records the outcome for it). Decided in the layout phase from the pill's intrinsic width, so no width or font-size threshold is hard-coded.
  */
 @Composable
 private fun CompactTail(
     mixer: @Composable () -> Unit,
     pill: @Composable () -> Unit,
     overflow: @Composable () -> Unit,
+    placement: MixerPlacement,
     modifier: Modifier = Modifier,
 ) {
     Layout(contents = listOf(mixer, pill, overflow), modifier = modifier) { (mixerMeasurables, pillMeasurables, overflowMeasurables), constraints ->
@@ -183,6 +182,7 @@ private fun CompactTail(
         val mixerWidth = mixerMeasurables.first().maxIntrinsicWidth(constraints.maxHeight)
         val room = constraints.maxWidth - overflowPlaceable.width
         val mixerPlaceable = if (room - pillWidth >= mixerWidth) mixerMeasurables.first().measure(loose) else null
+        placement.inRow = mixerPlaceable != null
         val pillPlaceable = pillMeasurables.first().measure(loose.copy(maxWidth = (room - (mixerPlaceable?.width ?: 0)).coerceAtLeast(0)))
         val height = if (constraints.hasBoundedHeight) constraints.maxHeight else maxOf(overflowPlaceable.height, pillPlaceable.height, mixerPlaceable?.height ?: 0)
         layout(constraints.maxWidth, height) {
@@ -193,6 +193,9 @@ private fun CompactTail(
     }
 }
 
+/** Whether the compact tail kept the Mixer button in the row; a plain holder, so the layout's write recomposes nothing. */
+private class MixerPlacement { var inRow: Boolean = true }
+
 private const val MORE = "More"
 private const val ADD_AUDIO = "addAudio"
 private const val ADD_AUDIO_NEW = "addAudioNewTrack"
@@ -201,7 +204,6 @@ private const val SNAP = "snap"
 private const val MONITOR = "monitor"
 /** The row id: tagged [MixerTestTags.OVERFLOW_BUTTON] (feature 012). */
 private const val MIXER = "mixer"
-private const val METRONOME = "metronomeSettings"
 /** The row id: tagged [TimelineTestTags.OVERFLOW_OVERVIEW_STRIP]. */
 private const val OVERVIEW_STRIP = "overviewStrip"
 /** The row id: tagged [TimelineTestTags.OVERFLOW_FULL_SCREEN]. */

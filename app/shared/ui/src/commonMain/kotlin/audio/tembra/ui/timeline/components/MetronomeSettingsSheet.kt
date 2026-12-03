@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -15,6 +16,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import audio.tembra.core.metronome.ClickSound
 import audio.tembra.core.metronome.MetronomeSettings
 import audio.tembra.core.metronome.MetronomeStyle
@@ -30,10 +33,12 @@ import audio.tembra.ui.metronome.components.ClickSoundPickerLayout
 import audio.tembra.ui.metronome.components.StyleMenu
 import audio.tembra.ui.metronome.components.SubdivisionTiles
 import audio.tembra.ui.metronome.components.TimeSignatureMenu
+import audio.tembra.ui.perf.PerfAnchors
 import audio.tembra.ui.perf.anchorRoot
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.TimelineCopy
 import audio.tembra.ui.timeline.TimelineTestTags
+import audio.tembra.ui.transport.TransportCopy
 import audio.tembra.ui.shortcuts.RegisterOverlay
 
 /**
@@ -42,8 +47,10 @@ import audio.tembra.ui.shortcuts.RegisterOverlay
  * metronome's [TimeSignatureMenu] ([onTimeSignature], an undoable project edit; tagged
  * `timeline.metronomeSheet.signature`); then the global metronome's sound, subdivision, accent cells and style,
  * edited here and stored with the Metronome's own preferences. The accent pattern is the global one laid over the
- * project's signature, as the engine plays it, so the cells follow a signature change at once. Tagged
- * `timeline.metronomeSheet`.
+ * project's signature, as the engine plays it, so the cells follow a signature change at once. The title row ends in
+ * the click's on/off switch ([on], [onToggle]; named "Metronome", tagged `timeline.metronomeSheet.switch`): the
+ * transport bar's metronome button opens this sheet and the switch is where the click is turned on and off; every
+ * other setting stays editable while it is off. Tagged `timeline.metronomeSheet`.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -59,6 +66,9 @@ internal fun MetronomeSettingsSheet(
     onStyle: (MetronomeStyle) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Whether the click is on, and the switch's callback (the transport's former tap, `onMetronomeToggle`). */
+    on: Boolean = false,
+    onToggle: () -> Unit = {},
     /** The project's count-in (feature 010, spec FR-015), read-only while a take runs ([countInEnabled], FR-018). */
     countIn: CountIn = CountIn.ONE_BAR,
     countInEnabled: Boolean = true,
@@ -78,7 +88,23 @@ internal fun MetronomeSettingsSheet(
             modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.pageMargin).padding(bottom = spacing.lg).navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(spacing.md),
         ) {
-            Text(TimelineCopy.metronomeSettings, style = TembraTheme.typography.headlineSmall, color = colors.onSurface)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(TimelineCopy.metronomeSettings, style = TembraTheme.typography.headlineSmall, color = colors.onSurface)
+                Switch(
+                    checked = on,
+                    onCheckedChange = { onToggle() },
+                    modifier = Modifier
+                        .semantics {
+                            contentDescription = TransportCopy.metronome
+                            stateDescription = if (on) TransportCopy.stateOn else TransportCopy.stateOff
+                        }
+                        .testTag(PerfAnchors.TIMELINE_METRONOME_SWITCH),
+                )
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(spacing.md),

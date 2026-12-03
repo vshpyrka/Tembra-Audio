@@ -129,6 +129,7 @@ class TimelineSemanticsTest {
         waitForIdle()
         onNodeWithTag(TimelineTestTags.SNAP_SHEET).assertDoesNotExist()
         onNodeWithTag(TimelineTestTags.METRONOME_SHEET_SIGNATURE).assertExists()
+        onNodeWithTag(PerfAnchors.TIMELINE_METRONOME_SWITCH).assertExists()
     }
 
     private companion object {

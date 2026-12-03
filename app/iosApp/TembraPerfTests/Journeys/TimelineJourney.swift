@@ -45,8 +45,9 @@ struct TimelineJourney {
         app.tapAnchor(Anchors.timelineTrackSettings)
         app.tapAnchor(Anchors.timelineSettingsClose)
         app.waitForAnchor(Anchors.timelineRoot)
-        app.tapAnchor(Anchors.transportMetronome)
-        app.tapAnchor(Anchors.transportMetronome)
+        // The click on, then off, each through the metronome settings sheet (sheet open, switch, sheet down).
+        app.toggleMetronomeClick()
+        app.toggleMetronomeClick()
         adjustMasterVolume(app)
         dragOverviewWindow(app)
         zoomOverviewStrip(app)

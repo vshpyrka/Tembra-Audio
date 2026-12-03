@@ -1,10 +1,14 @@
 package audio.tembra.ui.timeline
 
+import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -32,7 +36,7 @@ class TimelineToolbarTest {
                 TimelineToolbar(
                     state = state, layout = layout,
                     onAddTrack = {}, onAddAudio = {}, onAddAudioAsNewTrack = {}, onSplit = {}, onUndo = {}, onRedo = {}, onTempo = {},
-                    onGrid = {}, onSnapSheet = {}, onOverviewStripShown = {}, onMetronomeSettings = {},
+                    onSnapSheet = {}, onOverviewStripShown = {},
                     onMonitorToggle = { calls += "monitor" }, onFullScreen = {},
                 )
             }
@@ -74,7 +78,7 @@ class TimelineToolbarTest {
 
     /**
      * Feature 012 (spec FR-017; contracts/mixer-ui.md): the Mixer button sits in the row at every width, a toggle whose state
-     * shows; the compact overflow mirrors it as a checked row, the full row's overflow does not.
+     * shows; neither overflow mirrors it while the button is in the row.
      */
     private fun mixer(state: TimelineUiState, layout: TimelineLayout) = runComposeUiTest {
         setContent {
@@ -82,7 +86,7 @@ class TimelineToolbarTest {
                 TimelineToolbar(
                     state = state, layout = layout,
                     onAddTrack = {}, onAddAudio = {}, onAddAudioAsNewTrack = {}, onSplit = {}, onUndo = {}, onRedo = {}, onTempo = {},
-                    onGrid = {}, onSnapSheet = {}, onOverviewStripShown = {}, onMetronomeSettings = {}, onFullScreen = {},
+                    onSnapSheet = {}, onOverviewStripShown = {}, onFullScreen = {},
                     onMixerToggle = { calls += "mixer" },
                 )
             }
@@ -97,18 +101,63 @@ class TimelineToolbarTest {
         onNodeWithTag(TimelineTestTags.OVERFLOW_BUTTON).performSemanticsAction(SemanticsActions.OnClick)
         when (layout) {
             TimelineLayout.Medium, TimelineLayout.Expanded -> onNodeWithTag(MixerTestTags.OVERFLOW_BUTTON).assertDoesNotExist()
-            TimelineLayout.Compact, TimelineLayout.Landscape -> {
-                val check = onNodeWithTag("${MixerTestTags.OVERFLOW_BUTTON}.check", useUnmergedTree = true)
-                if (state.mixer.open) check.assertExists() else check.assertDoesNotExist()
-                onNodeWithTag(MixerTestTags.OVERFLOW_BUTTON).performClick()
-                assertEquals(listOf("mixer", "mixer"), calls)
-            }
+            // The button is in the row, so the compact overflow has no second entry point for the mixer.
+            TimelineLayout.Compact, TimelineLayout.Landscape -> onNodeWithTag(MixerTestTags.OVERFLOW_BUTTON).assertDoesNotExist()
         }
     }
+
+    /** The compact tail leaves the Mixer button out when the row has no room: the overflow's checked row then serves. */
+    @Test
+    fun theCompactOverflowKeepsTheMixerRowWhenTheButtonHasNoRoom() = runComposeUiTest {
+        setContent {
+            TembraTheme {
+                TimelineToolbar(
+                    state = TimelineUiState(loaded = true, mixer = MixerUi(open = true)), layout = TimelineLayout.Compact,
+                    onAddTrack = {}, onAddAudio = {}, onAddAudioAsNewTrack = {}, onSplit = {}, onUndo = {}, onRedo = {}, onTempo = {},
+                    onSnapSheet = {}, onOverviewStripShown = {}, onFullScreen = {},
+                    onMixerToggle = { calls += "mixer" },
+                    modifier = Modifier.requiredWidth(200.dp),
+                )
+            }
+        }
+        onNodeWithTag(MixerTestTags.TOOLBAR_BUTTON).assertDoesNotExist()
+        onNodeWithTag(TimelineTestTags.OVERFLOW_BUTTON).performSemanticsAction(SemanticsActions.OnClick)
+        onNodeWithTag("${MixerTestTags.OVERFLOW_BUTTON}.check", useUnmergedTree = true).assertExists()
+        onNodeWithTag(MixerTestTags.OVERFLOW_BUTTON).performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(listOf("mixer"), calls)
+    }
+
+    /** The full row's overflow opens with Snap (the pill is gone from the row), then the strip; no metronome entry anywhere. */
+    private fun wideOverflow(layout: TimelineLayout) = runComposeUiTest {
+        setContent {
+            TembraTheme {
+                TimelineToolbar(
+                    state = TimelineUiState(loaded = true), layout = layout,
+                    onAddTrack = {}, onAddAudio = {}, onAddAudioAsNewTrack = {}, onSplit = {}, onUndo = {}, onRedo = {}, onTempo = {},
+                    onSnapSheet = { calls += "snapSheet" }, onOverviewStripShown = {}, onFullScreen = {},
+                )
+            }
+        }
+        onNodeWithTag("timeline.toolbar.grid").assertDoesNotExist()
+        onNodeWithTag("timeline.toolbar.metronomeSettings").assertDoesNotExist()
+        onNodeWithTag(TimelineTestTags.OVERFLOW_BUTTON).performSemanticsAction(SemanticsActions.OnClick)
+        val snap = onNodeWithTag(TimelineTestTags.OVERFLOW_SNAP).assertTextEquals("Snap: 1/16").getUnclippedBoundsInRoot()
+        val strip = onNodeWithTag(TimelineTestTags.OVERFLOW_OVERVIEW_STRIP).getUnclippedBoundsInRoot()
+        assertTrue(snap.top < strip.top, "Snap $snap is not above the overview strip $strip")
+        onNodeWithTag("${TimelineTestTags.OVERFLOW}.metronomeSettings").assertDoesNotExist()
+        onNodeWithTag(TimelineTestTags.OVERFLOW_SNAP).performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(listOf("snapSheet"), calls)
+    }
+
+    @Test
+    fun theExpandedOverflowHoldsSnapFirst() = wideOverflow(TimelineLayout.Expanded)
+
+    @Test
+    fun theMediumOverflowHoldsSnapFirst() = wideOverflow(TimelineLayout.Medium)
 
     @Test
     fun theMixerButtonIsInTheFullRowAndNotItsOverflow() = mixer(TimelineUiState(loaded = true), TimelineLayout.Expanded)
 
     @Test
-    fun theCompactRowAndItsOverflowBothCarryTheMixer() = mixer(TimelineUiState(loaded = true, mixer = MixerUi(open = true)), TimelineLayout.Compact)
+    fun theCompactRowCarriesTheMixerButtonAndItsOverflowHasNoRow() = mixer(TimelineUiState(loaded = true, mixer = MixerUi(open = true)), TimelineLayout.Compact)
 }

@@ -169,11 +169,9 @@ internal fun TimelineScreenContent(
                 onUndo = callbacks.onUndo,
                 onRedo = callbacks.onRedo,
                 onTempo = { callbacks.onOpenSheet(TimelineSheet.TempoDialog) },
-                onGrid = callbacks.onGrid,
                 onSnapSheet = { callbacks.onOpenSheet(TimelineSheet.GridMenu) },
                 onOverviewStripShown = callbacks.onOverviewStripShown,
                 onFullScreen = callbacks.onFullScreen,
-                onMetronomeSettings = callbacks.onMetronomeSettings,
                 onMonitorToggle = callbacks.onMonitorToggle,
                 onMixerToggle = callbacks.onMixerToggle,
                 mixerFocusRequester = mixerFocus,
@@ -286,6 +284,8 @@ internal fun TimelineScreenContent(
                 onDismiss = { callbacks.onOpenSheet(null) },
             )
             TimelineSheet.MetronomeSettings -> MetronomeSettingsSheet(
+                on = state.metronomeOn,
+                onToggle = callbacks.onMetronomeToggle,
                 settings = state.metronomeSettings,
                 tempo = state.tempo,
                 signature = state.timeSignature,

@@ -105,11 +105,8 @@ final class ScreenshotMatrix: XCTestCase {
             }
         }
         if want("snap-sheet") {
-            // The full toolbar's "Snap" pill opens its menu of sizes; compact and landscape windows open the snap sheet
-            // from the overflow menu's "Snap: <value>".
-            if app.anchor("timeline.toolbar.grid").exists {
-                if tapIfPresent("timeline.toolbar.grid"), app.anchor("timeline.toolbar.grid.sixteenth").waitForExistence(timeout: 5) { shot("snap-sheet") }
-            } else if overflow("snap"), app.anchor("timeline.snapSheet").waitForExistence(timeout: 5) {
+            // Every width opens the snap sheet from the overflow menu's "Snap: <value>" row.
+            if overflow("snap"), app.anchor("timeline.snapSheet").waitForExistence(timeout: 5) {
                 shot("snap-sheet")
             }
             dismiss()
@@ -125,7 +122,7 @@ final class ScreenshotMatrix: XCTestCase {
         }
         if want("tempo-dialog"), tapIfPresent("timeline.toolbar.tempo") { _ = app.anchor("dialog.tempo").waitForExistence(timeout: 5); shot("tempo-dialog"); tapIfPresent("timeline.tempo.done") }
         if want("metronome-sheet") {
-            app.anchor(Anchors.transportMetronome).press(forDuration: 0.8)
+            app.anchor(Anchors.transportMetronome).tap()
             if app.anchor("timeline.metronomeSheet").waitForExistence(timeout: 5) { shot("metronome-sheet") }
             dismiss()
         }
@@ -267,7 +264,7 @@ final class ScreenshotMatrix: XCTestCase {
             armNewTrack()
         }
         if want("sheetCountIn") {
-            app.anchor(Anchors.transportMetronome).press(forDuration: 0.8)
+            app.anchor(Anchors.transportMetronome).tap()
             if app.anchor("timeline.metronomeSheet").waitForExistence(timeout: 5), app.anchor(Anchors.metronomeCountIn).waitForExistence(timeout: 3) {
                 shot("sheetCountIn")
             } else if app.anchor("timeline.metronomeSheet").exists { print("ScreenshotMatrix: no count-in row"); shot("sheetCountIn-norow") }

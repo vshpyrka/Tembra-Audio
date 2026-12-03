@@ -19,7 +19,7 @@ struct StressJourney {
         let stress = stressCard.waitForExistence(timeout: 5)
         if stress { stressCard.tap() } else { app.tapAnchor(Anchors.projectsCardDemo) }
         app.waitForAnchor(Anchors.timelineRoot)
-        app.tapAnchor(Anchors.transportMetronome)
+        app.toggleMetronomeClick()
         app.tapAnchor(Anchors.transportPlay)
         let lane = app.waitForAnchor(Anchors.timelineLaneFirst)
         let scrollUntil = Date().addingTimeInterval(5)
