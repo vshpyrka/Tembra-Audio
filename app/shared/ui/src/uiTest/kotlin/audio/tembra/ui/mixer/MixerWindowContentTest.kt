@@ -2,6 +2,8 @@ package audio.tembra.ui.mixer
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
@@ -51,7 +53,8 @@ class MixerWindowContentTest {
         setContent {
             TembraTheme {
                 manager = LocalInputModeManager.current
-                Box(Modifier.requiredSize(800.dp, height.dp)) {
+                // Pinned top-left: wider than a phone's window, the host overflows to the right and the header stays on screen.
+                Box(Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).requiredSize(800.dp, height.dp)) {
                     MixerWindowContent(
                         state = state,
                         callbacks = TimelineCallbacks.None,
