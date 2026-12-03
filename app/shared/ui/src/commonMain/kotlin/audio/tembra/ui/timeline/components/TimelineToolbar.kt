@@ -72,7 +72,7 @@ internal fun TimelineToolbar(
     val spacing = TembraTheme.spacing
     val full = layout == TimelineLayout.Expanded || layout == TimelineLayout.Medium
     var overflowOpen by remember { mutableStateOf(false) }
-    // Written by the compact tail's layout, read when the overflow opens (after a click, so settled); not snapshot state.
+    // Written by the compact tail's layout, read when the overflow menu composes on open (after a click, so the layout has settled); not snapshot state.
     val mixerPlacement = remember { MixerPlacement() }
     val snap = MenuItemSpec(SNAP, TimelineCopy.snapEntry(state.grid.label), TembraIcon.GridOn, enabled = state.loaded)
     val overviewStrip = MenuItemSpec(OVERVIEW_STRIP, TimelineCopy.overviewStrip, TembraIcon.SwapHoriz, selected = state.overviewStripShown)
@@ -82,7 +82,8 @@ internal fun TimelineToolbar(
         FullScreenItem.Enter -> MenuItemSpec(FULL_SCREEN, TimelineCopy.fullScreen, TembraIcon.Fullscreen)
         FullScreenItem.Exit -> MenuItemSpec(FULL_SCREEN, TimelineCopy.exitFullScreen, TembraIcon.FullscreenExit)
     }
-    val overflowItems = if (full) {
+    // Built where the menu composes (on open), so it reads the placement the layout has written by then.
+    fun overflowItems(): List<MenuItemSpec> = if (full) {
         listOfNotNull(snap, overviewStrip, fullScreen)
     } else {
         listOfNotNull(
@@ -127,7 +128,7 @@ internal fun TimelineToolbar(
             TembraMenu(
                 expanded = overflowOpen,
                 onDismiss = { overflowOpen = false },
-                items = overflowItems,
+                items = overflowItems(),
                 onSelect = { id ->
                     when (id) {
                         ADD_AUDIO -> onAddAudio()
