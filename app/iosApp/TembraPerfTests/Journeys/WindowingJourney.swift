@@ -46,7 +46,7 @@ struct WindowingJourney {
             app.typeKey(".", modifierFlags: .command)
             XCTAssertTrue(app.anchor(Anchors.timelineClipMenuFirst).waitForNonExistence(timeout: Anchors.timeout), "the clip menu did not close")
         }
-        app.tapAnchor(Anchors.transportPlay)
+        app.pauseIfPlaying()
 
         if keyboard {
             app.typeKey("2", modifierFlags: .command)

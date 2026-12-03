@@ -8,6 +8,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import audio.tembra.perf.journeys.Anchors.anchor
+import audio.tembra.perf.journeys.Anchors.pauseIfPlaying
 import audio.tembra.perf.journeys.Anchors.tap
 import audio.tembra.perf.journeys.Anchors.tapProjectCard
 
@@ -65,7 +66,7 @@ class TimelineJourney {
         dragOverviewWindow(device)
         zoomOverviewStrip(device)
         fitOverviewStrip(device)
-        device.tap(Anchors.TRANSPORT_PLAY)
+        device.pauseIfPlaying()
         device.tap(Anchors.TRANSPORT_SKIP_START)
     }
 

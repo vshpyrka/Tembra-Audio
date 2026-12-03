@@ -66,6 +66,7 @@ internal class RackTestSession(
         ioDispatcher = dispatcher,
         engineDispatcher = dispatcher,
         clock = dispatcher.scheduler.timeSource,
+        endWatchIntervalMs = Long.MAX_VALUE, // the end-of-project watcher would keep virtual time from running dry
     )
 
     /** Starts the session and opens [project], bound to the fake engine. */

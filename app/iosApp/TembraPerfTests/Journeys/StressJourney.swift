@@ -20,6 +20,8 @@ struct StressJourney {
         if stress { stressCard.tap() } else { app.tapAnchor(Anchors.projectsCardDemo) }
         app.waitForAnchor(Anchors.timelineRoot)
         app.tapAnchor(Anchors.transportMetronome)
+        // From the start: the previous iteration left the playhead where it stopped, and playback stops by itself at the end.
+        app.tapAnchor(Anchors.transportSkipStart)
         app.tapAnchor(Anchors.transportPlay)
         let lane = app.waitForAnchor(Anchors.timelineLaneFirst)
         let scrollUntil = Date().addingTimeInterval(5)
@@ -37,7 +39,9 @@ struct StressJourney {
         }
         app.tapAnchor(Anchors.navMetronome)
         // Leaving the Timeline while it plays: the stop-and-leave dialog (spec FR-008a of feature 009).
-        app.tapAnchor(Anchors.dialogStopAndLeaveConfirm)
+        // (Not when the project played to its end meanwhile: it then stopped by itself and nothing asks.)
+        let confirm = app.anchor(Anchors.dialogStopAndLeaveConfirm)
+        if confirm.waitForExistence(timeout: 2) { confirm.tap() }
         app.waitForAnchor(Anchors.metronomeRoot)
         app.tapAnchor(Anchors.metronomeStartStop)
         app.tapAnchor(Anchors.navTuner)

@@ -143,6 +143,7 @@ class EffectsJourney {
         device.tapToTurn(Anchors.effectsChip(0, CLIP)) { it.isSelected }
         device.tapToTurn(Anchors.effectsChip(0, TUBE)) { it.isSelected }
 
+        keepPlaying(device)
         // 4. A Parametric EQ: its third node round a loop for two seconds, one gesture that ends where it began.
         addEffect(device, EQ, place = 1)
         val node = device.atRest(Anchors.effectsHandle(1, THIRD_NODE)).visibleBounds
@@ -156,6 +157,7 @@ class EffectsJourney {
         addEffect(device, COMPRESSOR, place = 2)
         dragHandleAndBack(device, place = 2, handle = THRESHOLD, share = -THRESHOLD_SHARE)
 
+        keepPlaying(device)
         // 6. A Reverb: the ring's end out and back.
         addEffect(device, REVERB, place = 3)
         dragHandleAndBack(device, place = 3, handle = DECAY, share = DECAY_SHARE)
@@ -166,6 +168,7 @@ class EffectsJourney {
         chooseInCardMenu(device, place = 4, entry = MOVE_UP)
         chooseInCardMenu(device, place = 3, entry = MOVE_DOWN)
 
+        keepPlaying(device)
         // 8. Each effect off and on; the rack off and on.
         for (place in 0 until TRACK_EFFECTS) {
             device.reach(Anchors.effectsCardOn(place), below = false)
@@ -188,7 +191,7 @@ class EffectsJourney {
 
         // 10. Undo until nothing is left; pause; skip to start.
         undoAll(device)
-        device.tap(Anchors.TRANSPORT_PLAY)
+        pauseIfPlaying(device)
         device.tap(Anchors.TRANSPORT_SKIP_START)
     }
 
@@ -314,6 +317,15 @@ class EffectsJourney {
             }
             chooseInCardMenu(device, place = 0, entry = REMOVE, below = false)
         }
+    }
+
+    /**
+     * Playback stops by itself at the end of the demo's last clip and returns to where the run began, and these steps
+     * outlast the demo's 31 s: where the transport is on show and idle, Play starts the demo again from the start, so the
+     * edits that follow still sound.
+     */
+    private fun keepPlaying(device: UiDevice) {
+        if (device.hasObject(By.res(Anchors.TRANSPORT_PLAY)) && !device.hasObject(By.res(PAUSE_GLYPH))) turnPlay(device, playing = true)
     }
 
     private fun pauseIfPlaying(device: UiDevice) {

@@ -21,6 +21,7 @@ import audio.tembra.core.project.Beats
 import audio.tembra.core.project.ClipId
 import audio.tembra.core.project.ClipTemplate
 import audio.tembra.core.project.DeleteTrack
+import audio.tembra.core.project.lengthBeats
 import audio.tembra.core.project.GainDb
 import audio.tembra.core.project.Pan
 import audio.tembra.core.project.PlaybackState
@@ -117,9 +118,10 @@ class ProjectSessionTest {
 
     /** Where the racks' bind runs in place of the engine's blocking dispatcher: on the test's scheduler, and watched. */
     private val engineDispatcher = EngineTestDispatcher(dispatcher, engine)
-    private val session = newSession(repository)
+    /** Without the end-of-project watcher (it never lets virtual time run dry); the tests of that rule replace it with [watching]. */
+    private var session = newSession(repository, endWatchIntervalMs = Long.MAX_VALUE)
 
-    private fun newSession(repository: FakeProjectRepository) = ProjectSession(
+    private fun newSession(repository: FakeProjectRepository, endWatchIntervalMs: Long = Long.MAX_VALUE) = ProjectSession(
         repository = repository,
         audio = engine,
         metronome = engine,
@@ -143,6 +145,7 @@ class ProjectSessionTest {
         ioDispatcher = dispatcher,
         engineDispatcher = engineDispatcher,
         clock = dispatcher.scheduler.timeSource,
+        endWatchIntervalMs = endWatchIntervalMs,
     )
 
     @AfterTest
@@ -173,7 +176,7 @@ class ProjectSessionTest {
      * so each such clip gets its own source (contracts/project-session.md; `ClipSourceRegistry.ensure`).
      */
     @Test
-    fun clipsOfOneAssetOnSeveralTracksEachGetTheirOwnSource() = runTest(dispatcher) {
+    fun clipsOfOneAssetOnSeveralTracksEachGetTheirOwnSource() = recordingTest {
         val drums = demo.tracks[0].clips.first()
         val doubled = demo.copy(
             tracks = demo.tracks.mapIndexed { index, track ->
@@ -194,7 +197,7 @@ class ProjectSessionTest {
 
     /** Leaving the Timeline hands the device over (the tuner and the metronome need an idle engine); returning takes it back at the position (spec FR-008a). */
     @Test
-    fun leavingTheTransportHostClosesTheTransportAndReturningReopensItAtThePosition() = runTest(dispatcher) {
+    fun leavingTheTransportHostClosesTheTransportAndReturningReopensItAtThePosition() = recordingTest {
         openDemo()
         session.seek(Beats(8.0))
         advanceUntilIdle()
@@ -214,7 +217,7 @@ class ProjectSessionTest {
 
     /** Play right after returning queues behind the reopen: the device is held open by the fake until the test lets go. */
     @Test
-    fun playRightAfterReturningWaitsForTheTransportToBeBack() = runTest(dispatcher) {
+    fun playRightAfterReturningWaitsForTheTransportToBeBack() = recordingTest {
         openDemo()
         session.transportHostVisible(false)
         engine.openTransportGate = CompletableDeferred()
@@ -234,7 +237,7 @@ class ProjectSessionTest {
 
     /** A seek while another screen holds the device moves the stored position only; the return pushes it. */
     @Test
-    fun aSeekWhileDetachedStaysAwayFromTheEngine() = runTest(dispatcher) {
+    fun aSeekWhileDetachedStaysAwayFromTheEngine() = recordingTest {
         openDemo()
         session.transportHostVisible(false)
         runCurrent() // the hand-over close lands
@@ -250,7 +253,7 @@ class ProjectSessionTest {
 
     /** A leave that lands while the device is still opening: the open finishes and is closed again at once. */
     @Test
-    fun leavingWhileTheTransportReopensClosesItAgain() = runTest(dispatcher) {
+    fun leavingWhileTheTransportReopensClosesItAgain() = recordingTest {
         openDemo()
         session.transportHostVisible(false)
         engine.openTransportGate = CompletableDeferred()
@@ -266,7 +269,7 @@ class ProjectSessionTest {
 
     /** The screen that held the device lets go as it leaves: a busy engine is retried until the open succeeds. */
     @Test
-    fun aBusyEngineIsRetriedUntilTheOtherScreenLetsGo() = runTest(dispatcher) {
+    fun aBusyEngineIsRetriedUntilTheOtherScreenLetsGo() = recordingTest {
         openDemo()
         session.transportHostVisible(false)
         engine.transportBusyFor = 3
@@ -281,7 +284,7 @@ class ProjectSessionTest {
 
     /** When the retries give up, play binds the transport in full rather than opening a bare one. */
     @Test
-    fun playAfterAFailedReattachBindsTheTransportFully() = runTest(dispatcher) {
+    fun playAfterAFailedReattachBindsTheTransportFully() = recordingTest {
         openDemo()
         session.seek(Beats(8.0))
         advanceUntilIdle()
@@ -303,7 +306,7 @@ class ProjectSessionTest {
 
     /** A tap on Tuner or Metronome while the start-up open runs leaves the device to that screen; the return takes it back. */
     @Test
-    fun aTapOnAnotherDestinationDuringStartupLeavesTheDeviceToIt() = runTest(dispatcher) {
+    fun aTapOnAnotherDestinationDuringStartupLeavesTheDeviceToIt() = recordingTest {
         session.start()
         runCurrent()
         engine.openTransportGate = CompletableDeferred()
@@ -324,7 +327,7 @@ class ProjectSessionTest {
 
     /** Leaving and returning while one open is in flight: that open is kept, no second one starts, the position lands. */
     @Test
-    fun leavingAndReturningDuringOneOpenKeepsThatOpenAndThePosition() = runTest(dispatcher) {
+    fun leavingAndReturningDuringOneOpenKeepsThatOpenAndThePosition() = recordingTest {
         openDemo()
         session.seek(Beats(8.0))
         advanceUntilIdle()
@@ -350,7 +353,7 @@ class ProjectSessionTest {
 
     /** A pause while play waits for the transport: the stored position stays, nothing plays, the host is let go. */
     @Test
-    fun pauseWhilePlayWaitsForTheTransportStartsNothingAndKeepsThePosition() = runTest(dispatcher) {
+    fun pauseWhilePlayWaitsForTheTransportStartsNothingAndKeepsThePosition() = recordingTest {
         openDemo()
         session.seek(Beats(8.0))
         advanceUntilIdle()
@@ -374,7 +377,7 @@ class ProjectSessionTest {
 
     /** Play, pause, play while the transport comes back: one start, and the engine plays when the state says so. */
     @Test
-    fun playPausePlayWhileTheTransportComesBackEndsPlaying() = runTest(dispatcher) {
+    fun playPausePlayWhileTheTransportComesBackEndsPlaying() = recordingTest {
         openDemo()
         session.transportHostVisible(false)
         engine.openTransportGate = CompletableDeferred()
@@ -401,7 +404,7 @@ class ProjectSessionTest {
 
     /** Opening a project while the transport reattaches: that open lands, closes with the old project, and the new project opens the device once. */
     @Test
-    fun openingAProjectWhileTheTransportReattachesEndsWithOneOpenTransport() = runTest(dispatcher) {
+    fun openingAProjectWhileTheTransportReattachesEndsWithOneOpenTransport() = recordingTest {
         openDemo()
         session.transportHostVisible(false)
         engine.openTransportGate = CompletableDeferred()
@@ -424,7 +427,7 @@ class ProjectSessionTest {
 
     /** The click settings changed on the Metronome destination stay away from the engine while it belongs to that screen. */
     @Test
-    fun metronomeSettingsChangedWhileDetachedStayAwayFromTheEngine() = runTest(dispatcher) {
+    fun metronomeSettingsChangedWhileDetachedStayAwayFromTheEngine() = recordingTest {
         openDemo()
         session.transportHostVisible(false)
         runCurrent() // the hand-over close lands
@@ -438,7 +441,7 @@ class ProjectSessionTest {
     }
 
     @Test
-    fun openBindsTheEngineInTheContractsOrderThenRecordsTheOpenProject() = runTest(dispatcher) {
+    fun openBindsTheEngineInTheContractsOrderThenRecordsTheOpenProject() = recordingTest {
         openDemo()
         assertEquals(
             listOf("openTransport") + List(4) { "openClipSource" } + listOf("setTempo", "setMaster", "setArrangement", "setGrid", "selectSound", "setMetronome"),
@@ -459,7 +462,7 @@ class ProjectSessionTest {
     }
 
     @Test
-    fun aMissingFileLandsInMissingAssetsAndIsReported() = runTest(dispatcher) {
+    fun aMissingFileLandsInMissingAssetsAndIsReported() = recordingTest {
         repository.missingAssets += drumsAsset
         val received = collectMessages()
         openDemo()
@@ -470,14 +473,14 @@ class ProjectSessionTest {
     }
 
     @Test
-    fun anUndecodableFileLandsInMissingAssetsToo() = runTest(dispatcher) {
+    fun anUndecodableFileLandsInMissingAssetsToo() = recordingTest {
         engine.clipSourceFailures += audioPath(drumsAsset)
         openDemo()
         assertEquals(setOf(drumsAsset), session.state.value.missingAssets)
     }
 
     @Test
-    fun aDocumentThatCannotBeOpenedLeavesNoProjectAndSaysWhy() = runTest(dispatcher) {
+    fun aDocumentThatCannotBeOpenedLeavesNoProjectAndSaysWhy() = recordingTest {
         val received = collectMessages()
         session.start()
         session.open(audio.tembra.core.project.ProjectId("nope"))
@@ -488,7 +491,7 @@ class ProjectSessionTest {
     }
 
     @Test
-    fun openingAnotherProjectPausesFirstThenRebindsTheEngine() = runTest(dispatcher) {
+    fun openingAnotherProjectPausesFirstThenRebindsTheEngine() = recordingTest {
         playDemo()
         val other = repository.create("Other")
         session.open(other.id)
@@ -507,7 +510,7 @@ class ProjectSessionTest {
     // --- Edits -------------------------------------------------------------------------------------------------------
 
     @Test
-    fun aGainEditUsesTheTrackFastPathOnly() = runTest(dispatcher) {
+    fun aGainEditUsesTheTrackFastPathOnly() = recordingTest {
         openDemo()
         val before = engine.calls.size
         assertNull(session.edit(SetGain(drumsTrack, GainDb(-6f))))
@@ -516,7 +519,7 @@ class ProjectSessionTest {
     }
 
     @Test
-    fun aSoloChangeUpdatesEveryTrack() = runTest(dispatcher) {
+    fun aSoloChangeUpdatesEveryTrack() = recordingTest {
         openDemo()
         val before = engine.calls.size
         session.edit(SetSoloed(bassTrack, true))
@@ -524,7 +527,7 @@ class ProjectSessionTest {
     }
 
     @Test
-    fun aTempoEditRePushesTheTempoTheArrangementAndTheClickGrid() = runTest(dispatcher) {
+    fun aTempoEditRePushesTheTempoTheArrangementAndTheClickGrid() = recordingTest {
         openDemo()
         val before = engine.calls.size
         session.edit(SetTempo(Tempo(100)))
@@ -533,7 +536,7 @@ class ProjectSessionTest {
     }
 
     @Test
-    fun undoAndRedoRePushWhatDiffers() = runTest(dispatcher) {
+    fun undoAndRedoRePushWhatDiffers() = recordingTest {
         openDemo()
         session.edit(SetTempo(Tempo(100)))
         val before = engine.calls.size
@@ -548,7 +551,7 @@ class ProjectSessionTest {
     }
 
     @Test
-    fun aRunOfGainChangesIsOneUndoStepUntilTheGroupCloses() = runTest(dispatcher) {
+    fun aRunOfGainChangesIsOneUndoStepUntilTheGroupCloses() = recordingTest {
         openDemo()
         session.edit(SetGain(drumsTrack, GainDb(-1f)))
         session.edit(SetGain(drumsTrack, GainDb(-2f)))
@@ -567,7 +570,7 @@ class ProjectSessionTest {
      * the latest. Every applied edit, undo and redo moves it on; what is not history, and what changes nothing, does not.
      */
     @Test
-    fun everyAppliedEditUndoAndRedoMovesTheHistoryStepOnAndNothingElseDoes() = runTest(dispatcher) {
+    fun everyAppliedEditUndoAndRedoMovesTheHistoryStepOnAndNothingElseDoes() = recordingTest {
         openDemo()
         val opened = session.state.value.historyStep
         session.setMetronome(true)
@@ -589,7 +592,7 @@ class ProjectSessionTest {
     }
 
     @Test
-    fun theMetronomeToggleReachesTheEngineAndIsNotAnUndoStep() = runTest(dispatcher) {
+    fun theMetronomeToggleReachesTheEngineAndIsNotAnUndoStep() = recordingTest {
         openDemo()
         session.setMetronome(true)
         assertEquals("setMetronome(true)", engine.calls.last())
@@ -603,7 +606,7 @@ class ProjectSessionTest {
     // --- Import and retirement ---------------------------------------------------------------------------------------
 
     @Test
-    fun importOpensTheSourceBeforeTheArrangementAndAddsTheTrack() = runTest(dispatcher) {
+    fun importOpensTheSourceBeforeTheArrangementAndAddsTheTrack() = recordingTest {
         openDemo()
         val id = AudioAssetId("ff".repeat(32))
         val asset = AudioAsset("lead.wav", AudioFormat.Wav, channels = 2, sampleRate = 48_000, frames = 48_000, byteSize = 192_044)
@@ -618,7 +621,7 @@ class ProjectSessionTest {
     }
 
     @Test
-    fun refusedFilesArriveAsOneMessage() = runTest(dispatcher) {
+    fun refusedFilesArriveAsOneMessage() = recordingTest {
         openDemo()
         val received = collectMessages()
         repository.importResults += ImportResult.Refused("a.ogg", ImportRefusal.UnsupportedFormat)
@@ -629,7 +632,7 @@ class ProjectSessionTest {
     }
 
     @Test
-    fun itemsADropLeftOutJoinTheRefusalsInOneMessage() = runTest(dispatcher) {
+    fun itemsADropLeftOutJoinTheRefusalsInOneMessage() = recordingTest {
         // Feature 011 (spec FR-026): the drop's skipped items first, in drop order, then the importer's refusals.
         openDemo()
         val received = collectMessages()
@@ -647,7 +650,7 @@ class ProjectSessionTest {
     }
 
     @Test
-    fun anAssetNoSnapshotReferencesIsClosedAndRetiredWithTheNextSave() = runTest(dispatcher) {
+    fun anAssetNoSnapshotReferencesIsClosedAndRetiredWithTheNextSave() = recordingTest {
         openDemo()
         session.edit(DeleteTrack(drumsTrack))
         assertTrue(engine.calls.none { it.startsWith("closeClipSource") }, "the deleting snapshot still references the asset")
@@ -661,7 +664,7 @@ class ProjectSessionTest {
     // --- Playback ----------------------------------------------------------------------------------------------------
 
     @Test
-    fun playKeepsTheHostAliveThenStartsTheEngine() = runTest(dispatcher) {
+    fun playKeepsTheHostAliveThenStartsTheEngine() = recordingTest {
         openDemo()
         session.play()
         assertIs<PlaybackState.Starting>(session.state.value.playback)
@@ -674,7 +677,7 @@ class ProjectSessionTest {
     }
 
     @Test
-    fun aFailedStartReleasesTheHostAndReportsIt() = runTest(dispatcher) {
+    fun aFailedStartReleasesTheHostAndReportsIt() = recordingTest {
         openDemo()
         val received = collectMessages()
         engine.failNextPlay = PlayResult.Failed(-1)
@@ -686,7 +689,7 @@ class ProjectSessionTest {
     }
 
     @Test
-    fun pauseStopsTheEngineReleasesTheHostAndKeepsThePosition() = runTest(dispatcher) {
+    fun pauseStopsTheEngineReleasesTheHostAndKeepsThePosition() = recordingTest {
         playDemo()
         engine.nextTransport.positionBeats = 7.5
         session.pause()
@@ -696,7 +699,7 @@ class ProjectSessionTest {
     }
 
     @Test
-    fun anInterruptionPausesAndNeverResumes() = runTest(dispatcher) {
+    fun anInterruptionPausesAndNeverResumes() = recordingTest {
         playDemo()
         engine.emit(AudioEvent.Interrupted)
         runCurrent()
@@ -709,7 +712,7 @@ class ProjectSessionTest {
     }
 
     @Test
-    fun aLostRouteAndAHostStopPauseAsWell() = runTest(dispatcher) {
+    fun aLostRouteAndAHostStopPauseAsWell() = recordingTest {
         playDemo()
         engine.emit(AudioEvent.OutputRouteLost)
         runCurrent()
@@ -723,7 +726,7 @@ class ProjectSessionTest {
     }
 
     @Test
-    fun seeksReachTheEngineAndTheLatestWinsWhileScrubbing() = runTest(dispatcher) {
+    fun seeksReachTheEngineAndTheLatestWinsWhileScrubbing() = recordingTest {
         openDemo()
         session.seek(Beats(4.0))
         session.seek(Beats(5.0))
@@ -743,7 +746,7 @@ class ProjectSessionTest {
     }
 
     @Test
-    fun theTelemetryReadsTheEngineOncePerFrame() = runTest(dispatcher) {
+    fun theTelemetryReadsTheEngineOncePerFrame() = recordingTest {
         openDemo()
         val into = TransportSnapshot()
         engine.nextTransport.positionBeats = 3.0
@@ -758,7 +761,7 @@ class ProjectSessionTest {
     // --- The mixer (feature 012, contracts/mixer-session.md; T022) ----------------------------------------------------------
 
     @Test
-    fun aPanEditUsesThePanFastPathOnly() = runTest(dispatcher) {
+    fun aPanEditUsesThePanFastPathOnly() = recordingTest {
         openDemo()
         val before = engine.calls.size
         assertNull(session.edit(SetPan(bassTrack, Pan(-35))))
@@ -768,7 +771,7 @@ class ProjectSessionTest {
     }
 
     @Test
-    fun aRunOfPanChangesIsOneUndoStepUntilTheGroupCloses() = runTest(dispatcher) {
+    fun aRunOfPanChangesIsOneUndoStepUntilTheGroupCloses() = recordingTest {
         openDemo()
         session.edit(SetPan(drumsTrack, Pan(-10)))
         session.edit(SetPan(drumsTrack, Pan(-20)))
@@ -790,7 +793,7 @@ class ProjectSessionTest {
 
     /** Pan is not in the arrangement struct: after one, the session pushes every index whose pan the engine does not hold yet. */
     @Test
-    fun pansArePushedAfterAnArrangementWhenTheIndicesMove() = runTest(dispatcher) {
+    fun pansArePushedAfterAnArrangementWhenTheIndicesMove() = recordingTest {
         openDemo()
         session.edit(SetPan(bassTrack, Pan(-35)))
         val before = engine.calls.size
@@ -810,7 +813,7 @@ class ProjectSessionTest {
     }
 
     @Test
-    fun meteringIsOnWhileAnyHolderIsOpenAndIsPushedAgainWhenTheTransportRebinds() = runTest(dispatcher) {
+    fun meteringIsOnWhileAnyHolderIsOpenAndIsPushedAgainWhenTheTransportRebinds() = recordingTest {
         openDemo()
         val before = engine.calls.size
         session.setMetering(true)
@@ -834,7 +837,7 @@ class ProjectSessionTest {
     }
 
     @Test
-    fun playFromAStopClearsTheLatchesWhileAMixerIsOpen() = runTest(dispatcher) {
+    fun playFromAStopClearsTheLatchesWhileAMixerIsOpen() = recordingTest {
         openDemo()
         session.setMetering(true)
         val before = engine.calls.size
@@ -853,7 +856,7 @@ class ProjectSessionTest {
     }
 
     @Test
-    fun mixTelemetryReadsOncePerFrameAndTheLatchesResetByIndex() = runTest(dispatcher) {
+    fun mixTelemetryReadsOncePerFrameAndTheLatchesResetByIndex() = recordingTest {
         openDemo()
         engine.scriptedMix = { _, into ->
             into.trackCount = 4
@@ -894,7 +897,7 @@ class ProjectSessionTest {
     private fun rackCalls(from: Int): List<String> = engine.calls.drop(from).filter { "Effect" in it || "Rack" in it }
 
     @Test
-    fun aRunOfAdjustmentsOnOneEffectIsOneUndoStepUntilTheGroupCloses() = runTest(dispatcher) {
+    fun aRunOfAdjustmentsOnOneEffectIsOneUndoStepUntilTheGroupCloses() = recordingTest {
         openWithCompressor()
         session.edit(threshold(-20f))
         session.edit(threshold(-25f))
@@ -911,7 +914,7 @@ class ProjectSessionTest {
     }
 
     @Test
-    fun adjustmentsOfTwoEffectsAreTwoSteps() = runTest(dispatcher) {
+    fun adjustmentsOfTwoEffectsAreTwoSteps() = recordingTest {
         openWithCompressor()
         session.edit(AddEffect(drumsRack, EffectType.Reverb, reverbId))
         session.edit(threshold(-30f))
@@ -928,7 +931,7 @@ class ProjectSessionTest {
 
     /** Two knobs of one card held together share one step until the first is released (spec FR-014). */
     @Test
-    fun interleavedAdjustmentsOfTwoSettingsOfOneEffectAreOneStepUntilTheGroupCloses() = runTest(dispatcher) {
+    fun interleavedAdjustmentsOfTwoSettingsOfOneEffectAreOneStepUntilTheGroupCloses() = recordingTest {
         openWithCompressor()
         session.edit(AdjustEffect(drumsRack, compressorId, CompressorSettings(thresholdDb = -24f)))
         session.edit(AdjustEffect(drumsRack, compressorId, CompressorSettings(thresholdDb = -24f, ratio = 6f)))
@@ -944,7 +947,7 @@ class ProjectSessionTest {
 
     /** A chip, a band's switch, a preset and a reset are `SetEffectSettings`: never merged, whatever came before. */
     @Test
-    fun aChoiceIsItsOwnStep() = runTest(dispatcher) {
+    fun aChoiceIsItsOwnStep() = recordingTest {
         openDemo()
         val distortion = EffectId("distortion")
         session.edit(AddEffect(drumsRack, EffectType.Distortion, distortion))
@@ -964,7 +967,7 @@ class ProjectSessionTest {
 
     /** The step's change, so a screen can name what was undone when it is not on show (spec FR-015). */
     @Test
-    fun undoReturnsTheChange() = runTest(dispatcher) {
+    fun undoReturnsTheChange() = recordingTest {
         assertNull(session.undo(), "no project")
         assertNull(session.redo())
         openWithCompressor()
@@ -982,7 +985,7 @@ class ProjectSessionTest {
     }
 
     @Test
-    fun rackEditsReachTheEngineAsTheSmallestCalls() = runTest(dispatcher) {
+    fun rackEditsReachTheEngineAsTheSmallestCalls() = recordingTest {
         openDemo()
         val before = engine.calls.size
         session.edit(AddEffect(drumsRack, EffectType.Compressor, compressorId))
@@ -998,7 +1001,7 @@ class ProjectSessionTest {
     }
 
     @Test
-    fun undoOfARemoveRestoresTheEffectAndRecreatesItInTheEngine() = runTest(dispatcher) {
+    fun undoOfARemoveRestoresTheEffectAndRecreatesItInTheEngine() = recordingTest {
         openWithCompressor()
         session.edit(threshold(-30f))
         val beforeRemove = engine.calls.size
@@ -1017,7 +1020,7 @@ class ProjectSessionTest {
 
     /** A rack is the engine's by track index: after the arrangement, the targets whose index changed are set again. */
     @Test
-    fun racksFollowTheirTracksAfterTheArrangementWhenTheIndicesMove() = runTest(dispatcher) {
+    fun racksFollowTheirTracksAfterTheArrangementWhenTheIndicesMove() = recordingTest {
         openDemo()
         session.edit(AddEffect(bassRack, EffectType.Compressor, compressorId))
         val before = engine.calls.size
@@ -1034,7 +1037,7 @@ class ProjectSessionTest {
     }
 
     @Test
-    fun aChangedBeatUnitResendsTheBeatsOfADelayInTimeAndATempoSendsNothing() = runTest(dispatcher) {
+    fun aChangedBeatUnitResendsTheBeatsOfADelayInTimeAndATempoSendsNothing() = recordingTest {
         openDemo()
         session.edit(AddEffect(drumsRack, EffectType.Delay, EffectId("delay")))
         val before = engine.calls.size
@@ -1055,7 +1058,7 @@ class ProjectSessionTest {
      * blocking dispatcher inside the transport's bind, after everything else and before the position.
      */
     @Test
-    fun racksArePushedWhenATransportBindsOffTheMainDispatcher() = runTest(dispatcher) {
+    fun racksArePushedWhenATransportBindsOffTheMainDispatcher() = recordingTest {
         openWithCompressor()
         session.edit(AddEffect(RackTarget.Master, EffectType.Reverb, reverbId))
         session.edit(SetEffectOn(RackTarget.Master, reverbId, false))
@@ -1081,7 +1084,7 @@ class ProjectSessionTest {
     }
 
     @Test
-    fun openingAProjectBindsItsRacksOffTheMainDispatcherAfterTheClick() = runTest(dispatcher) {
+    fun openingAProjectBindsItsRacksOffTheMainDispatcherAfterTheClick() = recordingTest {
         val racked = demo.copy(
             tracks = demo.tracks.replacingAt(0, demo.tracks[0].copy(effects = EffectRack(chain = persistentListOf(Effect(compressorId, settings = CompressorSettings()))))),
         )
@@ -1101,7 +1104,7 @@ class ProjectSessionTest {
 
     /** An edit made while the creates run waits for them: the bind ends with whatever the project became meanwhile. */
     @Test
-    fun anEditWhileTheRacksBindReachesTheEngineWhenTheBindEnds() = runTest(dispatcher) {
+    fun anEditWhileTheRacksBindReachesTheEngineWhenTheBindEnds() = recordingTest {
         openWithCompressor()
         session.transportHostVisible(false)
         runCurrent()
@@ -1124,7 +1127,7 @@ class ProjectSessionTest {
 
     /** The host leaves while the creates run: the transport closes with everything in it and nothing stays bound. */
     @Test
-    fun leavingWhileTheRacksBindLeavesNothingBound() = runTest(dispatcher) {
+    fun leavingWhileTheRacksBindLeavesNothingBound() = recordingTest {
         openWithCompressor()
         session.transportHostVisible(false)
         runCurrent()
@@ -1159,7 +1162,7 @@ class ProjectSessionTest {
     }
 
     @Test
-    fun watchEffectHandsOutEightSlotsAndRefusesANinth() = runTest(dispatcher) {
+    fun watchEffectHandsOutEightSlotsAndRefusesANinth() = recordingTest {
         val ids = openWithNineCompressors()
         val before = engine.calls.size
         assertEquals(listOf(0, 1, 2, 3, 4, 5, 6, 7, -1), ids.map { session.watchEffect(it) })
@@ -1174,7 +1177,7 @@ class ProjectSessionTest {
 
     /** Two cards of one effect (the inline row and the settings screen) share its slot; the last to leave empties it. */
     @Test
-    fun holdersOfOneEffectAreCountedAndTheLastOneClearsTheEnginesSlot() = runTest(dispatcher) {
+    fun holdersOfOneEffectAreCountedAndTheLastOneClearsTheEnginesSlot() = recordingTest {
         openWithCompressor()
         val before = engine.calls.size
         assertEquals(0, session.watchEffect(compressorId))
@@ -1191,7 +1194,7 @@ class ProjectSessionTest {
     }
 
     @Test
-    fun effectTelemetryReadsTheEngineOncePerFrameTime() = runTest(dispatcher) {
+    fun effectTelemetryReadsTheEngineOncePerFrameTime() = recordingTest {
         openWithCompressor()
         session.watchEffect(compressorId)
         engine.scriptedEffects = { block, into ->
@@ -1213,7 +1216,7 @@ class ProjectSessionTest {
 
     /** A new transport hands out new handles: the cards on show keep their slots and the engine is told again. */
     @Test
-    fun watchedSlotsAreRepointedAfterABind() = runTest(dispatcher) {
+    fun watchedSlotsAreRepointedAfterABind() = recordingTest {
         openWithCompressor()
         assertEquals(0, session.watchEffect(compressorId))
         session.transportHostVisible(false)
@@ -1231,7 +1234,7 @@ class ProjectSessionTest {
 
     /** The engine never destroys an effect a slot still names; undo brings it back under a new handle and the slot follows. */
     @Test
-    fun aWatchedEffectIsClearedBeforeItsDestroyAndPointedAgainWhenItComesBack() = runTest(dispatcher) {
+    fun aWatchedEffectIsClearedBeforeItsDestroyAndPointedAgainWhenItComesBack() = recordingTest {
         openWithCompressor()
         session.watchEffect(compressorId)
         val before = engine.calls.size
@@ -1258,7 +1261,7 @@ class ProjectSessionTest {
     }
 
     @Test
-    fun threeUnderRunsWithinTenSecondsWhileAnEffectSoundsSetEffectsOverloaded() = runTest(dispatcher) {
+    fun threeUnderRunsWithinTenSecondsWhileAnEffectSoundsSetEffectsOverloaded() = recordingTest {
         openWithCompressor()
         tick(0) // the first reading of a stream only says where its count stands
         tick(1)
@@ -1273,7 +1276,7 @@ class ProjectSessionTest {
     }
 
     @Test
-    fun underRunsSpreadOverMoreThanTenSecondsDoNot() = runTest(dispatcher) {
+    fun underRunsSpreadOverMoreThanTenSecondsDoNot() = recordingTest {
         openWithCompressor()
         tick(0)
         tick(1) // at 2 s
@@ -1287,7 +1290,7 @@ class ProjectSessionTest {
     }
 
     @Test
-    fun underRunsWhileNoEffectSoundsDoNotCount() = runTest(dispatcher) {
+    fun underRunsWhileNoEffectSoundsDoNotCount() = recordingTest {
         openDemo()
         tick(0)
         tick(5)
@@ -1307,7 +1310,7 @@ class ProjectSessionTest {
 
     /** The notice is a flag whichever screen is in front shows once; the app itself switches nothing off. */
     @Test
-    fun theOverloadNoticeIsShownOncePerOpenedProjectAndNothingIsSwitchedOff() = runTest(dispatcher) {
+    fun theOverloadNoticeIsShownOncePerOpenedProjectAndNothingIsSwitchedOff() = recordingTest {
         openWithCompressor()
         val project = session.state.value.project
         val before = engine.calls.size
@@ -1338,7 +1341,7 @@ class ProjectSessionTest {
     }
 
     @Test
-    fun aReadingWithoutThisProjectsTransportStartsTheCountAfresh() = runTest(dispatcher) {
+    fun aReadingWithoutThisProjectsTransportStartsTheCountAfresh() = recordingTest {
         openWithCompressor()
         tick(0)
         tick(null) // no stream is open
@@ -1359,7 +1362,7 @@ class ProjectSessionTest {
     // --- Stop-and-leave guard ----------------------------------------------------------------------------------------
 
     @Test
-    fun confirmLeaveAsksAndStopsOnStopAndLeave() = runTest(dispatcher) {
+    fun confirmLeaveAsksAndStopsOnStopAndLeave() = recordingTest {
         playDemo()
         assertTrue(session.isPlaying)
         val leave = async { session.confirmLeave() }
@@ -1374,7 +1377,7 @@ class ProjectSessionTest {
     }
 
     @Test
-    fun confirmLeaveKeepsPlayingOnKeepPlaying() = runTest(dispatcher) {
+    fun confirmLeaveKeepsPlayingOnKeepPlaying() = recordingTest {
         playDemo()
         val leave = async { session.confirmLeave() }
         runCurrent()
@@ -1386,7 +1389,7 @@ class ProjectSessionTest {
     }
 
     @Test
-    fun confirmLeaveNeedsNoDialogWhenStopped() = runTest(dispatcher) {
+    fun confirmLeaveNeedsNoDialogWhenStopped() = recordingTest {
         openDemo()
         assertTrue(session.confirmLeave())
         assertNull(session.dialog.value)
@@ -1395,7 +1398,7 @@ class ProjectSessionTest {
     // --- Autosave ----------------------------------------------------------------------------------------------------
 
     @Test
-    fun editsSaveAfterHalfASecondOfQuiet() = runTest(dispatcher) {
+    fun editsSaveAfterHalfASecondOfQuiet() = recordingTest {
         openDemo()
         session.edit(RenameTrack(drumsTrack, "Kick"))
         advanceTimeBy(499)
@@ -1409,7 +1412,7 @@ class ProjectSessionTest {
     }
 
     @Test
-    fun continuousEditsSaveAtTheTwoSecondCap() = runTest(dispatcher) {
+    fun continuousEditsSaveAtTheTwoSecondCap() = recordingTest {
         openDemo()
         repeat(4) {
             session.edit(RenameTrack(drumsTrack, "Kick $it"))
@@ -1426,7 +1429,7 @@ class ProjectSessionTest {
     }
 
     @Test
-    fun flushSaveWritesAtOnceWhenTheAppBackgrounds() = runTest(dispatcher) {
+    fun flushSaveWritesAtOnceWhenTheAppBackgrounds() = recordingTest {
         openDemo()
         session.edit(RenameTrack(drumsTrack, "Kick"))
         session.flushSave()
@@ -1437,7 +1440,7 @@ class ProjectSessionTest {
     // --- Startup (T087) ----------------------------------------------------------------------------------------------
 
     @Test
-    fun theFirstLaunchInstallsAndOpensTheDemo() = runTest(dispatcher) {
+    fun theFirstLaunchInstallsAndOpensTheDemo() = recordingTest {
         val fresh = FakeProjectRepository()
         val session = newSession(fresh)
         AppStartup(session, fresh, scope).start()
@@ -1449,7 +1452,7 @@ class ProjectSessionTest {
     }
 
     @Test
-    fun aLaterLaunchOpensTheLastOpenedProject() = runTest(dispatcher) {
+    fun aLaterLaunchOpensTheLastOpenedProject() = recordingTest {
         val other = repository.create("Other")
         repository.setOpen(other.id)
         repository.calls.clear()
@@ -1460,7 +1463,7 @@ class ProjectSessionTest {
     }
 
     @Test
-    fun filesOpenedAtLaunchMakeTheProjectThatStaysOpenAfterTheStartup() = runTest(dispatcher) {
+    fun filesOpenedAtLaunchMakeTheProjectThatStaysOpenAfterTheStartup() = recordingTest {
         // Feature 011 (spec FR-026a): an "open with" request can arrive before the startup reopens the last project; the
         // new project waits for it, so the startup's own open never replaces it (seen on the desktop emulator).
         val other = repository.create("Other")
@@ -1485,7 +1488,10 @@ class ProjectSessionTest {
     }
 
     // --- Recording (feature 010, contracts/recording-session.md; T021) --------------------------------------------------
-    /** The recording tests arm a track: the controller's mirror timer never idles, so the scope is cancelled before `runTest` drains. */
+    /**
+     * The tests that arm a track or play: the recording controller's mirror timer and the end-of-project watcher never
+     * idle, so the scope is cancelled before `runTest` drains.
+     */
     private fun recordingTest(block: suspend TestScope.() -> Unit) = runTest(dispatcher) {
         try {
             block()
@@ -1680,5 +1686,147 @@ class ProjectSessionTest {
         val rejection = session.edit(RecordTake(bassTrack, assetId, asset, audio.tembra.core.project.ClipId("take-clip"), ClipTemplate.forAsset(assetId, asset), Beats(2.0)))
         assertNull(rejection)
         assertEquals(listOf("setArrangement"), callNames().drop(before))
+    }
+
+    // --- The end of the project stops playback (the owner's change of 2026-12-03) ---------------------------------------
+
+    /** The session of the end-of-project tests: the watcher reads the engine at its production interval on virtual time. */
+    private fun watching(repository: FakeProjectRepository = this.repository) {
+        session = newSession(repository, END_WATCH_INTERVAL_MS)
+    }
+
+    private val demoLength get() = demo.lengthBeats.value
+
+    /** Playback that reaches the end of the last clip stops like Pause and returns to where the run began. */
+    @Test
+    fun playbackStopsAtTheEndOfTheLastClipAndReturnsToTheStartOfTheRun() = recordingTest {
+        watching()
+        playDemo()
+        engine.nextTransport.positionBeats = demoLength - 1.0
+        advanceTimeBy(100)
+        assertEquals(PlaybackState.Playing, session.state.value.playback, "not at the end yet")
+        engine.nextTransport.positionBeats = demoLength + 0.05
+        advanceTimeBy(100)
+        assertEquals(PlaybackState.Stopped(Beats.Zero), session.state.value.playback)
+        assertFalse(session.isPlaying)
+        assertEquals(1, host.releaseCount)
+        assertTrue("pause" in callNames())
+        assertEquals(0.0, engine.nextTransport.positionBeats, "the engine is back at the start")
+    }
+
+    @Test
+    fun theReturnPointIsWherePlayWasPressed() = recordingTest {
+        watching()
+        openDemo()
+        session.seek(Beats(6.0))
+        runCurrent()
+        session.play()
+        runCurrent()
+        engine.nextTransport.positionBeats = demoLength
+        advanceTimeBy(100)
+        assertEquals(PlaybackState.Stopped(Beats(6.0)), session.state.value.playback)
+    }
+
+    @Test
+    fun aSeekWhilePlayingStartsANewRunFromItsTarget() = recordingTest {
+        watching()
+        playDemo()
+        session.seek(Beats(8.0))
+        runCurrent()
+        engine.nextTransport.positionBeats = demoLength + 1.0
+        advanceTimeBy(100)
+        assertEquals(PlaybackState.Stopped(Beats(8.0)), session.state.value.playback)
+    }
+
+    @Test
+    fun skipToStartAndABarStepWhilePlayingMoveTheReturnPoint() = recordingTest {
+        watching()
+        playDemo()
+        session.stepBar(2)
+        runCurrent()
+        val bar = session.state.value.project!!.timeSignature.beats * 2.0
+        engine.nextTransport.positionBeats = demoLength
+        advanceTimeBy(100)
+        assertEquals(PlaybackState.Stopped(Beats(bar)), session.state.value.playback)
+        session.play()
+        runCurrent()
+        session.skipToStart()
+        runCurrent()
+        engine.nextTransport.positionBeats = demoLength
+        advanceTimeBy(100)
+        assertEquals(PlaybackState.Stopped(Beats.Zero), session.state.value.playback)
+    }
+
+    @Test
+    fun playAtOrPastTheEndStartsFromTheBeginning() = recordingTest {
+        watching()
+        openDemo()
+        session.seek(Beats(demoLength + 3.0))
+        runCurrent()
+        assertEquals(PlaybackState.Stopped(Beats(demoLength + 3.0)), session.state.value.playback)
+        session.play()
+        runCurrent()
+        assertEquals(PlaybackState.Playing, session.state.value.playback)
+        assertEquals(0.0, engine.nextTransport.positionBeats, "the run began at 00:00")
+        engine.nextTransport.positionBeats = demoLength + 0.1
+        advanceTimeBy(100)
+        assertEquals(PlaybackState.Stopped(Beats.Zero), session.state.value.playback)
+    }
+
+    @Test
+    fun playbackNeverStopsWhileATakeRecords() = recordingTest {
+        watching()
+        armDrums()
+        session.record()
+        runCurrent()
+        engine.endPreRoll()
+        advanceTimeBy(101)
+        assertIs<RecordingState.Recording>(session.state.value.recording.phase)
+        engine.nextTransport.positionBeats = demoLength + 10.0
+        advanceTimeBy(500)
+        assertEquals(PlaybackState.Playing, session.state.value.playback)
+    }
+
+    @Test
+    fun aProjectWithoutClipsNeverStops() = recordingTest {
+        val empty = demo.copy(tracks = demo.tracks.map { it.copy(clips = persistentListOf()) }.toPersistentList())
+        assertEquals(Beats.Zero, empty.lengthBeats)
+        val emptySession = newSession(FakeProjectRepository(initial = listOf(empty)), END_WATCH_INTERVAL_MS)
+        emptySession.start()
+        runCurrent()
+        emptySession.open(empty.id)
+        runCurrent()
+        emptySession.play()
+        runCurrent()
+        engine.nextTransport.positionBeats = 500.0
+        advanceTimeBy(500)
+        assertEquals(PlaybackState.Playing, emptySession.state.value.playback)
+    }
+
+    /** The check reads the live length: a slower tempo makes the clips span fewer beats, so the end comes earlier. */
+    @Test
+    fun anEditThatShortensTheProjectMovesTheEnd() = recordingTest {
+        watching()
+        playDemo()
+        val before = demoLength
+        engine.nextTransport.positionBeats = before - 0.01
+        assertNull(session.edit(SetTempo(Tempo(60))))
+        val after = session.state.value.project!!.lengthBeats.value
+        assertTrue(after < before, "the project got shorter in beats")
+        engine.nextTransport.positionBeats = after + 0.01
+        advanceTimeBy(100)
+        assertEquals(PlaybackState.Stopped(Beats.Zero), session.state.value.playback)
+    }
+
+    @Test
+    fun theMetronomeBeingOnStillStops() = recordingTest {
+        watching()
+        openDemo()
+        session.setMetronome(true)
+        session.play()
+        runCurrent()
+        engine.nextTransport.positionBeats = demoLength
+        advanceTimeBy(100)
+        assertEquals(PlaybackState.Stopped(Beats.Zero), session.state.value.playback)
     }
 }

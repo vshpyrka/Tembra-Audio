@@ -5,6 +5,7 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import audio.tembra.perf.journeys.Anchors.anchor
+import audio.tembra.perf.journeys.Anchors.pauseIfPlaying
 import audio.tembra.perf.journeys.Anchors.tap
 import audio.tembra.perf.journeys.Anchors.tapProjectCard
 
@@ -83,7 +84,7 @@ class MixerJourney {
         toggleMixer(device)
         check(device.wait(Until.gone(By.res(Anchors.MIXER_SHEET)), CLOSE_TIMEOUT_MS)) { "the mixer sheet did not close" }
         undoAll(device)
-        device.tap(Anchors.TRANSPORT_PLAY)
+        device.pauseIfPlaying()
         device.tap(Anchors.TRANSPORT_SKIP_START)
     }
 

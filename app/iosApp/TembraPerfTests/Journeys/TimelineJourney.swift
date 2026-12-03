@@ -51,7 +51,7 @@ struct TimelineJourney {
         dragOverviewWindow(app)
         zoomOverviewStrip(app)
         fitOverviewStrip(app)
-        app.tapAnchor(Anchors.transportPlay)
+        app.pauseIfPlaying()
         app.tapAnchor(Anchors.transportSkipStart)
     }
 

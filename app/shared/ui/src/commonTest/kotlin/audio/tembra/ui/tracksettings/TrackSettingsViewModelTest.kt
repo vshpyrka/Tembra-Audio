@@ -95,6 +95,7 @@ class TrackSettingsViewModelTest {
         scope = scope,
         overviewReader = { overview },
         ioDispatcher = dispatcher,
+        endWatchIntervalMs = Long.MAX_VALUE, // the end-of-project watcher would keep virtual time from running dry
     )
     private val store = RackViewStore()
     private val bassTrack = demo.tracks[1].id
