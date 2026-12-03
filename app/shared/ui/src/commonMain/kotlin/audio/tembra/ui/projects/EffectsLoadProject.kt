@@ -9,6 +9,7 @@ import audio.tembra.core.project.ClipTemplate
 import audio.tembra.core.project.EditResult
 import audio.tembra.core.project.IdGenerator
 import audio.tembra.core.project.ImportAsNewTracks
+import audio.tembra.core.project.ImportToTrack
 import audio.tembra.core.project.NewTrackWithClip
 import audio.tembra.core.project.Project
 import audio.tembra.core.project.ProjectEdit
@@ -21,7 +22,7 @@ import audio.tembra.data.projects.ImportResult
  * The load project of feature 013 (spec SC-005; contracts/perf-instrumentation.md, phase `effects-load`): its fixed
  * identity, so the journeys find its card at `projects.card.effectsLoad` (`PerfAnchors.PROJECTS_CARD_EFFECTS_LOAD`) and
  * a later launch finds the project already built, and what it holds: eight tracks, each playing one of the demo's
- * loops from the start, with an equaliser and a compressor on every track, a reverb on tracks 1, 4 and 7, a delay on
+ * loops twice in a row from the start, with an equaliser and a compressor on every track, a reverb on tracks 1, 4 and 7, a delay on
  * 2, 5 and 8 and a distortion on 3 and 6, and an equaliser and a compressor on the master. Twenty-six effects.
  *
  * Every effect stands at its defaults except the equalisers: a flat equaliser passes the sound untouched and the engine
@@ -31,6 +32,12 @@ import audio.tembra.data.projects.ImportResult
 object EffectsLoadProject {
     val ID = ProjectId("effectsLoad")
     const val NAME = "Effects load project (26 effects)"
+
+    /**
+     * A project built before each loop played twice is about 31 s long and is built again: the journey drags for 30 s
+     * and playback stops at the end of the last clip. The built one is about 62 s.
+     */
+    const val MIN_LENGTH_SECONDS = 50.0
 
     /** How many tracks the project has: one imported loop each, the demo's four loops twice over. */
     const val TRACKS = 8
@@ -59,6 +66,11 @@ object EffectsLoadProject {
             NewTrackWithClip(IdGenerator.trackId(), ClipTemplate.nameOf(loop.asset.fileName), loop.clip.toClip(IdGenerator.clipId(), Beats.Zero))
         }
         var project = empty.with(ImportAsNewTracks(tracks, loops.associate { it.assetId to it.asset })) ?: return null
+        // Each loop twice, the copy right after the first (the editor places it at the first free span): playback stops by
+        // itself at the end of the last clip, and the journey drags for thirty seconds of the loops' thirty-one.
+        for ((index, loop) in loops.withIndex()) {
+            project = project.with(ImportToTrack(tracks[index].trackId, listOf(loop.clip.toClip(IdGenerator.clipId(), Beats.Zero)))) ?: return null
+        }
         tracks.forEachIndexed { index, track ->
             for (type in effectsOfTrack(index + 1)) project = project.withEffect(RackTarget.Track(track.trackId), type) ?: return null
         }
