@@ -21,13 +21,14 @@ import kotlinx.coroutines.delay
  * The mixer window's root for a platform host (feature 012, spec FR-021a, research R10): the graph's ViewModel factory
  * and the theme around [MixerWindowScreen], the way `App` roots the main window, with the perf anchor root so the
  * journeys and the adb drivers reach the window's controls by tag. Android's `MixerWindowActivity` sets this as its
- * content and finishes on [onProjectGone].
+ * content and finishes on [onProjectGone]. [onClose] is the header's back button and Escape: the host closes the window and
+ * brings the timeline's forward (iOS has no mixer window).
  */
 @Composable
-fun MixerWindow(appGraph: AppGraph, modifier: Modifier = Modifier, onProjectGone: () -> Unit = {}) {
+fun MixerWindow(appGraph: AppGraph, modifier: Modifier = Modifier, onProjectGone: () -> Unit = {}, onClose: () -> Unit = {}) {
     CompositionLocalProvider(LocalMetroViewModelFactory provides appGraph.metroViewModelFactory) {
         TembraTheme {
-            Box(Modifier.anchorRoot()) { MixerWindowScreen(onProjectGone = onProjectGone, modifier = modifier) }
+            Box(Modifier.anchorRoot()) { MixerWindowScreen(onProjectGone = onProjectGone, onClose = onClose, modifier = modifier) }
         }
     }
 }
@@ -38,7 +39,7 @@ fun MixerWindow(appGraph: AppGraph, modifier: Modifier = Modifier, onProjectGone
  * project switch passes through an empty state for a moment, which the delay lets by.
  */
 @Composable
-internal fun MixerWindowScreen(onProjectGone: () -> Unit, modifier: Modifier = Modifier, viewModel: MixerWindowViewModel = metroViewModel()) {
+internal fun MixerWindowScreen(onProjectGone: () -> Unit, modifier: Modifier = Modifier, onClose: () -> Unit = {}, viewModel: MixerWindowViewModel = metroViewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val currentOnProjectGone by rememberUpdatedState(onProjectGone)
     LaunchedEffect(state.open) {
@@ -63,7 +64,7 @@ internal fun MixerWindowScreen(onProjectGone: () -> Unit, modifier: Modifier = M
             onMasterEffects = viewModel::openMasterEffects,
         )
     }
-    MixerWindowContent(state = state, callbacks = callbacks, telemetry = viewModel.mixTelemetry, inputTelemetry = viewModel.inputTelemetry, modifier = modifier)
+    MixerWindowContent(state = state, callbacks = callbacks, telemetry = viewModel.mixTelemetry, inputTelemetry = viewModel.inputTelemetry, modifier = modifier, onClose = onClose)
 }
 
 /** How long the session may be without a project before the window takes it as closed (a switch reopens within a frame or two). */

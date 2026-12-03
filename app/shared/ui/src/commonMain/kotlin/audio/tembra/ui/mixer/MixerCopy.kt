@@ -25,6 +25,9 @@ object MixerCopy {
     const val clippedTapToReset = LevelMeterCopy.clipped
     const val openInWindow = "Open in a window"
 
+    /** The mixer window's back button: its tooltip and accessible name (spec FR-021a). */
+    const val backToTimeline = "Back to Timeline"
+
     /** The letters on the master strip's button to the master's rack (feature 013, spec FR-059); its name is `EffectsCopy.masterEffects`. */
     const val fx = "FX"
 
