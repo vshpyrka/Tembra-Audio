@@ -271,6 +271,18 @@ object Anchors {
         throw AssertionError("perf anchor '$tag' not found at rest within $timeoutMs ms")
     }
 
+    /** The play button's glyph while the project plays (`PlayPauseButton`: `<tag>.icon.<glyph>`, `TembraIcon.PauseFilled`). */
+    const val TRANSPORT_PAUSE_GLYPH = "$TRANSPORT_PLAY.icon.PauseFilled"
+
+    /**
+     * Pauses when the project is still playing. Playback stops by itself at the end of the last clip and returns to
+     * where the run began, so a journey that plays for a while cannot tap Play to pause: after the stop that tap
+     * would start the project again.
+     */
+    fun UiDevice.pauseIfPlaying() {
+        if (hasObject(selector(TRANSPORT_PAUSE_GLYPH))) tap(TRANSPORT_PLAY)
+    }
+
     /** A tap on the anchor once it stands still. */
     fun UiDevice.tapAtRest(tag: String) {
         anchorAtRest(tag).click()

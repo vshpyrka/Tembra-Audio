@@ -86,7 +86,7 @@ final class RecordingSoakTests: PerfJourneyTestCase {
         let undo = app.anchor(Anchors.timelineUndo)
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: undo)], timeout: 60),
                        .completed, "the take on track \(index) was not adopted within a minute")
-        app.tapAnchor(Anchors.transportPlay)
+        app.pauseIfPlaying()
         return readout
     }
 
@@ -98,7 +98,7 @@ final class RecordingSoakTests: PerfJourneyTestCase {
         let from = readout.label
         app.tapAnchor(Anchors.transportPlay)
         Thread.sleep(forTimeInterval: 8)
-        app.tapAnchor(Anchors.transportPlay)
+        app.pauseIfPlaying()
         return "\(from) → \(readout.label)"
     }
 
