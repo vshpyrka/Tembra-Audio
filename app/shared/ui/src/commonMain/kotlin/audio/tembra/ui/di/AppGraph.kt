@@ -11,7 +11,6 @@ import audio.tembra.ui.platform.AudioFilePicker
 import audio.tembra.ui.platform.AudioRouteMonitor
 import audio.tembra.ui.platform.BackgroundPlaybackHost
 import audio.tembra.ui.platform.MicrophonePermission
-import audio.tembra.ui.platform.TrackpadPinchSource
 import audio.tembra.ui.platform.WindowControls
 import audio.tembra.ui.projects.EffectsLoadProjectSeeder
 import audio.tembra.ui.projects.ProjectsSeeder
@@ -35,7 +34,6 @@ interface AppGraph : ViewModelGraph {
     val audioFilePicker: AudioFilePicker
     val audioRouteMonitor: AudioRouteMonitor
     val windowControls: WindowControls
-    val trackpadPinchSource: TrackpadPinchSource
     val droppedFilesReader: DroppedFilesReader
     val projectRepository: ProjectRepository
     val projectSession: ProjectSession

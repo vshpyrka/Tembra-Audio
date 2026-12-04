@@ -4,11 +4,8 @@ import TembraShared
 
 /// Hosts the Compose Multiplatform UI. All screens live in the shared Kotlin module.
 struct ComposeView: UIViewControllerRepresentable {
-    /// The trackpad pinch bridge lives as long as the view (feature 011; removed with Compose Multiplatform 1.13).
-    func makeCoordinator() -> TrackpadPinchBridge { TrackpadPinchBridge() }
-
     func makeUIViewController(context: Context) -> UIViewController {
-        let controller = MainViewControllerKt.MainViewController(
+        MainViewControllerKt.MainViewController(
             developerView: launchArgument(prefix: "--tembra-developer-view="),
             tunerTestSignal: launchArgument(prefix: "--tembra-tuner-test-signal="),
             tunerNoiseGate: launchArgument(prefix: "--tembra-tuner-noise-gate="),
@@ -17,8 +14,6 @@ struct ComposeView: UIViewControllerRepresentable {
             stressTracks: launchArgument(prefix: "--tembra-stress-tracks="),
             effectsLoad: journeyArgument(prefix: "--tembra-effects-load=")
         )
-        context.coordinator.attach(to: controller.view)
-        return controller
     }
 
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}

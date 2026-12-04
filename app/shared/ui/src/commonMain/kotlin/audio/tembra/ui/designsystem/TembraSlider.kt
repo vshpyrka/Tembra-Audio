@@ -1,18 +1,20 @@
 package audio.tembra.ui.designsystem
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import audio.tembra.ui.platform.wheelDelta
 import kotlin.math.abs
 
 /**
@@ -40,16 +42,18 @@ internal fun TembraSlider(
     val currentOnValueChangeFinished by rememberUpdatedState(onValueChangeFinished)
     // Material's keyboard step: one of the steps when the slider has them, else a hundredth of the range.
     val step = abs(valueRange.endInclusive - valueRange.start) / (if (steps > 0) steps + 1 else 100)
-    PlatformSlider(
-        value = value,
+    // Wired the way Material's own value-based slider wires its state.
+    val state = remember(steps, valueRange) { SliderState(value, steps, valueRange) }
+    state.value = value
+    Slider(
+        state = state,
         onValueChange = onValueChange,
         modifier = modifier.pointerInput(Unit) {
             awaitPointerEventScope {
                 while (true) {
                     val event = awaitPointerEvent()
-                    if (event.type != PointerEventType.Scroll) continue
-                    val delta = event.changes.sumOf { it.scrollDelta.y.toDouble() }
-                    if (delta == 0.0) continue
+                    val delta = event.wheelDelta()?.y ?: continue
+                    if (delta == 0f) continue
                     val direction = if (delta < 0) 1 else -1
                     currentOnValueChange((currentValue + direction * step).coerceIn(valueRange))
                     currentOnValueChangeFinished?.invoke()
@@ -75,29 +79,9 @@ internal fun TembraSlider(
                 else -> false
             }
         },
-        valueRange = valueRange,
-        steps = steps,
         onValueChangeFinished = onValueChangeFinished,
         interactionSource = interactionSource,
         thumb = thumb,
         track = track,
     )
 }
-
-/**
- * The platform's Material slider: Android runs androidx material3 1.5.0-beta01, which drops the value-based slider with
- * a custom thumb and track in favour of `Slider(state, onValueChange, …)`, while iOS runs JetBrains' port of
- * 1.5.0-alpha22, which has only the older forms, so each platform calls its own.
- */
-@Composable
-internal expect fun PlatformSlider(
-    value: Float,
-    onValueChange: (Float) -> Unit,
-    modifier: Modifier,
-    valueRange: ClosedFloatingPointRange<Float>,
-    steps: Int,
-    onValueChangeFinished: (() -> Unit)?,
-    interactionSource: MutableInteractionSource,
-    thumb: @Composable (SliderState) -> Unit,
-    track: @Composable (SliderState) -> Unit,
-)

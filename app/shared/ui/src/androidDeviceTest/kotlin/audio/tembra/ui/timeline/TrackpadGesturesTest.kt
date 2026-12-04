@@ -22,9 +22,8 @@ import org.junit.Assume.assumeTrue
 /**
  * Android trackpads (feature 011, spec FR-014, research R9): a two-finger pinch arrives as `Scale` pointer events and a
  * two-finger swipe as `Pan` events, which the touch gesture detectors ignore; the timeline zooms around the pointer on
- * the first and scrolls on the second. Android only: Compose Multiplatform's iOS test API injects no trackpad gestures
- * (the iPad's pinch arrives through the shell's bridge, `TrackpadPinchTest`). Android 14 (API 34) introduced the
- * trackpad pinch and swipe gestures; before it a trackpad scrolls as a mouse wheel does (the wheel tests), so these skip
+ * the first and scrolls on the second. Android only: on iOS a swipe turns the wheel (`IpadPointerInputTest`). Android 14
+ * (API 34) introduced the trackpad pinch and swipe gestures; before it a trackpad scrolls as a mouse wheel does (the wheel tests), so these skip
  * there (the OPPO on Android 11 and the Redmi on Android 9 deliver one pinch step and no pan, 2026-11-04).
  */
 @OptIn(ExperimentalTestApi::class)

@@ -1,7 +1,6 @@
 package audio.tembra.ui.tuner
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.ExperimentalFlexBoxApi
 import androidx.compose.foundation.layout.FlexAlignItems
 import androidx.compose.foundation.layout.FlexBox
 import androidx.compose.foundation.layout.FlexJustifyContent
@@ -27,7 +26,6 @@ import audio.tembra.ui.theme.TembraTheme
  * grid fits them ([WideStringGrid], feature 005); in phone landscape and above a tabletop fold as many as fill two rows. A specified [rowMinHeight] (landscape) makes every row at least that tall
  * and its cards equally tall, so the rows fill the card. A change of strings moves the cards as [travel] says.
  */
-@OptIn(ExperimentalFlexBoxApi::class)
 @Composable
 internal fun StringCardGrid(
     strings: List<TargetString>,
@@ -97,7 +95,7 @@ internal fun StringCardGrid(
                             modifier = Modifier
                                 .flex {
                                     // An equal share of a full row, in whole pixels: `columns` cards always fit a row and one more never does.
-                                    basis(((flexBoxMainAxisMax - gap.roundToPx() * (columns - 1)) / columns).toDp())
+                                    basis(((flexBoxMainAxisMaxPx - gap.roundToPx() * (columns - 1)) / columns).toDp())
                                     shrink(0f)
                                 }
                                 .withoutMinimumWidth()

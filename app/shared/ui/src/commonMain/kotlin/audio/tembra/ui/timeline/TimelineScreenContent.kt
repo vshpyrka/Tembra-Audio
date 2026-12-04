@@ -22,16 +22,13 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
@@ -41,8 +38,6 @@ import audio.tembra.core.project.Beats
 import audio.tembra.core.project.TempoMap
 import audio.tembra.ui.session.InputTelemetry
 import audio.tembra.ui.session.MixTelemetry
-import audio.tembra.engine.perf.PerfSection
-import audio.tembra.engine.perf.PerfTrace
 import audio.tembra.ui.designsystem.FocusMemory
 import audio.tembra.ui.designsystem.focusRestoringRoot
 import audio.tembra.ui.drop.AudioDropState
@@ -51,7 +46,6 @@ import audio.tembra.ui.drop.DropHoverBanner
 import audio.tembra.ui.drop.DropZone
 import audio.tembra.ui.drop.audioDropTarget
 import audio.tembra.ui.mixer.MixerSheet
-import audio.tembra.ui.platform.LocalTrackpadPinchSource
 import audio.tembra.ui.session.TransportTelemetry
 import audio.tembra.ui.shortcuts.RegisterShortcuts
 import audio.tembra.ui.shortcuts.ShortcutTargets
@@ -114,24 +108,13 @@ internal fun TimelineScreenContent(
     }
     // Focus returns to the same track or control after a window change rebuilds the rows (feature 011, FR-007).
     val focusMemory = remember { FocusMemory() }
-    // The iPad's trackpad pinch arrives from the shell's bridge in root pixels (feature 011, research R9): it zooms
-    // around its focus, measured from the lanes' left edge (written at layout, read only by the collector).
-    val lanesLeft = remember { mutableFloatStateOf(0f) }
     val onLanesMeasured by rememberUpdatedState(callbacks.onLanesMeasured)
     val playheadMask = remember { PlayheadMask() }
-    val pinchSource = LocalTrackpadPinchSource.current
-    val onZoomAround by rememberUpdatedState(callbacks.onZoomAround)
     // The ⌘ chords' menu commands on iPad (feature 011, spec FR-018a) act on the state showing now.
     val currentState by rememberUpdatedState(state)
     val currentCallbacks by rememberUpdatedState(callbacks)
     val menuTargets = remember { TimelineKeyTargets({ currentState }, { currentCallbacks }) }
     RegisterShortcuts(ShortcutTargets(timeline = menuTargets))
-    LaunchedEffect(pinchSource) {
-        pinchSource.pinches.collect { pinch ->
-            val x = pinch.focus.x - lanesLeft.floatValue
-            if (x >= 0f) PerfTrace.animation(PerfSection.TIMELINE_ZOOM) { onZoomAround(x.toDouble(), pinch.scale.toDouble()) }
-        }
-    }
     val transportCallbacks = TransportCallbacks(
         onPlayPause = callbacks.onPlayPause,
         onSkipToStart = callbacks.onSkipToStart,
@@ -195,7 +178,6 @@ internal fun TimelineScreenContent(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .onGloballyPositioned { coordinates -> lanesLeft.floatValue = coordinates.positionInRoot().x + headerColumn.toPx(density) }
                     // The lanes box's height sizes the mixer sheet's anchors (feature 012, spec FR-016, FR-021).
                     .onSizeChanged { size ->
                         val height = with(density) { size.height.toDp() }
@@ -304,5 +286,3 @@ internal fun TimelineScreenContent(
 
 internal const val READY = "ready"
 internal const val LOADING = "loading"
-
-private fun androidx.compose.ui.unit.Dp.toPx(density: androidx.compose.ui.unit.Density): Float = with(density) { toPx() }

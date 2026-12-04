@@ -370,7 +370,9 @@ an Android actual (the state-based slider) and an iOS actual (the value-based on
 inset focus-ring preset differently (`RippleDefaults.InsetFocusRingThemeConfiguration` in
 androidx 1.5.0-beta01, `RippleDefaults.InsetFocusRingRippleThemeConfiguration` in the JetBrains
 1.12.0-alpha03 port), so `InsetFocusRing` (R4) is an internal `expect val` with an Android and an
-iOS actual. The navigation glyphs are five since `ic_home_24.xml` was deleted on 2026-10-17, and
+iOS actual. Amended 2026-12-04: the stable JetBrains Material 3 1.13.0 is androidx material3 1.5.0
+on Android and its port on iOS, so the pre-releases, the `androidMain` pins and both expect/actual
+pairs are gone. The navigation glyphs are five since `ic_home_24.xml` was deleted on 2026-10-17, and
 since the same day only three of them (Timeline, Projects, Profile) come under the Material
 Symbols row: the Tuner and Metronome glyphs are the project's own artwork (R6) and add no row.
 

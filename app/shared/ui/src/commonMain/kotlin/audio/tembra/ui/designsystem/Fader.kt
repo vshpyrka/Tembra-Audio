@@ -30,7 +30,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
@@ -48,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import audio.tembra.core.project.FaderTick
 import audio.tembra.engine.perf.PerfSection
 import audio.tembra.engine.perf.PerfTrace
+import audio.tembra.ui.platform.wheelDelta
 import audio.tembra.ui.theme.TembraShapes
 import audio.tembra.ui.theme.TembraTheme
 import kotlinx.coroutines.launch
@@ -199,9 +199,8 @@ internal fun Fader(
                     awaitPointerEventScope {
                         while (true) {
                             val event = awaitPointerEvent()
-                            if (event.type != PointerEventType.Scroll) continue
-                            val delta = event.changes.sumOf { it.scrollDelta.y.toDouble() }
-                            if (delta == 0.0) continue
+                            val delta = event.wheelDelta()?.y ?: continue
+                            if (delta == 0f) continue
                             step(if (delta < 0) scale.step else -scale.step)
                             event.changes.forEach { it.consume() }
                         }

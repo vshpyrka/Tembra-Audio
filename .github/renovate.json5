@@ -52,14 +52,9 @@
       groupName: 'Kotlin and Compose',
     },
     {
-      description: 'The androidx Compose artifacts follow the Jetpack release Compose Multiplatform is built on (1.12.x, Material 3 1.5.x for CMP 1.12); a newer line would replace the Android runtime under CMP unseen by CI. Move both patterns on together with a Compose Multiplatform minor update.',
+      description: 'The androidx Compose artifacts follow the Jetpack release Compose Multiplatform is built on (1.13.x for CMP 1.13); a newer line would replace the Android runtime under CMP unseen by CI. Move the pattern on together with a Compose Multiplatform minor update.',
       matchPackageNames: ['androidx.compose.ui:**'],
-      allowedVersions: '/^1\\.12\\./',
-    },
-    {
-      description: 'See the rule above.',
-      matchPackageNames: ['androidx.compose.material3:**'],
-      allowedVersions: '/^1\\.5\\./',
+      allowedVersions: '/^1\\.13\\./',
     },
     {
       matchPackageNames: ['/^org\\.jetbrains\\.kotlinx:/'],

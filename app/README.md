@@ -10,7 +10,7 @@ C++ real-time audio engine. This folder is the Gradle root. Governing rules:
 |---|---|---|
 | JDK 21 | `java -version` | Temurin 21 |
 | Xcode 27.1 with an iOS simulator runtime (the iOS 27 iPhone and the iPhone Duo need its SDK) | `xcodebuild -version`, `xcrun simctl runtime list` | `xcodebuild -downloadPlatform iOS` (about 8 GB) |
-| Android SDK: platform 37, build-tools 36, platform-tools | `android sdk list` | `android sdk install "platforms;android-37.0" "build-tools;36.0.0" platform-tools` |
+| Android SDK: platform 37.2, build-tools 36, platform-tools | `android sdk list` | `android sdk install "platforms;android-37.2" "build-tools;36.0.0" platform-tools` |
 | Android NDK 29 and CMake 3.31.6 (also used for iOS and host builds) | `ls ~/Library/Android/sdk/ndk/29.0.14206865 ~/Library/Android/sdk/cmake/3.31.6` | `android sdk install "ndk;29.0.14206865" "cmake;3.31.6"` |
 | `android` CLI | `android --version` | see the Android CLI docs; `android update` when prompted |
 | A device: Android phone with USB debugging (or an emulator); iOS simulator (a physical iPhone works for running and screenshots, not for the Kotlin test lane) | `adb devices`, `xcrun simctl list devices available` | |
@@ -216,10 +216,10 @@ The config is `.github/renovate.json5`; Renovate runs from `.github/workflows/re
   merged without a rebase (a rebase would re-run the macOS job), so two groups can meet for the first time on `main`;
   the push to `main` runs the Android job on the combination. Renovate merges one pull request per run, and each merge
   triggers the next run.
-- **Pinned lines.** Versions that are already pre-releases (JetBrains Material 3 `1.12.0-alpha03`, androidx Material 3
-  `1.5.0-beta01`) only move along their own `x.y.z`. The androidx Compose artifacts stay on the Jetpack line that
-  Compose Multiplatform is built on (`1.12.x`, Material 3 `1.5.x`); move both patterns in `renovate.json5` forward when
-  a Compose Multiplatform minor update lands. kotlinx-datetime never takes the `-0.6.x-compat` artifacts.
+- **Pinned lines.** The androidx Compose test artifacts stay on the Jetpack line that Compose Multiplatform is built on
+  (`1.13.x`); move the pattern in `renovate.json5` forward when a Compose Multiplatform minor update lands.
+  kotlinx-datetime never takes the `-0.6.x-compat` artifacts. The actions in the workflows are named by release tag
+  (`actions/checkout@v7.0.1`), not by commit hash.
 
 After an automerged update that changes code on the startup path or a journey, regenerate the baseline profile and run
 a performance round as usual (`perf/README.md`).

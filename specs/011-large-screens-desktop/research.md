@@ -257,7 +257,9 @@ since iOS 17 treats the missing `UIApplicationSupportsIndirectInputEvents` as YE
 - iOS: trackpad pinch never reaches Compose 1.12.2 (no pinch recogniser; added upstream in 1.13.0-alpha02). The iOS
   shell adds a `UIPinchGestureRecognizer` restricted to indirect pointer input on the hosting view and forwards scale and
   location to a `TrackpadPinch` stream in Kotlin that the timeline viewport consumes. When the catalogue reaches Compose
-  Multiplatform 1.13 stable, the bridge is deleted (a task note; Renovate raises the version).
+  Multiplatform 1.13 stable, the bridge is deleted (a task note; Renovate raises the version). Amended 2026-12-04: done.
+  Compose 1.13 on iOS also sends every wheel notch and two-finger swipe as `Pan` events instead of `Scroll`, so controls
+  and the timeline read the wheel through `PointerEvent.wheelDelta()`, whose iOS actual takes both.
 - Sliders and dials (gain, noise gate, master volume, tempo) step with the wheel in their own steps, up or away from
   the user increases, everywhere (`TempoDial` already does; `TembraSlider` gains it).
 

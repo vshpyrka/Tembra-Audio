@@ -52,7 +52,6 @@ comes first and cancel drops the request.
 | `PointerShapes` | `expect object` with `grab`, `grabbing: PointerIcon` | Android `TYPE_GRAB`/`TYPE_GRABBING`; iOS `PointerIcon.Default` (research R7). |
 | `onSecondaryClick` | `Modifier.onSecondaryClick(key: Any?, onSecondaryClick: (Offset) -> Unit)` | Consumes the secondary press in the `Initial` pass; the offset is local to the modified element. |
 | `scrollNotches` | `expect fun scrollNotches(delta: Offset): Offset` | Platform deltas to wheel notches (research R9). |
-| `TrackpadPinch` | data: `scale: Float`, `focus: Offset` | iOS only: emitted by the shell bridge into a `TrackpadPinchSource` (interface, `Flow<TrackpadPinch>`) the timeline viewport collects; Android gets pinches as Compose `Scale` events. |
 | `PointerShapes.busy` | `PointerIcon` | Android `TYPE_WAIT`, iOS `PointerIcon.Default` (research R19); shown at the shell root while `ProjectSession` reports work in progress (import, project open). |
 | `TembraScrollbar` | composable: `modifier`, `adapter: ScrollbarAdapter` (from `LazyListState`, `ScrollState` or the timeline viewport), `orientation` | Visible while the content scrolls from a pointer, fades after one second at rest, draggable with the mouse; touch scrolling does not show it (research R18). |
 

@@ -1,6 +1,7 @@
 // Convention plugin for every Kotlin Multiplatform module under app/shared.
 // Targets: Android (com.android.kotlin.multiplatform.library, single variant), iosArm64, iosSimulatorArm64.
 // Test lanes: androidHostTest (JVM), androidDeviceTest (connected device), iosSimulatorArm64Test.
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimulatorTest
 
@@ -23,7 +24,9 @@ kotlin {
 
     android {
         namespace = moduleNamespace
-        compileSdk = catalogVersion("android-compileSdk").toInt()
+        compileSdk {
+            version = release(catalogVersion("android-compileSdk").toInt()) { minorApiLevel = catalogVersion("android-compileSdkMinor").toInt() }
+        }
         minSdk = catalogVersion("android-minSdk").toInt()
         compilerOptions.jvmTarget = JvmTarget.JVM_17
         // Library device-test APKs carry libtembra_engine.so; keep symbols instead of stripping (no NDK needed here).
@@ -94,6 +97,7 @@ tasks.register("checkAndroidHost") {
 tasks.withType<KotlinNativeSimulatorTest>().configureEach {
     val simulator = providers.gradleProperty("tembra.iosSimulator")
     if (simulator.isPresent) device.set(simulator)
+    testLogging.exceptionFormat = TestExceptionFormat.FULL  // a failed assertion's message (the measured figures) reaches CI's log
     // Timing tests widen their bounds on GitHub's shared runners: the flag reaches the simulator process (the Kotlin
     // plugin runs the binary through `simctl spawn`, which forwards only SIMCTL_CHILD_-prefixed variables); `-Ptembra.ci=true` rehearses it locally.
     val ci = providers.gradleProperty("tembra.ci").orNull ?: System.getenv("GITHUB_ACTIONS")
