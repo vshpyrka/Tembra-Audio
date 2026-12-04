@@ -63,6 +63,14 @@ object Anchors {
     const val TIMELINE_OVERVIEW = "timeline.overview"
     const val TIMELINE_OVERVIEW_WINDOW = "timeline.overview.window"
 
+    // Feature 009's step 8e (clips follow the project tempo): the toolbar's tempo pill (read as "Tempo <bpm> beats per
+    // minute"), its dialog's steppers and Done button. The root sets `testTagsAsResourceId`, so every `testTag` is
+    // reachable although `PerfAnchors` does not list these.
+    const val TIMELINE_TEMPO = "timeline.toolbar.tempo"
+    const val TIMELINE_TEMPO_UP = "timeline.tempo.up"
+    const val TIMELINE_TEMPO_DOWN = "timeline.tempo.down"
+    const val TIMELINE_TEMPO_DONE = "timeline.tempo.done"
+
     // Feature 010 (timeline recording, contracts/perf-instrumentation.md).
     const val TIMELINE_TRACK_ARM_FIRST = "timeline.track.arm.0"
     const val TIMELINE_TRACK_METER_FIRST = "timeline.track.meter.0"

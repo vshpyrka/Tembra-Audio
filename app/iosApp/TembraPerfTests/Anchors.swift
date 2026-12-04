@@ -47,6 +47,13 @@ enum Anchors {
     static let timelineOverview = "timeline.overview"
     static let timelineOverviewWindow = "timeline.overview.window"
 
+    // Feature 009's step 8e (clips follow the project tempo): the toolbar's tempo pill (read as "Tempo <bpm> beats per
+    // minute"), its dialog's steppers and Done button.
+    static let timelineTempo = "timeline.toolbar.tempo"
+    static let timelineTempoUp = "timeline.tempo.up"
+    static let timelineTempoDown = "timeline.tempo.down"
+    static let timelineTempoDone = "timeline.tempo.done"
+
     // Feature 010 (timeline recording, contracts/perf-instrumentation.md).
     static let timelineTrackArmFirst = "timeline.track.arm.0"
     static let timelineTrackMeterFirst = "timeline.track.meter.0"

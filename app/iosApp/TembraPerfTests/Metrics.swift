@@ -29,7 +29,7 @@ enum Metrics {
     static let timelineSections = ["timeline.projectOpen", "timeline.waveform", "transport.play", "transport.seek",
                                    "timeline.zoom", "timeline.scroll", "timeline.clipSplit", "timeline.playheadFrame",
                                    "transport.masterPopup"]
-    static let timelineEngineSections = ["engine.prime", "engine.loadClip"]
+    static let timelineEngineSections = ["engine.prime", "engine.loadClip", "engine.stretch"]
     static let stressTimelineSections = ["timeline.scroll", "timeline.playheadFrame", "transport.play"]
     /// Feature 011 (contracts/perf-instrumentation.md): the window changes, the right-click menu and the destination chords,
     /// with the metronome and the timeline they run over. An iPhone has no keys to press: its chords' section stays empty.
