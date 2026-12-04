@@ -53,8 +53,8 @@ import audio.tembra.ui.tracksettings.TrackSettingsInlineRow
  * reorder moves rows instead of rebuilding them. Its lane width (the list minus the pinned header column) is reported
  * through [TimelineCallbacks.onViewportMeasured] whenever it changes, once both the list's width and the back-gesture
  * zone have been measured (a report earlier than that carried the minimum lead-in and the lanes jumped left for a frame
- * on every return to the Timeline), which is what the viewport maps beats to, with the lead-in before 0:00: at least `timelineLeadInMin`, and a page margin past whatever part of the system's back-gesture
- * zone reaches the lanes, so the playhead's chip at the start lies clear of a back swipe. Beside a rail or the expanded
+ * on every return to the Timeline), which is what the viewport maps beats to, with the lead-in before 0:00: at least
+ * `timelineLeadInMin`, and a page margin past whatever part of the system's back-gesture zone reaches the lanes, so the playhead's chip at the start lies clear of a back swipe. Beside a rail or the expanded
  * layout's header column no zone is left, and the minimum is what remains. A track just added is selected (009 FR-019)
  * and lands below the visible rows on a phone: the list scrolls it into view, so its arm toggle is at hand (feature
  * 010, FR-008; the recording journey arms it right after "+ Track").

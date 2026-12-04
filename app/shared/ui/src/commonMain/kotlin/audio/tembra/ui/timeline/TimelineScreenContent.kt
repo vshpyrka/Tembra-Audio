@@ -23,10 +23,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -119,7 +117,6 @@ internal fun TimelineScreenContent(
     // The iPad's trackpad pinch arrives from the shell's bridge in root pixels (feature 011, research R9): it zooms
     // around its focus, measured from the lanes' left edge (written at layout, read only by the collector).
     val lanesLeft = remember { mutableFloatStateOf(0f) }
-    // The lanes box's height, written at layout, sizes the mixer sheet (feature 012).
     val onLanesMeasured by rememberUpdatedState(callbacks.onLanesMeasured)
     val playheadMask = remember { PlayheadMask() }
     val pinchSource = LocalTrackpadPinchSource.current

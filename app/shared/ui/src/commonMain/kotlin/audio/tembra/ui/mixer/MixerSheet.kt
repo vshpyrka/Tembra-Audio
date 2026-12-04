@@ -59,8 +59,8 @@ import kotlin.math.roundToInt
  * The mixer sheet over the lanes box (feature 012, spec FR-016 to FR-022; research R1; contracts/mixer-ui.md
  * "MixerSheet"): the handle row, the strip row and the pinned master on the raised surface, sliding up from the box's
  * bottom edge. `anchoredDraggable` holds its position over the anchors Hidden, Half and Full (landscape has no Half)
- * from [MixerUi.anchors], measured from the lanes box's bottom edge (a resize moves none of them); the offset is read in the layout phase only, where the sheet's visible height follows it
- * between the anchors so the strips always fit what shows, while below the lowest open anchor the sheet keeps that
+ * from [MixerUi.anchors], measured from the lanes box's bottom edge (a resize moves none of them); the offset is read in
+ * the layout phase only, where the sheet's visible height follows it between the anchors so the strips always fit what shows, while below the lowest open anchor the sheet keeps that
  * anchor's height and slides out of the box, clipped at its bottom edge, so the strips' tint bands leave with it (a
  * collapsing sheet left them on the edge until the close's last frame). A keyed effect animates to the height the
  * state asks for (a snap under reduce
