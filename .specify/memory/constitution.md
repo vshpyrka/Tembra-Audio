@@ -253,7 +253,13 @@ specifications technology-free and the test-first loop of Principle III intact.
   feature, which records and plays changes of the settings the effects introduce and draws its
   lanes with the same curve toolkit. The step this order called "effects and automation" is
   therefore two consecutive steps, effects (feature 013) and automation (feature 014); nothing is
-  pulled forward, and loops and speed and collaboration follow automation in that order. These
+  pulled forward, and loops and speed and collaboration follow automation in that order. Clips
+  follow the project tempo (amended 2026-12-04, feature 009): the owner found the demo project's
+  clips overlapping and out of time after a tempo change and pulled one part of loops and speed
+  forward into the timeline, the time-stretch that keeps a clip on its bars at its own pitch, with
+  a switch per clip; `specs/009-timeline-arranger` is amended in place. The rest of loops and speed
+  (the loop library, loop regions, playback speed) keeps its place and automation stays the next
+  feature. These
   amendments invalidate no spec or plan: `specs/011-large-screens-desktop/spec.md` is written to
   this order; `specs/010-timeline-recording/spec.md` is written to this order but names the mixer
   "feature 011" and is read as "feature 012"; `specs/009-timeline-arranger/spec.md` names the
@@ -300,4 +306,4 @@ specifications technology-free and the test-first loop of Principle III intact.
 - `CLAUDE.md` is the runtime guidance file for agents working in this repository; it MUST point
   at this constitution and MUST NOT restate rules in a way that drifts from it.
 
-**Version**: 1.3.6 | **Ratified**: 2026-09-19 | **Last Amended**: 2026-11-11
+**Version**: 1.3.7 | **Ratified**: 2026-09-19 | **Last Amended**: 2026-12-04
