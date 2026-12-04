@@ -23,10 +23,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -119,8 +117,6 @@ internal fun TimelineScreenContent(
     // The iPad's trackpad pinch arrives from the shell's bridge in root pixels (feature 011, research R9): it zooms
     // around its focus, measured from the lanes' left edge (written at layout, read only by the collector).
     val lanesLeft = remember { mutableFloatStateOf(0f) }
-    // The lanes box's height, written at layout, sizes the mixer sheet (feature 012).
-    var lanesHeight by remember { mutableStateOf(0.dp) }
     val onLanesMeasured by rememberUpdatedState(callbacks.onLanesMeasured)
     val playheadMask = remember { PlayheadMask() }
     val pinchSource = LocalTrackpadPinchSource.current
@@ -169,11 +165,9 @@ internal fun TimelineScreenContent(
                 onUndo = callbacks.onUndo,
                 onRedo = callbacks.onRedo,
                 onTempo = { callbacks.onOpenSheet(TimelineSheet.TempoDialog) },
-                onGrid = callbacks.onGrid,
                 onSnapSheet = { callbacks.onOpenSheet(TimelineSheet.GridMenu) },
                 onOverviewStripShown = callbacks.onOverviewStripShown,
                 onFullScreen = callbacks.onFullScreen,
-                onMetronomeSettings = callbacks.onMetronomeSettings,
                 onMonitorToggle = callbacks.onMonitorToggle,
                 onMixerToggle = callbacks.onMixerToggle,
                 mixerFocusRequester = mixerFocus,
@@ -204,7 +198,6 @@ internal fun TimelineScreenContent(
                     // The lanes box's height sizes the mixer sheet's anchors (feature 012, spec FR-016, FR-021).
                     .onSizeChanged { size ->
                         val height = with(density) { size.height.toDp() }
-                        lanesHeight = height
                         onLanesMeasured(layout, height)
                     },
             ) {
@@ -228,7 +221,7 @@ internal fun TimelineScreenContent(
                     mask = playheadMask,
                 )
                 // The mixer sheet slides up over the lanes, inside this box, so the strip and the transport bar stay in reach (feature 012, FR-016).
-                MixerSheet(ui = state.mixer, callbacks = callbacks, telemetry = mixTelemetry, inputTelemetry = inputTelemetry, lanesHeight = lanesHeight, returnFocusTo = mixerFocus)
+                MixerSheet(ui = state.mixer, callbacks = callbacks, telemetry = mixTelemetry, inputTelemetry = inputTelemetry, layout = layout, returnFocusTo = mixerFocus)
             }
             if (state.overviewStripShown) {
                 // The strip adds its own side inset to this: the page margin, plus the part of the back-gesture zone that
@@ -286,6 +279,8 @@ internal fun TimelineScreenContent(
                 onDismiss = { callbacks.onOpenSheet(null) },
             )
             TimelineSheet.MetronomeSettings -> MetronomeSettingsSheet(
+                on = state.metronomeOn,
+                onToggle = callbacks.onMetronomeToggle,
                 settings = state.metronomeSettings,
                 tempo = state.tempo,
                 signature = state.timeSignature,

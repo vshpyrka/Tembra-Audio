@@ -10,6 +10,7 @@ import audio.tembra.perf.journeys.Anchors.anchor
 import audio.tembra.perf.journeys.Anchors.tap
 import audio.tembra.perf.journeys.Anchors.tapIfPresent
 import audio.tembra.perf.journeys.Anchors.tapProjectCard
+import audio.tembra.perf.journeys.Anchors.toggleMetronomeClick
 
 /**
  * The stress journey (spec FR-007; extended by feature 009): the demo project plays with the click on while the lane
@@ -27,7 +28,9 @@ class StressJourney {
         val stress = device.wait(Until.hasObject(By.res(Anchors.PROJECTS_CARD_STRESS)), STRESS_CARD_TIMEOUT_MS)
         device.tapProjectCard(if (stress) Anchors.PROJECTS_CARD_STRESS else Anchors.PROJECTS_CARD_DEMO)
         device.anchor(Anchors.TIMELINE_ROOT)
-        device.tap(Anchors.TRANSPORT_METRONOME)
+        device.toggleMetronomeClick()
+        // From the start: the previous iteration left the playhead where it stopped, and playback stops by itself at the end.
+        device.tap(Anchors.TRANSPORT_SKIP_START)
         device.tap(Anchors.TRANSPORT_PLAY)
         scrollLane(device, Anchors.TIMELINE_LANE_FIRST, SCROLL_MILLIS)
         recordWhileScrolling(device, newTrack = if (stress) STRESS_TRACK_COUNT else RecordingJourney.NEW_TRACK_INDEX)
@@ -38,7 +41,8 @@ class StressJourney {
         device.tapIfPresent(Anchors.DEVTOOLS_WRITE_HEALTH)
         device.tap(Anchors.NAV_METRONOME)
         // Leaving the Timeline while it plays: the stop-and-leave dialog (spec FR-008a of feature 009).
-        device.tap(Anchors.DIALOG_STOP_AND_LEAVE_CONFIRM)
+        // (Not when the project played to its end meanwhile: it then stopped by itself and nothing asks.)
+        device.tapIfPresent(Anchors.DIALOG_STOP_AND_LEAVE_CONFIRM)
         device.anchor(Anchors.METRONOME_ROOT)
         device.tap(Anchors.METRONOME_START_STOP)
         device.tap(Anchors.NAV_TUNER)

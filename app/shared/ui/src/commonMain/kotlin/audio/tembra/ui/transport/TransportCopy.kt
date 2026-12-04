@@ -9,7 +9,8 @@ object TransportCopy {
     const val stepForward = "Forward one bar"
     const val metronomeOn = "Turn metronome on"
     const val metronomeOff = "Turn metronome off"
-    const val metronomeSettings = "Metronome settings"
+    const val metronome = "Metronome"
+    const val openMetronomeSettings = "Open metronome settings"
     const val masterVolume = "Master volume"
     const val readout = "Position and length"
     /** The background-playback notification's title; its subtitle is the project name. */

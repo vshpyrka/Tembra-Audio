@@ -55,6 +55,8 @@ enum Anchors {
     static let transportRecord = "transport.record"
     static let timelineMonitor = "timeline.toolbar.monitor"
     static let timelineOverflowMonitor = "timeline.toolbar.overflow.monitor"
+    static let timelineMetronomeSheet = "timeline.metronomeSheet"
+    static let timelineMetronomeSwitch = "timeline.metronomeSheet.switch"
     static let metronomeCountIn = "metronome.sheet.countIn"
     static let timelineClipTake = "timeline.clip.take"
     static let snackbarMicrophoneSettings = "snackbar.microphone.settings"
@@ -163,6 +165,23 @@ enum Anchors {
 }
 
 extension XCUIApplication {
+    /// Pauses when the project still plays: the play button is named "Pause" then. Playback stops by itself at the end of
+    /// the last clip and returns to where the run began, so a tap on Play meant as a pause would start it again.
+    /// Starts the project again, from where the last run began, when the transport is on show and idle: playback stops by
+    /// itself at the end of the last clip, and a journey whose steps outlast the project wants its edits to keep sounding.
+    func keepPlaying() {
+        let play = anchor(Anchors.transportPlay)
+        guard play.exists, play.label != "Pause" else { return }
+        play.tap()
+        let deadline = Date().addingTimeInterval(Anchors.resultTimeout)
+        while play.label != "Pause" && Date() < deadline { Thread.sleep(forTimeInterval: Anchors.stillPause) }
+    }
+
+    func pauseIfPlaying(file: StaticString = #filePath, line: UInt = #line) {
+        let play = findAnchor(Anchors.transportPlay, file: file, line: line)
+        if play.label == "Pause" { play.tap() }
+    }
+
     /// The element behind an anchor, whatever its role (Compose nodes are generic `other` elements).
     func anchor(_ tag: String) -> XCUIElement {
         descendants(matching: .any).matching(identifier: tag).firstMatch
@@ -178,6 +197,19 @@ extension XCUIApplication {
 
     func tapAnchor(_ tag: String, file: StaticString = #filePath, line: UInt = #line) {
         waitForAnchor(tag, file: file, line: line).tap()
+    }
+
+    /// Turns the metronome click on or off. The transport's metronome button opens the metronome settings sheet, where the
+    /// click's switch is: tap the button, wait for the switch, tap it, drag the sheet down by its top edge and wait until
+    /// it is gone.
+    func toggleMetronomeClick(file: StaticString = #filePath, line: UInt = #line) {
+        tapAnchor(Anchors.transportMetronome, file: file, line: line)
+        waitForAnchor(Anchors.timelineMetronomeSwitch, file: file, line: line).tap()
+        let sheet = anchor(Anchors.timelineMetronomeSheet)
+        let top = sheet.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.02))
+        top.press(forDuration: 0.05, thenDragTo: top.withOffset(CGVector(dx: 0, dy: 600)))
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: anchor(Anchors.timelineMetronomeSwitch))
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: Anchors.timeout), .completed, "the metronome settings sheet did not close", file: file, line: line)
     }
 
     /// A point in screen coordinates (an element's `frame`), reached from the app's origin rather than through an

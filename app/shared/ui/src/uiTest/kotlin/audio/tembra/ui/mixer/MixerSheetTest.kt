@@ -5,6 +5,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.DpRect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
@@ -132,7 +137,7 @@ class MixerSheetTest {
                         pageMargin = TembraTheme.spacing.pageMargin
                         Box(Modifier.requiredWidth(shownWidth.value).requiredHeight(shownLanes.value)) {
                             Box(Modifier.fillMaxWidth().height(LANES_MARKER_HEIGHT).align(Alignment.TopCenter).testTag(LANES_MARKER))
-                            MixerSheet(ui = ui.value, callbacks = callbacks, telemetry = telemetry, inputTelemetry = InputTelemetry { _, _ -> }, lanesHeight = shownLanes.value)
+                            MixerSheet(ui = ui.value, callbacks = callbacks, telemetry = telemetry, inputTelemetry = InputTelemetry { _, _ -> }, layout = shownLayout.value)
                         }
                     }
                 }
@@ -424,6 +429,94 @@ class MixerSheetTest {
         assertEquals(emptyList(), calls)
     }
 
+    // The one-frame glitches of 2026-12-04: the sheet over a lanes box whose height changes, with the lag the real screen has.
+
+    private val laggedLanes = mutableStateOf(0.dp)
+
+    /**
+     * The sheet as the Timeline hosts it, frozen clock: the lanes box ([LANES_BOX], [shownLanes] tall, pinned top-left)
+     * reports its size after layout (`onSizeChanged`) and the anchors come back from the "ViewModel" (a keyed effect) a
+     * frame after that, as in `TimelineScreenContent`: the sheet's own constraints know the new height a frame earlier.
+     * [ui] starts with no anchors, as a freshly created ViewModel's state has.
+     */
+    private fun ComposeUiTest.setLaggedSheet(open: Boolean, lanes: Dp, layout: TimelineLayout = TimelineLayout.Compact) {
+        shownLanes.value = lanes
+        shownLayout.value = layout
+        laggedLanes.value = 0.dp
+        ui.value = MixerUi(open = open, height = MixerHeight.Half, strips = strips(3))
+        mainClock.autoAdvance = false
+        setContent {
+            val density = LocalDensity.current
+            TembraTheme {
+                CompositionLocalProvider(LocalOverlayStack provides stack) {
+                    Box(Modifier.wrapContentSize(Alignment.TopStart, unbounded = true)) {
+                        Box(Modifier.size(360.dp, shownLanes.value).testTag(LANES_BOX).onSizeChanged { laggedLanes.value = with(density) { it.height.toDp() } }) {
+                            MixerSheet(ui = ui.value, callbacks = callbacks, telemetry = ScriptedMixTelemetry.silent(3), inputTelemetry = InputTelemetry { _, _ -> }, layout = shownLayout.value)
+                        }
+                    }
+                    val anchorsFor = laggedLanes.value
+                    LaunchedEffect(anchorsFor, shownLayout.value) {
+                        val anchors = MixerAnchors.of(shownLayout.value, anchorsFor)
+                        ui.value = ui.value.copy(anchors = anchors, form = StripForm.of(ui.value.height, anchors.heightOf(ui.value.height).value))
+                    }
+                }
+            }
+        }
+    }
+
+    /** The sheet's bounds and the lanes box's, this frame; the sheet's is null while it is not composed. */
+    private fun ComposeUiTest.frame(): Pair<DpRect?, DpRect> {
+        val box = onNodeWithTag(LANES_BOX).getUnclippedBoundsInRoot()
+        val sheet = if (onAllNodesWithTag(MixerTestTags.SHEET).fetchSemanticsNodes().isEmpty()) null else onNodeWithTag(MixerTestTags.SHEET).getUnclippedBoundsInRoot()
+        return sheet to box
+    }
+
+    /** Steps [count] frames, asserting after each that an open sheet is as tall as [expected] and sits on the box's bottom edge. */
+    private fun ComposeUiTest.assertOpenSheetEveryFrame(count: Int, what: String, expected: () -> Dp) {
+        repeat(count) { index ->
+            mainClock.advanceTimeByFrame()
+            val (sheet, box) = frame()
+            assertTrue(sheet != null, "$what, frame ${index + 1}: the sheet is not composed")
+            assertNear(expected(), sheet.height, "$what, frame ${index + 1}: the sheet's height")
+            assertNear(box.bottom, sheet.bottom, "$what, frame ${index + 1}: the sheet's bottom edge")
+        }
+    }
+
+    /** Steps [count] frames, asserting after each that nothing of the closed sheet shows inside the lanes box. */
+    private fun ComposeUiTest.assertNothingShowsEveryFrame(count: Int, what: String) {
+        repeat(count) { index ->
+            mainClock.advanceTimeByFrame()
+            val (sheet, box) = frame()
+            if (sheet != null) assertTrue(sheet.top >= box.bottom - 0.5.dp, "$what, frame ${index + 1}: a closed sheet shows ${box.bottom - sheet.top} of itself (top ${sheet.top}, box bottom ${box.bottom})")
+        }
+    }
+
+    @Test
+    fun aSheetOpenAtFirstCompositionIsAtItsHeightFromTheFirstFrame() = runComposeUiTest {
+        setLaggedSheet(open = true, lanes = 900.dp)
+        assertOpenSheetEveryFrame(8, "first composition, open") { MixerAnchors.of(TimelineLayout.Compact, 900.dp).half }
+    }
+
+    @Test
+    fun anOpenSheetKeepsItsHeightAndItsBottomEdgeThroughAShorterAndATallerBox() = runComposeUiTest {
+        setLaggedSheet(open = true, lanes = 900.dp)
+        repeat(40) { mainClock.advanceTimeByFrame() }
+        shownLanes.value = 600.dp
+        assertOpenSheetEveryFrame(8, "box 900 to 600") { MixerAnchors.of(TimelineLayout.Compact, 600.dp).half }
+        shownLanes.value = 900.dp
+        assertOpenSheetEveryFrame(8, "box 600 to 900") { MixerAnchors.of(TimelineLayout.Compact, 900.dp).half }
+    }
+
+    @Test
+    fun aClosedSheetShowsNothingAtFirstCompositionAndWhileTheBoxGrows() = runComposeUiTest {
+        setLaggedSheet(open = false, lanes = 500.dp)
+        assertNothingShowsEveryFrame(8, "first composition, closed")
+        shownLanes.value = 900.dp
+        assertNothingShowsEveryFrame(8, "closed, box 500 to 900")
+        shownLanes.value = 400.dp
+        assertNothingShowsEveryFrame(8, "closed, box 900 to 400")
+    }
+
     /** Advances the frozen clock frame by frame until [settled] holds; fails when [SETTLE_FRAMES] frames were not enough. */
     private fun ComposeUiTest.framesUntil(what: String, settled: () -> Boolean) {
         var frames = 0
@@ -458,6 +551,7 @@ class MixerSheetTest {
 
     private companion object {
         const val LANES_MARKER = "lanes.top"
+        const val LANES_BOX = "lanes.box"
         val LANES_MARKER_HEIGHT = 40.dp
 
         /** 500 dp of lanes less the 256 dp half sheet. */

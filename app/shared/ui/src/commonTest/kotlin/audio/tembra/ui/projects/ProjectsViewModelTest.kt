@@ -81,6 +81,7 @@ class ProjectsViewModelTest {
         scope = scope,
         overviewReader = { WaveformOverview(1, 512, 2, emptyList()) },
         ioDispatcher = dispatcher,
+        endWatchIntervalMs = Long.MAX_VALUE, // the end-of-project watcher would keep virtual time from running dry
     )
     private lateinit var viewModel: ProjectsViewModel
     private lateinit var demo: Project

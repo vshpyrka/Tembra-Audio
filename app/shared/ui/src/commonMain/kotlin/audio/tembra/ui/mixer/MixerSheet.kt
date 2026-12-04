@@ -39,7 +39,6 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Dp
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
@@ -52,6 +51,7 @@ import audio.tembra.ui.shortcuts.RegisterOverlay
 import audio.tembra.ui.theme.TembraShapes
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.TimelineCallbacks
+import audio.tembra.ui.timeline.TimelineLayout
 import kotlinx.coroutines.flow.drop
 import kotlin.math.roundToInt
 
@@ -59,8 +59,8 @@ import kotlin.math.roundToInt
  * The mixer sheet over the lanes box (feature 012, spec FR-016 to FR-022; research R1; contracts/mixer-ui.md
  * "MixerSheet"): the handle row, the strip row and the pinned master on the raised surface, sliding up from the box's
  * bottom edge. `anchoredDraggable` holds its position over the anchors Hidden, Half and Full (landscape has no Half)
- * from [MixerUi.anchors]; the offset is read in the layout phase only, where the sheet's visible height follows it
- * between the anchors so the strips always fit what shows, while below the lowest open anchor the sheet keeps that
+ * from [MixerUi.anchors], measured from the lanes box's bottom edge (a resize moves none of them); the offset is read in
+ * the layout phase only, where the sheet's visible height follows it between the anchors so the strips always fit what shows, while below the lowest open anchor the sheet keeps that
  * anchor's height and slides out of the box, clipped at its bottom edge, so the strips' tint bands leave with it (a
  * collapsing sheet left them on the edge until the close's last frame). A keyed effect animates to the height the
  * state asks for (a snap under reduce
@@ -81,7 +81,7 @@ internal fun MixerSheet(
     callbacks: TimelineCallbacks,
     telemetry: MixTelemetry,
     inputTelemetry: InputTelemetry,
-    lanesHeight: Dp,
+    layout: TimelineLayout,
     modifier: Modifier = Modifier,
     /** Where the keyboard focus goes back to when the sheet closes (the toolbar's Mixer button); null keeps the platform's default. */
     returnFocusTo: FocusRequester? = null,
@@ -90,24 +90,24 @@ internal fun MixerSheet(
     val motion = TembraTheme.motion
     val daw = TembraTheme.daw
     val spacing = TembraTheme.spacing
-    val lanesPx = with(density) { lanesHeight.toPx() }
-    // The lowest open anchor's height: the content is never measured shorter (the layout below).
-    val lowestOpenPx = with(density) { (if (ui.anchors.singleAnchor) ui.anchors.full else ui.anchors.half).toPx() }
-    val anchors = remember(lanesPx, ui.anchors) {
+    // The anchors are offsets from the lanes box's BOTTOM edge (Hidden 0, Half -half, Full -full), so a closed sheet is
+    // closed whatever the box's height and a resize moves none of them; only a new height from the ViewModel does.
+    val anchors = remember(density, ui.anchors) {
         val halfPx = with(density) { ui.anchors.half.toPx() }
         val fullPx = with(density) { ui.anchors.full.toPx() }
         DraggableAnchors {
-            MixerSheetValue.Hidden at lanesPx
-            if (!ui.anchors.singleAnchor) MixerSheetValue.Half at lanesPx - halfPx
-            MixerSheetValue.Full at lanesPx - fullPx
+            MixerSheetValue.Hidden at 0f
+            if (!ui.anchors.singleAnchor) MixerSheetValue.Half at -halfPx
+            MixerSheetValue.Full at -fullPx
         }
     }
-    val state = remember { AnchoredDraggableState(initialValue = MixerSheetValue.Hidden, anchors = anchors) }
     val target = when {
         !ui.open -> MixerSheetValue.Hidden
         ui.anchors.singleAnchor -> MixerSheetValue.Full
         else -> MixerSheetValue.of(ui.height)
     }
+    // A sheet already open when first composed (back from another tab) starts at its height: no slide-in replay.
+    val state = remember { AnchoredDraggableState(initialValue = target, anchors = anchors) }
     val currentUi by rememberUpdatedState(ui)
     val currentCallbacks by rememberUpdatedState(callbacks)
     // A layout change (a rotation, a resized window) recomputes the anchors and moves the sheet to the asked height at once.
@@ -120,6 +120,7 @@ internal fun MixerSheet(
     }
     LaunchedEffect(target, anchors, motion.reduceMotion) {
         if (!state.anchors.hasPositionFor(target)) return@LaunchedEffect
+        if (state.settledAt(target)) return@LaunchedEffect
         if (motion.reduceMotion) state.snapTo(target) else state.animateTo(target, tween(motion.standardDuration, easing = motion.standardEasing))
     }
     // A settled drag writes back: the new height, or the close at Hidden (the first emission is the initial value).
@@ -181,8 +182,23 @@ internal fun MixerSheet(
                 // the lowest open anchor it keeps that anchor's height and slides out of the box instead: a collapsing
                 // sheet left the strips' tint bands, which sit at every strip's base, on the box's bottom edge until the
                 // last frame of the close (the owner's finding of 2026-11-09).
-                val offset = if (state.offset.isNaN()) lanesPx else state.requireOffset()
-                val visible = (lanesPx - offset).roundToInt().coerceIn(0, constraints.maxHeight)
+                //
+                // The anchors from the ViewModel reach this composition a frame after the box's size, and effects run after
+                // the frame is drawn, while the constraints are the box's real size now. So a settled sheet takes its height
+                // from [MixerAnchors.of] over those constraints (the rule the ViewModel applies a frame later), which is
+                // right in the first frame of a resize; a dragged or animated one follows the offset between its anchors.
+                val fresh = MixerAnchors.of(layout, constraints.maxHeight.toDp())
+                val lowestOpenPx = (if (fresh.singleAnchor) fresh.full else fresh.half).toPx()
+                val offset = state.offset
+                val visible = when {
+                    offset.isNaN() -> 0
+                    state.settledAt(state.currentValue) -> when (state.currentValue) {
+                        MixerSheetValue.Hidden -> 0f
+                        MixerSheetValue.Half -> fresh.half.toPx()
+                        MixerSheetValue.Full -> fresh.full.toPx()
+                    }.roundToInt()
+                    else -> (-offset).roundToInt()
+                }.coerceIn(0, constraints.maxHeight)
                 val measured = maxOf(visible, lowestOpenPx.roundToInt().coerceIn(0, constraints.maxHeight))
                 val placeable = measurable.measure(constraints.copy(minHeight = measured, maxHeight = measured))
                 layout(constraints.maxWidth, constraints.maxHeight) {
@@ -226,3 +242,7 @@ internal fun MixerSheet(
         }
     }
 }
+
+/** True while nothing moves the sheet: no drag, no animation, the offset exactly on [value]'s anchor. */
+private fun AnchoredDraggableState<MixerSheetValue>.settledAt(value: MixerSheetValue): Boolean =
+    !isAnimationRunning && currentValue == value && targetValue == value && offset == anchors.positionOf(value)

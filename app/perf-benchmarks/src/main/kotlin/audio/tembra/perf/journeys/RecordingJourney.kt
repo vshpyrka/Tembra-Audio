@@ -4,6 +4,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import audio.tembra.perf.journeys.Anchors.anchor
+import audio.tembra.perf.journeys.Anchors.pauseIfPlaying
 import audio.tembra.perf.journeys.Anchors.tap
 import audio.tembra.perf.journeys.Anchors.tapIfPresent
 import audio.tembra.perf.journeys.Anchors.tapProjectCard
@@ -41,7 +42,7 @@ class RecordingJourney {
         check(device.wait(Until.findObject(By.res(Anchors.TIMELINE_UNDO).enabled(true)), ADOPT_TIMEOUT_MS) != null) { "undo was not enabled within $ADOPT_TIMEOUT_MS ms of the take ending" }
         // Disarm (refused while a take runs, so only now) so that every iteration starts disarmed.
         device.tap(Anchors.trackArm(NEW_TRACK_INDEX))
-        device.tap(Anchors.TRANSPORT_PLAY)
+        device.pauseIfPlaying()
         device.tap(Anchors.TIMELINE_UNDO)
         device.tap(Anchors.TIMELINE_UNDO)
         device.tap(Anchors.TRANSPORT_SKIP_START)

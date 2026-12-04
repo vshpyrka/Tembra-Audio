@@ -18,23 +18,19 @@ object TimelineTestTags {
     const val REDO = "timeline.toolbar.redo"
     /** The tempo pill (spec FR-036, D1): in the toolbar at every width, opens the tempo dialog. */
     const val TOOLBAR_TEMPO = "timeline.toolbar.tempo"
-    const val METRONOME_SETTINGS = "timeline.toolbar.metronomeSettings"
 
     /** The overflow menu; its button [OVERFLOW_BUTTON] and its rows `timeline.toolbar.overflow.<id>`. */
     const val OVERFLOW = "timeline.toolbar.overflow"
     const val OVERFLOW_BUTTON = "$OVERFLOW.button"
     const val OVERFLOW_ADD_AUDIO = "$OVERFLOW.addAudio"
     const val OVERFLOW_ADD_AUDIO_NEW_TRACK = "$OVERFLOW.addAudioNewTrack"
-    /** "Snap: 1/16" on compact and landscape windows: opens the snap sheet (spec FR-018, FR-055). */
+    /** "Snap: 1/16" at every width (first row on medium and expanded windows): opens the snap sheet (spec FR-018, FR-055). */
     const val OVERFLOW_SNAP = "$OVERFLOW.snap"
-    const val OVERFLOW_METRONOME_SETTINGS = "$OVERFLOW.metronomeSettings"
     /** "Overview strip" at every width, checked while the strip shows; a tap shows or hides it (spec FR-015, FR-055; T151). */
     const val OVERFLOW_OVERVIEW_STRIP = "$OVERFLOW.overviewStrip"
     /** "Full screen" / "Exit full screen" in a desktop window (feature 011, spec FR-010a). */
     const val OVERFLOW_FULL_SCREEN = "$OVERFLOW.fullScreen"
 
-    /** The full toolbar's "Snap 1/16" pill (spec FR-018). */
-    const val GRID = "timeline.toolbar.grid"
     /** The overview strip above the transport bar and its window over the span in view (spec FR-015, D1). */
     const val OVERVIEW = PerfAnchors.TIMELINE_OVERVIEW
     const val OVERVIEW_WINDOW = PerfAnchors.TIMELINE_OVERVIEW_WINDOW

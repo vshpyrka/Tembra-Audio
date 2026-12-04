@@ -7,6 +7,8 @@ import audio.tembra.core.project.AudioAsset
 import audio.tembra.core.project.AudioAssetId
 import audio.tembra.core.project.AudioFormat
 import audio.tembra.core.project.Beats
+import audio.tembra.core.project.clipEndBeats
+import audio.tembra.core.project.lengthSeconds
 import audio.tembra.core.project.ClipTemplate
 import audio.tembra.core.project.Project
 import audio.tembra.core.project.effectCount
@@ -42,13 +44,18 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalCoroutinesApi::class)
 class EffectsLoadProjectSeederTest {
 
+    /** The demo's loops are 31 s at 48 kHz. */
+    private companion object {
+        const val LOOP_FRAMES = 31L * 48_000
+    }
+
     private val loops = DemoProject.LOOPS.associate { it.name to it.name.encodeToByteArray() }
 
     /** What the repository answers for the import of the demo's loop [loop] (0…3): an asset under that loop's own content id. */
     private fun accepted(loop: Int): ImportResult.Accepted {
         val fileName = DemoProject.LOOPS[loop].fileName
         val id = AudioAssetId("abcd"[loop].toString().repeat(64))
-        val asset = AudioAsset(fileName, AudioFormat.Wav, channels = 1, sampleRate = 48_000, frames = 48_000, byteSize = 96_044)
+        val asset = AudioAsset(fileName, AudioFormat.Wav, channels = 1, sampleRate = 48_000, frames = LOOP_FRAMES, byteSize = 96_044)
         return ImportResult.Accepted(id, asset, ClipTemplate.forAsset(id, asset), true, "/fake/audio/$fileName", "/fake/cache/$fileName.peaks")
     }
 
@@ -77,9 +84,12 @@ class EffectsLoadProjectSeederTest {
         assertEquals(8, project.tracks.size)
         assertEquals(listOf("drums", "bass", "keys", "pad", "drums", "bass", "keys", "pad"), project.tracks.map { it.name })
         for (track in project.tracks) {
-            val clip = track.clips.single()
-            assertEquals(Beats.Zero, clip.startBeats, "the clip of ${track.name}")
-            assertTrue(clip.assetId in project.assets, "the clip of ${track.name} has its asset")
+            assertEquals(2, track.clips.size, "each loop plays twice in a row on ${track.name}")
+            val (first, second) = track.clips
+            assertEquals(Beats.Zero, first.startBeats, "the clip of ${track.name}")
+            assertEquals(project.clipEndBeats(first), second.startBeats, "the copy follows at once on ${track.name}")
+            assertTrue(first.assetId in project.assets, "the clip of ${track.name} has its asset")
+            assertEquals(first.assetId, second.assetId)
         }
         assertEquals(
             List(8) { "importAudio(effectsLoad, ${DemoProject.LOOPS[it % 4].fileName})" },
@@ -114,6 +124,23 @@ class EffectsLoadProjectSeederTest {
         assertEquals(9, equalisers.size)
         for (equaliser in equalisers) assertNotEquals(EqSettings.Default, equaliser.settings)
         assertEquals(emptyList(), ProjectValidator.validate(project), "the document is one the app accepts")
+    }
+
+    @Test
+    fun theProjectLastsLongerThanTheJourneysDrag() = runTest {
+        val project = seeded(repository())
+        assertTrue(project.lengthSeconds >= EffectsLoadProject.MIN_LENGTH_SECONDS, "length ${project.lengthSeconds} s")
+    }
+
+    /** A project built before each loop played twice (about 31 s) is replaced; the built one stays. */
+    @Test
+    fun aShortProjectFromAnEarlierBuildIsBuiltAgain() = runTest {
+        val repository = repository()
+        repository.create(EffectsLoadProject.NAME, EffectsLoadProject.ID)
+        val project = seeded(repository)
+        assertEquals(1, repository.calls.count { it == "delete(${EffectsLoadProject.ID.value})" })
+        assertEquals(8, project.tracks.size)
+        assertEquals(1, repository.library().first().entries.count { it.id == EffectsLoadProject.ID })
     }
 
     @Test
