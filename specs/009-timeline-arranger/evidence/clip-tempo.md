@@ -31,3 +31,5 @@ Hence one tempo once the dial rests (150 ms), one gap of about 16 ms.
 
 The demo's pad halves meet at bar 9 and the project is 24.00 s long: Pixel fold emulator (a project made before D2),
 Android desktop emulator, iPhone 18 Pro simulator (`ScreenshotMatrix/testClipTempo`).
+
+![The demo at 160 BPM](clip-tempo-160.jpg) ![Follow tempo in the overflow menu, off for the drums](clip-tempo-menu.jpg)
