@@ -123,7 +123,7 @@ class EffectsSemanticsTest {
         onNodeWithTag(EffectsTestTags.knob(2, "drive")).assertContentDescriptionEquals("Track 1, Distortion, Drive").assert(state("35 %"))
         onNodeWithTag(EffectsTestTags.knob(2, "tone")).assertContentDescriptionEquals("Track 1, Distortion, Tone").assert(state("8 kHz"))
         // The reader's adjust gesture is a set of the progress: one settled change of that setting.
-        onNodeWithTag(EffectsTestTags.knob(1, "ratio")).performSemanticsAction(SemanticsActions.SetProgress) { it(1f) }
+        onNodeWithTag(EffectsTestTags.knob(1, "ratio")).performSemanticsAction(SemanticsActions.SetProgress) { val _ = it(1f) }
         assertEquals(listOf("adjust(e1)", "settled"), recorder.calls)
         assertEquals(CompressorSettings.Ratio.range.endInclusive, (recorder.adjusted.single().second as CompressorSettings).ratio)
     }
