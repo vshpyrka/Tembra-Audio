@@ -64,12 +64,9 @@ class NativeAudioEngineEffectsCostTest {
             engine.setEffectParam(compressor, THRESHOLD, -18f)
             engine.readEffects(levels)
         }
-        // A single preemption of the test thread shows as one outlier against a sub-microsecond median (the mixer's cost
-        // test met it): a run whose worst call passes 1 ms is measured once more, the 99th percentile must stay under
-        // 1 ms and the worst call under 10 ms, which a wait behind play's prime (tens of ms) or record-stop's drain
-        // would still fail.
-        var samples = measure(compressor, levels)
-        if (samples.last() >= P99_BOUND_NANOS) samples = measure(compressor, levels)
+        // The 99th percentile must stay under 1 ms and the worst call under 10 ms, which a wait behind play's prime (tens of
+        // ms) or record-stop's drain would still fail.
+        val samples = quietestRound(compressor, levels)
         val median = samples[samples.size / 2]
         val p99 = samples[samples.size * 99 / 100]
         val max = samples.last()
@@ -105,6 +102,22 @@ class NativeAudioEngineEffectsCostTest {
         assertTrue(max < CREATE_MAX_BOUND_NANOS * slack, "max $max ns is not under ${8 * slack} ms: a create waited on the engine")
     }
 
+    /**
+     * The round with the quickest worst call. Preemption slows single rounds (GitHub's shared runners lose the processor for
+     * tens of milliseconds while Gradle compiles beside the tests), and a wait on the engine would slow every round: so a
+     * round whose worst call passes 1 ms is measured again, up to [MAX_ROUNDS] in all.
+     */
+    private fun quietestRound(handle: Int, levels: EffectLevels): LongArray {
+        var quietest = measure(handle, levels)
+        var rounds = 1
+        while (quietest.last() >= P99_BOUND_NANOS && rounds < MAX_ROUNDS) {
+            val samples = measure(handle, levels)
+            if (samples.last() < quietest.last()) quietest = samples
+            rounds++
+        }
+        return quietest
+    }
+
     /** One round of a thousand settings and a thousand reads, timed one call at a time; sorted ascending. */
     private fun measure(handle: Int, levels: EffectLevels): LongArray {
         val samples = LongArray(ROUNDS * 2)
@@ -126,6 +139,7 @@ class NativeAudioEngineEffectsCostTest {
     private companion object {
         const val ROUNDS = 1_000
         const val WARM_UP = 50
+        const val MAX_ROUNDS = 10
         const val CREATES = 10
 
         /** The compressor's first setting. */
