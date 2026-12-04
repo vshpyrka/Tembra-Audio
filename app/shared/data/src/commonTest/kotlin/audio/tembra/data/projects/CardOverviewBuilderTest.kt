@@ -1,5 +1,6 @@
 package audio.tembra.data.projects
 
+import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.project.AudioAssetId
 import audio.tembra.core.project.GainDb
 import okio.Path.Companion.toPath
@@ -83,5 +84,25 @@ class CardOverviewBuilderTest {
         assertTrue(Regex("\"peaks\": \"[A-Za-z0-9+/=]+\"").containsMatchIn(text), text)
         assertTrue(Regex("\"colors\": \"[A-Za-z0-9+/=]+\"").containsMatchIn(text), text)
         assertEquals(card, ProjectDocumentCodec().json.decodeFromString(CardOverview.serializer(), text))
+    }
+
+    @Test
+    fun aClipThatFollowsTheTempoIsReadAtItsOwnTempoWhateverTheProjectsIs() {
+        val halves = AudioAssetId("3".repeat(64))
+        val path = "/cache/${halves.sha256}.peaks".toPath()
+        fileSystem.createDirectories(path.parent!!)
+        fileSystem.write(path) { write(DataFixtures.peaks(2, 1_536_000) { frame, _ -> if (frame < 768_000) 100 else 50 }) }
+        val overview = WaveformOverviewReader.read(fileSystem, path)!!
+        // Made at 120 BPM (64 beats), played at 240: the first half of the beats is still the first half of the audio.
+        val project = DataFixtures.project(
+            tracks = listOf(DataFixtures.track(1, DataFixtures.clip(1, halves, tempo = Tempo(120)))),
+            assets = mapOf(halves to DataFixtures.stereoAsset()),
+            tempo = Tempo(240),
+        )
+        val card = CardOverviewBuilder.build(project, mapOf(halves to overview))
+        assertEquals(201, card.peak(0))
+        assertEquals(201, card.peak(23))
+        assertEquals(100, card.peak(24))
+        assertEquals(100, card.peak(47))
     }
 }

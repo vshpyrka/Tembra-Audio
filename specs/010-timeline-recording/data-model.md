@@ -18,6 +18,12 @@ items are cited as R-numbers from [research.md](research.md). Everything here ex
 Derived (`ProjectDerived`): `clipsOverlapping(trackId, startBeats, lengthFrames, rate)` for the
 editor and the renderer's muting rule.
 
+Amended 2026-12-04 (009 D2, clips follow the tempo, `specs/009-timeline-arranger/contracts/clip-tempo.md`):
+`RecordTake`'s clip template becomes a clip through `ClipTemplate.toClip(id, startBeats, tempo)` with the
+project's tempo at the moment of recording as the clip's `tempo` and `followsTempo` on; `recordTake` and
+`splitClip` convert positions inside a clip through `Project.clipTempoMap(clip)` and the parts they leave
+keep the clip's `tempo` and `followsTempo`.
+
 ## 2. Recording policy (`:shared:core`, `audio.tembra.core.recording`)
 
 Pure state machine tested as a table (R15), the sibling of `PlaybackPolicy`.

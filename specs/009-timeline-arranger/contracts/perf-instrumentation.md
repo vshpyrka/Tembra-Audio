@@ -17,6 +17,7 @@ instrumentation declared by this feature"; research R16; the pipeline survey of 
 | `TRANSPORT_PLAY` | transport (new `PerfFamily.TRANSPORT`) | `transport.play` | session play → `Playing` |
 | `TRANSPORT_SEEK` | transport | `transport.seek` | session seek → engine returned |
 | `ENGINE_PRIME` | engine | `engine.prime` | C++ `DiskStreamer::prime` (control thread) |
+| `ENGINE_STRETCH` (D2, 2026-12-04) | engine | `engine.stretch` | C++ around one stretched prime (the streamer thread and the control thread's prime, never the callback; `contracts/clip-tempo.md` "Performance") |
 | `TRANSPORT_MASTER_POPUP` (D1, T146) | transport | `transport.masterPopup` | `MasterVolumePopup`: the card's first measure (`Modifier.traceFirstMeasure`, layout phase: the slider and the percentage laid out as the pop-up opens; composition and the platform window stay outside, as for every section) |
 | existing | | `timeline.scroll`, `timeline.zoom` (animation), `engine.loadClip` (clip source open) | |
 | `AUDIO_AVG_US` | counter | `audio.avgUs` | `AudioHealthTicker` |
@@ -76,13 +77,16 @@ by a quarter of its width to the right, then back from its new centre by the dis
 (it stops at the project's end; the scroll position is not stored); 8c. (the strip's gestures, the
 owner's request of 2026-11-11; same condition as 8b) drag the strip up from its centre by a third
 of the screen height and back down (zoom in and out); 8d. double-tap the strip and wait for the
-fit (the animated zoom-out over about 300 ms); 9. tap `transport.play`
+fit (the animated zoom-out over about 300 ms); 8e. (D2, 2026-12-04, both platforms) change the project tempo to 160 through the toolbar's
+`timeline.toolbar.tempo` and its dialog (the demo's clips follow the tempo, so the engine stretches them), tap `transport.play`, wait until
+`transport.readout` passes four bars at 160 BPM (6 s), tap `transport.play` (pause), then set the tempo back to 124 (the step restores the
+document, so it is the same after every pass); 9. tap `transport.play`
 (pause); 10. tap `transport.skipStart`.
 
 Sections measured: `timeline.projectOpen`, `timeline.waveform`, `transport.play`,
 `transport.seek`, `timeline.zoom`, `timeline.scroll`, `timeline.clipSplit`,
-`timeline.playheadFrame`, `engine.prime`, `engine.loadClip`, `transport.masterPopup` (D1; 0 on
-Android and no interval on iOS where the bar shows the inline slider). The strip's window drag
+`timeline.playheadFrame`, `engine.prime`, `engine.loadClip`, `engine.stretch` (D2; one interval per stretched prime in step 8e, none at the clip tempo), `transport.masterPopup` (D1; 0 on
+Android and no interval on iOS where the bar shows the inline slider). The counter watched in step 8e is the existing `audio.starvation`, expected 0 (D2). The strip's window drag
 runs inside the existing `timeline.scroll`; steps 8c and 8d run inside the existing `timeline.zoom`.
 
 Files: Android `journeys/TimelineJourney.kt`, `TimelineJourneyBenchmark.kt`,

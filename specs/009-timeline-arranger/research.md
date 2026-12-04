@@ -398,3 +398,37 @@ reinstalls it. Generated content needs no licence row; the script is the provena
 No forbidden library; every version lives in `libs.versions.toml`; rows go to
 `THIRD_PARTY_LICENSES.md`. Turbine stays out (the existing `backgroundScope.collect` pattern
 suffices).
+
+## R20. Clips follow the project tempo (iteration D2, 2026-12-04)
+
+**Decision**: the owner decided on 2026-12-04, and constitution v1.3.7 pulled this part of "loops and
+speed" forward, that clips follow the project tempo. Every clip remembers the project tempo at which
+its audio plays at its own speed (its clip tempo, set at import, recording or demo install) and has a
+"Follow tempo" switch, on by default. A clip that follows keeps its length in beats at every project
+tempo and its audio is time-stretched by the ratio of the project tempo to the clip tempo with the pitch
+kept; at the clip's own tempo no stretching runs and the audio is bit-identical to the file. A clip with
+the switch off behaves as before D2. The stretching runs in the engine on the streamer thread and the
+control thread's prime, never on the audio callback (Principle I), with a permissively licensed
+stretcher (Signalsmith Stretch, MIT, already on the constitution's list); the callback only compares
+the speed a source was primed for and asks for another prime. The tempo change keeps the playhead on its
+beat. The full contract, with the engine ABI revision 11, is `contracts/clip-tempo.md`.
+
+**Rationale**: the project stores everything musical in beats (Principle V). Until D2 the audio of a
+clip was the one thing that did not follow the tempo, so changing it from 124 to 90 left clips of the
+same loop ending after their neighbours began and the click and the audio apart; a musician playing
+along or arranging loops expects the loops to stay on the grid. Keeping the length in beats removes the
+overlap case for every clip that follows, and the per-clip switch keeps the earlier behaviour for audio
+that must not be stretched (a spoken word, a one-shot).
+
+**Alternatives considered**:
+
+- Rendering stretched copies of the files ahead of time (a cache per asset and tempo): rejected. It
+  would break the rule that the app keeps and plays the user's original file (spec FR-044, confirmed
+  2026-10-13), it needs a render and storage for every tempo the user tries, and a tempo dragged on the
+  dial would wait on it.
+- Keeping clips at the same time in seconds (a tempo change moves nothing in time and the grid moves under
+  the clips): rejected. It contradicts the beat-based storage the constitution requires, and the
+  musician's clips would stop lining up with the bars they were placed on.
+- Leaving clips unstretched (the behaviour up to D2, and the only one with no new engine work):
+  rejected by the owner. It keeps the overlap case and the click and audio drift apart whenever the
+  tempo changes. It remains available per clip as the switch's off state.

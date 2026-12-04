@@ -4,8 +4,8 @@ import audio.tembra.core.project.AudioAssetId
 import audio.tembra.core.project.Beats
 import audio.tembra.core.project.Project
 import audio.tembra.core.project.clipEndBeats
+import audio.tembra.core.project.clipTempoMap
 import audio.tembra.core.project.lengthBeats
-import audio.tembra.core.project.tempoMap
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -22,7 +22,6 @@ object CardOverviewBuilder {
     fun build(project: Project, overviews: Map<AudioAssetId, WaveformOverview>, spans: Int = SPANS): CardOverview {
         val length = project.lengthBeats.value
         if (length <= 0.0 || spans <= 0) return CardOverview.Empty
-        val tempoMap = project.tempoMap
         val peaks = ByteArray(spans)
         val colors = ByteArray(spans)
         for (span in 0 until spans) {
@@ -37,6 +36,7 @@ object CardOverviewBuilder {
                 for (clip in track.clips) {
                     val asset = project.assets[clip.assetId] ?: continue
                     val overview = overviews[clip.assetId] ?: continue
+                    val tempoMap = project.clipTempoMap(clip) // positions inside the clip's audio
                     val clipStart = clip.startBeats.value
                     val from = max(spanStart, clipStart)
                     val to = min(spanEnd, project.clipEndBeats(clip).value)

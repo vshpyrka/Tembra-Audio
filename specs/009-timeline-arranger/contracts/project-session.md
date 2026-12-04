@@ -13,7 +13,7 @@ scope, named launches, `StateFlow` for state, `Channel` for one-shot messages),
 | `ProjectSession` (`@Inject @SingleIn(AppScope)`) | the open project's lifecycle: open, edit, undo/redo, save, play, pause, seek, metronome, import; exposes `state: StateFlow<SessionState>`, `messages: Flow<SessionMessage>`, `transportTelemetry` |
 | `EditHistory` (`core`) | 50 immutable snapshots (data model §1) |
 | `ProjectEditor` (`core`) | `apply(project, edit)` pure |
-| `ArrangementMapper` | `Project` + open clip-source handles → `ArrangementSnapshot`; the solo/mute truth table → `audible`; `GainDb.toLinear()`; an asset's sources handed out first-fit over its clips by start (a source is free again a second after its clip ends; the halves of a split continue one source); `sourcesNeeded` says how many each asset wants (feature 012, 2026-11-09) |
+| `ArrangementMapper` | `Project` + open clip-source handles → `ArrangementSnapshot` (D2: with each clip's `tempoBpm`; clip ends and source sharing measured in timeline time); the solo/mute truth table → `audible`; `GainDb.toLinear()`; an asset's sources handed out first-fit over its clips by start (a source is free again a second after its clip ends; the halves of a split continue one source); `sourcesNeeded` says how many each asset wants (feature 012, 2026-11-09) |
 | `ClipSourceRegistry` | asset id → its `ClipSourceHandle`s: one, plus one for every further clip of the asset that sounds at the same time (`ensure`, at most one per track; a source has one read position, and feature 012's stress project, the same loop on six tracks, starved five pops in six until 2026-11-09); opens on project open and on import, tops up after an edit that makes clips overlap, closes on project close and when an asset leaves the project **and** the history |
 | `AutosaveScheduler` | contracts/project-storage.md |
 | `PlaybackPolicy` (`core`) | pure transitions below |
@@ -72,6 +72,15 @@ project while playing: `pause()` first, then open (FR edge case).
   `setTempo` then `setArrangement`; everything else → `setArrangement`. Import opens the new
   sources before the arrangement is pushed.
 - Undo/redo re-push the arrangement (and `setTempo` if the tempo differs).
+- Clips follow the tempo (D2, 2026-12-04; `clip-tempo.md`): `SetFollowsTempo` is a `ProjectEdit`
+  like the others: it is applied through `ProjectEditor`, is one undo step, never coalesces, and
+  pushes the arrangement; the session refuses it while a take runs, and refuses a tempo change
+  while a take or its count-in runs. A tempo edit keeps the **playhead on its beat**, playing or
+  stopped (the engine keeps the beat position when `setTempo` is pushed). Each `ClipRender`
+  carries `tempoBpm` (0 when the clip does not follow the tempo). `ArrangementMapper` measures
+  clip ends and source sharing in timeline time (`clipEndBeats` through `project.tempoMap`), and
+  two clips continue one source only when they meet in time and in the audio and play at the
+  same speed.
 - Leaving the transport host (feature 010, T102): `transportOpen` clears at once and `closeTransport` is launched on the
   session scope under `transportMutex`; the engine runs it on `EngineDispatchers.blocking`, the one serial dispatcher the
   tuner's and the metronome's starts also use, so the hand-over of the device to the next screen keeps its order without
@@ -109,4 +118,6 @@ appears when stopped, between Timeline and its track settings, or on OS-level ba
   `retiredAssets`; interruption pauses and never resumes; `confirmLeave` true/false paths;
   autosave timing with virtual time; opening another project pauses first.
 - `ArrangementMapperTest`: solo/mute table → `audible`; clip order; bounds (65 tracks rejected
-  with a message, not a crash).
+  with a message, not a crash); D2: `tempoBpm` is 0 for a clip with "Follow tempo" off; the
+  halves of a split share a source only at the same speed; a following clip at a project tempo
+  other than its own is not continued by its neighbour.

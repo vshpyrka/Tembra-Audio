@@ -223,6 +223,28 @@ they are). The amendment names this specification.
   tracks down, but it takes only the lanes' area, pinned to the visible lanes; the header column
   stays uncovered beside it (FR-042).
 
+### Session 2026-12-04 (design iteration D2: clips follow the project tempo)
+
+- Q: When the tempo changes, a clip's audio keeps its own speed and clips can end up overlapping;
+  should the audio follow the tempo instead? → A: The owner decided that clips follow the
+  project tempo (constitution v1.3.7 pulls this part of "loops and speed" forward). Every clip
+  remembers the tempo at which it was made, the project's tempo when it was imported, recorded
+  or loaded from the demo. A clip that follows the tempo keeps its length in beats at every
+  project tempo and its audio is time-stretched with the pitch kept, so neighbours never come to
+  overlap and the audio stays on the beat. When the project tempo equals the clip's tempo the
+  audio is exactly the file's, with no processing. This amends FR-027, FR-036 and the edge case
+  of a tempo change making clips overlap; the earlier "audio at its own speed" rule remains
+  only for a clip with the new switch off (FR-027a, `contracts/clip-tempo.md`).
+- Q: Can a clip be kept at its own speed? → A: Yes. Each clip has a "Follow tempo" switch, on
+  by default, in its context menu between Split and Delete, with no new visual design. Off, the
+  clip behaves as every clip did before D2: it keeps its start in beats and its own speed, and
+  only such clips can overlap after a tempo change (the later start is heard). Turning it off
+  and on again restores the clip exactly (FR-027a).
+- Q: Where does the playhead go when the tempo changes? → A: It stays on its beat, playing or
+  stopped, so the music does not jump (FR-036).
+- Q: Does pitch change come with it? → A: No. Pitch change of clips stays excluded (FR-064);
+  the stretching keeps the pitch.
+
 ## User Scenarios & Testing *(mandatory)*
 
 The users of this feature are musicians arranging a song from imported audio on a phone held in
@@ -449,7 +471,9 @@ transport bar's metronome button, switches the click on in the sheet it opens an
 (its sound, subdivision, accents and style) sounds in time with the clips at the project's
 tempo, the bar numbers in the ruler and the beats of the click agree, and the accent falls on
 beat 1 of each bar. Tapping the tempo readout opens the tempo control; the clips keep their bar
-positions as the tempo changes. The same sheet, opened from the metronome button (the only
+positions and their length in beats as the tempo changes, and their audio is time-stretched to
+follow the tempo with its pitch kept (D2, 2026-12-04; before D2 the audio kept its own speed). A
+clip whose "Follow tempo" switch is off keeps its own speed instead (FR-027a). The same sheet, opened from the metronome button (the only
 metronome entry on Timeline since 2026-12-03), shows the metronome's own settings for the click
 without leaving the timeline.
 
@@ -479,9 +503,11 @@ destination shows the same settings. Delivers tempo-locked play-along.
 4. **Given** the tempo readout is tapped, **When** the user sets a new tempo with the tempo
    control (the metronome's dial, steppers, slider and tap tempo) between 40 and 240,
    **Then** the ruler redraws with bars at the new spacing, every clip keeps its bar position
-   (so its time position changes) while its audio plays at its original speed, the project
-   length readout updates, the running click adopts the tempo on its next tick, and the change
-   is one undoable step.
+   (so its time position changes), a clip that follows the tempo keeps its length in beats and
+   its audio is time-stretched to the new tempo with the pitch kept, a clip with "Follow tempo"
+   off plays at its own speed (amended 2026-12-04, D2; before, every clip played at its original
+   speed), the playhead stays on its beat, the project length readout updates, the running click
+   adopts the tempo on its next tick, and the change is one undoable step.
 5. **Given** the time signature is tapped, **When** the user chooses one of the metronome's six
    signatures, **Then** the ruler's bars and beat ticks follow, the click's accent pattern
    follows the metronome's rules for that signature, and clip positions in beats are unchanged.
@@ -661,10 +687,19 @@ clips, overlaps or hides behind the transport bar.
   split and the control is unavailable.
 - Two clips meet exactly (after a split): playback across the join is identical to the
   original; the later clip cannot be dragged left even by one grid step.
-- A tempo change makes clips on one track overlap in time (clip starts are in beats, audio
-  lengths are fixed): the later clip is heard where they overlap and the earlier one is cut
-  short audibly only; nothing is deleted and undoing the tempo change restores the original
+- A tempo change makes clips on one track overlap in time (amended 2026-12-04, D2): clips that
+  follow the tempo keep their length in beats, so they never come to overlap. Only a clip with
+  "Follow tempo" switched off keeps its audio length in seconds; when such a clip comes to
+  overlap its neighbour, or the switch is turned off in a way that creates an overlap, the later
+  clip is heard where they overlap and the earlier one is cut short audibly only; nothing is
+  deleted and undoing the tempo change or turning the switch back on restores the original
   sound.
+- The project tempo equals a clip's own tempo: the clip's audio is exactly the file's, with no
+  stretching (D2).
+- A clip's "Follow tempo" is turned off and on again, or the tempo is changed and changed back:
+  the clip's audio is as it was; the switch never changes the tempo the clip was made at (D2).
+- The tempo is changed while the playhead is stopped or playing: the playhead stays on the same
+  beat (D2).
 - A tempo of 40 or 240, or a time-signature change in a project with clips: ruler, click and
   positions follow; no clip is moved in beats.
 - The imported file is not WAV, FLAC or MP3, has more than two channels, is longer than 30
@@ -902,9 +937,27 @@ clips, overlaps or hides behind the transport bar.
 
 - **FR-027**: A clip MUST represent a contiguous piece of one audio copy on one track with a
   start position in beats, a start offset into the audio and a length that is the audio's own
-  duration (the project tempo does not change how fast a clip plays). Clips on one track MUST
-  NOT overlap by editing; when a tempo change makes them overlap in time the later clip is heard
-  in the overlap and nothing is altered in the project.
+  duration at the clip's tempo (amended 2026-12-04, D2: the clip's tempo is the project tempo at
+  which its audio plays at its own speed; before D2 the project tempo never changed how fast a
+  clip plays, which is now true only of a clip with "Follow tempo" off, FR-027a). Clips on one
+  track MUST NOT overlap by editing; a clip that follows the tempo keeps its length in beats at
+  every project tempo, so a tempo change does not make such clips overlap; when a tempo change
+  makes clips that do not follow it overlap in time the later clip is heard in the overlap and
+  nothing is altered in the project.
+- **FR-027a** (D2, 2026-12-04; `contracts/clip-tempo.md`): Every clip MUST remember its **clip
+  tempo**, the project tempo when the clip was created (import, recording, demo project), and
+  MUST have a "Follow tempo" switch, on by default. While it is on, the clip MUST keep its
+  length in beats at every project tempo and its audio MUST be time-stretched to follow the
+  tempo with the pitch kept; when the project tempo equals the clip tempo the audio MUST be
+  exactly the file's. While it is off, the clip MUST keep its start in beats and its own speed.
+  The switch MUST be a checked row "Follow tempo" in the clip's context menu between Split and
+  Delete and, for the selected clip, in the toolbar's overflow menu (the clip's menu needs a
+  right-click), with no new visual design; it MUST be one undo step, MUST be unavailable while a take
+  runs, and turning it off and on again MUST restore the clip exactly (the switch never changes
+  the clip tempo). A split's halves and the parts a take leaves of a clip MUST keep its clip
+  tempo and its switch. A project made before D2 MUST open sounding as it did: a clip without a
+  clip tempo takes 124 BPM when it is one of the bundled demo loops and the project's tempo
+  otherwise, with the switch on.
 - **FR-028**: A clip MUST be drawn as a rounded block tinted with its track colour, spanning its
   time extent at the current zoom and the lane's height, with its name as a caption on a darker
   band at the top and its filled peak waveform below it; a selected clip MUST show the design's
@@ -943,7 +996,7 @@ clips, overlaps or hides behind the transport bar.
   MUST be removed from the device once the deletion has left the undo history.
 - **FR-035** (amended 2026-11-23, feature 013): Undo and redo MUST be available from the toolbar
   and the platform's shortcuts for every project edit (track add, rename, label, order, gain,
-  mute, solo, delete; clip import, split, move, delete; tempo; time signature; master volume;
+  mute, solo, delete; clip import, split, move, delete, "Follow tempo" (D2); tempo; time signature; master volume;
   project rename, description and key), keeping at least 50 steps per open project, working
   during playback, unavailable when empty, and cleared when another project is opened. Zoom,
   scroll, selection and the metronome toggle are not undo steps. Since feature 013 the edits of
@@ -959,8 +1012,12 @@ clips, overlaps or hides behind the transport bar.
   phones between redo and the overflow menu); tapping it MUST open the tempo
   control reusing the Metronome destination's tempo entry (dial, steppers, slider, tap tempo,
   tempo name) over the range 40 to 240; a change MUST redraw the ruler and reposition clips by
-  their beat positions, keep each clip's audio speed, update the project length, apply to the
-  running click on its next tick, and be one undo step on release.
+  their beat positions, update the project length, apply to the running click on its next tick,
+  and be one undo step on release (amended 2026-12-04, D2: a clip that follows the tempo keeps
+  its length in beats and its audio is time-stretched with the pitch kept, a clip with "Follow
+  tempo" off keeps its audio speed, FR-027a; the playhead MUST stay on its beat, playing or
+  stopped, and a tempo change MUST be refused while a take or its count-in runs; while the project
+  plays, the sound and the click take the new tempo when the dial rests, so a drag never interrupts them).
 - **FR-037**: The metronome sheet (FR-039) MUST show the time signature and offer the
   metronome's six signatures (D1: it is no longer on the ruler or in the toolbar); a change MUST redraw the bars and beat ticks, follow the metronome's accent rules
   for the signature, and leave clip positions in beats unchanged.
@@ -1022,7 +1079,9 @@ clips, overlaps or hides behind the transport bar.
   format, more than two channels, longer than 30 minutes, larger than 500 MB, unreadable). Each accepted
   file MUST be copied byte for byte, in its own format, into the project's storage (once per
   project, even when imported again), so the original is never needed again; the project MUST
-  play it from that copy at its original pitch and speed whatever its format or sample rate
+  play it from that copy at its original pitch and, at the project tempo it was made at, its
+  original speed (amended 2026-12-04, D2: at another tempo the clip follows it, FR-027a)
+  whatever its format or sample rate
   (confirmed 2026-10-13: originals are kept and used, never converted into the project); any
   playback or waveform preparation the app needs MUST be a cache that can be rebuilt from the
   copy and is not part of the project. The clip is placed at the playhead (or at the first free
@@ -1060,7 +1119,9 @@ clips, overlaps or hides behind the transport bar.
   switch and every setting. A document written before feature 013 opens with empty racks, at
   the same format version. An effect of a type the reading version does not know is kept as it
   was read and written back unchanged, the one exception to the rule that unknown content is
-  not preserved (`contracts/project-document.md`). Which cards are open, the selected band and
+  not preserved (`contracts/project-document.md`). Amended 2026-12-04, D2: every clip also
+  carries the tempo it was made at and its "Follow tempo" switch; a document written before D2
+  opens sounding as it did, at the same format version (FR-027a). Which cards are open, the selected band and
   the scroll position are device conveniences and stay outside the document.)
 - **FR-050**: The Projects destination MUST replace its placeholder with the library: a title
   with the project count ("N projects"), a search field, the filter chips "All" and "Recent"
@@ -1150,8 +1211,9 @@ clips, overlaps or hides behind the transport bar.
   FR-008a (shown only while playing, both actions, not shown between Timeline and its track
   settings); the multi-clip rendering (clip
   starts within one hundredth of a millisecond of their position, mid-clip start, the join
-  after a split, overlap precedence after a tempo change, the click aligned with the audio) on
-  audio rendered offline; the screens in every state with a fake audio source; and the
+  after a split, overlap precedence after a tempo change for a clip with "Follow tempo" off, the
+  stretched audio of a following clip at another tempo and its exact audio at its own tempo
+  (D2), the click aligned with the audio) on audio rendered offline; the screens in every state with a fake audio source; and the
   accessibility semantics of FR-058. Behaviour that needs real hardware (route changes,
   interruptions, screen lock, the playhead against the audible position, eight simultaneous
   clips without dropouts) MUST be verified on a device and recorded in the feature's
@@ -1171,7 +1233,8 @@ clips, overlaps or hides behind the transport bar.
   version and source, and MUST NOT be one of the libraries the constitution forbids.
 - **FR-064**: The feature MUST NOT include: the mixer sheet or panel with faders, pan, meters
   and a master strip (feature 010); pan on tracks (feature 010); recording or input monitoring
-  (feature 011); a loop or cycle region; playback speed; time-stretch or pitch change of clips;
+  (feature 011); a loop or cycle region; playback speed; pitch change of clips (time-stretch of clips to the project tempo
+  is included since D2, 2026-12-04, FR-027a);
   clip trim, copy, paste, duplicate, fades, crossfades or gain per clip; overlapping clips by
   editing; multi-selection; automation; effects, sends or buses; a session or clip-launch view
   (the design's "Arrange" pill); the loop library and pads; markers; audible scrubbing while
@@ -1203,6 +1266,12 @@ clips, overlaps or hides behind the transport bar.
   in the existing zoom section and skipped with the strip: drag the strip up from its centre by
   a third of the screen height and back down, then double-tap it and wait for the fit. It adds one section, the pop-up's opening (master popup), and
   anchors on the speaker button, the volume slider, the strip and its window.
+- Design iteration D2 (2026-12-04, clips follow the tempo) adds one step to the `timeline`
+  journey on both platforms: change the tempo of the demo project to 160 BPM and play four bars
+  (the demo's clips follow the tempo, so the engine stretches them), then change it back. It
+  adds one section, the preparation of one stretched clip (`ENGINE_STRETCH`, in the engine
+  family, named `engine.stretch`), and watches the existing starvation counter, expected to
+  read zero (`contracts/clip-tempo.md`, `contracts/perf-instrumentation.md`).
 - Counters added: playback underruns during the journey, clip reads that were not ready when
   the engine needed them (starvation), peak and average callback load during playback, and the
   number of simultaneous clips rendering.
@@ -1230,7 +1299,8 @@ clips, overlaps or hides behind the transport bar.
 - **Track**: name, optional instrument label, colour, gain, mute, solo, order; owns its clips.
 - **Instrument Label**: one of the twelve fixed labels.
 - **Clip**: a reference to an audio copy, a start in beats, an offset into the audio and the
-  audio length it covers; drawn with a name and a waveform overview.
+  audio length it covers, the clip tempo it was made at and its "Follow tempo" switch (D2,
+  2026-12-04); drawn with a name and a waveform overview.
 - **Audio Copy**: the project's own byte-for-byte copy of an imported or demo file in its
   original format, identified by its content, with its format facts (format, channels, rate,
   length); shared by the clips that use it. Its waveform overview and any playback cache are
@@ -1315,10 +1385,13 @@ clips, overlaps or hides behind the transport bar.
   300 ms, so it shows how loud a sound feels rather than its spikes; a peak meter shows the
   spikes; feature 010 gives each strip both. "Enable or disable the track" is read as the mute
   toggle, which this feature already has in the headers.
-- **Positions in beats, audio at its own speed.** Clip starts are stored in beats as the
-  constitution requires, so a tempo change moves clips to keep their bar positions while their
-  audio plays unchanged (there is no time-stretch yet). An overlap this creates is only an
-  audible precedence of the later clip; nothing is destroyed. Editing never creates overlaps.
+- **Positions in beats, audio follows the tempo (amended 2026-12-04, D2).** Clip starts are
+  stored in beats as the constitution requires, so a tempo change moves clips to keep their bar
+  positions. Until D2 their audio played unchanged (there was no time-stretch); since D2 a clip
+  follows the project tempo by default: it keeps its length in beats and its audio is
+  time-stretched with the pitch kept, and a clip with "Follow tempo" off keeps its own speed
+  (FR-027a). Only such a clip can overlap its neighbour after a tempo change, an audible
+  precedence of the later clip; nothing is destroyed. Editing never creates overlaps.
 - **One tempo and one time signature per project.** Tempo changes within a song are excluded;
   the tempo map therefore has one entry, which is still the only way beats become time.
 - **The metronome is the metronome.** As the constitution decided on 2026-09-29, the timeline's

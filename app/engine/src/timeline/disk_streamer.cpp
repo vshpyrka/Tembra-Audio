@@ -86,7 +86,7 @@ void DiskStreamer::primeLocked(int64_t positionFrame, std::vector<PrimeTarget>& 
     });
     for (const PrimeTarget& target : targets) {
         if (target.source == nullptr || target.sourceFrame < 0) continue;
-        target.source->prime(target.sourceFrame);
+        target.source->prime(target.sourceFrame, target.speed);
     }
     primedPosition_.store(positionFrame, std::memory_order_release);
 }
@@ -105,11 +105,11 @@ bool DiskStreamer::serviceLocked() {
     std::vector<PrimeTarget> requests;
     for (ClipSource* source : sources_) {
         const int64_t frame = source->pendingRequest();
-        if (frame >= 0) requests.push_back(PrimeTarget{source, frame, source->pendingNeededAt()});
+        if (frame >= 0) requests.push_back(PrimeTarget{source, frame, source->pendingNeededAt(), source->pendingSpeed()});
     }
     if (!requests.empty()) {
         std::stable_sort(requests.begin(), requests.end(), [](const PrimeTarget& a, const PrimeTarget& b) { return a.neededAt < b.neededAt; });
-        for (const PrimeTarget& request : requests) request.source->prime(request.sourceFrame);
+        for (const PrimeTarget& request : requests) request.source->prime(request.sourceFrame, request.speed);
         did = true;
     }
     for (ClipSource* source : sources_) {

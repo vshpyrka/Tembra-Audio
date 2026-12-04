@@ -31,6 +31,6 @@ TEST_CASE("the generated name table matches the catalogue count", "[trace][shim]
     // 16 from feature 007 + 13 from feature 009 (10 sections incl. D1's transport.masterPopup, 3 counters) + 11 from
     // feature 010 (7 sections, 4 counters) + 3 sections from feature 011 (shell.windowRelayout, shell.shortcutNavigate,
     // timeline.contextMenu) + 9 from feature 012 (the mixer: 7 sections, 2 counters) + 11 from feature 013 (the effects:
-    // 9 sections, 2 counters).
-    REQUIRE(TEMBRA_TRACE_NAME_COUNT == 63);
+    // 9 sections, 2 counters) + 1 section for clips that follow the tempo (engine.stretch).
+    REQUIRE(TEMBRA_TRACE_NAME_COUNT == 64);
 }

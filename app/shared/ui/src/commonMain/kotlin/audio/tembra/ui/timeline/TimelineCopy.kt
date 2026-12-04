@@ -42,6 +42,7 @@ object TimelineCopy {
     const val moveDown = "Move down"
     const val deleteTrack = "Delete track"
     const val deleteClip = "Delete clip"
+    const val followTempo = "Follow tempo"
     const val metronomeSettings = "Metronome settings"
     const val stopPlaybackTitle = "Stop playback?"
     const val stopPlaybackText = "You are leaving the timeline while it is playing."

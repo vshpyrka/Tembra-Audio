@@ -68,7 +68,9 @@ internal object DemoProjectGolden {
                     "startBeats": 0.0,
                     "offsetFrames": 0,
                     "lengthFrames": 1486452,
-                    "name": "drums"
+                    "name": "drums",
+                    "tempo": 124,
+                    "followsTempo": true
                   }
                 ],
                 "pan": 0,
@@ -92,7 +94,9 @@ internal object DemoProjectGolden {
                     "startBeats": 0.0,
                     "offsetFrames": 0,
                     "lengthFrames": 1486452,
-                    "name": "bass"
+                    "name": "bass",
+                    "tempo": 124,
+                    "followsTempo": true
                   }
                 ],
                 "pan": 0,
@@ -116,7 +120,9 @@ internal object DemoProjectGolden {
                     "startBeats": 0.0,
                     "offsetFrames": 0,
                     "lengthFrames": 1486452,
-                    "name": "keys"
+                    "name": "keys",
+                    "tempo": 124,
+                    "followsTempo": true
                   }
                 ],
                 "pan": 0,
@@ -140,7 +146,9 @@ internal object DemoProjectGolden {
                     "startBeats": 0.0,
                     "offsetFrames": 0,
                     "lengthFrames": 743226,
-                    "name": "pad"
+                    "name": "pad",
+                    "tempo": 124,
+                    "followsTempo": true
                   },
                   {
                     "id": "9e4f6b1d-0000-4000-8000-000000000005",
@@ -148,7 +156,9 @@ internal object DemoProjectGolden {
                     "startBeats": 32.0,
                     "offsetFrames": 743226,
                     "lengthFrames": 743226,
-                    "name": "pad"
+                    "name": "pad",
+                    "tempo": 124,
+                    "followsTempo": true
                   }
                 ],
                 "pan": 0,

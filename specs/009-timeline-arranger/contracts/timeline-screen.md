@@ -80,7 +80,7 @@ is suspended by a manual scroll and restored by play, skip-to-start or a ruler t
 ## Keyboard (FR-057)
 
 Space play/pause; Home skip to start; ←/→ one grid step (bar when Off), Shift+←/→ one bar; S
-split; Delete/Backspace delete clip; platform undo/redo; +/− zoom; M/O mute/solo the selected
+split; Delete/Backspace delete clip (D2: the clip's context menu reads "Split", "Follow tempo", "Delete clip"; "Follow tempo" has no key); platform undo/redo; +/− zoom; M/O mute/solo the selected
 track; Tab order toolbar → headers → clips → transport; focus ring from `drawFocusRing`.
 
 ## Semantics (FR-058)
@@ -100,6 +100,11 @@ removed `timeline.ruler.tempo`, `timeline.ruler.signature`, `timeline.toolbar.zo
 `timeline.zoom.out / .level / .in` and `timeline.toolbar.overflow.zoomControl.<buttons | overviewStrip>`. The journeys'
 `timeline.ruler` and `timeline.lane.0` are unchanged.
 
+D2 (2026-12-04, clips follow the tempo; `clip-tempo.md`): the clip's context menu gains one checked row "Follow tempo"
+between Split and Delete (checked while the clip follows the tempo, on by default), with no new visual design: it is the menu's
+existing row style with the check the overflow's "Overview strip" row already uses, one undo step, disabled while a take runs.
+It gets a tag from `TimelineTestTags` beside the other clip-menu rows. The clip's semantics description is unchanged.
+
 Large-screen fixes (2026-12-03): removed `timeline.toolbar.overflow.metronomeSettings`, `timeline.toolbar.metronomeSettings`
 and the full row's GridPicker pill (Snap lives in the overflow at every width, `timeline.toolbar.overflow.snap`); added
 `timeline.toolbar.overflow.fullScreen` to the full row's overflow; `transport.metronome` is now a button that opens the
@@ -110,7 +115,7 @@ The compact overflow's `timeline.toolbar.overflow.mixer` shows only while the Mi
 
 "Add track", "Add audio…", "Add audio as new track", "Split", "Undo", "Redo", "Snap", "Snap: 1/16"
 (overflow), "Snap to grid", "Overview strip" (overflow), "Overview" and "bars 6 to 15 in view" (the strip's description and state),
-"Track settings", "Move up", "Move down", "Delete track", "Delete clip", "Metronome settings",
+"Track settings", "Move up", "Move down", "Delete track", "Follow tempo" (D2), "Delete clip", "Metronome settings",
 "Effects", "Effects for this track arrive in a later version.", "Stop playback?", "You are leaving
 the timeline while it is playing.", "Stop and leave", "Keep playing", "Could not start playback",
 "<n> file(s) could not be added: <name> (<reason>)", "No tracks yet", "Add a track or audio to begin".

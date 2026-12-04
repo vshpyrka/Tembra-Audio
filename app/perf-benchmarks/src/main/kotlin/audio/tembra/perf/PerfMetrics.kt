@@ -20,11 +20,11 @@ object PerfMetrics {
 
     private val tunerSections = listOf("tuner.load", "tuner.modeSwitch", "tuner.frame")
     private val metronomeSections = listOf("metronome.load", "metronome.tempoChange")
-    // Feature 009 (contracts/perf-instrumentation.md): the eleven sections the timeline journey exercises; the master
+    // Feature 009 (contracts/perf-instrumentation.md): the twelve sections the timeline journey exercises; the master
     // pop-up's (design iteration D1) reads 0 where the bar is wide enough for the inline slider.
     private val timelineSections = listOf(
         "timeline.projectOpen", "timeline.waveform", "transport.play", "transport.seek", "timeline.zoom", "timeline.scroll",
-        "timeline.clipSplit", "timeline.playheadFrame", "engine.prime", "engine.loadClip", "transport.masterPopup",
+        "timeline.clipSplit", "timeline.playheadFrame", "engine.prime", "engine.loadClip", "engine.stretch", "transport.masterPopup",
     )
     // Feature 010 (contracts/perf-instrumentation.md): the recording sections and the timeline ones the journey shares.
     private val recordingSections = listOf(

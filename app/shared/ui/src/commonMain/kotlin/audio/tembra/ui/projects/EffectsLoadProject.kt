@@ -63,13 +63,13 @@ object EffectsLoadProject {
      */
     fun build(empty: Project, loops: List<ImportResult.Accepted>): Project? {
         val tracks = loops.map { loop ->
-            NewTrackWithClip(IdGenerator.trackId(), ClipTemplate.nameOf(loop.asset.fileName), loop.clip.toClip(IdGenerator.clipId(), Beats.Zero))
+            NewTrackWithClip(IdGenerator.trackId(), ClipTemplate.nameOf(loop.asset.fileName), loop.clip.toClip(IdGenerator.clipId(), Beats.Zero, empty.tempo))
         }
         var project = empty.with(ImportAsNewTracks(tracks, loops.associate { it.assetId to it.asset })) ?: return null
         // Each loop twice, the copy right after the first (the editor places it at the first free span): playback stops by
         // itself at the end of the last clip, and the journey drags for thirty seconds of the loops' thirty-one.
         for ((index, loop) in loops.withIndex()) {
-            project = project.with(ImportToTrack(tracks[index].trackId, listOf(loop.clip.toClip(IdGenerator.clipId(), Beats.Zero)))) ?: return null
+            project = project.with(ImportToTrack(tracks[index].trackId, listOf(loop.clip.toClip(IdGenerator.clipId(), Beats.Zero, empty.tempo)))) ?: return null
         }
         tracks.forEachIndexed { index, track ->
             for (type in effectsOfTrack(index + 1)) project = project.withEffect(RackTarget.Track(track.trackId), type) ?: return null

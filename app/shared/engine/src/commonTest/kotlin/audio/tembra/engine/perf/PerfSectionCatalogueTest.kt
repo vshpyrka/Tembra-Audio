@@ -75,11 +75,11 @@ class PerfSectionCatalogueTest {
         for ((entry, name) in expected) {
             assertEquals(name, lines.single { it.first == entry }.third, entry)
         }
-        // 20 sections before feature 010, its 7, feature 011's 3, feature 012's 7 and feature 013's 9; 9 counters before
-        // feature 010, its 4, feature 012's 2 and feature 013's 2.
-        assertEquals(46, PerfSection.entries.size)
+        // 20 sections before feature 010, its 7, feature 011's 3, feature 012's 7, feature 013's 9 and the clip tempo's
+        // 1 (ENGINE_STRETCH); 9 counters before feature 010, its 4, feature 012's 2 and feature 013's 2.
+        assertEquals(47, PerfSection.entries.size)
         assertEquals(17, PerfCounter.entries.size)
-        assertEquals(63, lines.size)
+        assertEquals(64, lines.size)
     }
 
     /** Feature 013 (contracts/perf-instrumentation.md "Catalogue"): the nine sections and two counters of the effects. */

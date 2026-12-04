@@ -118,6 +118,8 @@ internal fun TrackLane(
     onClipDragCancel: () -> Unit = {},
     onSplit: () -> Unit = {},
     onDeleteClip: (ClipId) -> Unit = {},
+    canSetFollowsTempo: Boolean = true,
+    onSetFollowsTempo: (ClipId, Boolean) -> Unit = { _, _ -> },
     tempoMap: TempoMap? = null,
     liveTake: LiveTakeUi? = null,
     inputTelemetry: InputTelemetry? = null,
@@ -259,7 +261,13 @@ internal fun TrackLane(
             ClipMenu(
                 expanded = menuClip == clip.id,
                 canSplit = canSplit && selectedClipId == clip.id,
+                followsTempo = clip.followsTempo,
+                canSetFollowsTempo = canSetFollowsTempo,
                 onDismiss = { onMenuClip(null) },
+                onToggleFollowsTempo = {
+                    onMenuClip(null)
+                    onSetFollowsTempo(clip.id, !clip.followsTempo)
+                },
                 onSplit = {
                     onMenuClip(null)
                     onSplit()

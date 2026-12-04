@@ -508,6 +508,8 @@ actual class NativeAudioEngine internal constructor(
             state.start_beats = clip.startBeats
             state.offset_frames = clip.offsetFrames
             state.length_frames = clip.lengthFrames
+            state.tempo_bpm = clip.tempoBpm.toUInt()
+            state.reserved = 0u
         }
         tembra_transport_set_arrangement(arrangement.ptr)
     }

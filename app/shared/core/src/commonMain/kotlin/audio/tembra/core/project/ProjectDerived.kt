@@ -12,10 +12,20 @@ import audio.tembra.core.effects.RackTarget
 /** The one-entry tempo map of the project. */
 val Project.tempoMap: TempoMap get() = TempoMap(tempo, timeSignature)
 
-/** A clip's length in beats at the current tempo; zero when its asset is missing from the document. */
+/**
+ * The tempo a clip's audio is measured at (contracts/clip-tempo.md): its own while it follows the project tempo, the
+ * project's otherwise. Every conversion between a position inside a clip and frames of its audio goes through it;
+ * positions on the timeline keep [tempoMap].
+ */
+fun Project.clipTempoMap(clip: Clip): TempoMap = if (clip.followsTempo) TempoMap(clip.tempo, timeSignature) else tempoMap
+
+/**
+ * A clip's length in beats; zero when its asset is missing from the document. Independent of the project tempo while
+ * the clip follows it.
+ */
 fun Project.clipLengthBeats(clip: Clip): Beats {
     val asset = assets[clip.assetId] ?: return Beats.Zero
-    return tempoMap.framesToBeats(clip.lengthFrames, asset.sampleRate)
+    return clipTempoMap(clip).framesToBeats(clip.lengthFrames, asset.sampleRate)
 }
 
 /** Where a clip ends in beats at the current tempo. */

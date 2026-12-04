@@ -273,13 +273,14 @@ TEST_CASE("a tempo change re-derives the clip frames and re-anchors the click", 
     metronome.setGrid(fourFour(60.0));
     h.renderer().setTempo(tempoOf(60.0));
     const auto left = h.render(400000, 1024);
-    // The clip now starts at 384000 (= 336000 into this run), not at 192000 (checked beside the beats, not on them).
-    REQUIRE(frameOf(left[192000 + 100 - 48000], 0.2f) == -1);
-    REQUIRE(left[192000 + 100 - 48000] == 0.0f);
-    REQUIRE(frameOf(left[384000 + 100 - 48000], 0.2f) == 100);
-    // The click continues at the 60 BPM grid aligned to the transport's beats: beat 3 at 144000 (96000 here).
-    REQUIRE(left[144000 - 48000] > 0.25f);
-    REQUIRE(left[144000 - 48000 + 1] == 0.0f);
+    // The playhead stays on beat 2, frame 96000 at 60 BPM (contracts/clip-tempo.md). The clip now starts at 384000
+    // (= 288000 into this run), not at 192000 (checked beside the beats, not on them).
+    REQUIRE(frameOf(left[192000 + 100 - 96000], 0.2f) == -1);
+    REQUIRE(left[192000 + 100 - 96000] == 0.0f);
+    REQUIRE(frameOf(left[384000 + 100 - 96000], 0.2f) == 100);
+    // The click continues at the 60 BPM grid aligned to the transport's beats: beat 3 at 144000 (48000 here).
+    REQUIRE(left[144000 - 96000] > 0.25f);
+    REQUIRE(left[144000 - 96000 + 1] == 0.0f);
 }
 
 TEST_CASE("a track strip's rendered gain matches its target within 0.1 dB after the ramp (SC-006)", "[transport][renderer]") {

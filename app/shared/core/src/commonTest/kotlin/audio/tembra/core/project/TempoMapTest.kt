@@ -77,7 +77,10 @@ class TempoMapTest {
         assertClose(20.0, project.clipLengthBeats(project.tracks[0].clips[0]).value)
         assertClose(20.0, project.clipEndBeats(project.tracks[0].clips[0]).value)
         val faster = project.copy(tempo = Tempo(240))
-        assertClose(40.0, faster.clipLengthBeats(faster.tracks[0].clips[0]).value)
+        // it follows the tempo (contracts/clip-tempo.md)
+        assertClose(20.0, faster.clipLengthBeats(faster.tracks[0].clips[0]).value)
+        val own = ProjectFixtures.project(ProjectFixtures.track(1, ProjectFixtures.clip(1, 0.0, assetId = ProjectFixtures.monoAssetId, length = 441_000, followsTempo = false)), tempo = Tempo(240))
+        assertClose(40.0, own.clipLengthBeats(own.tracks[0].clips[0]).value) // one that does not keeps its own speed
     }
 
     @Test

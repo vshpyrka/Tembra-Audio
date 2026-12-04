@@ -1,5 +1,5 @@
 /*
- * Tembra Audio engine C ABI, revision 10.
+ * Tembra Audio engine C ABI, revision 11.
  *
  * This header is the only interface the Kotlin side ever sees (JNI shim on Android, cinterop on
  * iOS). Rules: plain C, no C++ types, no callbacks into the host, every returned pointer has static
@@ -29,7 +29,9 @@
  * tembra_audio_health; every revision 8 function unchanged, and a project without effects renders bit for bit as it did)
  * is specs/013-track-effects/contracts/engine-c-abi-v9.md; revision 10 (the live spectrum of the sound that enters a
  * watched equaliser: tembra_effects_read_spectrum and TEMBRA_EFFECT_SPECTRUM_MAX_BANDS; every revision 9 function
- * unchanged, and no sample of the output changes) is the section "Revision 10" of the same contract.
+ * unchanged, and no sample of the output changes) is the section "Revision 10" of the same contract; revision 11 (clips
+ * that follow the tempo: the tempo_bpm field of tembra_clip_state, and tembra_transport_set_tempo keeps the position in
+ * beats; a clip with tempo_bpm 0 renders as it did) is specs/009-timeline-arranger/contracts/clip-tempo.md.
  */
 #ifndef TEMBRA_ENGINE_H
 #define TEMBRA_ENGINE_H
@@ -41,7 +43,7 @@ extern "C" {
 #endif
 
 /* ABI revision of this header. Incremented whenever a function is added, removed or changed. */
-#define TEMBRA_ENGINE_ABI_VERSION 10u
+#define TEMBRA_ENGINE_ABI_VERSION 11u
 uint32_t tembra_engine_abi_version(void);
 
 /* Human-readable engine name, e.g. "Tembra Engine". Static storage. */
@@ -221,7 +223,7 @@ typedef struct tembra_transport_config {
 int32_t tembra_transport_open(const tembra_transport_config* config);   /* IDLE -> TRANSPORT: opens the output at the device rate, creates the renderer, position 0, stopped */
 void    tembra_transport_close(void);                                    /* pauses with the 5 ms release, joins the streamer, closes the stream -> IDLE; idempotent */
 
-int32_t tembra_transport_set_tempo(uint32_t bpm, uint32_t beats_per_bar, uint32_t beat_unit);  /* 40..240, 1..32, 4|8; applies at the next block; re-anchors the click */
+int32_t tembra_transport_set_tempo(uint32_t bpm, uint32_t beats_per_bar, uint32_t beat_unit);  /* 40..240, 1..32, 4|8; applies at the next block; keeps the position in beats (revision 11; not while a take or its count-in runs); re-anchors the click */
 int32_t tembra_transport_set_track(uint32_t index, float gain_linear, uint32_t audible);      /* fast path: one track's gain target (0..2.0) and audibility without a new arrangement */
 int32_t tembra_transport_set_master(float gain_linear);                                       /* 0..1; smoothed over 10 ms */
 int32_t tembra_transport_set_metronome(uint32_t enabled);                                     /* 1: the click joins the mix at the next beat, anchored; 0: releases the voice */
@@ -242,6 +244,8 @@ typedef struct tembra_clip_state {
     double   start_beats;    /* position in beats of the beat unit */
     int64_t  offset_frames;  /* into the source, at the source rate */
     int64_t  length_frames;  /* at the source rate; > 0 */
+    uint32_t tempo_bpm;      /* revision 11: 40..240, the tempo the audio was made at: the clip keeps its beats, stretched with its pitch kept; 0: it plays at its own speed */
+    uint32_t reserved;       /* revision 11: 0 */
 } tembra_clip_state;
 
 typedef struct tembra_arrangement {
@@ -251,8 +255,9 @@ typedef struct tembra_arrangement {
     tembra_clip_state  clips[TEMBRA_MAX_CLIPS];  /* any order; the engine sorts by start per track */
 } tembra_arrangement;
 /* Validated (ERR_ARGUMENT: counts within bounds, every track < track_count, every source an open handle,
-   offset + length <= source frames, start_beats >= 0, gains finite), copied into a triple-buffer snapshot; applies at
-   the next block. Two clips on one track may overlap after a tempo change: the later start takes precedence. */
+   offset + length <= source frames, start_beats >= 0, tempo_bpm 0 or 40..240, gains finite), copied into a triple-buffer snapshot; applies at
+   the next block. Two clips on one track may overlap after a tempo change when one plays at its own speed: the later
+   start takes precedence. */
 int32_t tembra_transport_set_arrangement(const tembra_arrangement* arrangement);
 
 /* --- Clip sources (opened on the host's IO thread, never on the callback) --- */

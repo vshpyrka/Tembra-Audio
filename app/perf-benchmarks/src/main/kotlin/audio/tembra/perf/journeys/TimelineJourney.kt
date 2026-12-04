@@ -18,7 +18,8 @@ import audio.tembra.perf.journeys.Anchors.toggleMetronomeClick
  * every visible overview, play eight bars, seek on the ruler, pinch the first lane in and out, split the first clip,
  * open and close the first track's settings, toggle the metronome twice, on a phone open the master volume pop-up,
  * drag its slider and close it, drag the overview strip's window there and back, drag the strip up and down from its centre to zoom in and
- * out, double-tap it to fit the whole project (all three unless the device hid the strip), pause, skip to start.
+ * out, double-tap it to fit the whole project (all three unless the device hid the strip), set the tempo to 160 and play
+ * four bars (the clips follow the tempo: `engine.stretch`), set it back to 124, pause, skip to start.
  */
 class TimelineJourney {
     fun run(device: UiDevice) {
@@ -68,8 +69,40 @@ class TimelineJourney {
         dragOverviewWindow(device)
         zoomOverviewStrip(device)
         fitOverviewStrip(device)
+        playFourBarsAtTempo(device)
         device.pauseIfPlaying()
         device.tap(Anchors.TRANSPORT_SKIP_START)
+    }
+
+    /**
+     * Step 8e (clips follow the project tempo): pause and go to the start, raise the project tempo from 124 to 160 BPM
+     * through the toolbar's pill and its dialog (36 steps of the "+" stepper; the demo's clips follow it, so the engine
+     * stretches them), play four bars (16 beats are 6 s at 160 BPM), pause, then lower it back to 124 so the document is
+     * the same after every pass.
+     */
+    private fun playFourBarsAtTempo(device: UiDevice) {
+        device.pauseIfPlaying()
+        device.tap(Anchors.TRANSPORT_SKIP_START)
+        val readout = device.anchor(Anchors.TRANSPORT_READOUT)
+        check(readout.wait(Until.descMatches("00:0[01].*"), PLAY_TIMEOUT_MS)) { "skip-to-start never reached the readout before the tempo change" }
+        setTempo(device, Anchors.TIMELINE_TEMPO_UP, STRETCH_BPM - DEMO_BPM, STRETCH_BPM)
+        device.tap(Anchors.TRANSPORT_PLAY)
+        // Four bars at 160 BPM are 6 s: wait until the readout passes 00:06.
+        check(readout.wait(Until.descMatches("00:0[6-9].*|00:[1-5].*"), PLAY_TIMEOUT_MS)) { "the readout never passed 00:06 at $STRETCH_BPM BPM" }
+        device.pauseIfPlaying()
+        setTempo(device, Anchors.TIMELINE_TEMPO_DOWN, STRETCH_BPM - DEMO_BPM, DEMO_BPM)
+        device.tap(Anchors.TRANSPORT_SKIP_START)
+    }
+
+    /** Opens the tempo dialog, taps the stepper [steps] times, closes it with Done and checks the pill reads [bpm]. */
+    private fun setTempo(device: UiDevice, stepper: String, steps: Int, bpm: Int) {
+        device.tap(Anchors.TIMELINE_TEMPO)
+        device.anchor(stepper)
+        repeat(steps) { device.tap(stepper) }
+        device.tap(Anchors.TIMELINE_TEMPO_DONE)
+        check(device.wait(Until.gone(Anchors.selector(Anchors.TIMELINE_TEMPO_DONE)), CLOSE_TIMEOUT_MS)) { "the tempo dialog did not close" }
+        val pill = device.anchor(Anchors.TIMELINE_TEMPO)
+        check(pill.contentDescription?.contains("$bpm") == true) { "the tempo pill reads '${pill.contentDescription}', not $bpm BPM" }
     }
 
     /**
@@ -189,6 +222,9 @@ class TimelineJourney {
         /** Move events of a slider or strip drag, 5 ms apart. */
         const val SWIPE_STEPS = 20
         const val CLOSE_TIMEOUT_MS = 5_000L
+        /** The demo project's tempo and the one step 8e stretches its clips to. */
+        const val DEMO_BPM = 124
+        const val STRETCH_BPM = 160
         /** Move events of the strip's vertical zoom drags, 5 ms apart. */
         const val ZOOM_STEPS = 60
         const val DOUBLE_TAP_GAP_MS = 50L

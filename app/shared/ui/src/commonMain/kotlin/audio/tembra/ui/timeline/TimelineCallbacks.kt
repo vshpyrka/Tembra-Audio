@@ -123,6 +123,7 @@ data class TimelineCallbacks(
     val onRackMessage: (RackMessage) -> Unit = {},
     /** The master strip's "FX" button: the master effects screen (spec FR-059). */
     val onMasterEffects: () -> Unit = {},
+    val onSetFollowsTempo: (ClipId, Boolean) -> Unit = { _, _ -> },
 ) {
     companion object {
         val None = TimelineCallbacks(

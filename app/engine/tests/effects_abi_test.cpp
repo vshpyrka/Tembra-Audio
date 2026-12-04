@@ -386,6 +386,6 @@ TEST_CASE("the readings struct and the effects' constants are the contract's", "
     static_assert(TEMBRA_EFFECT_MAX_PARAMS == 24u, "the equaliser's four bands of six");
     static_assert(TEMBRA_EFFECT_WATCH_SLOTS == 8u, "eight watch slots");
     static_assert(TEMBRA_EFFECT_DELAY == 5u, "the five kinds are 1..5");
-    REQUIRE(TEMBRA_ENGINE_ABI_VERSION == 10u);  // revision 10 adds the spectrum's read (effect_spectrum_test) and changes nothing here
-    REQUIRE(tembra_engine_abi_version() == 10u);
+    REQUIRE(TEMBRA_ENGINE_ABI_VERSION == 11u);  // revision 10 adds the spectrum's read (effect_spectrum_test) and changes nothing here
+    REQUIRE(tembra_engine_abi_version() == 11u);
 }

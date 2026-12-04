@@ -58,6 +58,7 @@ struct ClipSpec {
     double startBeats;
     int64_t offset;
     int64_t length;
+    uint32_t tempoBpm = 0;  // the clip's own tempo; 0: it does not follow the project's
 };
 
 class Harness {
@@ -92,6 +93,7 @@ public:
             raw->clips[i].start_beats = clips[i].startBeats;
             raw->clips[i].offset_frames = clips[i].offset;
             raw->clips[i].length_frames = clips[i].length;
+            raw->clips[i].tempo_bpm = clips[i].tempoBpm;
         }
         snapshot_ = std::make_unique<tembra::ArrangementSnapshot>();
         REQUIRE(tembra::ArrangementSnapshot::validate(*raw, table.data(), table.size()) == TEMBRA_OK);

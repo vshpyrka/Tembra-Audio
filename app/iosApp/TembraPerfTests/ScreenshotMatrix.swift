@@ -30,6 +30,10 @@ final class ScreenshotMatrix: XCTestCase {
         sleep(1)
         let png = XCUIScreen.main.screenshot().pngRepresentation
         try? png.write(to: dir.appendingPathComponent("\(prefix)-\(state).png"))
+        let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png") // a phone cannot write to the Mac's directory
+        attachment.name = "\(prefix)-\(state)"
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
     private func waitReady() {
@@ -85,6 +89,38 @@ final class ScreenshotMatrix: XCTestCase {
         let start = origin.withOffset(CGVector(dx: frame.midX, dy: frame.midY))
         start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: dx, dy: dy)))
         return true
+    }
+
+    /// Clips that follow the tempo (feature 009, D2): the demo at 160 BPM, where the pad's two halves must still meet, then
+    /// playing across their join, then the selected clip's "Follow tempo" row. One undo puts the demo's tempo back.
+    func testClipTempo() {
+        openDemo()
+        tapIfPresent(Anchors.transportSkipStart, timeout: 2)
+        let length = app.anchor("timeline.clip.first").frame.width
+        app.tapAnchor(Anchors.timelineTempo)
+        app.waitForAnchor(Anchors.timelineTempoUp)
+        for _ in 0..<36 { app.tapAnchor(Anchors.timelineTempoUp) }
+        app.tapAnchor(Anchors.timelineTempoDone)
+        XCTAssertTrue(waitGone(Anchors.timelineTempoDone))
+        let pill = app.waitForAnchor(Anchors.timelineTempo).label
+        XCTAssertTrue(pill.contains("160"), "the tempo pill reads '\(pill)'")
+        let first = app.anchor("timeline.clip.3").frame
+        let second = app.anchor("timeline.clip.4").frame
+        XCTAssertEqual(first.maxX, second.minX, accuracy: 1.5, "the pad's halves do not meet")
+        XCTAssertEqual(app.anchor("timeline.clip.first").frame.width, length, accuracy: 1.5, "a clip's length in beats changed")
+        shot("clip-tempo-160")
+        tapIfPresent(Anchors.transportPlay)
+        XCTAssertTrue(waitReadout("label MATCHES '00:1[3-9].*'", timeout: 40), "playback did not pass the pads' join at 12 s")
+        shot("clip-tempo-playing")
+        app.pauseIfPlaying()
+        app.tapAnchor("timeline.clip.first")
+        if overflow("followTempo") == false { XCTFail("no Follow tempo row for the selected clip") }
+        app.tapAnchor("timeline.toolbar.overflow.button")
+        app.waitForAnchor("timeline.toolbar.overflow.followTempo")
+        shot("clip-tempo-menu")
+        tapIfPresent("timeline.toolbar.overflow.followTempo")
+        for _ in 0..<3 { app.tapAnchor(Anchors.timelineUndo) }
+        XCTAssertTrue(app.waitForAnchor(Anchors.timelineTempo).label.contains("124"), "the undo did not put the demo's tempo back")
     }
 
     func testMatrix() {

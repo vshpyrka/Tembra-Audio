@@ -5,7 +5,8 @@ import XCTest
 /// first lane in and out, split the first clip, open and close the first track's settings, toggle the metronome
 /// twice, on a phone open the master volume pop-up, drag its slider and close it, drag the overview strip's window
 /// there and back, drag the strip up and down from its centre to zoom in and out, double-tap it to fit the whole project
-/// (all three unless the device hid the strip), pause, skip to start.
+/// (all three unless the device hid the strip), set the tempo to 160 and play four bars (the clips follow the tempo:
+/// `engine.stretch`), set it back to 124, pause, skip to start.
 struct TimelineJourney {
     func run(_ app: XCUIApplication) {
         app.tapAnchor(Anchors.navProjects)
@@ -52,9 +53,50 @@ struct TimelineJourney {
         dragOverviewWindow(app)
         zoomOverviewStrip(app)
         fitOverviewStrip(app)
+        playFourBarsAtTempo(app)
         app.pauseIfPlaying()
         app.tapAnchor(Anchors.transportSkipStart)
     }
+
+    /// Step 8e (clips follow the project tempo): pause and go to the start, raise the project tempo from 124 to 160 BPM
+    /// through the toolbar's pill and its dialog (36 steps of the "+" stepper; the demo's clips follow it, so the engine
+    /// stretches them), play four bars (16 beats are 6 s at 160 BPM), pause, then lower it back to 124 so the document is
+    /// the same after every pass.
+    private func playFourBarsAtTempo(_ app: XCUIApplication) {
+        app.pauseIfPlaying()
+        app.tapAnchor(Anchors.transportSkipStart)
+        let readout = app.waitForAnchor(Anchors.transportReadout)
+        let atStart = NSPredicate(format: "label MATCHES %@", "00:0[01].*")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: atStart, object: readout)], timeout: 30), .completed,
+                       "skip-to-start never reached the readout before the tempo change")
+        setTempo(app, stepper: Anchors.timelineTempoUp, steps: Self.stretchBpm - Self.demoBpm, bpm: Self.stretchBpm)
+        app.tapAnchor(Anchors.transportPlay)
+        // Four bars at 160 BPM are 6 s: wait until the readout passes 00:06.
+        let passed = NSPredicate(format: "label MATCHES %@", "00:0[6-9].*|00:[1-5].*")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: passed, object: readout)], timeout: 30), .completed,
+                       "the readout never passed 00:06 at \(Self.stretchBpm) BPM")
+        app.pauseIfPlaying()
+        setTempo(app, stepper: Anchors.timelineTempoDown, steps: Self.stretchBpm - Self.demoBpm, bpm: Self.demoBpm)
+        app.tapAnchor(Anchors.transportSkipStart)
+    }
+
+    /// Opens the tempo dialog, taps the stepper `steps` times, closes it with Done and checks the pill reads `bpm`.
+    private func setTempo(_ app: XCUIApplication, stepper: String, steps: Int, bpm: Int) {
+        app.tapAnchor(Anchors.timelineTempo)
+        app.waitForAnchor(stepper)
+        for _ in 0..<steps { app.tapAnchor(stepper) }
+        let done = app.waitForAnchor(Anchors.timelineTempoDone)
+        done.tap()
+        let closed = NSPredicate(format: "exists == false")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: closed, object: done)], timeout: 5), .completed,
+                       "the tempo dialog did not close")
+        let pill = app.waitForAnchor(Anchors.timelineTempo)
+        XCTAssertTrue(pill.label.contains("\(bpm)"), "the tempo pill reads '\(pill.label)', not \(bpm) BPM")
+    }
+
+    /// The demo project's tempo and the one step 8e stretches its clips to.
+    private static let demoBpm = 124
+    private static let stretchBpm = 160
 
     /// Phones only (design iteration D1): the speaker button opens the master volume pop-up (`transport.masterPopup`), its
     /// slider is dragged a little, a tap outside the pop-up closes it, and undo restores the volume: the drag is one undo

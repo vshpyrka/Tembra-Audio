@@ -255,6 +255,8 @@ private:
     std::vector<float> clickScratch_;
     std::vector<int64_t> clipStart_;
     std::vector<int64_t> clipEnd_;
+    std::vector<int64_t> clipOffset_;  // the source's frame at the clip's start, at clipSpeed_
+    std::vector<double> clipSpeed_;
     std::vector<int32_t> activeClip_;
 
     // Capture (feature 010), callback-owned.

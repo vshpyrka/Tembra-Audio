@@ -171,6 +171,7 @@ internal fun TimelineScreenContent(
                 onMonitorToggle = callbacks.onMonitorToggle,
                 onMixerToggle = callbacks.onMixerToggle,
                 mixerFocusRequester = mixerFocus,
+                onToggleFollowsTempo = { state.selectedClip?.let { callbacks.onSetFollowsTempo(it.id, !it.followsTempo) } },
             )
             TimelineRuler(
                 viewport = state.viewport,

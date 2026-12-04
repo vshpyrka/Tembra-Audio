@@ -44,7 +44,7 @@ import audio.tembra.ui.transport.TransportButton
  * the transport bar's button, which opens the metronome settings sheet (spec FR-036). Since feature 010 the input monitoring toggle follows the scissors in the
  * full row and is a checked "Monitor input" row in the compact overflow (spec FR-016). The compact overflow's checked "Mixer" row appears only when the compact tail left the Mixer button out of the row
  * for lack of room, so the mixer stays reachable (spec FR-017). "Overview strip" is checked while the strip shows and a tap flips it
- * through [onOverviewStripShown] (FR-015; T151). The scissors are enabled only while a split is possible (spec
+ * through [onOverviewStripShown] (FR-015; T151). "Follow tempo" follows "Snap" at every width while a clip is selected. The scissors are enabled only while a split is possible (spec
  * FR-032), undo and redo while the history allows (FR-035).
  */
 @Composable
@@ -68,6 +68,8 @@ internal fun TimelineToolbar(
     onMixerToggle: () -> Unit = {},
     /** The mixer sheet hands the keyboard focus back to the Mixer button when it closes (feature 012, T092). */
     mixerFocusRequester: FocusRequester? = null,
+    /** The selected clip's "Follow tempo" switch (feature 009, FR-027a): a clip's own menu needs a right-click, so touch reaches it here. */
+    onToggleFollowsTempo: () -> Unit = {},
 ) {
     val spacing = TembraTheme.spacing
     val full = layout == TimelineLayout.Expanded || layout == TimelineLayout.Medium
@@ -76,6 +78,9 @@ internal fun TimelineToolbar(
     val mixerPlacement = remember { MixerPlacement() }
     val snap = MenuItemSpec(SNAP, TimelineCopy.snapEntry(state.grid.label), TembraIcon.GridOn, enabled = state.loaded)
     val overviewStrip = MenuItemSpec(OVERVIEW_STRIP, TimelineCopy.overviewStrip, TembraIcon.SwapHoriz, selected = state.overviewStripShown)
+    val followTempo = state.selectedClip?.let { clip ->
+        MenuItemSpec(FOLLOW_TEMPO, TimelineCopy.followTempo, TembraIcon.Metronome, enabled = !state.takeRunning, selected = clip.followsTempo)
+    }
     // Feature 011 (spec FR-010a): last in the menu, only where the platform offers app-requested full screen.
     val fullScreen = when (state.fullScreenItem) {
         FullScreenItem.Hidden -> null
@@ -84,12 +89,13 @@ internal fun TimelineToolbar(
     }
     // Built where the menu composes (on open), so it reads the placement the layout has written by then.
     fun overflowItems(): List<MenuItemSpec> = if (full) {
-        listOfNotNull(snap, overviewStrip, fullScreen)
+        listOfNotNull(snap, followTempo, overviewStrip, fullScreen)
     } else {
         listOfNotNull(
             MenuItemSpec(ADD_AUDIO, TimelineCopy.addAudio, TembraIcon.AudioFile, enabled = state.canImport),
             MenuItemSpec(ADD_AUDIO_NEW, TimelineCopy.addAudioAsNewTrack, TembraIcon.PlaylistAdd, enabled = state.canImport),
             snap,
+            followTempo,
             MenuItemSpec(MONITOR, TimelineCopy.monitorInput, TembraIcon.Headphones, enabled = state.loaded, selected = state.monitor != MonitorState.Off),
             if (mixerPlacement.inRow) null else MenuItemSpec(MIXER, MixerCopy.mixer, TembraIcon.InstantMix, enabled = state.loaded, selected = state.mixer.open),
             overviewStrip,
@@ -134,6 +140,7 @@ internal fun TimelineToolbar(
                         ADD_AUDIO -> onAddAudio()
                         ADD_AUDIO_NEW -> onAddAudioAsNewTrack()
                         SNAP -> onSnapSheet()
+                        FOLLOW_TEMPO -> onToggleFollowsTempo()
                         MONITOR -> onMonitorToggle()
                         MIXER -> onMixerToggle()
                         OVERVIEW_STRIP -> onOverviewStripShown(!state.overviewStripShown)
@@ -201,6 +208,8 @@ private const val MORE = "More"
 private const val ADD_AUDIO = "addAudio"
 private const val ADD_AUDIO_NEW = "addAudioNewTrack"
 private const val SNAP = "snap"
+/** The row id: tagged [TimelineTestTags.OVERFLOW_FOLLOW_TEMPO]. */
+private const val FOLLOW_TEMPO = "followTempo"
 /** The row id: tagged [TimelineTestTags.OVERFLOW_MONITOR]. */
 private const val MONITOR = "monitor"
 /** The row id: tagged [MixerTestTags.OVERFLOW_BUTTON] (feature 012). */

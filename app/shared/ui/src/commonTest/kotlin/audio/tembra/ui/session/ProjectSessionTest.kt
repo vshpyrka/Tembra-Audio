@@ -31,6 +31,7 @@ import audio.tembra.core.project.RemoveEffect
 import audio.tembra.core.project.RenameTrack
 import audio.tembra.core.project.SetEffectOn
 import audio.tembra.core.project.SetEffectSettings
+import audio.tembra.core.project.SetFollowsTempo
 import audio.tembra.core.project.SetRackOn
 import audio.tembra.core.project.SetGain
 import audio.tembra.core.project.SetMasterVolume
@@ -534,6 +535,65 @@ class ProjectSessionTest {
         session.edit(SetTempo(Tempo(100)))
         assertEquals(listOf("setTempo", "setArrangement", "setGrid", "selectSound"), engine.calls.drop(before).map { it.substringBefore('(') })
         assertEquals("setTempo(100, 4/4)", engine.calls[before])
+    }
+
+    /**
+     * While the project plays every tempo the engine gets re-positions all clips, a short gap in the sound, and a drag of
+     * the dial sends one per frame: the engine gets the tempo the dial rests at (contracts/clip-tempo.md).
+     */
+    @Test
+    fun aTempoDragWhilePlayingReachesTheEngineOnceWhenItRests() = recordingTest {
+        playDemo()
+        val before = engine.calls.size
+        for (bpm in 125..160) {
+            session.edit(SetTempo(Tempo(bpm)))
+            advanceTimeBy(16)
+        }
+        runCurrent()
+        assertEquals(Tempo(160), session.state.value.project?.tempo, "the ruler and the clips follow the dial at once")
+        assertEquals(emptyList(), tempoCalls(before), "the sound plays on while the dial moves")
+        advanceTimeBy(200)
+        runCurrent()
+        assertEquals(listOf("setTempo(160, 4/4)"), tempoCalls(before))
+    }
+
+    @Test
+    fun aTempoWaitingForTheDialIsSentWhenPlaybackPausesAndBeforeATake() = recordingTest {
+        playDemo()
+        val beforePause = engine.calls.size
+        session.edit(SetTempo(Tempo(150)))
+        session.pause()
+        assertEquals(listOf("setTempo(150, 4/4)"), tempoCalls(beforePause))
+        session.play()
+        runCurrent()
+        val beforeTake = engine.calls.size
+        session.edit(SetTempo(Tempo(90)))
+        session.record()
+        assertEquals(listOf("setTempo(90, 4/4)"), tempoCalls(beforeTake), "a take is counted at the project's tempo")
+        advanceTimeBy(200)
+        runCurrent()
+        assertEquals(listOf("setTempo(90, 4/4)"), tempoCalls(beforeTake), "and it is sent once")
+    }
+
+    private fun tempoCalls(from: Int): List<String> = engine.calls.drop(from).filter { it.startsWith("setTempo") }
+
+    @Test
+    fun theFollowTempoSwitchRePushesTheArrangementWithTheClipsSpeedAndEveryToggleIsItsOwnUndoStep() = recordingTest {
+        openDemo()
+        session.edit(SetTempo(Tempo(160)))
+        val clip = session.state.value.project!!.tracks[0].clips[0]
+        assertEquals(124, engine.lastArrangement!!.clips[0].tempoBpm)
+        val before = engine.calls.size
+        assertNull(session.edit(SetFollowsTempo(clip.id, false)))
+        assertEquals(listOf("setArrangement(tracks=4,clips=5)"), engine.calls.drop(before).filter { it.startsWith("setArrangement") })
+        assertEquals(0, engine.lastArrangement!!.clips[0].tempoBpm, "a clip that does not follow plays at its own speed")
+        assertNull(session.edit(SetFollowsTempo(clip.id, true)))
+        assertEquals(124, engine.lastArrangement!!.clips[0].tempoBpm)
+        session.undo()
+        assertEquals(false, session.state.value.project!!.tracks[0].clips[0].followsTempo, "one toggle undone, not both")
+        session.undo()
+        assertEquals(true, session.state.value.project!!.tracks[0].clips[0].followsTempo)
+        assertEquals(Tempo(160), session.state.value.project!!.tempo, "the tempo edit before them stays")
     }
 
     @Test
@@ -1838,13 +1898,18 @@ class ProjectSessionTest {
         assertEquals(PlaybackState.Playing, emptySession.state.value.playback)
     }
 
-    /** The check reads the live length: a slower tempo makes the clips span fewer beats, so the end comes earlier. */
+    /**
+     * The check reads the live length: a slower tempo makes clips that keep their own speed span fewer beats, so the
+     * end comes earlier (the demo's clips follow the tempo since contracts/clip-tempo.md, so the switch goes off
+     * first).
+     */
     @Test
     fun anEditThatShortensTheProjectMovesTheEnd() = recordingTest {
         watching()
         playDemo()
         val before = demoLength
         engine.nextTransport.positionBeats = before - 0.01
+        for (clip in session.state.value.project!!.tracks.flatMap { it.clips }) assertNull(session.edit(SetFollowsTempo(clip.id, false)))
         assertNull(session.edit(SetTempo(Tempo(60))))
         val after = session.state.value.project!!.lengthBeats.value
         assertTrue(after < before, "the project got shorter in beats")

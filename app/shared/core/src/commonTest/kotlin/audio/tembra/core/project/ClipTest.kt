@@ -1,5 +1,6 @@
 package audio.tembra.core.project
 
+import audio.tembra.core.metronome.Tempo
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -33,8 +34,8 @@ class ClipTest {
         assertEquals("loop", template.name)
         assertEquals(0, template.offsetFrames)
         assertEquals(1_536_000, template.lengthFrames)
-        val clip = template.toClip(ClipId("c"), Beats(8.0))
-        assertEquals(Clip(ClipId("c"), ProjectFixtures.stereoAssetId, Beats(8.0), 0, 1_536_000, "loop"), clip)
+        val clip = template.toClip(ClipId("c"), Beats(8.0), Tempo(120))
+        assertEquals(Clip(ClipId("c"), ProjectFixtures.stereoAssetId, Beats(8.0), 0, 1_536_000, "loop", Tempo(120)), clip)
         assertEquals("take.01", ClipTemplate.nameOf("take.01.WAV"))
         assertEquals("noext", ClipTemplate.nameOf("noext"))
     }

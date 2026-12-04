@@ -1,5 +1,7 @@
 package audio.tembra.core.project
 
+import audio.tembra.core.metronome.Tempo
+
 /**
  * What an accepted import yields before the clip exists (contracts/project-storage.md step 6): the asset, the whole
  * audio (offset 0, length = frames) and the name taken from the file name without its extension. The editor turns it
@@ -11,7 +13,8 @@ data class ClipTemplate(
     val offsetFrames: Long,
     val lengthFrames: Long,
 ) {
-    fun toClip(id: ClipId, startBeats: Beats): Clip = Clip(id, assetId, startBeats, offsetFrames, lengthFrames, name)
+    /** The clip of this template; [tempo] is the project's tempo now, the one the audio plays at its own speed at. */
+    fun toClip(id: ClipId, startBeats: Beats, tempo: Tempo): Clip = Clip(id, assetId, startBeats, offsetFrames, lengthFrames, name, tempo)
 
     companion object {
         /** The whole of [asset], named after its file. */

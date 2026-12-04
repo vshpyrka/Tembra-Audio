@@ -26,7 +26,10 @@ FR-046, FR-049; data model §1.
    effects' ids, which nothing outside their own project refers to.
 5. **Beats, not samples**: `startBeats` is a double in beats of the signature's unit; clip
    `offsetFrames` and `lengthFrames` are facts about the audio at the asset's own sample rate
-   and never depend on the project tempo.
+   and never depend on the project tempo. (Amended 2026-12-04, D2: how long the clip is in beats
+   is measured at the clip's own `tempo` while it follows the project tempo, so a tempo change
+   keeps it; the two frame fields themselves are still facts about the audio and never change
+   with the project tempo; `../contracts/clip-tempo.md`.)
 6. **Nothing device-specific**: no path, URI, cache state, selection, last-opened, window,
    zoom or grid state. Zoom and grid are remembered per project in the device-side `view.json`
    (contracts/project-storage.md), never in the document (spec FR-049, clarified 2026-10-13).
@@ -62,7 +65,7 @@ FR-046, FR-049; data model §1.
         "id": "…", "name": "Drums", "label": "drums", "colorIndex": 0,
         "gainDb": 0.0, "muted": false, "soloed": false,
         "clips": [
-          { "id": "…", "assetId": "3f8a…", "startBeats": 0.0, "offsetFrames": 0, "lengthFrames": 1486452, "name": "drums" }
+          { "id": "…", "assetId": "3f8a…", "startBeats": 0.0, "offsetFrames": 0, "lengthFrames": 1486452, "name": "drums", "tempo": 124, "followsTempo": true }
         ],
         "pan": 0,
         "effects": { "on": true, "chain": [
@@ -88,6 +91,18 @@ document from before feature 012 reads with every track centred. `countIn` (fiel
 `Project`, after `tracks`; added by feature 010) is `"OFF"`, `"ONE_BAR"` or `"TWO_BARS"`, default
 `"ONE_BAR"`. Every field has exactly one JSON type (no number-or-string fields), so the same
 shape maps onto ProtoBuf without change.
+
+### Clip tempo (iteration D2, 2026-12-04)
+
+A clip carries two more fields after `name` (`tempo` is field 6 and `followsTempo` field 7 of
+`Clip`; `contracts/clip-tempo.md`): `tempo`, the integer BPM at which the clip's audio plays at
+its own speed (40 to 240, the project's tempo when the clip was created), and `followsTempo`, a
+boolean, `true` by default. The format stays version 1 (rule 7: new fields are optional). Older
+documents are filled in before the typed decode: a clip without `tempo` gets 124 when its asset
+is one of the bundled demo loops and the project's `tempo` otherwise, so an old project sounds
+as it did; a clip without `followsTempo` reads `true`. A `tempo` outside 40 to 240 makes the
+document invalid, like the project's own. The golden file `fixtures/demo-project.json` gains the
+two fields when it is regenerated.
 
 ### Racks (feature 013)
 
@@ -121,7 +136,7 @@ use returns as it was. An effect this version cannot read is kept as it was read
 Rejected documents open as "unavailable project" in the library with the reason: duplicate ids
 (tracks, clips and effects share one set), a clip whose asset is missing from `assets` (not the
 file — a missing *file* makes the clip unavailable, not the document), `offset + length > frames`,
-tempo or signature out of range, a track count above 64 or a clip count above 1024 (the engine's
+tempo or signature out of range (the project's or a clip's, D2), a track count above 64 or a clip count above 1024 (the engine's
 bounds), names out of length, a rack of more than eight effects, an effect's setting outside its
 range, an equaliser with other than four bands. A value out of range never makes a document
 unreadable: the settings classes hold plain values and the validator names the effect and the
@@ -137,6 +152,9 @@ setting.
   ignored.
 - Serialised text contains no `/`-separated path, no `file:` or `content:` prefix (a regex guard
   that fails if anyone adds a path field later).
+- Clip tempo (D2): a document without `tempo` and `followsTempo` on its clips reads the demo's
+  124 for the bundled loops and the project's tempo for any other asset, with the switch on; the
+  two fields round-trip; a clip `tempo` of 39 or 241 makes the document invalid.
 - `-Infinity` gain round-trips; `startBeats` keeps full double precision.
 - Key order and indentation are stable (golden file `fixtures/demo-project.json`).
 - Field numbering table in this contract matches the class declaration order (a reflection-free

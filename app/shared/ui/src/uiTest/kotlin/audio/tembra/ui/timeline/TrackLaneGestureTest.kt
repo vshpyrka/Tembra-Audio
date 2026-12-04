@@ -5,6 +5,8 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
@@ -53,7 +55,7 @@ class TrackLaneGestureTest {
     /** The open clip menu as the row that owns it holds it (feature 011). */
     private var menuClip by mutableStateOf<ClipId?>(null)
 
-    private fun ComposeUiTest.setLane() {
+    private fun ComposeUiTest.setLane(track: TrackUi = this@TrackLaneGestureTest.track, canSetFollowsTempo: Boolean = true) {
         setContent {
             TembraTheme {
                 densityScale = LocalDensity.current.density
@@ -66,6 +68,7 @@ class TrackLaneGestureTest {
                     onClipDragStart = { moves += "start" }, onClipDrag = { _, beats, tracks -> moves += "drag(${(beats * 10).roundToInt() / 10.0},$tracks)" },
                     onClipDragEnd = { moves += "end" }, onClipDragCancel = { moves += "cancel" },
                     onSplit = { moves += "split" }, onDeleteClip = { moves += "delete" },
+                    canSetFollowsTempo = canSetFollowsTempo, onSetFollowsTempo = { id, follows -> moves += "follow(${id.value},$follows)" },
                     menuClip = menuClip, onMenuClip = { menuClip = it },
                 )
             }
@@ -117,6 +120,34 @@ class TrackLaneGestureTest {
         assertEquals(listOf("select"), taps, "the secondary press reached the clip")
         onNodeWithTag("${TimelineTestTags.clip(0)}.menu.delete").assertExists().performClick()
         assertEquals(listOf("delete"), moves)
+    }
+
+    @Test
+    fun theFollowTempoRowIsCheckedAndTurnsTheSwitchOff() = runComposeUiTest {
+        setLane()
+        onNodeWithTag(TimelineTestTags.clip(0)).performMouseInput { rightClick(Offset(40f, 44f)) }
+        waitForIdle()
+        onNodeWithTag("${TimelineTestTags.clip(0)}.menu.followTempo.check", useUnmergedTree = true).assertExists()
+        onNodeWithTag("${TimelineTestTags.clip(0)}.menu.followTempo").assertIsEnabled().performClick()
+        assertEquals(listOf("follow(c1,false)"), moves)
+    }
+
+    @Test
+    fun withTheSwitchOffTheFollowTempoRowIsUncheckedAndTurnsItOn() = runComposeUiTest {
+        setLane(track.copy(clips = persistentListOf(track.clips[0].copy(followsTempo = false))))
+        onNodeWithTag(TimelineTestTags.clip(0)).performMouseInput { rightClick(Offset(40f, 44f)) }
+        waitForIdle()
+        onNodeWithTag("${TimelineTestTags.clip(0)}.menu.followTempo.check", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithTag("${TimelineTestTags.clip(0)}.menu.followTempo").performClick()
+        assertEquals(listOf("follow(c1,true)"), moves)
+    }
+
+    @Test
+    fun theFollowTempoRowIsDisabledWhileATakeRuns() = runComposeUiTest {
+        setLane(canSetFollowsTempo = false)
+        onNodeWithTag(TimelineTestTags.clip(0)).performMouseInput { rightClick(Offset(40f, 44f)) }
+        waitForIdle()
+        onNodeWithTag("${TimelineTestTags.clip(0)}.menu.followTempo").assertIsNotEnabled()
     }
 
     @Test
