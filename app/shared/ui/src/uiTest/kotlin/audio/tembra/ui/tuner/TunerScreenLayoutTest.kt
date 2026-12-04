@@ -47,6 +47,7 @@ import audio.tembra.ui.designsystem.enterKeyboardMode
 import audio.tembra.ui.designsystem.largeFonts
 import audio.tembra.ui.platform.MicrophonePermissionStatus
 import audio.tembra.ui.testing.runComposeUiTest
+import audio.tembra.ui.theme.TembraMotion
 import audio.tembra.ui.theme.TembraTheme
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -121,6 +122,9 @@ class TunerScreenLayoutTest {
             }
         }
         repeat(3) { mainClock.advanceTimeByFrame() }
+        // The string cards travel to their places when the strings change; the bounds are those they settle at.
+        mainClock.advanceTimeBy(TembraMotion().standardDuration.toLong())
+        repeat(2) { mainClock.advanceTimeByFrame() }
     }
 
     private fun ComposeUiTest.bounds(tag: String): DpRect = onNodeWithTag(tag).getUnclippedBoundsInRoot()

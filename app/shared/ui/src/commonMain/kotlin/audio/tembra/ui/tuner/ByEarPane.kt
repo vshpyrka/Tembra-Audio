@@ -15,9 +15,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.LookaheadScope
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.constrainHeight
 import audio.tembra.core.tuner.GuitarStringCount
 import audio.tembra.core.tuner.TargetString
 import audio.tembra.core.tuner.TuningPreset
@@ -48,9 +50,10 @@ internal fun ByEarPane(
     val spacing = TembraTheme.spacing
     val gradients = TembraTheme.gradients
     val strings = remember(preset) { preset.strings }
+    val travel = rememberStringTravel(strings)
     when (layout) {
         TunerLayout.Landscape, TunerLayout.Tabletop -> TembraGradientCard(glow = gradients.byEarWide, modifier = modifier, testTag = "tuner.byEar") {
-            FilledStringCards(strings = strings, playingIndex = playingIndex, layout = layout, onAudition = callbacks.onAudition, onStop = callbacks.onStopAudition)
+            FilledStringCards(strings = strings, travel = travel, playingIndex = playingIndex, layout = layout, onAudition = callbacks.onAudition, onStop = callbacks.onStopAudition)
         }
         TunerLayout.Stacked, TunerLayout.Pocket -> TembraGradientCard(glow = gradients.byEarCompact, modifier = modifier, testTag = "tuner.byEar") {
             Column(
@@ -64,6 +67,7 @@ internal fun ByEarPane(
                 ByEarControls(guitarStrings, preset, presets, loopTone, callbacks, maxWidth = spacing.byEarGridMaxWidth)
                 StringCardGrid(
                     strings = strings,
+                    travel = travel,
                     playingIndex = playingIndex,
                     layout = layout,
                     onAudition = callbacks.onAudition,
@@ -74,6 +78,7 @@ internal fun ByEarPane(
         }
         TunerLayout.Wide -> WideByEarCard(
             strings = strings,
+            travel = travel,
             playingIndex = playingIndex,
             callbacks = callbacks,
             modifier = modifier,
@@ -89,13 +94,14 @@ internal fun ByEarPane(
 @Composable
 internal fun ByEarCardsPane(preset: TuningPreset, playingIndex: Int?, callbacks: TunerCallbacks, modifier: Modifier = Modifier) {
     val strings = remember(preset) { preset.strings }
-    WideByEarCard(strings = strings, playingIndex = playingIndex, callbacks = callbacks, modifier = modifier, controls = {})
+    WideByEarCard(strings = strings, travel = rememberStringTravel(strings), playingIndex = playingIndex, callbacks = callbacks, modifier = modifier, controls = {})
 }
 
 /** The wide By Ear card: [controls] over the fitted grid of square cards ([FittedByEarBlock]). */
 @Composable
 private fun WideByEarCard(
     strings: List<TargetString>,
+    travel: StringTravel,
     playingIndex: Int?,
     callbacks: TunerCallbacks,
     modifier: Modifier,
@@ -105,24 +111,30 @@ private fun WideByEarCard(
     TembraGradientCard(glow = TembraTheme.gradients.byEarWide, modifier = modifier, testTag = "tuner.byEar") {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val viewport = maxHeight - spacing.md * 2
-            Box(modifier = Modifier.fillMaxSize().verticalScrollWithScrollbar(rememberScrollState()).padding(spacing.md)) {
-                FittedByEarBlock(
-                    viewportHeight = viewport,
-                    gap = spacing.md,
-                    controls = controls,
-                    grid = { width, height ->
-                        StringCardGrid(
-                            strings = strings,
-                            playingIndex = playingIndex,
-                            layout = TunerLayout.Wide,
-                            onAudition = callbacks.onAudition,
-                            onStop = callbacks.onStopAudition,
-                            modifier = Modifier.fillMaxWidth(),
-                            heightBudget = height,
-                            widthBudget = width,
-                        )
-                    },
-                )
+            // The block is centred, so another row of cards moves it, the controls with the cards. The scope holds the box
+            // that centres it: outside, the place it glides to would follow its height on the way.
+            LookaheadScope {
+                Box(modifier = Modifier.fillMaxSize().verticalScrollWithScrollbar(rememberScrollState()).padding(spacing.md), contentAlignment = Alignment.Center) {
+                    FittedByEarBlock(
+                        modifier = travel.glide(this@LookaheadScope),
+                        viewportHeight = viewport,
+                        gap = spacing.md,
+                        controls = controls,
+                        grid = { width, height ->
+                            StringCardGrid(
+                                strings = strings,
+                                travel = travel,
+                                playingIndex = playingIndex,
+                                layout = TunerLayout.Wide,
+                                onAudition = callbacks.onAudition,
+                                onStop = callbacks.onStopAudition,
+                                modifier = Modifier.fillMaxWidth(),
+                                heightBudget = height,
+                                widthBudget = width,
+                            )
+                        },
+                    )
+                }
             }
         }
     }
@@ -164,7 +176,7 @@ private fun ByEarControls(
 /**
  * The wide By Ear block (feature 005): [controls] at their own height, then [grid] [gap] under them, handed the width
  * and the height left of [viewportHeight] as its budgets so the cards fit rather than scroll. Both are centred horizontally,
- * and the block sits in the middle of the viewport when it is shorter than it; only when the grid cannot shrink enough
+ * and the parent centres the block in the viewport when it is shorter than it; only when the grid cannot shrink enough
  * (its cards at their minimum) is the block taller than the viewport, and its scrolling parent scrolls. The budget is
  * worked out in layout from the measured controls; nothing measured is written back to composition.
  */
@@ -174,8 +186,9 @@ private fun FittedByEarBlock(
     gap: Dp,
     controls: @Composable () -> Unit,
     grid: @Composable (width: Dp, height: Dp) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    SubcomposeLayout { constraints ->
+    SubcomposeLayout(modifier = modifier) { constraints ->
         val width = constraints.maxWidth
         val loose = Constraints(maxWidth = width)
         val controlPlaceables = subcompose(ByEarSlot.Controls, controls).map { it.measure(loose) }
@@ -185,12 +198,10 @@ private fun FittedByEarBlock(
         val budget = (viewportHeight.roundToPx() - controlsHeight - gapPx).coerceAtLeast(0).toDp()
         val gridPlaceables = subcompose(ByEarSlot.Grid) { grid(width.toDp(), budget) }.map { it.measure(loose) }
         val gridHeight = gridPlaceables.maxOfOrNull { it.height } ?: 0
-        val blockHeight = controlsHeight + gapPx + gridHeight
-        val height = maxOf(blockHeight, viewportHeight.roundToPx())
-        layout(width, height) {
-            val top = (height - blockHeight) / 2
-            controlPlaceables.forEach { it.place((width - it.width) / 2, top) }
-            gridPlaceables.forEach { it.place((width - it.width) / 2, top + controlsHeight + gapPx) }
+        // Constrained: while the block glides it is measured at the height it is passing through.
+        layout(width, constraints.constrainHeight(controlsHeight + gapPx + gridHeight)) {
+            controlPlaceables.forEach { it.place((width - it.width) / 2, 0) }
+            gridPlaceables.forEach { it.place((width - it.width) / 2, controlsHeight + gapPx) }
         }
     }
 }
@@ -203,7 +214,14 @@ private enum class ByEarSlot { Controls, Grid }
  * only when large fonts make the cards taller than that.
  */
 @Composable
-private fun FilledStringCards(strings: List<TargetString>, playingIndex: Int?, layout: TunerLayout, onAudition: (Int) -> Unit, onStop: () -> Unit) {
+private fun FilledStringCards(
+    strings: List<TargetString>,
+    travel: StringTravel,
+    playingIndex: Int?,
+    layout: TunerLayout,
+    onAudition: (Int) -> Unit,
+    onStop: () -> Unit,
+) {
     val spacing = TembraTheme.spacing
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val rowMinHeight = maxOf(spacing.stringCardHeightLandscape, (maxHeight - spacing.md * 2 - spacing.sm) / 2)
@@ -215,6 +233,7 @@ private fun FilledStringCards(strings: List<TargetString>, playingIndex: Int?, l
         ) {
             StringCardGrid(
                 strings = strings,
+                travel = travel,
                 playingIndex = playingIndex,
                 layout = layout,
                 onAudition = onAudition,
