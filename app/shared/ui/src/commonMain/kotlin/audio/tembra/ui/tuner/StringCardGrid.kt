@@ -1,18 +1,20 @@
 package audio.tembra.ui.tuner
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalFlexBoxApi
+import androidx.compose.foundation.layout.FlexAlignItems
+import androidx.compose.foundation.layout.FlexBox
+import androidx.compose.foundation.layout.FlexJustifyContent
+import androidx.compose.foundation.layout.FlexWrap
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.LookaheadScope
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.isSpecified
 import audio.tembra.core.tuner.TargetString
@@ -23,11 +25,13 @@ import audio.tembra.ui.theme.TembraTheme
  * when that fills every row (the cello), the grid narrowing so the cards keep their size, a short last row centred,
  * and with a [heightBudget] and a [widthBudget] the square cards shrinking, or spreading over more columns, until the
  * grid fits them ([WideStringGrid], feature 005); in phone landscape and above a tabletop fold as many as fill two rows. A specified [rowMinHeight] (landscape) makes every row at least that tall
- * and its cards equally tall, so the rows fill the card.
+ * and its cards equally tall, so the rows fill the card. A change of strings moves the cards as [travel] says.
  */
+@OptIn(ExperimentalFlexBoxApi::class)
 @Composable
 internal fun StringCardGrid(
     strings: List<TargetString>,
+    travel: StringTravel,
     playingIndex: Int?,
     layout: TunerLayout,
     onAudition: (Int) -> Unit,
@@ -59,35 +63,62 @@ internal fun StringCardGrid(
     }
     val maxWidth = when (layout) {
         TunerLayout.Stacked, TunerLayout.Pocket -> spacing.byEarGridMaxWidth
-        TunerLayout.Wide -> wide.card * columns + gap * (columns - 1)
+        // In whole pixels, so that a card's share of the row is the arranged size and not half a pixel less.
+        TunerLayout.Wide -> with(LocalDensity.current) { (wide.card.roundToPx() * columns + gap.roundToPx() * (columns - 1)).toDp() }
         TunerLayout.Landscape, TunerLayout.Tabletop -> Dp.Unspecified
     }
-    val rowModifier = if (rowMinHeight.isSpecified) Modifier.heightIn(min = rowMinHeight).height(IntrinsicSize.Max) else Modifier
-    Column(
-        // The cap comes before the caller's modifier, so a caller's fillMaxWidth fills up to the cap, not past it.
-        modifier = Modifier.widthIn(max = maxWidth).then(modifier),
-        verticalArrangement = Arrangement.spacedBy(gap),
-    ) {
-        for (row in strings.indices.chunked(columns)) {
-            // Wide: every card exactly the arranged size and a short last row centred; otherwise the cards share the
-            // row and empty slots stay empty.
-            val wideRow = layout == TunerLayout.Wide
-            val arrangement = if (wideRow) Arrangement.spacedBy(gap, Alignment.CenterHorizontally) else Arrangement.spacedBy(gap)
-            Row(modifier = Modifier.fillMaxWidth().then(rowModifier), horizontalArrangement = arrangement) {
-                for (index in row) {
-                    StringCard(
-                        string = strings[index],
-                        playing = playingIndex == index,
-                        layout = layout,
-                        onAudition = { onAudition(index) },
-                        onStop = onStop,
-                        modifier = if (wideRow) Modifier.width(wide.card) else Modifier.weight(1f),
-                    )
+    val stretched = rowMinHeight.isSpecified
+    LookaheadScope {
+        Box(modifier = Modifier.widthIn(max = maxWidth).then(modifier)) {
+            // Under the cards that stay, which slide over them.
+            for (string in travel.leaving) {
+                key(string.numeral) {
+                    StringCard(string = string, playing = false, layout = layout, onAudition = {}, onStop = {}, modifier = travel.gone(this@LookaheadScope, string))
                 }
-                if (!wideRow) repeat(columns - row.size) { Spacer(modifier = Modifier.weight(1f)) }
+            }
+            FlexBox(
+                modifier = Modifier.fillMaxWidth(),
+                config = {
+                    wrap(FlexWrap.Wrap)
+                    gap(gap)
+                    // A short last row: centred when wide, otherwise its empty slots stay empty.
+                    justifyContent(if (layout == TunerLayout.Wide) FlexJustifyContent.Center else FlexJustifyContent.Start)
+                    alignItems(if (stretched) FlexAlignItems.Stretch else FlexAlignItems.Start)
+                },
+            ) {
+                strings.forEachIndexed { index, string ->
+                    key(string.numeral) {
+                        StringCard(
+                            string = string,
+                            playing = playingIndex == index,
+                            layout = layout,
+                            onAudition = { onAudition(index) },
+                            onStop = onStop,
+                            modifier = Modifier
+                                .flex {
+                                    // An equal share of a full row, in whole pixels: `columns` cards always fit a row and one more never does.
+                                    basis(((flexBoxMainAxisMax - gap.roundToPx() * (columns - 1)) / columns).toDp())
+                                    shrink(0f)
+                                }
+                                .withoutMinimumWidth()
+                                .then(if (stretched) Modifier.heightIn(min = rowMinHeight) else Modifier)
+                                .then(travel.present(this@LookaheadScope, string)),
+                        )
+                    }
+                }
             }
         }
     }
+}
+
+/**
+ * `FlexBox` never makes an item narrower than its least intrinsic width, which it asks for with unbounded constraints:
+ * the answer is none, so a card takes its share of the row whatever its content (large fonts grow it taller instead).
+ */
+private fun Modifier.withoutMinimumWidth(): Modifier = layout { measurable, constraints ->
+    if (!constraints.hasBoundedWidth) return@layout layout(0, 0) {}
+    val placeable = measurable.measure(constraints)
+    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
 }
 
 private const val WIDE_COLUMNS = 3

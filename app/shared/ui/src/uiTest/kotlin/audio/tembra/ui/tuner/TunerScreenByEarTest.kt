@@ -126,6 +126,25 @@ class TunerScreenByEarTest {
         assertTrue(i.top > onNodeWithTag("tuner.card.II").getUnclippedBoundsInRoot().bottom, "I is not alone on the last row")
     }
 
+    /** Seven strings to six: the cards that stay travel to their new places, and the seventh has gone when they arrive. */
+    @Test
+    fun changingTheStringCountMovesTheCards() = runComposeUiTest {
+        var state by mutableStateOf(sevenStrings)
+        setContent { TembraTheme { TunerScreenContent(state = state, callbacks = callbacks, telemetry = telemetry, layout = TunerLayout.Stacked) } }
+        waitForIdle()
+        fun left() = onNodeWithTag("tuner.card.VI").getUnclippedBoundsInRoot().left
+        val from = left()
+        mainClock.autoAdvance = false
+        state = byEar
+        mainClock.advanceTimeBy(100)
+        val between = left()
+        mainClock.autoAdvance = true
+        waitForIdle()
+        val to = left()
+        assertTrue(to < between && between < from, "VI did not travel: $from, $between, $to")
+        onNodeWithTag("tuner.card.VII").assertDoesNotExist()
+    }
+
     @Test
     fun cardsFitAtLargeFont() = runComposeUiTest {
         setScreen(byEar, fontScale = 2f)
