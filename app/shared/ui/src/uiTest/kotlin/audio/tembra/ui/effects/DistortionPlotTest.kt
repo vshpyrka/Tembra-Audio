@@ -212,7 +212,7 @@ class DistortionPlotTest : PlotTest(DistortionSettings(), EffectsCopy.distortion
     fun aValueSetByAScreenReaderMovesDriveByAsMuchOfItsRange() = runComposeUiTest {
         setPlot(reduceMotion = true)
         val standing = handle(DistortionPlot.DRIVE).fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
-        handle(DistortionPlot.DRIVE).performSemanticsAction(SemanticsActions.SetProgress) { it(standing - 0.2f) }
+        handle(DistortionPlot.DRIVE).performSemanticsAction(SemanticsActions.SetProgress) { val _ = it(standing - 0.2f) }
         waitForIdle()
         assertNear(0.55f, drive, 0.005f, "Drive after the handle was set a fifth of the plot lower")
         assertEquals(1, settled, "a set value is a settled gesture")

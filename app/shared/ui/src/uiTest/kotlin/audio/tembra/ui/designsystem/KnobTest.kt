@@ -191,8 +191,8 @@ class KnobTest {
             .assertContentDescriptionEquals(DESCRIPTION)
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "35 %"))
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo(0.35f, 0f..1f, 0)))
-        onNodeWithTag(TAG).performSemanticsAction(SemanticsActions.SetProgress) { it(0.8f) }
-        onNodeWithTag(TAG).performSemanticsAction(SemanticsActions.SetProgress) { it(1.4f) }
+        onNodeWithTag(TAG).performSemanticsAction(SemanticsActions.SetProgress) { val _ = it(0.8f) }
+        onNodeWithTag(TAG).performSemanticsAction(SemanticsActions.SetProgress) { val _ = it(1.4f) }
         assertTravels(listOf(0.8f, 1f))
         assertEquals(2, settled, "a screen reader's set is a settled gesture")
         assertEquals(0, stepped)

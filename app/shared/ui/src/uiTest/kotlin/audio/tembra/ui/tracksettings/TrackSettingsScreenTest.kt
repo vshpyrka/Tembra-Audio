@@ -190,7 +190,6 @@ class TrackSettingsScreenTest {
         onNodeWithText("L 35").assertExists()
         onNodeWithTag(TrackSettingsTestTags.PAN).performSemanticsAction(SemanticsActions.SetProgress) { val _ = it(20f) }
         assertEquals(listOf("pan(R 20)", "panSettled"), intents())
-        calls.clear()
         onNodeWithTag(TrackSettingsTestTags.MUTE).assertIsOn()
         onNodeWithTag(TrackSettingsTestTags.SOLO).assertIsOff()
         onNodeWithTag("transport.bar").assertExists()

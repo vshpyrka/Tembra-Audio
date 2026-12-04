@@ -358,7 +358,7 @@ class EffectRackSectionTest {
         setSection(RackFixtures.rack(listOf(RackFixtures.effect(0, EffectType.ParametricEq, selectedBand = 2))))
         onNodeWithTag(EffectsTestTags.knob(0, "frequency")).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "2.5 kHz"))
             .assertContentDescriptionEquals("${RackFixtures.OWNER}, ${EffectsCopy.parametricEq}, band 3, ${EffectsCopy.frequency}")
-        onNodeWithTag(EffectsTestTags.knob(0, "gain")).performSemanticsAction(SemanticsActions.SetProgress) { it(0.75f) }
+        onNodeWithTag(EffectsTestTags.knob(0, "gain")).performSemanticsAction(SemanticsActions.SetProgress) { val _ = it(0.75f) }
         val raised = recorder.adjusted.single().second as EqSettings
         assertNear(9f, raised.bands[2].gainDb, "three quarters of the gain's travel on band 3")
         assertEquals(flat.withBand(2) { it.copy(gainDb = raised.bands[2].gainDb) }, raised, "another band changed")
@@ -384,7 +384,7 @@ class EffectRackSectionTest {
         onNodeWithTag(EffectsTestTags.band(0, 0)).assertIsSelected()
         onNodeWithTag(EffectsTestTags.chip(0, "lowShelf")).assertIsSelected()
         onNodeWithTag(EffectsTestTags.knob(0, "frequency")).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "100 Hz"))
-        onNodeWithTag(EffectsTestTags.knob(0, "gain")).performSemanticsAction(SemanticsActions.SetProgress) { it(1f) }
+        onNodeWithTag(EffectsTestTags.knob(0, "gain")).performSemanticsAction(SemanticsActions.SetProgress) { val _ = it(1f) }
         assertNear(18f, (recorder.adjusted.single().second as EqSettings).bands[0].gainDb, "the gain of band 1")
     }
 
@@ -450,7 +450,7 @@ class EffectRackSectionTest {
         shown.value = RackFixtures.rack(listOf(RackFixtures.effect(0, EffectType.Delay, settings = DelaySettings(sync = false))))
         waitForIdle()
         onNodeWithTag(EffectsTestTags.knob(0, "time")).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "350 ms"))
-        onNodeWithTag(EffectsTestTags.knob(0, "time")).performSemanticsAction(SemanticsActions.SetProgress) { it(1f) }
+        onNodeWithTag(EffectsTestTags.knob(0, "time")).performSemanticsAction(SemanticsActions.SetProgress) { val _ = it(1f) }
         assertEquals(DelaySettings(sync = false, timeMs = 2000f), recorder.adjusted.last().second)
     }
 
@@ -682,7 +682,7 @@ class EffectRackSectionTest {
         waitForIdle()
         assertNearDp(viewport, boundsOf(EffectsTestTags.card(0)).height, "the equaliser's card")
         assertTrue(boundsOf(EffectsTestTags.band(0, 0)).left >= card.left + card.width / 2 - 1.dp, "the equaliser's rows are not beside the plot")
-        onNodeWithTag(EffectsTestTags.knob(0, "gain")).performSemanticsAction(SemanticsActions.SetProgress) { it(0.75f) }
+        onNodeWithTag(EffectsTestTags.knob(0, "gain")).performSemanticsAction(SemanticsActions.SetProgress) { val _ = it(0.75f) }
         assertNear(9f, (recorder.adjusted.single().second as EqSettings).bands[1].gainDb, "the gain set beside the plot")
     }
 

@@ -214,7 +214,7 @@ class EffectCardTest {
         val dimmed = onNodeWithTag(track, useUnmergedTree = true).captureToImage().averageColor().luminance()
         assertTrue(dimmed < lit * 0.75f, "the card that does not sound reads $dimmed against $lit while it sounds")
         onNodeWithTag(EffectsTestTags.cardOn(0)).assertIsOn()
-        onNodeWithTag(EffectsTestTags.knob(0, "drive")).performSemanticsAction(SemanticsActions.SetProgress) { it(0.8f) }
+        onNodeWithTag(EffectsTestTags.knob(0, "drive")).performSemanticsAction(SemanticsActions.SetProgress) { val _ = it(0.8f) }
         assertNear(0.8f, (recorder.adjusted.single().second as DistortionSettings).drive, "the drive set on a dimmed card")
         onNodeWithTag(EffectsTestTags.chip(0, "clip")).performClick()
         assertEquals(DistortionCharacter.Clip, (recorder.chosen.single().second as DistortionSettings).character)

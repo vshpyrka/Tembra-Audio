@@ -740,8 +740,8 @@ class CurveHandleTest {
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "35 · 60"))
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo(0.35f, 0f..1f, 0)))
             .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.CustomActions))
-        onNodeWithTag(TAG).performSemanticsAction(SemanticsActions.SetProgress) { it(0.8f) }
-        onNodeWithTag(TAG).performSemanticsAction(SemanticsActions.SetProgress) { it(1.4f) }
+        onNodeWithTag(TAG).performSemanticsAction(SemanticsActions.SetProgress) { val _ = it(0.8f) }
+        onNodeWithTag(TAG).performSemanticsAction(SemanticsActions.SetProgress) { val _ = it(1.4f) }
         assertEquals(2, drags.size, "the reports $drags")
         assertPoint(0.8f, 0.6f, drags[0], "set to 0.8 across, the height kept")
         assertPoint(1f, 0.6f, drags[1], "a value past the range is held at its end")
@@ -757,8 +757,8 @@ class CurveHandleTest {
     fun aHandleThatOnlyMovesUpAndDownReadsAndSetsItsHeight() = runComposeUiTest {
         setHandle(Offset(0.5f, 0.25f), horizontal = false, limit = HandleLimit.box(0f, 0f, 1f, 0.6f))
         onNodeWithTag(TAG).assert(SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo(0.25f, 0f..1f, 0)))
-        onNodeWithTag(TAG).performSemanticsAction(SemanticsActions.SetProgress) { it(0.5f) }
-        onNodeWithTag(TAG).performSemanticsAction(SemanticsActions.SetProgress) { it(0.9f) }
+        onNodeWithTag(TAG).performSemanticsAction(SemanticsActions.SetProgress) { val _ = it(0.5f) }
+        onNodeWithTag(TAG).performSemanticsAction(SemanticsActions.SetProgress) { val _ = it(0.9f) }
         assertEquals(2, drags.size, "the reports $drags")
         assertPoint(0.5f, 0.5f, drags[0], "set to half the height")
         assertPoint(0.5f, 0.6f, drags[1], "a set past the limit is held by it")
