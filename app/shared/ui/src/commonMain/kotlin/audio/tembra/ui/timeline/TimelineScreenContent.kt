@@ -120,7 +120,6 @@ internal fun TimelineScreenContent(
     // around its focus, measured from the lanes' left edge (written at layout, read only by the collector).
     val lanesLeft = remember { mutableFloatStateOf(0f) }
     // The lanes box's height, written at layout, sizes the mixer sheet (feature 012).
-    var lanesHeight by remember { mutableStateOf(0.dp) }
     val onLanesMeasured by rememberUpdatedState(callbacks.onLanesMeasured)
     val playheadMask = remember { PlayheadMask() }
     val pinchSource = LocalTrackpadPinchSource.current
@@ -202,7 +201,6 @@ internal fun TimelineScreenContent(
                     // The lanes box's height sizes the mixer sheet's anchors (feature 012, spec FR-016, FR-021).
                     .onSizeChanged { size ->
                         val height = with(density) { size.height.toDp() }
-                        lanesHeight = height
                         onLanesMeasured(layout, height)
                     },
             ) {
@@ -226,7 +224,7 @@ internal fun TimelineScreenContent(
                     mask = playheadMask,
                 )
                 // The mixer sheet slides up over the lanes, inside this box, so the strip and the transport bar stay in reach (feature 012, FR-016).
-                MixerSheet(ui = state.mixer, callbacks = callbacks, telemetry = mixTelemetry, inputTelemetry = inputTelemetry, lanesHeight = lanesHeight, returnFocusTo = mixerFocus)
+                MixerSheet(ui = state.mixer, callbacks = callbacks, telemetry = mixTelemetry, inputTelemetry = inputTelemetry, layout = layout, returnFocusTo = mixerFocus)
             }
             if (state.overviewStripShown) {
                 // The strip adds its own side inset to this: the page margin, plus the part of the back-gesture zone that

@@ -94,7 +94,7 @@ class MixerSemanticsTest {
                 CompositionLocalProvider(LocalOverlayStack provides stack) {
                     manager = LocalInputModeManager.current
                     Box(Modifier.requiredWidth(360.dp).requiredHeight(LANES).shellKeyHandling(shell, TextInputFocus(), LocalShortcutPlatform.current)) {
-                        MixerSheet(ui = ui.value, callbacks = callbacks, telemetry = ScriptedMixTelemetry.silent(strips.size), inputTelemetry = InputTelemetry { _, _ -> }, lanesHeight = LANES)
+                        MixerSheet(ui = ui.value, callbacks = callbacks, telemetry = ScriptedMixTelemetry.silent(strips.size), inputTelemetry = InputTelemetry { _, _ -> }, layout = TimelineLayout.Compact)
                     }
                 }
             }

@@ -58,7 +58,7 @@ class MixerStripRowTest {
             TembraTheme {
                 pageMargin = TembraTheme.spacing.pageMargin
                 Box(Modifier.requiredWidth(WIDTH).requiredHeight(LANES)) {
-                    MixerSheet(ui = ui.value, callbacks = callbacks, telemetry = ScriptedMixTelemetry.silent(count), inputTelemetry = InputTelemetry { _, _ -> }, lanesHeight = LANES)
+                    MixerSheet(ui = ui.value, callbacks = callbacks, telemetry = ScriptedMixTelemetry.silent(count), inputTelemetry = InputTelemetry { _, _ -> }, layout = TimelineLayout.Compact)
                 }
             }
         }
