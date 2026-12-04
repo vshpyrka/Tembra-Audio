@@ -133,6 +133,7 @@ fun TimelineScreen(
                 onSplit = viewModel::split,
                 onMoveClip = viewModel::moveClip,
                 onDeleteClip = viewModel::deleteClip,
+                onSetFollowsTempo = viewModel::setFollowsTempo,
                 onClipDragStart = viewModel::clipDragStart,
                 onClipDrag = viewModel::clipDrag,
                 onClipDragEnd = viewModel::clipDragEnd,

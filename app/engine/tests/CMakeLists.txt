@@ -36,6 +36,9 @@ add_executable(tembra_engine_tests
     track_strip_test.cpp
     master_bus_test.cpp
     transport_renderer_test.cpp
+    # Clips that follow the tempo (specs/009-timeline-arranger/contracts/clip-tempo.md).
+    stretch_reader_test.cpp
+    clip_tempo_test.cpp
     overview_builder_test.cpp
     wav_writer_test.cpp
     peak_ring_test.cpp

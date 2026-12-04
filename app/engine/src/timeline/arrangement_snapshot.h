@@ -34,6 +34,7 @@ struct ClipState {
     uint32_t sourceRate = 0;
     int64_t outOffset = 0;     // at the stream rate (the decoder resamples)
     int64_t outLength = 0;     // at the stream rate
+    uint32_t tempoBpm = 0;     // the clip's own tempo while it follows the project's (clip_placement.h); 0: its own speed
 };
 
 struct ArrangementSnapshot {

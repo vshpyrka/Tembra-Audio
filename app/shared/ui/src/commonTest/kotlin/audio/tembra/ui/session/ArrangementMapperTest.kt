@@ -29,12 +29,12 @@ class ArrangementMapperTest {
     private val assetB = AudioAssetId("b".repeat(64))
     private val asset = AudioAsset("x.wav", AudioFormat.Wav, channels = 1, sampleRate = 44100, frames = 44100, byteSize = 88244)
 
-    private fun clip(id: String, asset: AudioAssetId, start: Double) = Clip(ClipId(id), asset, Beats(start), 0, 44100, "x")
+    private fun clip(id: String, asset: AudioAssetId, start: Double) = Clip(ClipId(id), asset, Beats(start), 0, 44100, "x", Tempo(120))
 
-    private fun project(vararg tracks: Track) = Project(
+    private fun project(vararg tracks: Track, tempo: Tempo = Tempo(120)) = Project(
         id = ProjectId("p"),
         name = "P",
-        tempo = Tempo(120),
+        tempo = tempo,
         timeSignature = TimeSignature.FourFour,
         assets = persistentMapOf(assetA to asset, assetB to asset),
         tracks = tracks.toList().toPersistentList(),
@@ -142,12 +142,44 @@ class ArrangementMapperTest {
     @Test
     fun theTwoHalvesOfASplitClipShareOneSource() {
         // The first half holds source frames 0 to 22,050 and ends at beat 1; the second starts there with offset 22,050.
-        val first = Clip(ClipId("a"), assetA, Beats(0.0), 0, 22_050, "x")
-        val second = Clip(ClipId("b"), assetA, Beats(1.0), 22_050, 22_050, "x")
+        val first = Clip(ClipId("a"), assetA, Beats(0.0), 0, 22_050, "x", Tempo(120))
+        val second = Clip(ClipId("b"), assetA, Beats(1.0), 22_050, 22_050, "x", Tempo(120))
         val p = project(track("1", clips = arrayOf(first, second)))
         assertEquals(mapOf(assetA to 1), ArrangementMapper.sourcesNeeded(p))
         // The same halves on two tracks with the second starting while the first still plays: two sources.
         val overlapping = project(track("1", clips = arrayOf(first)), track("2", clips = arrayOf(second.copy(startBeats = Beats(0.5)))))
         assertEquals(mapOf(assetA to 2), ArrangementMapper.sourcesNeeded(overlapping))
+    }
+
+    // --- Clips follow the project tempo (contracts/clip-tempo.md) ----------------------------------------------------
+
+    @Test
+    fun aClipCarriesItsTempoWhileItFollowsAndZeroOtherwise() {
+        val following = clip("a", assetA, 0.0).copy(tempo = Tempo(100))
+        val own = clip("b", assetB, 0.0).copy(tempo = Tempo(100), followsTempo = false)
+        val mapped = ArrangementMapper.map(project(track("1", clips = arrayOf(following)), track("2", clips = arrayOf(own)), tempo = Tempo(160)), sources) as ArrangementResult.Mapped
+        assertEquals(listOf(100, 0), mapped.snapshot.clips.map { it.tempoBpm })
+    }
+
+    @Test
+    fun theHalvesOfASplitShareASourceOnlyWhenTheyPlayAtTheSameSpeed() {
+        // Made at 120, played at 240: the first half (22 050 frames of audio) is one beat long on the timeline, so the
+        // second starts as it ends.
+        val first = Clip(ClipId("a"), assetA, Beats(0.0), 0, 22_050, "x", Tempo(120))
+        val second = Clip(ClipId("b"), assetA, Beats(1.0), 22_050, 22_050, "x", Tempo(120))
+        val sameSpeed = project(track("1", clips = arrayOf(first, second)), tempo = Tempo(240))
+        assertEquals(mapOf(assetA to 1), ArrangementMapper.sourcesNeeded(sameSpeed))
+        val otherSpeed = project(track("1", clips = arrayOf(first, second.copy(followsTempo = false))), tempo = Tempo(240))
+        assertEquals(mapOf(assetA to 2), ArrangementMapper.sourcesNeeded(otherSpeed))
+    }
+
+    @Test
+    fun clipEndsAreMeasuredInTimelineTimeNotInAudioFrames() {
+        // 44 100 frames made at 120 BPM play in half a second at 240, ending at 0.5 s; a clip at beat 6 (1.5 s) starts
+        // a full second later, so the source is free again. Measured in audio frames the first would end at 1 s and the
+        // source be busy.
+        val a = clip("a", assetA, 0.0)
+        val b = clip("b", assetA, 6.0)
+        assertEquals(mapOf(assetA to 1), ArrangementMapper.sourcesNeeded(project(track("1", clips = arrayOf(a, b)), tempo = Tempo(240))))
     }
 }

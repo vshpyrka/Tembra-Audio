@@ -67,6 +67,7 @@
 #define TEMBRA_TRACE_ENGINE_RACK_PROCESS "engine.rackProcess"
 #define TEMBRA_TRACE_AUDIO_BROKEN_OUTPUT "audio.brokenOutput"
 #define TEMBRA_TRACE_AUDIO_OVERLOAD_NOTICES "audio.overloadNotices"
+#define TEMBRA_TRACE_ENGINE_STRETCH "engine.stretch"
 
 /* X-macro over every entry: os_signpost needs its name as a literal, so the shim dispatches through this. */
 #define TEMBRA_TRACE_FOR_EACH(X) \
@@ -132,8 +133,9 @@
     X(ENGINE_SETTING_APPLY, "engine.settingApply") \
     X(ENGINE_RACK_PROCESS, "engine.rackProcess") \
     X(AUDIO_BROKEN_OUTPUT, "audio.brokenOutput") \
-    X(AUDIO_OVERLOAD_NOTICES, "audio.overloadNotices")
+    X(AUDIO_OVERLOAD_NOTICES, "audio.overloadNotices") \
+    X(ENGINE_STRETCH, "engine.stretch")
 
-#define TEMBRA_TRACE_NAME_COUNT 63
+#define TEMBRA_TRACE_NAME_COUNT 64
 
 #endif /* TEMBRA_TRACE_NAMES_H */

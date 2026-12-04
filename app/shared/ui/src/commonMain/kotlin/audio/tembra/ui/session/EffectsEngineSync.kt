@@ -26,6 +26,7 @@ import audio.tembra.core.project.SetCountIn
 import audio.tembra.core.project.SetDescription
 import audio.tembra.core.project.SetEffectOn
 import audio.tembra.core.project.SetEffectSettings
+import audio.tembra.core.project.SetFollowsTempo
 import audio.tembra.core.project.SetGain
 import audio.tembra.core.project.SetKey
 import audio.tembra.core.project.SetLabel
@@ -129,7 +130,7 @@ class EffectsEngineSync(
             // A delay in time is held in beats of the signature's unit; the engine follows the tempo itself.
             is SetTimeSignature -> if (before.timeSignature.unit != after.timeSignature.unit) pushNoteBeats(after)
             is SetTempo -> Unit
-            is AddTrack, is MoveTrack, is DeleteTrack, is ImportClips, is SplitClip, is MoveClip, is DeleteClip, is RecordTake -> Unit
+            is AddTrack, is MoveTrack, is DeleteTrack, is ImportClips, is SplitClip, is MoveClip, is DeleteClip, is RecordTake, is SetFollowsTempo -> Unit
             is SetGain, is SetPan, is SetMuted, is SetSoloed, is SetMasterVolume, is RenameTrack, is SetLabel, is RenameProject, is SetDescription,
             is SetKey, is SetCountIn -> Unit
         }

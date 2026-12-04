@@ -12,16 +12,17 @@ import kotlinx.collections.immutable.toPersistentMap
 import kotlin.math.max
 
 /**
- * The pure editor (Constitution V; data-model.md section 1): `apply(project, edit)` returns the next immutable
- * snapshot or a named [EditRejection], never throws for a user action and never touches the engine. The `when` over
+ * The pure editor (Constitution V; data-model.md section 1): `apply(project, edit)` returns the next immutable snapshot
+ * or a named [EditRejection], never throws for a user action and never touches the engine. The `when` over
  * [ProjectEdit] is exhaustive with no `else` (`kotlin-control-flow`), so a new edit type fails to compile until it is
  * handled here. Rules: names per [ProjectNames]; colours cycle the six tints; clips on a track never overlap in beats
  * at the current tempo; a split stays strictly inside its clip and more than 0.01 s from both edges; a move stops
- * against its neighbours and never before zero; a cross-track move needs a free span; an import lands at the
- * requested start or the first free span after it; tempo and signature changes leave beats alone; a take replaces
- * what it covers on its track and keeps the parts outside its span (feature 010); a rack holds at most eight effects,
- * an effect's settings stay of its own type and inside their ranges, and an effect of a type this version does not
- * know may only be moved and removed (feature 013).
+ * against its neighbours and never before zero; a cross-track move needs a free span; an import lands at the requested
+ * start or the first free span after it; tempo and signature changes leave beats alone (a clip that follows the tempo
+ * keeps its length in beats, one that does not keeps its own speed); a take replaces what it covers on its track and
+ * keeps the parts outside its span (feature 010); a rack holds at most eight effects, an effect's settings stay of its
+ * own type and inside their ranges, and an effect of a type this version does not know may only be moved and removed
+ * (feature 013).
  */
 object ProjectEditor {
 
@@ -38,6 +39,7 @@ object ProjectEditor {
         is ImportToTrack -> importToTrack(project, edit)
         is ImportAsNewTracks -> importAsNewTracks(project, edit)
         is SplitClip -> splitClip(project, edit)
+        is SetFollowsTempo -> setFollowsTempo(project, edit)
         is MoveClip -> moveClip(project, edit)
         is DeleteClip -> deleteClip(project, edit)
         is SetTempo -> EditResult.Applied(project.copy(tempo = edit.tempo))
@@ -167,13 +169,14 @@ object ProjectEditor {
         val track = project.trackOf(edit.clipId) ?: return EditResult.Rejected(EditRejection.UnknownClip(edit.clipId))
         val clip = track.clips.first { it.id == edit.clipId }
         val asset = project.assets[clip.assetId] ?: return EditResult.Rejected(EditRejection.UnknownAsset(clip.assetId))
-        val map = project.tempoMap
+        // Positions inside the clip's audio use its own tempo map; the 0.01 s edge is timeline seconds.
+        val map = project.clipTempoMap(clip)
         val start = clip.startBeats.value
         val end = project.clipEndBeats(clip).value
         val at = edit.atBeats.value
         if (at <= start || at >= end) return EditResult.Rejected(EditRejection.SplitOutsideClip)
-        val fromStart = map.beatsToSeconds(Beats(at - start))
-        val toEnd = map.beatsToSeconds(Beats(end - at))
+        val fromStart = project.tempoMap.beatsToSeconds(Beats(at - start))
+        val toEnd = project.tempoMap.beatsToSeconds(Beats(end - at))
         if (fromStart <= ProjectLimits.MIN_SPLIT_EDGE_SECONDS || toEnd <= ProjectLimits.MIN_SPLIT_EDGE_SECONDS) {
             return EditResult.Rejected(EditRejection.SplitTooCloseToEdge)
         }
@@ -187,6 +190,13 @@ object ProjectEditor {
             lengthFrames = clip.lengthFrames - splitFrames,
         )
         val clips = track.clips.removing(clip).insertSorted(left).insertSorted(right)
+        return updateTrack(project, track.id) { it.copy(clips = clips) }
+    }
+
+    /** The "Follow tempo" switch: replaces the flag and nothing else (contracts/clip-tempo.md). */
+    private fun setFollowsTempo(project: Project, edit: SetFollowsTempo): EditResult {
+        val track = project.trackOf(edit.clipId) ?: return EditResult.Rejected(EditRejection.UnknownClip(edit.clipId))
+        val clips = track.clips.map { if (it.id == edit.clipId) it.copy(followsTempo = edit.follows) else it }.toPersistentList()
         return updateTrack(project, track.id) { it.copy(clips = clips) }
     }
 
@@ -258,14 +268,15 @@ object ProjectEditor {
         val track = project.findTrack(edit.trackId) ?: return EditResult.Rejected(EditRejection.UnknownTrack(edit.trackId))
         if (edit.clip.lengthFrames.toDouble() / edit.asset.sampleRate < MIN_TAKE_SECONDS) return EditResult.Rejected(EditRejection.TakeTooShort)
         val withAsset = project.copy(assets = project.assets.putting(edit.assetId, edit.asset))
-        val map = withAsset.tempoMap
-        val take = edit.clip.toClip(edit.clipId, edit.startBeats)
+        // The take is new: it has the project's tempo and follows it.
+        val take = edit.clip.toClip(edit.clipId, edit.startBeats, withAsset.tempo)
         val spanStart = take.startBeats
-        val spanEnd = spanStart + map.framesToBeats(take.lengthFrames, edit.asset.sampleRate)
+        val spanEnd = spanStart + withAsset.clipLengthBeats(take)
         var clips = track.clips
         for (clip in withAsset.clipsOverlapping(track.id, spanStart, spanEnd)) {
             clips = clips.removing(clip)
             val asset = withAsset.assets.getValue(clip.assetId)
+            val map = withAsset.clipTempoMap(clip)
             val before = partBefore(map, clip, asset, spanStart)
             val after = partAfter(map, clip, asset, spanEnd)
             if (before != null) clips = clips.insertSorted(before)

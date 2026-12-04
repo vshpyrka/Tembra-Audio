@@ -52,6 +52,9 @@ target_sources(tembra_engine_core PRIVATE
 # would make the device lanes crackle and the timing test meaningless, so these sources are built at -O2 in every
 # configuration (research R19; plan, Complexity #3). A later -O flag of a release configuration still wins.
 set_source_files_properties(${TEMBRA_EFFECTS_SOURCES} PROPERTIES COMPILE_OPTIONS "-O2")
+# The same for the time-stretching of clips (specs/009-timeline-arranger/contracts/clip-tempo.md): unoptimised it is
+# slower than real time on a phone, and a debug app would play silence at any tempo but a clip's own.
+set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/src/timeline/stretch_reader.cpp PROPERTIES COMPILE_OPTIONS "-O2")
 set_target_properties(tembra_engine_core PROPERTIES OUTPUT_NAME tembra_engine)
 target_include_directories(tembra_engine_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_include_directories(tembra_engine_core PRIVATE

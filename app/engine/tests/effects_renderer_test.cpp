@@ -1386,14 +1386,17 @@ TEST_CASE("a delay in time with the project follows a change of tempo without a 
         if (out[static_cast<size_t>(i)] != expected) FAIL("at 120 BPM frame " << i << " holds " << out[static_cast<size_t>(i)]);
     }
 
-    // The project's tempo changes while it plays. No effect function is called: the settings block is as it was.
+    // The project's tempo changes while it plays. No effect function is called: the settings block is as it was. The
+    // playhead stays on beat 2 (contracts/clip-tempo.md), frame 64 000 at 90 BPM, so this clip, which keeps its own speed,
+    // goes on 16 000 frames further into its audio and the second click comes that much earlier.
+    const int64_t jump = tempoOf(90.0).beatsToFrame(2.0) - tempoOf(120.0).beatsToFrame(2.0);
     const uint32_t version = rig.pool->params(EffectPool::slotOf(delay)).version.load();
     rig.h.renderer().setTempo(tempoOf(90.0));
     const std::vector<float> rest = rig.h.render(120000, 256);
     out.insert(out.end(), rest.begin(), rest.end());
     CHECK(rig.pool->params(EffectPool::slotOf(delay)).version.load() == version);
     for (int64_t i = 48000; i < 168000; ++i) {
-        const float expected = i == second + 8000 ? 1.0f : 0.0f;
+        const float expected = i == second - jump + 8000 ? 1.0f : 0.0f;
         if (out[static_cast<size_t>(i)] != expected) FAIL("at 90 BPM frame " << i << " holds " << out[static_cast<size_t>(i)]);
     }
 }

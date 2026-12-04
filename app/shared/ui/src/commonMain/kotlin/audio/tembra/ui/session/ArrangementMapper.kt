@@ -6,6 +6,7 @@ import audio.tembra.core.project.ClipId
 import audio.tembra.core.project.Project
 import audio.tembra.core.project.ProjectLimits
 import audio.tembra.core.project.audibleTracks
+import audio.tembra.core.project.clipEndBeats
 import audio.tembra.core.project.tempoMap
 import audio.tembra.engine.ArrangementSnapshot
 import audio.tembra.engine.ClipRender
@@ -50,6 +51,7 @@ object ArrangementMapper {
                     offsetFrames = clip.offsetFrames,
                     lengthFrames = clip.lengthFrames,
                     sourceRate = asset.sampleRate,
+                    tempoBpm = if (clip.followsTempo) clip.tempo.bpm else 0,
                 )
             }
         }
@@ -90,33 +92,48 @@ object ArrangementMapper {
         val gap = (SOURCE_REUSE_GAP_SECONDS * rate).toLong()
         val busyUntil = ArrayList<Long>()
         val sourceEnd = ArrayList<Long>()
+        val speeds = ArrayList<Double>()
         val byClip = HashMap<ClipId, Int>()
         for (clip in clips.sortedBy { it.startBeats.value }) {
+            // Time on the timeline: a clip that follows the tempo spans lengthFrames / speed of it, not lengthFrames.
             val start = project.tempoMap.beatsToFrames(clip.startBeats, rate)
-            val end = start + clip.lengthFrames
-            var slot = busyUntil.indices.firstOrNull { kotlin.math.abs(busyUntil[it] - start) <= CONTIGUOUS_TOLERANCE_FRAMES && sourceEnd[it] == clip.offsetFrames }
+            val end = project.tempoMap.beatsToFrames(project.clipEndBeats(clip), rate)
+            val speed = speedOf(project, clip)
+            var slot = busyUntil.indices.firstOrNull {
+                kotlin.math.abs(busyUntil[it] - start) <= CONTIGUOUS_TOLERANCE_FRAMES && sourceEnd[it] == clip.offsetFrames && speeds[it] == speed
+            }
                 ?: busyUntil.indices.firstOrNull { busyUntil[it] + gap <= start }
                 ?: -1
             when {
                 slot >= 0 -> {
                     busyUntil[slot] = end
                     sourceEnd[slot] = clip.offsetFrames + clip.lengthFrames
+                    speeds[slot] = speed
                 }
                 busyUntil.size < limit -> {
                     busyUntil += end
                     sourceEnd += clip.offsetFrames + clip.lengthFrames
+                    speeds += speed
                     slot = busyUntil.lastIndex
                 }
                 else -> {
                     slot = busyUntil.indices.minBy { busyUntil[it] }
                     busyUntil[slot] = maxOf(busyUntil[slot], end)
                     sourceEnd[slot] = clip.offsetFrames + clip.lengthFrames
+                    speeds[slot] = speed
                 }
             }
             byClip[clip.id] = slot
         }
         return Assignment(busyUntil.size, byClip)
     }
+
+    /**
+     * How fast the clip's audio plays now: the project's tempo over its own while it follows, 1 otherwise (as the
+     * engine computes it).
+     */
+    private fun speedOf(project: Project, clip: Clip): Double =
+        if (clip.followsTempo) project.tempo.bpm.toDouble() / clip.tempo.bpm else 1.0
 
     /** Beats round to frames on both sides of a split, so its halves may differ by a frame or two in time. */
     private const val CONTIGUOUS_TOLERANCE_FRAMES = 2L

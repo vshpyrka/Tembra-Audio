@@ -26,6 +26,8 @@ object TimelineTestTags {
     const val OVERFLOW_ADD_AUDIO_NEW_TRACK = "$OVERFLOW.addAudioNewTrack"
     /** "Snap: 1/16" at every width (first row on medium and expanded windows): opens the snap sheet (spec FR-018, FR-055). */
     const val OVERFLOW_SNAP = "$OVERFLOW.snap"
+    /** "Follow tempo" at every width while a clip is selected, checked while the clip follows the tempo (spec FR-027a). */
+    const val OVERFLOW_FOLLOW_TEMPO = "$OVERFLOW.followTempo"
     /** "Overview strip" at every width, checked while the strip shows; a tap shows or hides it (spec FR-015, FR-055; T151). */
     const val OVERFLOW_OVERVIEW_STRIP = "$OVERFLOW.overviewStrip"
     /** "Full screen" / "Exit full screen" in a desktop window (feature 011, spec FR-010a). */

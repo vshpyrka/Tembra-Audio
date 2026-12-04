@@ -258,3 +258,31 @@ TEST_CASE("a replaced decoder takes over at its own rate", "[timeline][clip]") {
     const auto block = primeAndPop(*source, 0, 64);
     CHECK(std::abs(block[0]) < 0.01f);  // the sine starts at zero
 }
+
+TEST_CASE("a pop one or two frames back goes on with the stream, further back parks", "[timeline][clip][tempo]") {
+    // Two clips that meet round to frames on their own, so the second may ask for a frame the first has just read.
+    auto decoder = std::make_unique<tembra::FakeDecoder>(200000, 1, kRate);
+    tembra::ClipSource source(std::move(decoder), tembra::fakeInfo(200000, 1, kRate), "fake");
+    REQUIRE(source.prime(1000));
+    std::vector<float> out(512);
+    REQUIRE(source.pop(1000, 512, out.data()));
+    REQUIRE(source.holds(1511));
+    REQUIRE(source.pop(1511, 512, out.data()));
+    REQUIRE(out[0] == 1512 * 1e-6f);
+    REQUIRE(source.starved() == 0);
+    REQUIRE_FALSE(source.holds(1500));
+    REQUIRE_FALSE(source.pop(1500, 512, out.data()));
+}
+
+TEST_CASE("a source primed for one speed parks a pop at another and asks for that speed", "[timeline][clip][tempo]") {
+    auto decoder = std::make_unique<tembra::FakeDecoder>(200000, 1, kRate);
+    tembra::ClipSource source(std::move(decoder), tembra::fakeInfo(200000, 1, kRate), "fake");
+    REQUIRE(source.prime(0));
+    std::vector<float> out(512);
+    REQUIRE_FALSE(source.holds(0, 1.25));
+    REQUIRE_FALSE(source.pop(0, 512, out.data(), 1.25));
+    REQUIRE(source.pendingRequest() == 0);
+    REQUIRE(source.pendingSpeed() == 1.25);
+    REQUIRE(source.prime(source.pendingRequest(), source.pendingSpeed()));
+    REQUIRE(source.pop(0, 512, out.data(), 1.25));
+}

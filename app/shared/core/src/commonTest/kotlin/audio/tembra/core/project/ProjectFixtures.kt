@@ -22,8 +22,8 @@ internal object ProjectFixtures {
 
     fun clipId(n: Int): ClipId = ClipId("clip-$n")
 
-    fun clip(n: Int, start: Double, assetId: AudioAssetId = stereoAssetId, offset: Long = 0, length: Long = 1_536_000, name: String = "loop"): Clip =
-        Clip(id = clipId(n), assetId = assetId, startBeats = Beats(start), offsetFrames = offset, lengthFrames = length, name = name)
+    fun clip(n: Int, start: Double, assetId: AudioAssetId = stereoAssetId, offset: Long = 0, length: Long = 1_536_000, name: String = "loop", tempo: Tempo = Tempo(120), followsTempo: Boolean = true): Clip =
+        Clip(id = clipId(n), assetId = assetId, startBeats = Beats(start), offsetFrames = offset, lengthFrames = length, name = name, tempo = tempo, followsTempo = followsTempo)
 
     fun track(n: Int, vararg clips: Clip, name: String = "Track $n", colorIndex: Int = (n - 1) % 6, muted: Boolean = false, soloed: Boolean = false, gainDb: GainDb = GainDb.Unity): Track =
         Track(id = trackId(n), name = name, label = null, colorIndex = colorIndex, gainDb = gainDb, muted = muted, soloed = soloed, clips = clips.toList().toPersistentList())

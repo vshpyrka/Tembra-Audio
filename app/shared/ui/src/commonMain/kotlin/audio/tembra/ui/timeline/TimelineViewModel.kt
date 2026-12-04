@@ -30,6 +30,7 @@ import audio.tembra.core.project.Project
 import audio.tembra.core.project.ProjectChange
 import audio.tembra.core.project.ProjectEdit
 import audio.tembra.core.project.ProjectLimits
+import audio.tembra.core.project.SetFollowsTempo
 import audio.tembra.core.project.SetGain
 import audio.tembra.core.project.SetMasterVolume
 import audio.tembra.core.project.SetMuted
@@ -673,6 +674,12 @@ class TimelineViewModel(
         if (edit(DeleteClip(clipId))) view.update { current -> current.copy(selection = current.selection.takeUnless { it is Selection.ClipSelected && it.clipId == clipId } ?: Selection.None) }
     }
 
+    /** The clip's "Follow tempo" switch (contracts/clip-tempo.md): one undo step, refused while a take runs. */
+    fun setFollowsTempo(clipId: ClipId, follows: Boolean) {
+        if (takeRunning()) return
+        edit(SetFollowsTempo(clipId, follows))
+    }
+
     /**
      * One step back in the project's history; refused while a take runs. A step the Timeline does not show, an effect's
      * while its rack is not open in the inline settings, is named in a message ("Undone: Drive, Track 1"; feature 013,
@@ -851,6 +858,8 @@ class TimelineViewModel(
                         overview = state.overviews[clip.assetId],
                         overviewStatus = state.assetsReady[clip.assetId] ?: if (available) OverviewStatus.Building(0f) else OverviewStatus.Failed,
                         available = available,
+                        followsTempo = clip.followsTempo,
+                        lengthSeconds = tempoMap.beatsToSeconds(project.clipLengthBeats(clip)),
                     )
                 }.toPersistentList(),
             )

@@ -15,6 +15,7 @@ import audio.tembra.core.effects.EqSettings
 import audio.tembra.core.effects.EqSlope
 import audio.tembra.core.effects.NoteValue
 import audio.tembra.core.effects.ReverbSettings
+import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.project.AudioAsset
 import audio.tembra.core.project.AudioAssetId
 import audio.tembra.core.project.AudioFormat
@@ -122,7 +123,7 @@ class ProjectDocumentCodecTest {
         assertEquals(listOf("threshold", "ratio", "attack", "release", "knee", "makeup"), CompressorSettings.serializer().descriptor.names())
         assertEquals(listOf("decay", "preDelay", "damping", "mix"), ReverbSettings.serializer().descriptor.names())
         assertEquals(listOf("sync", "note", "timeMs", "feedback", "damping", "pingPong", "mix"), DelaySettings.serializer().descriptor.names())
-        assertEquals(listOf("id", "assetId", "startBeats", "offsetFrames", "lengthFrames", "name"), Clip.serializer().descriptor.names())
+        assertEquals(listOf("id", "assetId", "startBeats", "offsetFrames", "lengthFrames", "name", "tempo", "followsTempo"), Clip.serializer().descriptor.names())
         assertEquals(listOf("fileName", "format", "channels", "sampleRate", "frames", "byteSize"), AudioAsset.serializer().descriptor.names())
     }
 
@@ -218,7 +219,7 @@ class ProjectDocumentCodecTest {
     @Test
     fun tempoAndSignatureOutOfRangeAreNamedValidationFailures() {
         val base = codec.encode(ProjectDocument(project = demo))
-        assertEquals(DecodeResult.Invalid(listOf(ValidationFailure.TempoOutOfRange(300))), codec.decode(base.replace("\"tempo\": 124", "\"tempo\": 300")))
+        assertEquals(DecodeResult.Invalid(listOf(ValidationFailure.TempoOutOfRange(300))), codec.decode(base.replaceFirst("\"tempo\": 124", "\"tempo\": 300")))
         assertEquals(DecodeResult.Invalid(listOf(ValidationFailure.UnknownTimeSignature("9/8"))), codec.decode(base.replace("\"timeSignature\": \"4/4\"", "\"timeSignature\": \"9/8\"")))
     }
 
@@ -228,6 +229,51 @@ class ProjectDocumentCodecTest {
         val result = codec.decode(base.replace("\"lengthFrames\": 743226,\n            \"name\": \"pad\"", "\"lengthFrames\": 743227,\n            \"name\": \"pad\""))
         val invalid = assertIs<DecodeResult.Invalid>(result)
         assertEquals(listOf(ValidationFailure.ClipOutsideAsset(DemoProjectIds.fixed().clipIds[4])), invalid.failures)
+    }
+
+    // --- Clip tempo (contracts/clip-tempo.md, "Document") ------------------------------------------------------------
+
+    /** The demo text with every clip's tempo and switch lines taken out, as an older document reads. */
+    private fun withoutClipTempos(text: String): String =
+        text.replace(",\n            \"tempo\": 124,\n            \"followsTempo\": true", "")
+
+    @Test
+    fun aClipWithoutTempoGetsTheOneItSoundedAt() {
+        val old = withoutClipTempos(codec.encode(ProjectDocument(project = demo)))
+        assertFalse("followsTempo" in old.substringAfter("\"clips\""), "the helper took the lines out")
+        assertEquals(demo, decoded(old).project)
+        // A project saved at 160 whose clips are the bundled loops still gives them 124; its own audio gets the
+        // project's tempo.
+        val faster = old.replace("\"tempo\": 124", "\"tempo\": 160")
+        val clips = decoded(faster).project.tracks.flatMap { it.clips }
+        assertEquals(160, decoded(faster).project.tempo.bpm)
+        assertEquals(List(5) { 124 }, clips.map { it.tempo.bpm })
+        assertTrue(clips.all { it.followsTempo })
+    }
+
+    @Test
+    fun aClipOfAnImportedFileWithoutTempoTakesTheProjectsTempo() {
+        val own = DataFixtures.assetId(ByteArray(8) { 9 })
+        val project = DataFixtures.project(
+            tracks = listOf(DataFixtures.track(1, DataFixtures.clip(1, own, tempo = Tempo(90)))),
+            assets = mapOf(own to DataFixtures.stereoAsset()),
+            tempo = Tempo(90),
+        )
+        val text = codec.encode(ProjectDocument(project = project)).replace(",\n            \"tempo\": 90,\n            \"followsTempo\": true", "")
+        assertFalse("\"followsTempo\"" in text)
+        assertEquals(project, decoded(text).project)
+    }
+
+    @Test
+    fun theSwitchRoundTripsAndAClipTempoOutOfRangeRefusesTheDocument() {
+        val own = DataFixtures.assetId(ByteArray(8) { 9 })
+        val project = DataFixtures.project(
+            tracks = listOf(DataFixtures.track(1, DataFixtures.clip(1, own, tempo = Tempo(100), followsTempo = false))),
+            assets = mapOf(own to DataFixtures.stereoAsset()),
+        )
+        val text = codec.encode(ProjectDocument(project = project))
+        assertEquals(project, decoded(text).project)
+        assertEquals(DecodeResult.Invalid(listOf(ValidationFailure.TempoOutOfRange(300))), codec.decode(text.replace("\"tempo\": 100", "\"tempo\": 300")))
     }
 
     // --- Racks (feature 013, spec FR-068; contracts/effects-session.md "Document and core") ---------------------------

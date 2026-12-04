@@ -1,6 +1,9 @@
 package audio.tembra.ui.timeline
 
 import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.unit.dp
@@ -14,13 +17,20 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import audio.tembra.core.project.AudioAssetId
+import audio.tembra.core.project.Beats
+import audio.tembra.core.project.ClipId
+import audio.tembra.core.project.GainDb
+import audio.tembra.core.project.TrackId
 import audio.tembra.core.recording.MonitorState
+import audio.tembra.data.projects.OverviewStatus
 import audio.tembra.ui.mixer.MixerCopy
 import audio.tembra.ui.mixer.MixerTestTags
 import audio.tembra.ui.mixer.MixerUi
 import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.components.TimelineToolbar
+import kotlinx.collections.immutable.persistentListOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -131,6 +141,35 @@ class TimelineToolbarTest {
         onNodeWithTag(MixerTestTags.OVERFLOW_BUTTON).performSemanticsAction(SemanticsActions.OnClick)
         assertEquals(listOf("mixer"), calls)
     }
+
+    /** A clip's own menu needs a right-click, so the selected clip's "Follow tempo" is in the overflow too (spec FR-027a). */
+    private fun followTempo(layout: TimelineLayout) = runComposeUiTest {
+        val clip = ClipUi(ClipId("c1"), AudioAssetId("a".repeat(64)), "drums", Beats(0.0), Beats(8.0), 0, 48000, 48000, null, OverviewStatus.Ready, true)
+        val track = TrackUi(TrackId("t1"), "Track 1", null, 0, GainDb.Unity, false, false, true, persistentListOf(clip))
+        var state by mutableStateOf(TimelineUiState(loaded = true, tracks = persistentListOf(track)))
+        setContent {
+            TembraTheme {
+                TimelineToolbar(
+                    state = state, layout = layout,
+                    onAddTrack = {}, onAddAudio = {}, onAddAudioAsNewTrack = {}, onSplit = {}, onUndo = {}, onRedo = {}, onTempo = {},
+                    onSnapSheet = {}, onOverviewStripShown = {}, onFullScreen = {},
+                    onToggleFollowsTempo = { calls += "followTempo" },
+                )
+            }
+        }
+        onNodeWithTag(TimelineTestTags.OVERFLOW_BUTTON).performSemanticsAction(SemanticsActions.OnClick)
+        onNodeWithTag(TimelineTestTags.OVERFLOW_FOLLOW_TEMPO).assertDoesNotExist() // no clip is selected
+        state = state.copy(selection = Selection.ClipSelected(track.id, clip.id))
+        onNodeWithTag("${TimelineTestTags.OVERFLOW_FOLLOW_TEMPO}.check", useUnmergedTree = true).assertExists()
+        onNodeWithTag(TimelineTestTags.OVERFLOW_FOLLOW_TEMPO).performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(listOf("followTempo"), calls)
+    }
+
+    @Test
+    fun theCompactOverflowHoldsTheSelectedClipsFollowTempo() = followTempo(TimelineLayout.Compact)
+
+    @Test
+    fun theExpandedOverflowHoldsTheSelectedClipsFollowTempo() = followTempo(TimelineLayout.Expanded)
 
     /** The full row's overflow opens with Snap (the pill is gone from the row), then the strip; no metronome entry anywhere. */
     private fun wideOverflow(layout: TimelineLayout) = runComposeUiTest {

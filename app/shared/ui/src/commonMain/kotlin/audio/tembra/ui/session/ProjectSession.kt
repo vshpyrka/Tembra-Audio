@@ -42,6 +42,7 @@ import audio.tembra.core.project.SetCountIn
 import audio.tembra.core.project.SetDescription
 import audio.tembra.core.project.SetEffectOn
 import audio.tembra.core.project.SetEffectSettings
+import audio.tembra.core.project.SetFollowsTempo
 import audio.tembra.core.project.SetGain
 import audio.tembra.core.project.SetKey
 import audio.tembra.core.project.SetLabel
@@ -130,7 +131,7 @@ import kotlin.time.TimeSource
  * show once); [dialog] is a `StateFlow` because the question stays visible until answered. Launch sites, each named:
  * `observeEngineEvents`, `observeMetronomePreferences`, `observeHostStopRequests`, `observeSeekRequests`, `autosave`
  * (the scheduler's own), `overviewPolling` (the tracker's), `startPlayback`, `importJob`, `saveViewState`, `flushSave`,
- * `observeRecording` (the controller's state into [state]). Recording (feature 010, contracts/recording-session.md)
+ * `tempoAtRest`, `observeRecording` (the controller's state into [state]). Recording (feature 010, contracts/recording-session.md)
  * lives in the [RecordingController] beside this class: the session forwards the intents, feeds it the signals only
  * the session sees (a deleted track, the project closing, the host hidden, the transport closed, an interruption,
  * the routes) and applies the take it hands back as one undo step ([RecordingHost]).
@@ -232,6 +233,8 @@ class ProjectSession(
     /** Opens and closes of the transport, one at a time: a second open while one is in flight would be refused by the engine and drop the audio focus with it. */
     private val transportMutex = Mutex()
     private var startJob: Job? = null
+    /** A tempo change made while playing, until the dial rests ([pushTempoAtRest]). */
+    private var tempoJob: Job? = null
     private var settings = MetronomeSettings()
     private var lastEdit: ProjectEdit? = null
     private var referencedAssets: Set<AudioAssetId> = emptySet()
@@ -395,6 +398,7 @@ class ProjectSession(
     /** Record on the armed track with the project's count-in (ignored while playing); [armFirst] is armed first when nothing is (FR-008). */
     fun record(armFirst: TrackId? = null) {
         val project = history?.present ?: return
+        pushWaitingTempo() // the take is counted at the project's tempo
         recording.record(project.countIn.bars * project.timeSignature.beats, armFirst)
     }
 
@@ -891,6 +895,8 @@ class ProjectSession(
         overviews.clear()
         attachJob?.cancel()
         attachJob = null
+        tempoJob?.cancel()
+        tempoJob = null
         detached = false
         transportMutex.withLock { // after an open in flight, so the device never stays with a closed project
             if (transportOpen) {
@@ -952,14 +958,16 @@ class ProjectSession(
             is SetPan -> pushPan(project, edit.id)
             is SetMuted -> pushTrack(project, edit.id)
             is SetSoloed -> project.tracks.indices.forEach { pushTrack(project, it) }
-            is SetTempo -> pushTempo(project)
+            is SetTempo -> pushTempoAtRest(project)
             is SetTimeSignature -> {
+                tempoJob?.cancel()
+                tempoJob = null
                 pushTempo(project)
                 inStep { apply(before, project, edit) } // a delay in time is held in beats of the signature's unit
             }
             is SetMasterVolume -> audio.setMaster(project.masterVolume.toLinear())
             is RenameProject, is SetDescription, is SetKey, is RenameTrack, is SetLabel, is SetCountIn -> Unit
-            is AddTrack, is MoveTrack, is DeleteTrack, is ImportClips, is SplitClip, is MoveClip, is DeleteClip, is RecordTake -> pushArrangement(project)
+            is AddTrack, is MoveTrack, is DeleteTrack, is ImportClips, is SplitClip, is MoveClip, is DeleteClip, is RecordTake, is SetFollowsTempo -> pushArrangement(project)
             is AddEffect, is RemoveEffect, is MoveEffect, is SetEffectOn, is SetRackOn, is SetEffectSettings, is AdjustEffect -> inStep { apply(before, project, edit) }
         }
     }
@@ -995,6 +1003,29 @@ class ProjectSession(
         }
     }
 
+    /**
+     * Every tempo the engine gets while it plays re-positions all clips, a short gap in the sound, and a drag of the dial
+     * makes one per frame. The engine keeps the last tempo until the dial rests; its position is in beats, so the ruler
+     * and the playhead stay right meanwhile (contracts/clip-tempo.md).
+     */
+    private fun pushTempoAtRest(project: Project) {
+        tempoJob?.cancel()
+        tempoJob = null
+        if (!isPlaying) return pushTempo(project)
+        tempoJob = scope.launch(CoroutineName("tempoAtRest")) {
+            delay(TEMPO_REST_MS)
+            pushWaitingTempo()
+        }
+    }
+
+    /** Sends the tempo that waits for the dial to rest, if one does; not while another screen holds the device (the bind sends it). */
+    private fun pushWaitingTempo() {
+        val waiting = tempoJob ?: return
+        tempoJob = null
+        waiting.cancel()
+        if (transportOpen) history?.present?.let(::pushTempo)
+    }
+
     private fun pushTempo(project: Project) {
         audio.setTempo(project.tempo, project.timeSignature)
         pushArrangement(project)
@@ -1028,7 +1059,10 @@ class ProjectSession(
         val restored = next.copy(present = project)
         lastEdit = null
         history = restored
-        if (project.tempo != before.tempo || project.timeSignature != before.timeSignature) {
+        tempoJob?.cancel() // the step sends the tempo it restores
+        val tempoWaited = tempoJob != null
+        tempoJob = null
+        if (tempoWaited || project.tempo != before.tempo || project.timeSignature != before.timeSignature) {
             audio.setTempo(project.tempo, project.timeSignature)
             bridge.apply(settings, project.tempo, project.timeSignature)
         }
@@ -1079,7 +1113,7 @@ class ProjectSession(
         is SetTempo -> last is SetTempo
         is AdjustEffect -> last is AdjustEffect && last.target == edit.target && last.id == edit.id
         is AddTrack, is RenameTrack, is SetLabel, is SetMuted, is SetSoloed, is MoveTrack, is DeleteTrack, is ImportClips, is SplitClip,
-        is MoveClip, is DeleteClip, is SetTimeSignature, is RenameProject, is SetDescription, is SetKey, is RecordTake, is SetCountIn -> false
+        is MoveClip, is DeleteClip, is SetFollowsTempo, is SetTimeSignature, is RenameProject, is SetDescription, is SetKey, is RecordTake, is SetCountIn -> false
         is AddEffect, is RemoveEffect, is MoveEffect, is SetEffectOn, is SetRackOn, is SetEffectSettings -> false
     }
 
@@ -1184,6 +1218,7 @@ class ProjectSession(
         host.release()
         val position = if (before is PlaybackState.Starting) before.positionBeats else readEnginePosition()
         dispatch(PlaybackEvent.Paused(position))
+        pushWaitingTempo()
     }
 
     private fun readEnginePosition(): Beats {
@@ -1296,10 +1331,12 @@ class ProjectSession(
         if (accepted.isEmpty() || history?.present?.id != projectId) return@withLock
         val playable = accepted.filter { sources.open(it.assetId, it.audioPath) }
         val assets = accepted.associate { it.assetId to it.asset }
+        // the clips are made at the project's tempo now (contracts/clip-tempo.md)
+        val tempo = history?.present?.tempo ?: return@withLock
         val edit = when (target) {
-            is ImportTarget.Track -> ImportToTrack(target.trackId, accepted.map { it.clip.toClip(IdGenerator.clipId(), target.atBeats) }, assets)
+            is ImportTarget.Track -> ImportToTrack(target.trackId, accepted.map { it.clip.toClip(IdGenerator.clipId(), target.atBeats, tempo) }, assets)
             is ImportTarget.NewTracks -> ImportAsNewTracks(
-                accepted.map { NewTrackWithClip(IdGenerator.trackId(), ClipTemplate.nameOf(it.asset.fileName), it.clip.toClip(IdGenerator.clipId(), target.atBeats)) },
+                accepted.map { NewTrackWithClip(IdGenerator.trackId(), ClipTemplate.nameOf(it.asset.fileName), it.clip.toClip(IdGenerator.clipId(), target.atBeats, tempo)) },
                 assets,
             )
         }
@@ -1335,6 +1372,9 @@ class ProjectSession(
         const val NOT_FOUND = "The project could not be found"
         /** `PlayResult.Failed` code when the transport could not be opened (the engine was busy or its device failed). */
         const val NO_TRANSPORT = -1
+
+        /** The dial rests when no further tempo came for this long. */
+        const val TEMPO_REST_MS = 150L
 
         /** Before a stream's first health reading its under-run count is not known. */
         const val UNDER_RUNS_UNKNOWN = -1

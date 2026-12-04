@@ -4,6 +4,7 @@ import audio.tembra.core.project.ProjectDocument
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -44,14 +45,15 @@ class ProjectDocumentCodec(private val migrations: ProjectDocumentMigrations = P
         } else {
             envelope
         }
-        val project = migrated["project"] as? JsonObject ?: return DecodeResult.Malformed("project is missing")
+        val rawProject = migrated["project"] as? JsonObject ?: return DecodeResult.Malformed("project is missing")
+        val project = withClipTempos(rawProject)
         val headerFailures = listOfNotNull(
             (project["tempo"] as? JsonPrimitive)?.intOrNull?.let(ProjectValidator::validateTempo),
             (project["timeSignature"] as? JsonPrimitive)?.contentOrNull?.let(ProjectValidator::validateTimeSignature),
-        )
+        ) + clipsOf(project).mapNotNull { (it["tempo"] as? JsonPrimitive)?.intOrNull?.let(ProjectValidator::validateTempo) }
         if (headerFailures.isNotEmpty()) return DecodeResult.Invalid(headerFailures)
         val document = try {
-            json.decodeFromJsonElement(ProjectDocument.serializer(), migrated)
+            json.decodeFromJsonElement(ProjectDocument.serializer(), JsonObject(migrated + ("project" to project)))
         } catch (failure: SerializationException) {
             return DecodeResult.Malformed(failure.message ?: "The document does not match the format")
         } catch (failure: IllegalArgumentException) {
@@ -60,5 +62,39 @@ class ProjectDocumentCodec(private val migrations: ProjectDocumentMigrations = P
         val failures = ProjectValidator.validate(document.project)
         if (failures.isNotEmpty()) return DecodeResult.Invalid(failures)
         return DecodeResult.Decoded(document.copy(formatVersion = ProjectDocument.CURRENT_VERSION))
+    }
+
+    private fun clipsOf(project: JsonObject): List<JsonObject> =
+        (project["tracks"] as? JsonArray).orEmpty().flatMap { track -> ((track as? JsonObject)?.get("clips") as? JsonArray).orEmpty().mapNotNull { it as? JsonObject } }
+
+    /**
+     * Gives a clip saved without `tempo` the one it sounded at (contracts/clip-tempo.md, "Document"): 124 when its
+     * asset is one of the bundled demo loops, the project's tempo otherwise. `followsTempo` absent reads as true by
+     * its default. A project without a readable tempo is left for the typed decode to refuse.
+     */
+    private fun withClipTempos(project: JsonObject): JsonObject {
+        val projectTempo = (project["tempo"] as? JsonPrimitive)?.intOrNull ?: return project
+        val bundled = DemoProject.BUNDLED_ASSET_IDS.values.map { it.sha256 }.toSet()
+        val tracks = project["tracks"] as? JsonArray ?: return project
+        val filled = tracks.map { track ->
+            val trackObject = track as? JsonObject ?: return@map track
+            val clips = trackObject["clips"] as? JsonArray ?: return@map track
+            JsonObject(
+                trackObject + (
+                    "clips" to JsonArray(
+                        clips.map { clip ->
+                            val clipObject = clip as? JsonObject ?: return@map clip
+                            if ("tempo" in clipObject) {
+                                clip
+                            } else {
+                                val bpm = if ((clipObject["assetId"] as? JsonPrimitive)?.contentOrNull in bundled) DemoProject.TEMPO.bpm else projectTempo
+                                JsonObject(clipObject + ("tempo" to JsonPrimitive(bpm)))
+                            }
+                        },
+                    )
+                    ),
+            )
+        }
+        return JsonObject(project + ("tracks" to JsonArray(filled)))
     }
 }

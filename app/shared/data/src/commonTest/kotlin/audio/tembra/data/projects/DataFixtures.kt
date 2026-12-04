@@ -31,8 +31,8 @@ internal object DataFixtures {
     fun stereoAsset(byteSize: Long = 6_144_044): AudioAsset =
         AudioAsset(fileName = "loop.wav", format = AudioFormat.Wav, channels = 2, sampleRate = 48000, frames = 1_536_000, byteSize = byteSize)
 
-    fun clip(n: Int, assetId: AudioAssetId, start: Double = 0.0, offset: Long = 0, length: Long = 1_536_000, name: String = "loop"): Clip =
-        Clip(ClipId("clip-$n"), assetId, Beats(start), offset, length, name)
+    fun clip(n: Int, assetId: AudioAssetId, start: Double = 0.0, offset: Long = 0, length: Long = 1_536_000, name: String = "loop", tempo: Tempo = Tempo(120), followsTempo: Boolean = true): Clip =
+        Clip(ClipId("clip-$n"), assetId, Beats(start), offset, length, name, tempo, followsTempo)
 
     fun track(n: Int, vararg clips: Clip, name: String = "Track $n", colorIndex: Int = (n - 1) % 6, gainDb: GainDb = GainDb.Unity, muted: Boolean = false): Track =
         Track(id = TrackId("track-$n"), name = name, colorIndex = colorIndex, gainDb = gainDb, muted = muted, clips = clips.toList().toPersistentList())

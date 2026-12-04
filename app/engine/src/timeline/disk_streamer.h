@@ -15,11 +15,12 @@
 
 namespace tembra {
 
-/** One source, the output frame it must be positioned at and the transport frame at which that is first needed. */
+/** One source, the output frame it must be positioned at, the transport frame at which that is first needed and the speed it plays at. */
 struct PrimeTarget {
     ClipSource* source = nullptr;
     int64_t sourceFrame = -1;  // -1: nothing needs this source from the position on
     int64_t neededAt = 0;
+    double speed = 1.0;
 };
 
 /**

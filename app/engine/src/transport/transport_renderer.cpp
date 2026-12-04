@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include "tembra_engine.h"
+#include "timeline/clip_placement.h"
 
 namespace tembra {
 
@@ -47,6 +48,8 @@ TransportRenderer::TransportRenderer(uint32_t rate)
       clickScratch_(kMaxBlockFrames * 2, 0.0f),
       clipStart_(TEMBRA_MAX_CLIPS, 0),
       clipEnd_(TEMBRA_MAX_CLIPS, 0),
+      clipOffset_(TEMBRA_MAX_CLIPS, 0),
+      clipSpeed_(TEMBRA_MAX_CLIPS, 1.0),
       activeClip_(TEMBRA_MAX_TRACKS, -1),
       monitor_(rate),
       preFader_(kMaxBlockFrames * 2, 0.0f) {
@@ -282,8 +285,11 @@ void TransportRenderer::recomputeClipFrames() {
     const ArrangementSnapshot& arrangement = *arrangement_;
     const uint32_t count = std::min<uint32_t>(arrangement.clipCount, TEMBRA_MAX_CLIPS);
     for (uint32_t i = 0; i < count; ++i) {
-        clipStart_[i] = tempo_.beatsToFrame(arrangement.clips[i].startBeats);
-        clipEnd_[i] = clipStart_[i] + arrangement.clips[i].outLength;
+        const ClipPlacement place = placeClip(arrangement.clips[i], tempo_);
+        clipStart_[i] = place.start;
+        clipEnd_[i] = place.start + place.length;
+        clipOffset_[i] = place.offset;
+        clipSpeed_[i] = place.speed;
     }
     // Clips are sorted by track then start: a later start on the same track cuts the earlier clip (FR-027).
     for (uint32_t i = 0; i + 1 < count; ++i) {
@@ -305,16 +311,17 @@ void TransportRenderer::requestSources(int64_t position) {
         const ClipState& clip = arrangement.clips[i];
         if (clip.source == nullptr || clipEnd_[i] <= position) continue;
         const int64_t neededAt = std::max(clipStart_[i], position);
-        const int64_t frame = clipStart_[i] <= position ? clip.outOffset + (position - clipStart_[i]) : clip.outOffset;
+        const int64_t frame = clipOffset_[i] + (neededAt - clipStart_[i]);
         if (neededAt < clip.source->rtNeededAt) {
             clip.source->rtNeededAt = neededAt;
             clip.source->rtNeededFrame = frame;
+            clip.source->rtNeededSpeed = clipSpeed_[i];
         }
     }
     for (uint32_t i = 0; i < count; ++i) {
         ClipSource* source = arrangement.clips[i].source;
         if (source == nullptr || source->rtNeededAt == INT64_MAX) continue;
-        if (!source->holds(source->rtNeededFrame)) source->park(source->rtNeededFrame, source->rtNeededAt);
+        if (!source->holds(source->rtNeededFrame, source->rtNeededSpeed)) source->park(source->rtNeededFrame, source->rtNeededAt, source->rtNeededSpeed);
         source->rtNeededAt = INT64_MAX;
     }
 }
@@ -359,8 +366,8 @@ uint32_t TransportRenderer::renderSegment(int64_t position, uint32_t frames, flo
         uint32_t channels = 1;
         if (clip != nullptr) {
             channels = clip->source->channels();
-            const int64_t sourceFrame = clip->outOffset + (position - clipStart_[i]);
-            if (!clip->source->pop(sourceFrame, frames, clipScratch_.data())) starvation_.fetch_add(1, std::memory_order_relaxed);
+            const int64_t sourceFrame = clipOffset_[i] + (position - clipStart_[i]);
+            if (!clip->source->pop(sourceFrame, frames, clipScratch_.data(), clipSpeed_[i])) starvation_.fetch_add(1, std::memory_order_relaxed);
             ++active;
         }
         if (!rackSounds && !input) {
@@ -432,6 +439,10 @@ void TransportRenderer::renderBlock(float* out, uint32_t frames, const InputBloc
     const TempoMap& tempo = tempoSlots_.latest();
     bool tempoChanged = false;
     if (tempo != tempo_) {
+        // The playhead stays on its beat, so clips that follow the tempo go on from the same music. A running take and
+        // its count-in are counted in frames: they keep them (the app refuses tempo changes then).
+        const bool taking = captureState_ == CaptureState::Recording || captureState_ == CaptureState::PreRoll;
+        if (!taking && tempo.framesPerBeat() != tempo_.framesPerBeat()) clock_.frame = tempo.beatsToFrame(tempo_.frameToBeats(clock_.frame));
         tempo_ = tempo;
         tempoChanged = true;
     }

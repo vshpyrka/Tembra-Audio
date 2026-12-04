@@ -26,6 +26,7 @@ int32_t ArrangementSnapshot::validate(const tembra_arrangement& in, ClipSource* 
         if (!std::isfinite(clip.start_beats) || clip.start_beats < 0.0) return TEMBRA_ERR_ARGUMENT;
         if (clip.offset_frames < 0 || clip.length_frames <= 0) return TEMBRA_ERR_ARGUMENT;
         if (clip.offset_frames + clip.length_frames > sources[clip.source]->info().frames) return TEMBRA_ERR_ARGUMENT;
+        if (clip.tempo_bpm != 0 && (clip.tempo_bpm < 40 || clip.tempo_bpm > 240)) return TEMBRA_ERR_ARGUMENT;
     }
     return TEMBRA_OK;
 }
@@ -50,6 +51,7 @@ void ArrangementSnapshot::fill(const tembra_arrangement& in, ClipSource* const* 
         out.sourceRate = out.source != nullptr ? out.source->info().sample_rate : outputRate;
         out.outOffset = scaleFrames(clip.offset_frames, out.sourceRate, outputRate);
         out.outLength = std::max<int64_t>(1, scaleFrames(clip.length_frames, out.sourceRate, outputRate));
+        out.tempoBpm = clip.tempo_bpm;
     }
 }
 

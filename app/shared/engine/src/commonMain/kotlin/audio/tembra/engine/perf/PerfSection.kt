@@ -63,4 +63,6 @@ enum class PerfSection(val family: PerfFamily) {
     TIMELINE_CARD_MOVE(PerfFamily.TIMELINE),
     ENGINE_SETTING_APPLY(PerfFamily.ENGINE),
     ENGINE_RACK_PROCESS(PerfFamily.ENGINE),
+    // Feature 009, iteration D2 (clips follow the tempo): a clip source positioned in time-stretched audio.
+    ENGINE_STRETCH(PerfFamily.ENGINE),
 }

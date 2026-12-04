@@ -17,10 +17,11 @@ import kotlinx.collections.immutable.toPersistentList
 import kotlinx.collections.immutable.toPersistentMap
 
 /**
- * The demo project of spec FR-003 and FR-045 (research R18): four 16-bar loops at 124 BPM in 4/4, D minor, with
- * the pad split in two so the demo has five clips. The loops are the bundled `files/demo/<name>.wav` (1 486 452 frames
- * at 48 kHz, 16-bit; drums and bass mono, keys and pad stereo), whose facts and content ids are fixed here; the
- * installer hashes what it copies, so an installed document always names the bytes on the device.
+ * The demo project of spec FR-003 and FR-045 (research R18): four 16-bar loops at 124 BPM in 4/4, D minor, with every
+ * clip made at 124 BPM and following the project tempo (contracts/clip-tempo.md), the pad split in two so the demo has
+ * five clips. The loops are the bundled `files/demo/<name>.wav` (1 486 452 frames at 48 kHz, 16-bit; drums and bass
+ * mono, keys and pad stereo), whose facts and content ids are fixed here; the installer hashes what it copies, so an
+ * installed document always names the bytes on the device.
  */
 object DemoProject {
     const val NAME = "Demo project"
@@ -70,11 +71,11 @@ object DemoProject {
             val assetId = assetIds.getValue(loop.name)
             val clips = if (loop.name == "pad") {
                 persistentListOf(
-                    Clip(ids.clipIds[clipIndex++], assetId, Beats.Zero, 0, PAD_SPLIT_FRAMES, loop.name),
-                    Clip(ids.clipIds[clipIndex++], assetId, Beats(PAD_SECOND_HALF_START_BEATS), PAD_SPLIT_FRAMES, FRAMES - PAD_SPLIT_FRAMES, loop.name),
+                    Clip(ids.clipIds[clipIndex++], assetId, Beats.Zero, 0, PAD_SPLIT_FRAMES, loop.name, TEMPO),
+                    Clip(ids.clipIds[clipIndex++], assetId, Beats(PAD_SECOND_HALF_START_BEATS), PAD_SPLIT_FRAMES, FRAMES - PAD_SPLIT_FRAMES, loop.name, TEMPO),
                 )
             } else {
-                persistentListOf(Clip(ids.clipIds[clipIndex++], assetId, Beats.Zero, 0, FRAMES, loop.name))
+                persistentListOf(Clip(ids.clipIds[clipIndex++], assetId, Beats.Zero, 0, FRAMES, loop.name, TEMPO))
             }
             Track(id = ids.trackIds[index], name = loop.trackName, label = loop.label, colorIndex = index, clips = clips)
         }

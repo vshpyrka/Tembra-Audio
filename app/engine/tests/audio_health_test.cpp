@@ -43,8 +43,8 @@ TEST_CASE("the health struct has the documented layout", "[health][abi]") {
     static_assert(offsetof(tembra_audio_health, master_clips) == 52, "master_clips is revision 8's field, in revision 7's padding");
     static_assert(offsetof(tembra_audio_health, broken_output) == 56, "broken_output is revision 9's field");
     static_assert(offsetof(tembra_audio_health, _reserved2) == 60, "a reserved word closes the struct");
-    REQUIRE(TEMBRA_ENGINE_ABI_VERSION == 10u);
-    REQUIRE(tembra_engine_abi_version() == 10u);
+    REQUIRE(TEMBRA_ENGINE_ABI_VERSION == 11u);
+    REQUIRE(tembra_engine_abi_version() == 11u);
 }
 
 TEST_CASE("the revision-8 field carries the master clamp count and starts at zero with every stream", "[health]") {

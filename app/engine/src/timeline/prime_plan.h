@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "timeline/arrangement_snapshot.h"
+#include "timeline/clip_placement.h"
 #include "timeline/disk_streamer.h"
 #include "transport/tempo_map.h"
 
@@ -20,17 +21,17 @@ inline std::vector<PrimeTarget> planPrime(const ArrangementSnapshot& arrangement
     for (uint32_t i = 0; i < arrangement.clipCount; ++i) {
         const ClipState& clip = arrangement.clips[i];
         if (clip.source == nullptr) continue;
-        const int64_t start = tempo.beatsToFrame(clip.startBeats);
-        const int64_t end = start + clip.outLength;
-        if (end <= position) continue;
-        const int64_t neededAt = std::max(start, position);
-        const int64_t frame = start <= position ? clip.outOffset + (position - start) : clip.outOffset;
+        const ClipPlacement place = placeClip(clip, tempo);
+        if (place.start + place.length <= position) continue;
+        const int64_t neededAt = std::max(place.start, position);
+        const int64_t frame = place.offset + (neededAt - place.start);
         auto existing = std::find_if(targets.begin(), targets.end(), [&](const PrimeTarget& t) { return t.source == clip.source; });
         if (existing == targets.end()) {
-            targets.push_back(PrimeTarget{clip.source, frame, neededAt});
+            targets.push_back(PrimeTarget{clip.source, frame, neededAt, place.speed});
         } else if (neededAt < existing->neededAt) {
             existing->sourceFrame = frame;
             existing->neededAt = neededAt;
+            existing->speed = place.speed;
         }
     }
     return targets;

@@ -75,3 +75,5 @@ ENGINE_RACK_PROCESS engine engine.rackProcess
 # Feature 013: the blocks the renderer's finite guard replaced by silence (ABI revision 9's health field) and the overload notices a screen showed.
 AUDIO_BROKEN_OUTPUT counter audio.brokenOutput
 AUDIO_OVERLOAD_NOTICES counter audio.overloadNotices
+# Feature 009, iteration D2 (contracts/clip-tempo.md): a clip source positioned in time-stretched audio.
+ENGINE_STRETCH engine engine.stretch

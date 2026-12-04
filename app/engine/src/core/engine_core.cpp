@@ -715,12 +715,25 @@ int32_t EngineCore::setTransportTempo(uint32_t bpm, uint32_t beatsPerBar, uint32
     if (bpm < 40 || bpm > 240 || beatsPerBar < 1 || beatsPerBar > 32 || (beatUnit != 4 && beatUnit != 8)) return TEMBRA_ERR_ARGUMENT;
     std::lock_guard<std::mutex> lock(commands_);
     if (state() != TEMBRA_AUDIO_TRANSPORT) return TEMBRA_ERR_STATE;
+    // The position as it stands, in the old tempo's frames: read before the callback can apply the new one.
+    const TempoMap before = hostTempo_;
+    const int64_t position = transportPositionLocked();
+    const bool seekPending = transport_->record().seekSequence < lastSeekSequence_;
     hostTempo_.bpm = static_cast<double>(bpm);
     hostTempo_.beatsPerBar = beatsPerBar;
     hostTempo_.beatUnit = beatUnit;
     hostTempo_.rate = transportRate_;
-    transport_->setTempo(hostTempo_);  // the callback re-derives the clip frames and re-anchors the click
+    transport_->setTempo(hostTempo_);  // the callback re-derives the clip frames, keeps its beat and re-anchors the click
     streamer_->invalidate();
+    // While playing the callback alone knows the beat. Stopped, or with a seek it has not applied yet, the host's frame
+    // is the position: it is asked for again on the same beat, and the sources are primed for the new speed. The tempo
+    // goes first: a block that sees only the tempo keeps the beat, and the seek then says the same.
+    if (!takeRunning_ && hostTempo_.framesPerBeat() != before.framesPerBeat() && (!hostPlaying_ || seekPending)) {
+        const int64_t frame = hostTempo_.beatsToFrame(before.frameToBeats(position));
+        lastSeekSequence_ = transport_->seek(frame);
+        lastSeekFrame_ = frame;
+        if (!hostPlaying_) streamer_->requestReprime(frame, planPrime(*hostArrangement_, hostTempo_, frame));
+    }
     return TEMBRA_OK;
 }
 

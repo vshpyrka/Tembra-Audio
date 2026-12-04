@@ -680,6 +680,31 @@ class TimelineViewModelTest {
         assertFalse(state.canRedo)
     }
 
+    @Test
+    fun followTempoIsOneUndoStepAndTheClipsSpanDoesNotChangeWithTheTempo() = test {
+        openDemo()
+        viewModel.tempoCommit(Tempo(160))
+        assertEquals(64.0, ui().tracks[0].clips[0].endBeats.value, 1e-3, "the loop keeps its 64 beats at 160 BPM")
+        assertTrue(ui().tracks[0].clips[0].followsTempo)
+        viewModel.setFollowsTempo(drumsClip, false)
+        val off = ui().tracks[0].clips[0]
+        assertFalse(off.followsTempo)
+        assertTrue(off.endBeats.value > 82.0, "off, the loop is 30.97 s long again: ${off.endBeats.value}")
+        assertEquals(30.97, off.lengthSeconds, 0.01)
+        viewModel.undo()
+        assertTrue(ui().tracks[0].clips[0].followsTempo)
+        viewModel.redo()
+        assertFalse(ui().tracks[0].clips[0].followsTempo)
+    }
+
+    @Test
+    fun theFollowTempoSwitchIsRefusedWhileATakeRuns() = recordingTest {
+        openDemo()
+        startTake()
+        viewModel.setFollowsTempo(drumsClip, false)
+        assertTrue(ui().tracks[0].clips[0].followsTempo)
+    }
+
     // --- User Story 3 (T098) --------------------------------------------------------------------------------------------
 
     @Test
