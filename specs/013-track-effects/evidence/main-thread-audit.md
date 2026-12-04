@@ -3,7 +3,8 @@
 The rule feature 012 began: the main thread composes, lays out, draws and handles input, and every engine call it
 makes is bounded: an atomic store, one seqlock copy, or a short section under a mutex no long command holds. This file
 holds the five parts of the contract's table. Parts 1 to 3 are filled from the code and from the lanes named; parts 4
-and 5 need the reference phone, which was reserved during this run, and are open.
+and 5 need the reference phone, which was reserved during this run. Part 5 was filled on 2026-12-04 from the labelled
+session (T172); part 4 is still open.
 
 Written on 2026-11-23 against commit `c7216962` plus this review's fixes (`423c9509`, `e42590fb`, `a2a5e59f`). Line
 numbers are of that state.
@@ -129,9 +130,60 @@ mutex wait is not a disk or network violation.
 
 ## 5. Traces
 
-**Open.** No labelled round has been run on this build (`screenshots/NOTES.md`, "Not run: … the perf rounds"), so
-the query of contracts/perf-instrumentation.md (no main-thread slice over 8 ms from this feature's sections) has
-nothing to run against. T172 fills it after the sessions.
+The query of contracts/perf-instrumentation.md, run on 2026-12-04 over every trace of the effects journey in the
+Pixel 6 Pro's labelled session (`evidence/perf-session.md`): five rounds of the measurement build of `d973aad3`,
+twenty passes of each phase, 200 Perfetto traces, Android 17 at 60 Hz. The condition: no main-thread slice over 8 ms
+inside `journey.effects` or `journey.effectsLoad` that begins in one of this feature's sections, and
+`engine.settingApply` under 50 µs at the median.
+
+How it was read. The phase is the benchmark's own slice (`journey.effects`, `journey.effectsLoad`), on the
+instrumentation runner's thread of the test process. The app's main-thread slices are its top-level ones (depth 0) on
+`com.tembraaudio`'s main thread; a slice counts when it begins inside the phase and inside one of the eight sections
+(`timeline.rackOpen`, `masterRackOpen`, `effectAdd`, `curveDrag`, `knobDrag`, `curveGlide`, `cardMove`,
+`engine.settingApply`), on whichever track the section was emitted.
+
+**`engine.settingApply` holds.** 104 000 calls in the first phase: median 6.2 µs, 99th percentile 13.1 µs, 22 over
+50 µs, the longest 1.77 ms. 78 900 in the load phase: median 5.6 µs, 99th percentile 10.9 µs, 21 over 50 µs, the
+longest 125 µs.
+
+**The 8 ms bound does not hold as written.** Every slice over 8 ms that begins in a section begins in one of the
+three gesture sections, which span a whole drag or glide; none begins in `rackOpen`, `masterRackOpen`, `effectAdd`,
+`cardMove` or `engine.settingApply`. They are of two kinds:
+
+| | First phase (100 passes) | Load phase (100 passes) |
+|---|---|---|
+| Frames (`Choreographer#doFrame`) over 8 ms | 14 653 (`curveDrag`, `curveGlide`, `knobDrag`) | 10 918 (`curveDrag`, `curveGlide`) |
+| of them over 16.7 ms | 89, the longest 27.5 ms; 45 passes with none, 36 with one, 19 with two to five | 54, the longest 26.1 ms; 50 passes with none, 46 with one, 4 with two |
+| `timeline.projectSave` over 8 ms | 1 692 (600 over 16.7 ms, the longest 29.4 ms) | 1 000 (703 over 16.7 ms, the longest 50.9 ms) |
+
+- **The project saves are not main-thread work.** `ProjectSession.persist` wraps the suspending
+  `repository.save` in the section, so the main thread's slice spans the save while the main thread goes on drawing:
+  the frames are nested inside it. In the eight longest saves of one pass (19 to 35 ms) the main thread ran for 3 to
+  10 ms, its frames included.
+- **The frames over 8 ms are within the phone's frame.** 8 ms is the frame at 120 Hz (SC-004's 8.3 ms); the session
+  ran at 60 Hz, where the frame is 16.7 ms. The main thread draws about 2 570 frames a pass while a gesture section
+  is open in the first phase and 1 570 in the load phase (counted in one pass of each), so roughly one in sixteen
+  takes 8 to 16.7 ms. At the phone's own frame, 143 frames of the 200 passes went over it, about one in 3 000.
+- **What those frames do.** In one pass of the first phase, the 133 frames over 8 ms during gestures spent their
+  time drawing (888 of 1 292 ms in `traversal`) and recomposing (240 ms). Of the first phase's 89 frames over
+  16.7 ms, 62 begin in a glide, 14 in a handle's drag and 13 in a knob's. In the pass with the most, all five spent
+  most of their time (72 of 97 ms) drawing a second window, `Pop-Up Window`, and 73 ms of the five went to
+  `postAndWait`, the main thread waiting for the render thread. That window is the effect picker, a `DropdownMenu`
+  drawn in a window of its own: in a pass read in full, it is drawn while the picker opens before each add and again
+  for 0.17 s from the add on, its closing animation, which overlaps the new card's curve gliding in; it is drawn in
+  the six glides that start with an add and in neither of the two that a chip starts. The load phase's 54 frames
+  over 16.7 ms all begin in its thirty-second drag; in one pass its two spent their time recording the activity's
+  draw (19 ms) and recomposing (15 ms) while the 26 effects played. No engine call is in any of these frames: the
+  longest `engine.settingApply` of the session is 1.77 ms, and the median 6 µs.
+
+So the feature's engine calls stay off the main thread's critical path, and the drags keep within the phone's 60 Hz
+frame in all but about one frame in 3 000. At 120 Hz, the frame SC-004 also names, frames as long as these would
+miss it about one time in sixteen during a drag; no 120 Hz session has been run.
+
+Outside the sections, inside the first phase, 1 843 frames went over 16.7 ms (about 18 a pass, the longest 48.7 ms);
+in one pass they came at changes of screen: the picker opening, the frame after a new card's first draw, the mixer
+and the master's effects screen opening. The load phase has 283 (about 3 a pass, the longest 35.3 ms). They are not
+the query's, and they are recorded in `evidence/perf-session.md` under "To watch".
 
 ## 2026-11-24: the create of a delay, measured on a device
 
