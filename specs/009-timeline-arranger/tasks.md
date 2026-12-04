@@ -475,6 +475,68 @@ every target with zero warnings.
 
 ---
 
+## Phase 13: D2: clips follow the tempo (2026-12-04)
+
+**Goal**: The owner's decision of 2026-12-04 (spec Clarifications, session 2026-12-04; FR-027, FR-027a, FR-036; constitution
+v1.3.7; `contracts/clip-tempo.md`): every clip remembers the tempo it was made at and a "Follow tempo" switch, on by default; a
+clip that follows keeps its length in beats and its audio is time-stretched with the pitch kept; the playhead stays on its beat
+when the tempo changes. Pitch change stays out (FR-064). Tests first, as everywhere.
+
+**Independent Test**: In the demo project change the tempo from 124 to 160 and play: the clips stay on the click and on their
+bars, no clip overlaps another, the pitch is unchanged; at 124 the output equals the unstretched render exactly; a clip with
+"Follow tempo" off keeps its own speed and may overlap its neighbour; the switch off and on again restores the clip; an old
+project document opens sounding as it did. Every lane green on every target with zero warnings.
+
+### Engine (C++, `app/engine`; ABI revision 11)
+- [x] T157 Engine: `tembra_clip_state` gains `tempo_bpm` and `reserved` (40 bytes, `TEMBRA_ENGINE_ABI_VERSION 11u`), the speed is
+  project BPM / `tempo_bpm` (1 when 0), the stretching (Signalsmith Stretch) runs on the streamer thread and the control thread's
+  prime, the callback only compares the speed a source was primed for and asks for another prime, `tembra_transport_set_tempo`
+  keeps the beat position. Catch2 tests first: the output at the clip's own tempo equals the unstretched render exactly; at another
+  tempo a following clip keeps its length in beats and its pitch (a sine's frequency measured); a split pair renders as the whole;
+  a tempo change while playing keeps the beat; no allocation or lock on the callback. Licence row in `THIRD_PARTY_LICENSES.md`
+  (FR-063). Files in `contracts/engine-c-abi-v6.md` and `contracts/clip-tempo.md`.
+
+### Domain and document (`:shared:core`, `:shared:data`)
+- [x] T158 [P] Domain: `Clip.tempo` and `Clip.followsTempo`, `Project.clipTempoMap(clip)`, `clipLengthBeats` through it, `SetFollowsTempo`,
+  `ClipTemplate.toClip(id, startBeats, tempo)`; split, the parts a take leaves, the card overview and the waveform convert positions
+  inside a clip through `clipTempoMap`, positions on the timeline through `project.tempoMap`; the halves and the remaining parts keep
+  `tempo` and `followsTempo`. Tests in `CORE_TEST/project/` first (the 0.01 s split edge in timeline seconds, `UnknownClip`, an overlap
+  created by the switch moves nothing, undo).
+- [x] T159 [P] Document: the two clip fields in `ProjectDocumentCodec` (fields 6 and 7 of `Clip`), the fill-in before the typed decode
+  (124 for the bundled demo loops by `DemoProject.BUNDLED_ASSET_IDS`, the project's `tempo` otherwise, `followsTempo` absent = true),
+  a clip `tempo` outside 40 to 240 refuses the document, the golden file regenerated; the demo project's clips made at 124. Tests in
+  `DATA_TEST` first (`contracts/project-document.md` "Clip tempo", the field-numbering test).
+
+### Session and UI (`:shared:ui`, `:shared:engine`)
+- [x] T160 Session: `ClipRender.tempoBpm` written by `ArrangementMapper`, `ArrangementBuffer` (Android) and `NativeAudioEngine.ios.kt`; clip ends
+  and source sharing measured in timeline time; two clips continue one source only when they meet in time, in the audio and at one
+  speed; `SetFollowsTempo` pushes the arrangement and never coalesces; the playhead stays on its beat across a tempo change; a tempo
+  change is refused while a take or its count-in runs. Tests in `UI_TEST/session/` and `ENG_TEST` first (`contracts/project-session.md`).
+- [x] T161 UI: the clip's context menu row "Follow tempo" (checked, between Split and Delete, the existing row style, no new visual design),
+  disabled while a take runs, one undo step, its tag in `TimelineTestTags`; the same row in the toolbar's overflow while a clip is selected (touch); `TimelineCopy`; `TimelineViewModel` intent. Tests in
+  `UI_TEST/timeline/TimelineViewModelTest.kt` and `UI_UITEST/timeline/` first (`contracts/timeline-screen.md`).
+
+### Performance (constitution: every feature instruments itself)
+- [ ] T162 Perf: `ENGINE_STRETCH` / `engine.stretch` in `app/shared/engine/perf-catalogue.txt` (then `tembra_trace_names.h`) around one stretched prime;
+  the `timeline` journey gains step 8e on both platforms (change the demo's tempo to 160, play four bars, change it back; watch
+  `audio.starvation`, expected 0): `PERF/journeys/TimelineJourney.kt`, `IOSPERF/Journeys/TimelineJourney.swift`, `PerfMetrics.sectionsOf("timeline")`,
+  `Metrics.sections(of: "timeline")`, `PIPE` catalogue and its pytest assertions, `specs/007-performance-pipeline/contracts/metric-catalogue.md`,
+  `app/perf/README.md`; the baseline profile regenerated and committed (feature 008's rule: a journey changed).
+  **2026-12-04**: done but for the baseline profile, which needs a physical Android device (none was attached).
+
+### Verification and after the merge
+- [ ] T163 Lanes and device verification on every attached target (`checkAndroidHost`, `checkIos`, `checkAndroidDevice`, `engineHostTest`, with
+  `--warning-mode all`), quickstart §6 step 3 on a phone, a tablet and an iPhone and iPad (the tempo change over playback, the switch,
+  an old project document), a release build installed on every target, screenshots of the clip menu with the row at compact and
+  expanded widths and in phone landscape (FR-062); owner listening check at 90 and 160 BPM for artefacts on the demo's loops.
+  **2026-12-04**: lanes, two Android emulators and the iPhone 18 Pro simulator done (`evidence/clip-tempo.md`); the release build is on the
+  owner's iPhone, its UI test waits for the passcode (iOS asks for it after an update). Open: the listening check, a physical Android device, the iPad.
+- [ ] T164 After the merge: the labelled performance session on every available device (`uv run tracepulse run --device pixel6|iphone14 --label
+  clips-follow-tempo --rounds 5`; SC-014), `timeline` journey with `engine.stretch` and zero underruns and zero starvation on the
+  reference devices; record it in the feature's verification notes.
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies

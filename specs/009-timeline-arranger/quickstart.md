@@ -78,7 +78,14 @@ SC-002/SC-003 timing.
    beat relative to the clip (offline analysis of the recording); repeat at 40 and 240 BPM, 4/4
    and 7/8 (SC-004).
 3. Tap the tempo pill: the dial, steppers, slider and tap tempo; set 90: the ruler stretches,
-   clips keep their bars, the click follows at the next tick, one undo step.
+   clips keep their bars and their length in beats, and their audio follows the tempo
+   (time-stretched, the pitch kept; D2, 2026-12-04), the click follows at the next tick, one undo
+   step. Play over the change: the playhead stays on its beat and the clips stay on the click.
+   Set the tempo back to the clip's own (124 for the demo): the audio is the file's, unprocessed.
+   Open a clip's menu and turn "Follow tempo" off: the clip plays at its own speed again; set
+   the tempo to 160: that clip keeps its seconds and may overlap its neighbour (the later start
+   is heard); turn "Follow tempo" on again: it follows the tempo as before, and undo steps
+   through each change.
 4. Tap the signature: 6/8: bars and ticks follow; positions in beats unchanged.
 5. Long-press the toggle: the metronome settings sheet; change the sound and subdivision; open
    the Metronome destination (after the dialog): the same sound and subdivision there, its own

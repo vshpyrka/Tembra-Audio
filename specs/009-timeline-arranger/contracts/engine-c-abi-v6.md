@@ -69,7 +69,12 @@ typedef struct tembra_arrangement {
 Validation (`ERR_ARGUMENT`): counts within bounds, every `track < track_count`, every `source` an
 open handle, `offset + length ≤ source frames`, `start_beats ≥ 0`, gains finite. Two clips on
 one track may overlap in time after a tempo change; the renderer gives the later start
-precedence (spec FR-027) by cutting the earlier clip at the later one's start.
+precedence (spec FR-027) by cutting the earlier clip at the later one's start. (D2, 2026-12-04:
+this holds only for clips that do not follow the project tempo. A clip that follows it is
+stretched to the tempo and keeps its length in beats, so it does not come to overlap; the clip
+state carries the tempo the clip was made at in ABI revision 11,
+[clip-tempo.md](clip-tempo.md) "Engine ABI revision 11", which wins over this file where they
+differ.)
 
 ### Clip sources (opened on the host's IO thread, never on the callback)
 

@@ -504,7 +504,11 @@ and the growing clip with the screen reader.
   clip straddling both keeps both outside parts as two clips; so the track has no overlapping
   clips (009 FR-027). The trimmed clips' audio copies are untouched; the whole change is the one
   undo step of FR-011, and undo restores every trimmed clip exactly and removes the take's clip
-  (confirmed 2026-10-27, clarification).
+  (confirmed 2026-10-27, clarification). (Amended 2026-12-04, 009 D2, clips follow the tempo:
+  the parts a take leaves keep the clip's own tempo and its "Follow tempo" switch, a take's clip
+  takes the project tempo at the moment it is recorded as its own, and positions inside a clip
+  are measured at the clip's tempo, so the span a take covers is the same in time whatever the
+  project tempo; 009 FR-027a.)
 - **FR-014**: A take MUST be placed so that a sound the musician makes at the instant a beat is
   heard lands on that beat in the recorded clip: the app MUST compensate the delay from the
   engine to the output and from the input to the engine for the routes in use, automatically and
