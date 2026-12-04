@@ -65,9 +65,8 @@ Tests (`androidApp/src/androidTest`, desktop emulator and phones):
 - `iOSApp.swift`: `.commands { }` builds one `CommandMenu` per `ShortcutScope` with a `Button` per Command chord from
   `ShortcutCatalogue` (exported to Swift through the shared framework), each calling
   `ShortcutDispatcher.dispatch(action)` in Kotlin; plain keys are not menu commands (Compose receives them).
-- `TrackpadPinchBridge.swift`: a `UIPinchGestureRecognizer` with `allowedTouchTypes = [.indirectPointer]` on the
-  hosting view controller's view, forwarding scale and location to the Kotlin `IosTrackpadPinchSource`; deleted when
-  the project moves to Compose Multiplatform 1.13 (research R9).
+- The trackpad pinch bridge (`TrackpadPinchBridge.swift`) was deleted on 2026-12-04 with Compose Multiplatform 1.13,
+  which delivers the pinch itself (research R9).
 - `IosMicrophonePermission` reports `Unavailable` when `AVAudioSession.isInputAvailable` is false.
 - `Info.plist`: `CFBundleDocumentTypes` for `com.microsoft.waveform-audio`, `public.mp3` and FLAC (`org.xiph.flac`, with
   a `UTImportedTypeDeclarations` entry if iOS 16 does not declare it), `LSHandlerRank` Alternate,

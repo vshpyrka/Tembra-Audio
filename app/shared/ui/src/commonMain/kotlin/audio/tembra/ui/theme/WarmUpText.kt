@@ -9,6 +9,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalLocaleList
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Constraints
@@ -32,16 +33,17 @@ internal fun WarmUpText(onWarm: () -> Unit) {
     val resolver = LocalFontFamilyResolver.current
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
+    val locales = LocalLocaleList.current
     val families = listOf(TembraFonts.inter(), TembraFonts.spaceGrotesk())
     val styles = TembraTheme.typography.styles() + TembraTheme.typographyExtras.styles()
     val warm by rememberUpdatedState(onWarm)
-    LaunchedEffect(resolver, density, direction) {
+    LaunchedEffect(resolver, density, direction, locales) {
         withFrameNanos { }
         // Off the main thread, so no frame of the launch waits: the first layout of the process alone (locale, ICU,
         // the paragraph builder) took 10 ms on an iPhone 14, and 26 of them back to back held its launch frames.
         withContext(Dispatchers.Default) {
             families.forEach { resolver.preload(it) }
-            val measurer = TextMeasurer(resolver, density, direction, cacheSize = 0)
+            val measurer = TextMeasurer(resolver, locales, density, direction, cacheSize = 0)
             val width = with(density) { WRAP_WIDTH.roundToPx() }
             for (style in styles) measurer.measure(GLYPHS, style, constraints = Constraints(maxWidth = width))
         }

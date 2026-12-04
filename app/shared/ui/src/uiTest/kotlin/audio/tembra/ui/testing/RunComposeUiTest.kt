@@ -1,6 +1,7 @@
 package audio.tembra.ui.testing
 
 import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.ExperimentalTestApi
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
@@ -24,7 +25,7 @@ import kotlinx.coroutines.test.TestResult
 internal fun runComposeUiTest(
     effectContext: CoroutineContext = EmptyCoroutineContext,
     block: suspend ComposeUiTest.() -> Unit,
-): TestResult = androidx.compose.ui.test.v2.runComposeUiTest(effectContext = effectContext) {
+): TestResult = androidx.compose.ui.test.v2.runComposeUiTest(ComposeUiTestConfig(effectContext = effectContext)) {
     val failure = runCatching { block() }.exceptionOrNull()
     val leaving = runCatching { leaveOnTheUiThread() }.exceptionOrNull()
     if (failure != null && leaving != null) failure.addSuppressed(leaving)

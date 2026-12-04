@@ -27,7 +27,6 @@ import audio.tembra.ui.navigation.NavigationShell
 import audio.tembra.ui.perf.AudioHealthTicker
 import audio.tembra.ui.perf.AudioHealthWriteButton
 import audio.tembra.ui.perf.anchorRoot
-import audio.tembra.ui.platform.LocalTrackpadPinchSource
 import audio.tembra.ui.projects.ProjectsSeedRequest
 import audio.tembra.ui.projects.EffectsLoadProjectRequest
 import audio.tembra.ui.projects.StressProjectRequest
@@ -74,7 +73,6 @@ fun App(
         LocalTunerTestSignal provides tunerTestSignal,
         LocalTunerNoiseGate provides tunerNoiseGate?.gate,
         LocalMetronomeDebug provides metronomeDebug,
-        LocalTrackpadPinchSource provides appGraph.trackpadPinchSource,
         LocalDroppedFilesReader provides appGraph.droppedFilesReader,
     ) {
         // The objects the screens' ViewModels are built from, built off the main thread once the first frame is up, so

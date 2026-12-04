@@ -13,8 +13,6 @@ import audio.tembra.ui.platform.AudioFilePicker
 import audio.tembra.ui.platform.AudioRouteMonitor
 import audio.tembra.ui.platform.BackgroundPlaybackHost
 import audio.tembra.ui.platform.MicrophonePermission
-import audio.tembra.ui.platform.NoTrackpadPinches
-import audio.tembra.ui.platform.TrackpadPinchSource
 import audio.tembra.ui.platform.WindowCapabilities
 import audio.tembra.ui.platform.WindowControls
 import dev.zacsweers.metro.AppScope
@@ -105,10 +103,6 @@ interface AndroidAppGraph : AppGraph {
     /** The mixer in a window of its own where the device manages free-form windows (feature 012, spec FR-021a). */
     @Provides
     fun provideWindowCapabilities(capabilities: AndroidWindowCapabilities): WindowCapabilities = capabilities
-
-    /** Android trackpads pinch through Compose's own `Scale` pointer events (feature 011, research R9). */
-    @Provides
-    fun provideTrackpadPinchSource(): TrackpadPinchSource = NoTrackpadPinches
 
     @Provides
     @SingleIn(AppScope::class)

@@ -6,7 +6,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
@@ -62,6 +61,7 @@ import audio.tembra.ui.session.LiveTakeUi
 import audio.tembra.core.timeline.TimelineViewport
 import audio.tembra.data.projects.OverviewStatus
 import audio.tembra.ui.designsystem.PointerShapes
+import audio.tembra.ui.designsystem.dragByPointer
 import audio.tembra.ui.designsystem.menuOffsetAt
 import audio.tembra.ui.designsystem.onSecondaryClick
 import audio.tembra.ui.theme.TembraShapes
@@ -316,7 +316,7 @@ internal fun TrackLane(
                                 var total = Offset.Zero
                                 var settled = false
                                 try {
-                                    val completed = drag(start.id) { change ->
+                                    val completed = dragByPointer(start.id) { change ->
                                         total += change.positionChange()
                                         change.consume()
                                         val port = currentViewport

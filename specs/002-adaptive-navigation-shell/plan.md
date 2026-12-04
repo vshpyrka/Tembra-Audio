@@ -47,6 +47,9 @@ Material than 1.9.0 (research R4, R11): JetBrains `material3` and `material3-ada
 track, a design-system `expect fun TembraSlider(...)` has an Android actual (state-based `Slider`) and an iOS actual
 (value-based `Slider`), and the tuner's noise-gate slider and the metronome's tempo slider call it.
 
+Amended 2026-12-04: both platforms run the stable JetBrains Material 3 1.13.0 (androidx material3 1.5.0 on Android), so
+the `androidMain` pins are gone, and `InsetFocusRing` and `TembraSlider` are common code without actuals (research R11).
+
 ## Technical Context
 
 **Language/Version**: Kotlin 2.4.20 (Multiplatform, Kotlin/Native for iOS); Swift 5 for a

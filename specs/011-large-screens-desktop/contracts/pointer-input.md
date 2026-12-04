@@ -42,7 +42,7 @@ root; no Boolean shape flags), `compose-ui-testing-patterns` (hover and press st
 | Project card | exists | — | Hand | card menu at pointer (new) | — | — |
 | Sliders and dials | exists | value readout | Hand | — | drag (exists) | step (new for sliders) |
 | Text fields | — | — | Text | — | — | — |
-| Timeline viewport | — | — | — | — | — | scroll, Shift = horizontal, Ctrl/⌘ = zoom at pointer; Android trackpad `Scale`/`Pan` events (new); iPad pinch via `TrackpadPinchSource` (new) |
+| Timeline viewport | — | — | — | — | — | scroll, Shift = horizontal, Ctrl/⌘ = zoom at pointer; trackpad `Scale` events on both platforms, Android trackpad `Pan` events (new) |
 
 Escape during a clip drag cancels it (`onClipDragCancel`), restoring the clip. Scrollbars (`TembraScrollbar`) appear on
 the timeline's tracks and time axis, the Projects grid, the tuner's and metronome's scrolling panes and the shortcut
@@ -59,7 +59,7 @@ Every touch gesture has a pointer or keyboard equivalent that needs no precise o
 | Long-press a clip for its menu (`TrackLane`) | secondary click (exists, lifted into `onSecondaryClick` by T065) | the menu's two actions have keys: S splits, Delete/Backspace deletes the selected clip; Tab reaches the clip, Enter selects it |
 | A track header's or a project card's menu (`TrackHeader`, `TrackHeaderCompact`, `ProjectCard`) | the ⋮ overflow button; secondary click (T067, T068) | Tab to the ⋮ button, Enter |
 | Long-press a clip, then drag it (`TrackLane`) | press-drag past the slop (exists since 009); Escape cancels (T080) | none: moving a clip by keys is not offered by feature 009 (follow-up note, not an FR-016 gap: the mouse path needs no touchscreen) |
-| Pinch the timeline (`ViewportGestures`) | Ctrl/⌘+wheel (exists), Android trackpad `Scale` and the iPad bridge (T074, T081) | + / − (exists) |
+| Pinch the timeline (`ViewportGestures`) | Ctrl/⌘+wheel (exists), trackpad `Scale` events (T074; on iPad since Compose 1.13) | + / − (exists) |
 | Two-finger pan of the timeline (`ViewportGestures`) | wheel, Shift+wheel (T074), trackpad pan | ←/→ move the playhead a bar; the viewport follows the playhead |
 | Drag or pinch the overview strip (`OverviewStrip`) | press-drag anywhere on the strip (sideways scrolls, up or down zooms), double-click fits the project; Ctrl/⌘+wheel over the timeline | + / − |
 | Tap or drag on the ruler to seek (`TimelineRuler`) | click, press-drag | ←/→, Shift+←/→, Home |
@@ -89,5 +89,5 @@ Every touch gesture has a pointer or keyboard equivalent that needs no precise o
   beat under the pointer; a `Scale` pointer event zooms (Android lane).
 - `ClipDragEscapeTest` (uiTest): Escape during a mouse drag returns the clip to its start.
 - `TembraSliderWheelTest` (uiTest): one notch up raises the value by one step on every slider.
-- `TrackpadPinchTest` (iosTest): a `TrackpadPinch(scale = 2f, focus)` from the fake source zooms the viewport around
-  `focus`.
+- `IpadPointerInputTest` (iosTest): a wheel, which iOS sends as a pan, steps a slider and leaves the pane behind it
+  still; a trackpad pinch zooms the timeline around the pointer.

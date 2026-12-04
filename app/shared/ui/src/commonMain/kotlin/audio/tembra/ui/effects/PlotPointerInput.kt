@@ -7,6 +7,7 @@ import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import audio.tembra.ui.platform.wheelDelta
 
 /*
  * What a plot itself does with pointers (feature 013, contracts/effects-ui.md "Gestures"; spec FR-020, FR-027, FR-046).
@@ -47,9 +48,10 @@ internal fun Modifier.plotWidthInput(state: PlotState, reach: Float): Modifier =
         try {
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
-                if (event.type == PointerEventType.Scroll) {
+                val wheel = event.wheelDelta()
+                if (wheel != null) {
                     val change = event.changes.firstOrNull() ?: continue
-                    val delta = change.scrollDelta.y
+                    val delta = wheel.y
                     if (change.isConsumed || delta == 0f) continue
                     if (state.wheel(change.position, if (delta < 0f) 1 else -1, reach)) event.changes.forEach { it.consume() }
                     continue

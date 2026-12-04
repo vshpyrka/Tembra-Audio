@@ -33,7 +33,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -45,6 +44,7 @@ import androidx.compose.ui.unit.IntSize
 import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.metronome.TempoMarking
 import audio.tembra.ui.metronome.MetronomeCopy
+import audio.tembra.ui.platform.wheelDelta
 import audio.tembra.ui.theme.LinearGlow
 import audio.tembra.ui.theme.TembraIcon
 import audio.tembra.ui.theme.TembraTheme
@@ -131,9 +131,8 @@ internal fun TempoDial(
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent()
-                        if (event.type != PointerEventType.Scroll) continue
-                        val notch = event.changes.sumOf { it.scrollDelta.y.toDouble() }
-                        if (notch == 0.0) continue
+                        val notch = event.wheelDelta()?.y ?: continue
+                        if (notch == 0f) continue
                         // Scrolling up (away from the user) is a negative delta and raises the tempo.
                         offer(currentTempo.plus(if (notch < 0) 1 else -1))
                         event.changes.forEach { it.consume() }

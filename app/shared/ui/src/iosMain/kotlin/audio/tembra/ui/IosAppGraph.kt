@@ -16,11 +16,9 @@ import audio.tembra.ui.platform.IosAudioRouteMonitor
 import audio.tembra.ui.platform.IosAudioFilePicker
 import audio.tembra.ui.platform.IosBackgroundPlaybackHost
 import audio.tembra.ui.platform.IosMicrophonePermission
-import audio.tembra.ui.platform.IosTrackpadPinchSource
 import audio.tembra.ui.platform.IosWindowCapabilities
 import audio.tembra.ui.platform.IosWindowControls
 import audio.tembra.ui.platform.MicrophonePermission
-import audio.tembra.ui.platform.TrackpadPinchSource
 import audio.tembra.ui.platform.WindowCapabilities
 import audio.tembra.ui.platform.WindowControls
 import dev.zacsweers.metro.AppScope
@@ -66,17 +64,6 @@ interface IosAppGraph : AppGraph {
     /** One window on iOS (feature 012, research R10): the mixer's own window is never offered. */
     @Provides
     fun provideWindowCapabilities(): WindowCapabilities = IosWindowCapabilities()
-
-    /** The shell's trackpad pinch bridge reports here (feature 011, research R9); deleted with Compose 1.13. */
-    @Provides
-    @SingleIn(AppScope::class)
-    fun provideIosTrackpadPinchSource(): IosTrackpadPinchSource = IosTrackpadPinchSource()
-
-    @Provides
-    fun provideTrackpadPinchSource(source: IosTrackpadPinchSource): TrackpadPinchSource = source
-
-    /** The shell's bridge reaches the source through this. */
-    val iosTrackpadPinchSource: IosTrackpadPinchSource
 
     /** Audio files dropped onto the timeline or the library, copied into the cache (feature 011, spec FR-026). */
     @Provides

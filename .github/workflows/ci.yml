@@ -38,13 +38,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
       - name: Tools' tests and the effect fixtures
         # The Python tools' own tests (standard library only, a few seconds), first because they need nothing set up.
         # They hold tools/effects_oracle.py to the effects' DSP contract and fail when either generated fixture file
         # is stale (tools/make-effect-fixtures.py --check): the engine's and the plots' tests read those files.
         run: python3 -m unittest discover -s tools/tests
-      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+      - uses: actions/setup-java@v6.3.0
         with:
           distribution: temurin
           java-version: '21'
@@ -53,7 +53,7 @@ jobs:
           ndk=$(sed -n 's/^android-ndk = "\(.*\)"$/\1/p' gradle/libs.versions.toml)
           cmake=$(sed -n 's/^cmake = "\(.*\)"$/\1/p' gradle/libs.versions.toml)
           (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ndk" "cmake;$cmake" > /dev/null
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: gradle/actions/setup-gradle@v6.4.1
         with:
           cache-provider: basic
       - name: Size Gradle for the runner
@@ -73,7 +73,7 @@ jobs:
         # One HTML file, not zipped (`archive: false`): download it from the run's Artifacts list and open it in a
         # browser (it loads its viewer script from a CDN). Information, not a gate: a missing report only warns, and a
         # re-run of the job replaces it.
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@v7.0.2
         with:
           path: app/androidApp/build/outputs/mapping/release/configanalyzer.html
           archive: false
@@ -88,8 +88,8 @@ jobs:
     runs-on: ${{ vars.CI_MACOS_RUNNER || 'macos-26' }}
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-java@v6.3.0
         with:
           distribution: temurin
           java-version: '21'
@@ -117,12 +117,12 @@ jobs:
           ')
           echo "IOS_SIMULATOR=$udid" >> "$GITHUB_ENV"
       - name: Cache Kotlin/Native
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache@v6.1.0
         with:
           path: ~/.konan
           key: konan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('app/gradle/libs.versions.toml') }}
           restore-keys: konan-${{ runner.os }}-${{ runner.arch }}-
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: gradle/actions/setup-gradle@v6.4.1
         with:
           cache-provider: basic
       - name: Size Gradle for the runner
@@ -142,9 +142,9 @@ jobs:
     timeout-minutes: 10
     env:
       # renovate: datasource=npm depName=renovate
-      RENOVATEBOT_VERSION: 44.192.2
+      RENOVATEBOT_VERSION: 45.9.1
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
       - name: Validate .github/renovate.json5
         working-directory: .
         run: npx --yes -p node@24 -p "renovate@$RENOVATEBOT_VERSION" -- renovate-config-validator --strict

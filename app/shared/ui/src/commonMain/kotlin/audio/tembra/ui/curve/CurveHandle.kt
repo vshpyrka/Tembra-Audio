@@ -10,7 +10,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -40,7 +39,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
@@ -71,9 +69,11 @@ import audio.tembra.core.curve.HandleLimit
 import audio.tembra.engine.perf.PerfSection
 import audio.tembra.engine.perf.PerfTrace
 import audio.tembra.ui.designsystem.TembraTooltip
+import audio.tembra.ui.designsystem.dragByPointer
 import audio.tembra.ui.designsystem.focusIdentity
 import audio.tembra.ui.designsystem.hoverArea
 import audio.tembra.ui.designsystem.testTagIfSet
+import audio.tembra.ui.platform.wheelDelta
 import audio.tembra.ui.shortcuts.EffectShortcuts
 import audio.tembra.ui.shortcuts.KeyInput
 import audio.tembra.ui.shortcuts.LocalShortcutPlatform
@@ -390,7 +390,7 @@ internal fun CurveHandle(
                                             if (start != null) {
                                                 dragging = DragInteraction.Start().also { source.tryEmit(it) }
                                                 PerfTrace.animation(PerfSection.TIMELINE_CURVE_DRAG) {
-                                                    drag(start.id) { change ->
+                                                    dragByPointer(start.id) { change ->
                                                         change.consume()
                                                         follow(placedAt[0] + change.position.x - grabX, placedAt[1] + change.position.y - grabY)
                                                     }
@@ -414,11 +414,10 @@ internal fun CurveHandle(
                                     awaitPointerEventScope {
                                         while (true) {
                                             val event = awaitPointerEvent()
-                                            if (event.type != PointerEventType.Scroll) continue
+                                            val delta = event.wheelDelta()?.y ?: continue
                                             // A host that takes the wheel over its handles (a band's width) consumes it on the way down.
                                             if (event.changes.any { it.isConsumed }) continue
-                                            val delta = event.changes.sumOf { it.scrollDelta.y.toDouble() }
-                                            if (delta == 0.0) continue
+                                            if (delta == 0f) continue
                                             val direction = if (delta < 0) 1 else -1
                                             if (currentVertical) stepBy(0, direction) else stepBy(direction, 0)
                                             event.changes.forEach { it.consume() }

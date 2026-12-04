@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import audio.tembra.core.project.ClipId
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import audio.tembra.core.metronome.TimeSignature
 import audio.tembra.core.project.Beats
@@ -110,6 +111,35 @@ class TrackLaneGestureTest {
         assertTrue(moves.any { it.startsWith("drag(") }, "the drag reported positions: $moves")
         assertEquals("drag(4.0,1)", moves[moves.lastIndex - 1], "80 px at 20 px per beat and one row down")
         assertTrue(scrolls.isEmpty(), "a lifted clip does not scroll the lane: scrolls $scrolls, moves $moves")
+    }
+
+    /** The scroll moves the clip under the pointer, which must not count as a move of the pointer: the lane would run away. */
+    @Test
+    fun aClipHeldStillAtTheEdgeScrollsOncePerMoveOfThePointer() = runComposeUiTest {
+        setContent {
+            var port by remember { mutableStateOf(viewport) }
+            TembraTheme {
+                TrackLane(
+                    track = track, index = 0, firstClipIndex = 0, viewport = port, selection = Selection.None,
+                    signature = TimeSignature.FourFour, height = 88.dp,
+                    onSelectClip = {}, onClearSelection = {}, onZoomAround = { _, _ -> },
+                    onScrollBy = {
+                        scrolls += it
+                        port = port.copy(scrollBeats = port.scrollBeats + Beats(it / port.devicePixelsPerBeat))
+                    },
+                    rowPitch = 144.dp,
+                )
+            }
+        }
+        onNodeWithTag(TimelineTestTags.clip(0)).performMouseInput {
+            moveTo(Offset(40f, 44f))
+            press()
+            moveTo(Offset(140f, 44f))
+            moveTo(Offset(318f, 44f))
+        }
+        waitForIdle()
+        assertEquals(1, scrolls.size, "one move to the edge, then a pointer held still: $scrolls")
+        onNodeWithTag(TimelineTestTags.clip(0)).performMouseInput { release() }
     }
 
     @Test

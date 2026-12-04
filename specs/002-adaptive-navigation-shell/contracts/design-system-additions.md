@@ -151,10 +151,8 @@ data class NavigationItemSpec(val id: String, val label: String, val icon: Tembr
 // NavigationItemIcon.kt (2026-10-17)
 @Composable internal fun NavigationItemIcon(item: NavigationItemSpec, interactionSource: MutableInteractionSource, position: TooltipAnchorPosition)
 
-// InsetFocusRing.kt (2026-10-17), with InsetFocusRing.android.kt / InsetFocusRing.ios.kt
-internal expect val InsetFocusRing: RippleThemeConfiguration
-// Android: RippleDefaults.InsetFocusRingThemeConfiguration (androidx 1.5.0-beta01);
-// iOS: RippleDefaults.InsetFocusRingRippleThemeConfiguration (JetBrains 1.12.0-alpha03). Same preset, two names.
+// InsetFocusRing.kt (2026-10-17; common code since 2026-12-04, Material 3 1.13.0)
+internal val InsetFocusRing: RippleThemeConfiguration  // RippleDefaults.InsetFocusRingThemeConfiguration
 
 // TembraSupportingPane.kt
 @Composable fun TembraSupportingPane(title: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit)
@@ -181,12 +179,11 @@ TembraColorScheme.dark, motionScheme = MotionScheme.expressive(), typography, sh
 `MaterialTheme`, so Material's components, the bar's and rail's indicators among them, animate
 with the expressive motion scheme. The destination fade still reads `TembraTheme.motion`.
 
-**Slider** (2026-10-17): `internal expect fun TembraSlider(value, onValueChange, modifier,
+**Slider** (2026-10-17): `internal fun TembraSlider(value, onValueChange, modifier,
 valueRange, steps, onValueChangeFinished, interactionSource, thumb, track)` in
 `audio.tembra.ui.designsystem`: Material's slider with the design system's own thumb and track.
-The Android actual uses the state-based slider of androidx material3 1.5.0-beta01, which removed
-the value-based form with a custom thumb and track; the iOS actual uses the value-based form of
-the JetBrains port of 1.5.0-alpha22. The tuner's `NoiseGateSlider` and the metronome's
+It calls Material's state-based slider on both platforms (common code since 2026-12-04, when
+Material 3 1.13.0 gave Android and iOS the same slider). The tuner's `NoiseGateSlider` and the metronome's
 `TempoSlider` call it (research R11).
 
 **Tests**

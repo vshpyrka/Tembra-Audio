@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.calculateCentroidSize
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.PointerEvent
@@ -15,6 +16,7 @@ import androidx.compose.ui.input.pointer.isMetaPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import audio.tembra.engine.perf.PerfSection
 import audio.tembra.engine.perf.PerfTrace
+import audio.tembra.ui.platform.wheelDelta
 import kotlin.math.abs
 import kotlin.math.pow
 
@@ -78,8 +80,12 @@ internal fun Modifier.viewportGestures(
         awaitPointerEventScope {
             while (true) {
                 val event = awaitPointerEvent()
+                val wheel = event.wheelDelta()
+                if (wheel != null) {
+                    onWheel(event, wheel, onZoomAround, onScrollBy)
+                    continue
+                }
                 when (event.type) {
-                    PointerEventType.Scroll -> onWheel(event, onZoomAround, onScrollBy)
                     PointerEventType.ScaleChange -> {
                         val x = event.changes.first().position.x.toDouble()
                         PerfTrace.animation(PerfSection.TIMELINE_ZOOM) { onZoomAround(x, event.changes.first().scaleFactor.toDouble()) }
@@ -98,9 +104,9 @@ internal fun Modifier.viewportGestures(
     }
 
 /** One wheel event: zoom with the zoom modifier; time with Shift or a horizontal delta; a plain vertical notch passes on. */
-private fun onWheel(event: PointerEvent, onZoomAround: (Double, Double) -> Unit, onScrollBy: (Double) -> Unit) {
-    val deltaX = event.changes.sumOf { it.scrollDelta.x.toDouble() }
-    val deltaY = event.changes.sumOf { it.scrollDelta.y.toDouble() }
+private fun onWheel(event: PointerEvent, wheel: Offset, onZoomAround: (Double, Double) -> Unit, onScrollBy: (Double) -> Unit) {
+    val deltaX = wheel.x.toDouble()
+    val deltaY = wheel.y.toDouble()
     if (deltaX == 0.0 && deltaY == 0.0) return
     val x = event.changes.first().position.x.toDouble()
     val modifiers = event.keyboardModifiers

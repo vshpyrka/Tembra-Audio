@@ -29,7 +29,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
@@ -44,6 +43,7 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import audio.tembra.engine.perf.PerfSection
 import audio.tembra.engine.perf.PerfTrace
+import audio.tembra.ui.platform.wheelDelta
 import audio.tembra.ui.shortcuts.EffectShortcuts
 import audio.tembra.ui.shortcuts.KeyInput
 import audio.tembra.ui.shortcuts.LocalShortcutPlatform
@@ -295,9 +295,8 @@ internal fun Knob(
                                 awaitPointerEventScope {
                                     while (true) {
                                         val event = awaitPointerEvent()
-                                        if (event.type != PointerEventType.Scroll) continue
-                                        val delta = event.changes.sumOf { it.scrollDelta.y.toDouble() }
-                                        if (delta == 0.0) continue
+                                        val delta = event.wheelDelta()?.y ?: continue
+                                        if (delta == 0f) continue
                                         stepBy(if (delta < 0) currentStep else -currentStep, single = true)
                                         event.changes.forEach { it.consume() }
                                     }
