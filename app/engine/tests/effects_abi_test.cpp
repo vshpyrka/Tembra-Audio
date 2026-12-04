@@ -128,7 +128,7 @@ TEST_CASE("the effect commands check their arguments: kinds, counts, values, ind
     installFake();
     openWithTwoTracks();
     const float nan = std::numeric_limits<float>::quiet_NaN();
-    const float values[8] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    const float values[tembra::fx::kMaxParams] = {};  // enough for every kind: the equaliser reads twenty-four
     uint32_t handle = 5;
 
     // create
