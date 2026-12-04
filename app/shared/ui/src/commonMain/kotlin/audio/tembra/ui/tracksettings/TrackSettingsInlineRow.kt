@@ -37,7 +37,7 @@ import audio.tembra.ui.transport.TransportButton
 import dev.zacsweers.metrox.viewmodel.metroViewModel
 
 /**
- * The wiring of the expanded layout's inline settings under a track's row (spec FR-041): the ViewModel from the
+ * The wiring of the expanded layout's inline settings under a track's row, over the lanes' area only (spec FR-041): the ViewModel from the
  * Metro graph, opened on [trackId] and visible while the row is composed; a deleted track collapses it. The ViewModel
  * is the Timeline entry's and serves each track's row in turn: the row shows its state only once it is this track's.
  *
@@ -112,7 +112,8 @@ internal fun TrackSettingsInlineRow(
  * `timeline.settings.inline`.
  *
  * The row is the rack's host here (feature 013, contracts/effects-ui.md "Layout rules"): the rack's layout comes from
- * the row's own width, which is the Timeline's content width, and is told through
+ * the form's own width, which is the lanes' width (Timeline's content less the header column, which the form leaves
+ * uncovered), so the two columns of cards follow the form and not the window (013 FR-063), and is told through
  * [TrackSettingsCallbacks.onRackLayout]. The inline form exists only on the Timeline's expanded layout, a window at
  * least 480 dp tall, so its height never asks for the plot beside the knobs. Undo and Redo are the Timeline toolbar's,
  * in view above the row. Each new [TrackSettingsUiState.showSection] brings the section into the view of whatever

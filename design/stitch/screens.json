@@ -627,6 +627,66 @@
       "height": 1600,
       "screenshot": "https://stitch.googleapis.com/v1/projects/12040171611712589599/files/16262073074871902880:download",
       "source": "app capture 2026-11-30 (feature 013, T170)"
+    },
+    {
+      "slug": "large-screen-fixes/desktop-timeline-inline-settings",
+      "screenId": "17660296246496848885",
+      "title": "Tembra Audio - Timeline (Desktop) – inline track settings",
+      "device": "DESKTOP",
+      "width": 2880,
+      "height": 1800,
+      "screenshot": "https://stitch.googleapis.com/v1/projects/12040171611712589599/files/17660296246496848320:download",
+      "source": "app capture 2026-12-03 (large-screen fixes, Android 17 desktop emulator)"
+    },
+    {
+      "slug": "large-screen-fixes/desktop-timeline-overflow",
+      "screenId": "17660296246496846060",
+      "title": "Tembra Audio - Timeline (Desktop) – overflow menu",
+      "device": "DESKTOP",
+      "width": 2880,
+      "height": 1800,
+      "screenshot": "https://stitch.googleapis.com/v1/projects/12040171611712589599/files/17660296246496849591:download",
+      "source": "app capture 2026-12-03 (large-screen fixes, Android 17 desktop emulator)"
+    },
+    {
+      "slug": "large-screen-fixes/desktop-metronome-sheet",
+      "screenId": "17660296246496847331",
+      "title": "Tembra Audio - Metronome settings sheet (Desktop) – with switch",
+      "device": "DESKTOP",
+      "width": 2880,
+      "height": 1800,
+      "screenshot": "https://stitch.googleapis.com/v1/projects/12040171611712589599/files/17660296246496846766:download",
+      "source": "app capture 2026-12-03 (large-screen fixes, Android 17 desktop emulator)"
+    },
+    {
+      "slug": "large-screen-fixes/desktop-mixer-window",
+      "screenId": "17660296246496848602",
+      "title": "Tembra Audio - Mixer window (Desktop) – back to Timeline",
+      "device": "DESKTOP",
+      "width": 2880,
+      "height": 1800,
+      "screenshot": "https://stitch.googleapis.com/v1/projects/12040171611712589599/files/17660296246496848037:download",
+      "source": "app capture 2026-12-03 (large-screen fixes, Android 17 desktop emulator)"
+    },
+    {
+      "slug": "large-screen-fixes/phone-timeline-overflow",
+      "screenId": "10617242383039974221",
+      "title": "Tembra Audio - Phone · Timeline overflow (large-screen fixes)",
+      "device": "MOBILE",
+      "width": 1080,
+      "height": 2424,
+      "screenshot": "https://stitch.googleapis.com/v1/projects/12040171611712589599/files/10617242383039973842:download",
+      "source": "app capture 2026-12-04 (large-screen fixes, Pixel 9 Pro Fold outer display, 20e6993f)"
+    },
+    {
+      "slug": "large-screen-fixes/phone-metronome-sheet",
+      "screenId": "10617242383039972326",
+      "title": "Tembra Audio - Phone · Metronome sheet (large-screen fixes)",
+      "device": "MOBILE",
+      "width": 1080,
+      "height": 2424,
+      "screenshot": "https://stitch.googleapis.com/v1/projects/12040171611712589599/files/10617242383039971947:download",
+      "source": "app capture 2026-12-04 (large-screen fixes, Pixel 9 Pro Fold outer display, 20e6993f)"
     }
   ],
   "uploadedReferenceScreens": [

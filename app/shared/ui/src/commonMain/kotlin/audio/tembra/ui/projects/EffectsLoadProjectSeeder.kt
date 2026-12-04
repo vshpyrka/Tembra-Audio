@@ -18,7 +18,7 @@ import kotlinx.coroutines.launch
  * under [EffectsLoadProject.ID] whose eight tracks each play one of the demo's bundled loops, imported into the
  * library as a chosen file is, with the racks [EffectsLoadProject] names: twenty-six effects. The document is written
  * to the library whole, behind the open project, so the session and what it plays stay as they are; the journey opens
- * the project from its card. A launch that finds the project in the library builds nothing, and so does a second call.
+ * the project from its card. A launch that finds the project in the library, long enough, builds nothing (a shorter one is replaced), and so does a second call.
  * One launch on the session's scope, named `seedEffectsLoadProject`. [seed] is called for an
  * [EffectsLoadProjectRequest], which carries nothing to pass on.
  */
@@ -35,7 +35,11 @@ class EffectsLoadProjectSeeder(
         job = scope.launch(CoroutineName("seedEffectsLoadProject")) {
             try {
                 beforeStart()
-                if (repository.library().first().entry(EffectsLoadProject.ID) != null) return@launch
+                val built = repository.library().first().entry(EffectsLoadProject.ID)
+                if (built != null) {
+                    if (built.lengthSeconds >= EffectsLoadProject.MIN_LENGTH_SECONDS) return@launch
+                    repository.delete(EffectsLoadProject.ID) // built when each loop played once: too short to drag for 30 s
+                }
                 val empty = repository.create(EffectsLoadProject.NAME, EffectsLoadProject.ID)
                 val loops = DemoProject.LOOPS
                 val imported = List(EffectsLoadProject.TRACKS) { index ->

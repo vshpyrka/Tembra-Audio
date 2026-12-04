@@ -18,7 +18,6 @@ object TimelineCopy {
     const val overview = "Overview"
 
     /** The full toolbar's grid pill: "Snap 1/16" (spec FR-018, D1). */
-    fun snapPill(gridLabel: String): String = "$snap $gridLabel"
 
     /** The overflow menu's grid entry: "Snap: 1/16" (spec FR-018, FR-055, D1). */
     fun snapEntry(gridLabel: String): String = "$snap: $gridLabel"

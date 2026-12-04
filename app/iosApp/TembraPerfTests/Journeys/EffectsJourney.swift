@@ -80,6 +80,7 @@ final class EffectsJourney {
         host.tap(Anchors.effectsChip(0, Self.clip))
         host.tap(Anchors.effectsChip(0, Self.tube))
 
+        app.keepPlaying()
         // 4. A Parametric EQ: its third node round a loop for two seconds, back to where it stood.
         addEffect(app, host, Self.eq, place: 1)
         let node = host.reveal(Anchors.effectsHandle(1, Self.thirdNode)).centre
@@ -93,6 +94,7 @@ final class EffectsJourney {
         addEffect(app, host, Self.compressor, place: 2)
         dragHandleAndBack(app, host, place: 2, handle: Self.threshold, share: -Self.thresholdShare)
 
+        app.keepPlaying()
         // 6. A Reverb: the ring's end out and back.
         addEffect(app, host, Self.reverb, place: 3)
         dragHandleAndBack(app, host, place: 3, handle: Self.decay, share: Self.decayShare)
@@ -103,6 +105,7 @@ final class EffectsJourney {
         chooseInCardMenu(app, host, place: 4, entry: Self.moveUp)
         chooseInCardMenu(app, host, place: 3, entry: Self.moveDown)
 
+        app.keepPlaying()
         // 8. Each effect off and on; the rack off and on.
         for place in 0..<Self.trackEffects { host.tap(Anchors.effectsCardOn(place), times: 2) }
         host.tap(Anchors.effectsRackOn, times: 2)
@@ -120,7 +123,7 @@ final class EffectsJourney {
         // 10. Undo until nothing is left; pause; skip to start.
         undoAll(app)
         if writesHealth { writeHealth(app) }
-        app.tapFound(Anchors.transportPlay)
+        pauseIfPlaying(app)
         app.tapFound(Anchors.transportSkipStart)
 
         unfinished = nil
@@ -157,7 +160,7 @@ final class EffectsJourney {
             drag(app, from: node.offset(dx: reach), by: CGVector(dx: -reach, dy: 0), seconds: 0.5)
         }
         if writesHealth { writeHealth(app) }
-        app.tapFound(Anchors.transportPlay)
+        pauseIfPlaying(app)
 
         unfinished = nil
         loadReady = true

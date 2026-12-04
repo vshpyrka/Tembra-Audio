@@ -10,6 +10,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import audio.tembra.perf.journeys.Anchors.anchor
+import audio.tembra.perf.journeys.Anchors.pauseIfPlaying
 import audio.tembra.perf.journeys.Anchors.tap
 import audio.tembra.perf.journeys.Anchors.tapProjectCard
 
@@ -50,7 +51,7 @@ class WindowingJourney {
             device.anchor(Anchors.TIMELINE_CLIP_MENU_FIRST)
             device.pressBack()
             check(device.wait(Until.gone(By.res(Anchors.TIMELINE_CLIP_MENU_FIRST)), CLOSE_TIMEOUT_MS)) { "the clip menu did not close" }
-            device.tap(Anchors.TRANSPORT_PLAY)
+            device.pauseIfPlaying()
 
             device.pressKeyCode(KeyEvent.KEYCODE_2, KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON)
             device.anchor(Anchors.TUNER_ROOT)

@@ -1,9 +1,12 @@
 package audio.tembra.ui.timeline.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.windowInsetsStartWidth
@@ -22,6 +25,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -47,9 +51,10 @@ import audio.tembra.ui.tracksettings.TrackSettingsInlineRow
 /**
  * The vertically scrolling list of [TrackRow]s (spec FR-016; contracts/timeline-screen.md): keyed by track id so a
  * reorder moves rows instead of rebuilding them. Its lane width (the list minus the pinned header column) is reported
- * through [TimelineCallbacks.onViewportMeasured] whenever it changes, which is what the viewport maps beats to, with
- * the lead-in before 0:00: at least `timelineLeadInMin`, and a page margin past whatever part of the system's back-gesture
- * zone reaches the lanes, so the playhead's chip at the start lies clear of a back swipe. Beside a rail or the expanded
+ * through [TimelineCallbacks.onViewportMeasured] whenever it changes, once both the list's width and the back-gesture
+ * zone have been measured (a report earlier than that carried the minimum lead-in and the lanes jumped left for a frame
+ * on every return to the Timeline), which is what the viewport maps beats to, with the lead-in before 0:00: at least
+ * `timelineLeadInMin`, and a page margin past whatever part of the system's back-gesture zone reaches the lanes, so the playhead's chip at the start lies clear of a back swipe. Beside a rail or the expanded
  * layout's header column no zone is left, and the minimum is what remains. A track just added is selected (009 FR-019)
  * and lands below the visible rows on a phone: the list scrolls it into view, so its arm toggle is at hand (feature
  * 010, FR-008; the recording journey arms it right after "+ Track").
@@ -68,13 +73,19 @@ internal fun TrackList(
     val onMeasured by rememberUpdatedState(callbacks.onViewportMeasured)
     val leadInMinPx = with(density) { TembraTheme.spacing.timelineLeadInMin.toPx() }
     val leadInClearancePx = with(density) { TembraTheme.spacing.pageMargin.toPx() }
-    // The two measurements arrive from two nodes in the same layout pass, either first: each reports with the latest of both.
+    // The two measurements arrive from two nodes in the same layout pass, either first: the report waits for both (the
+    // zone is -1 until its spacer has been measured), so no report carries a lead-in made with the zone still unknown,
+    // which moved the clips and the playhead left for one frame and back. Where the headers are pinned the zone is not
+    // part of the lead-in and nothing waits for it.
     var listWidthPx by remember { mutableFloatStateOf(0f) }
-    var gestureZonePx by remember { mutableIntStateOf(0) }
+    var gestureZonePx by remember { mutableIntStateOf(-1) }
+    val lastReport = remember { LastReport() }
     val reportMeasured = {
-        if (listWidthPx > 0f) {
-            val leadInPx = if (layout.pinnedHeaders) leadInMinPx else maxOf(leadInMinPx, gestureZonePx + leadInClearancePx)
-            onMeasured((listWidthPx - headerWidthPx).toDouble(), density.density.toDouble(), leadInPx.toDouble())
+        if (listWidthPx > 0f && (layout.pinnedHeaders || gestureZonePx >= 0)) {
+            val leadInPx = if (layout.pinnedHeaders) leadInMinPx else maxOf(leadInMinPx, gestureZonePx.coerceAtLeast(0) + leadInClearancePx)
+            val widthPx = (listWidthPx - headerWidthPx).toDouble()
+            // Called after every layout pass of either node: only a changed value is a report.
+            if (lastReport.differs(widthPx, density.density.toDouble(), leadInPx.toDouble())) onMeasured(widthPx, density.density.toDouble(), leadInPx.toDouble())
         }
     }
     val report by rememberUpdatedState(reportMeasured)
@@ -130,10 +141,9 @@ internal fun TrackList(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .onSizeChanged { size ->
-                    listWidthPx = size.width.toFloat()
-                    report()
-                }
+                .onSizeChanged { size -> listWidthPx = size.width.toFloat() }
+                // After the layout pass, where the spacer below has been measured whatever its width (see there).
+                .onGloballyPositioned { report() }
                 .testTag(TimelineTestTags.TRACK_LIST)
                 // Scrollbars while a mouse or trackpad scrolls (feature 011, spec FR-014a): the tracks, and time along the foot.
                 .tembraScrollbar(ScrollbarAdapter(listState), Orientation.Vertical)
@@ -150,25 +160,40 @@ internal fun TrackList(
                     inputTelemetry = inputTelemetry,
                 )
                 // The expanded layout's inline settings under the open track (spec FR-041); the chevron collapses it. The
-                // playhead leaves the row out (feature 011): the row reports where it is, and clears it when it goes.
+                // playhead leaves the form out (feature 011): the form reports where it is, and clears it when it goes.
                 if (layout.inlineSettings && state.expandedTrack == track.id) {
                     if (playheadMask != null) DisposableEffect(playheadMask) { onDispose { playheadMask.hole = null } }
-                    TrackSettingsInlineRow(
-                        trackId = track.id,
-                        onCollapse = { callbacks.onExpandTrack(null) },
-                        modifier = if (playheadMask != null) Modifier.onGloballyPositioned { playheadMask.hole = it.boundsInRoot() } else Modifier,
-                        section = state.expandedSection,
-                        onMessage = callbacks.onRackMessage,
-                    )
+                    // The form takes the lanes' area only (spec FR-042 as amended): the header column keeps its own surface and
+                    // runs on beside it, empty. The form is not inside anything that scrolls sideways, so it stays on the
+                    // visible lanes whatever the lanes' scroll and zoom.
+                    Box(Modifier.fillMaxWidth().background(TembraTheme.daw.surfaceLevel1)) {
+                        TrackSettingsInlineRow(
+                            trackId = track.id,
+                            onCollapse = { callbacks.onExpandTrack(null) },
+                            modifier = Modifier.padding(start = TembraTheme.spacing.headerColumnWidth).then(
+                                if (playheadMask != null) Modifier.onGloballyPositioned { playheadMask.hole = it.boundsInRoot() } else Modifier,
+                            ),
+                            section = state.expandedSection,
+                            onMessage = callbacks.onRackMessage,
+                        )
+                    }
                 }
             }
         }
         // The back-gesture zone's reach past what the ancestors consumed; takes no height and carries no semantics.
         Spacer(
-            Modifier.windowInsetsStartWidth(WindowInsets.systemGestures).onSizeChanged { size ->
-                gestureZonePx = size.width
-                report()
-            },
+            // The zone is measured by a layout modifier outside the insets' width modifier, which on iOS never measured what lay
+            // inside it when the zone is 0, so no callback there ever ran. It records the zone only: inside one layout pass the
+            // first measure can read 0 before the real zone (Android), and a report made from it is the jump this guards
+            // against. The reports are made after the pass, from the list's callback above and from this node's (a zone that
+            // changes while the list does not, a rotation).
+            Modifier.onGloballyPositioned { report() }
+                .layout { measurable, constraints ->
+                    val placeable = measurable.measure(constraints)
+                    gestureZonePx = placeable.width
+                    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                }
+                .windowInsetsStartWidth(WindowInsets.systemGestures),
         )
         drops.hover?.let { hover -> DropHoverBanner(hoverText(hover.preview, state), Modifier.align(Alignment.TopCenter)) }
     }
@@ -179,4 +204,19 @@ private fun hoverText(preview: DropPreview, state: TimelineUiState): String = wh
     is DropPreview.AddToTrack -> DropCopy.addToTrack(state.tracks.firstOrNull { it.id == preview.trackId }?.name.orEmpty(), preview, state.timeSignature)
     is DropPreview.NewTracks -> DropCopy.newTrack
     DropPreview.NewProject -> DropCopy.newProject
+}
+
+/** The values of the last report to [TimelineCallbacks.onViewportMeasured], so a pass that changes none reports nothing. */
+private class LastReport {
+    private var widthPx = Double.NaN
+    private var density = Double.NaN
+    private var leadInPx = Double.NaN
+
+    fun differs(widthPx: Double, density: Double, leadInPx: Double): Boolean {
+        if (widthPx == this.widthPx && density == this.density && leadInPx == this.leadInPx) return false
+        this.widthPx = widthPx
+        this.density = density
+        this.leadInPx = leadInPx
+        return true
+    }
 }

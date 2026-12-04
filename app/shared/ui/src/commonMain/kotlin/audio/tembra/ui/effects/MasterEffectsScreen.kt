@@ -6,10 +6,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import audio.tembra.core.effects.EffectId
+import audio.tembra.ui.transport.MetronomeSheetHost
 import audio.tembra.ui.transport.TransportCallbacks
 import dev.zacsweers.metrox.viewmodel.metroViewModel
 import kotlinx.coroutines.flow.collectLatest
@@ -49,6 +53,9 @@ fun MasterEffectsScreen(
     val watch: (EffectId) -> Unit = remember(viewModel) { viewModel::watchEffect }
     val unwatch: (EffectId) -> Unit = remember(viewModel) { viewModel::unwatchEffect }
     WatchPlayingSound(state.rack, watch, unwatch)
+    // The transport bar's metronome button opens the metronome settings sheet, as on the Timeline.
+    var metronomeSheetOpen by rememberSaveable { mutableStateOf(false) }
+    val metronomeUi by viewModel.metronomeUi.collectAsStateWithLifecycle()
     val transportCallbacks = remember(viewModel) {
         TransportCallbacks(
             onPlayPause = viewModel::playPause,
@@ -56,7 +63,7 @@ fun MasterEffectsScreen(
             onStepBar = viewModel::stepBar,
             onMasterVolume = viewModel::setMasterVolume,
             onMetronomeToggle = viewModel::toggleMetronome,
-            onMetronomeSettings = {},
+            onMetronomeSettings = { metronomeSheetOpen = true },
             onRecord = viewModel::record,
         )
     }
@@ -72,6 +79,13 @@ fun MasterEffectsScreen(
         onRackLayout = viewModel::rackLayout,
         onRackScroll = viewModel::rackScrolled,
         scrollState = scrollState,
+        snackbarHostState = snackbarHostState,
+    )
+    MetronomeSheetHost(
+        open = metronomeSheetOpen,
+        onDismiss = { metronomeSheetOpen = false },
+        ui = metronomeUi,
+        controller = viewModel.metronome,
         snackbarHostState = snackbarHostState,
     )
 }

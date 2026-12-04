@@ -16,13 +16,12 @@ ui/timeline/
   TimelineViewModel.kt         @Inject @ContributesIntoMap(AppScope) @ViewModelKey; maps ProjectSession.state + view state → TimelineUiState; intents
   TimelineUiState.kt, TimelineCallbacks.kt, TimelineLayout.kt, TimelineCopy.kt, TimelineSheet.kt, Selection.kt, TransportTelemetry.kt
   components/
-    TimelineToolbar.kt         + Track, Add audio…, Add audio as new track, scissors, undo, redo, TempoPill, overflow per layout (D1, T151: compact overflow = Add audio…, Add audio as new track, "Snap: <value>" → SnapSheet, "Overview strip" (checked while shown; a tap shows or hides it), Metronome settings; full row adds GridPicker "Snap <value>" and the metronome button, its overflow only "Overview strip")
-    GridPicker.kt              MenuPill over GridSize, labelled "Snap 1/16" (full toolbar)
-    SnapSheet.kt               ModalBottomSheet "Snap to grid": the five GridSize rows, the current one checked (TimelineSheet.GridMenu; compact overflow)
+    TimelineToolbar.kt         + Track, Add audio…, Add audio as new track, scissors, undo, redo, TempoPill, overflow per layout (D1, T151; large-screen fixes 2026-12-03: compact overflow = Add audio…, Add audio as new track, "Snap: <value>" → SnapSheet, "Overview strip" (checked while shown; a tap shows or hides it), "Monitor input", and "Mixer" only when the compact tail left the Mixer button out of the row; the full row's overflow = "Snap: <value>" → SnapSheet, "Overview strip", "Full screen". No metronome control in the toolbar at any width: the transport bar's metronome button is the one entry point)
+    SnapSheet.kt               ModalBottomSheet "Snap to grid": the five GridSize rows, the current one checked (TimelineSheet.GridMenu; the overflow's "Snap: <value>" row at every width)
     TimelineRuler.kt           Canvas: bar row + time row (RulerLabels) only, playhead chip; leftSlot (expanded: the empty 200 dp over the header column); nothing overlays the canvas; tap/drag → onSeek/onScrub; hover time
     TempoPill.kt, RulerPill.kt "124 BPM" pill in the toolbar at every width → TempoDialog (D1; the ruler carries no pills)
     OverviewStrip.kt           the whole project, clip blocks, playhead, a draggable window, a drag anywhere on it locked to its first direction (sideways scrolls, up or down zooms around the window's centre), a double tap fits the project, animated over about 300 ms (2026-11-11); between the lanes and the transport bar, composed unless the device hid it; inset outside the tagged node by margin (default the 16 dp page margin) plus the part of gestureInsets (default WindowInsets.systemGestures) its ancestors have not consumed: the rail, the Duo's end column and the header column consume what they cover (D1, T151, T153)
-    TrackList.kt               LazyColumn of TrackRow; vertical scroll; expanded inline settings row; reports the lane width and the lead-in before 0:00 (the 24 dp `timelineLeadInMin`, or a page margin past the unconsumed back-gesture zone where that is more, FR-016)
+    TrackList.kt               LazyColumn of TrackRow; vertical scroll; expanded inline settings row; reports the lane width and the lead-in before 0:00, once, after both the list and the back-gesture zone are measured (the 24 dp `timelineLeadInMin`, or a page margin past the unconsumed back-gesture zone where that is more, FR-016)
     TrackRow.kt                header + lane in one row (header pinned in expanded layouts)
     TrackHeader.kt             expanded: colour dot, name, InstrumentChip, GainReadout, M, S, chevron, menu
     TrackHeaderCompact.kt      compact: colour dot, name, chip, M, S, menu (56 dp); nameStart puts the name 8 dp past the lead-in, so the playhead at 0:00 falls between the dot and the name
@@ -33,11 +32,11 @@ ui/timeline/
     InstrumentChip.kt, InstrumentLabelMenu.kt, TrackMenu.kt, ClipMenu.kt
     EmptyTimeline.kt           "Add track" / "Add audio" invitation
     TempoDialog.kt             TempoDial + TempoStepper ×2 + TempoSlider + TapTempoButton (metronome components)
-    MetronomeSettingsSheet.kt  ModalBottomSheet: the tempo read-only ("124 BPM, from the project") beside the project's TimeSignatureMenu (D1), ClickSoundPicker, SubdivisionTiles, AccentCells, StyleMenu
+    MetronomeSettingsSheet.kt  ModalBottomSheet: the title row "Metronome settings" with the click's on/off Switch ("Metronome"), the tempo read-only ("124 BPM, from the project") beside the project's TimeSignatureMenu (D1), ClickSoundPicker, SubdivisionTiles, AccentCells, StyleMenu
   TimelineKeyHandling.kt       a Modifier.onPreviewKeyEvent owner on the screen root mapping the FR-057 keys to callbacks (US8)
 ui/transport/
-  TransportBar.kt              (state: TransportUiState, callbacks, telemetry, modifier): MasterVolumeSlider, skip, step back, PlayPauseButton (metronome's), step forward, TimeReadout, MetronomeToggle; from 600 dp the controls sit together, centred in the bar (2026-11-10)
-  TransportUiState.kt, TransportCallbacks.kt, TransportButton.kt, MasterVolumeSlider.kt, MetronomeToggle.kt
+  TransportBar.kt              (state: TransportUiState, callbacks, telemetry, modifier): MasterVolumeSlider, skip, step back, PlayPauseButton (metronome's), step forward, TimeReadout, MetronomeButton (a tap opens MetronomeSettingsSheet, filled while the click is on; 2026-12-03); from 600 dp the controls sit together, centred in the bar (2026-11-10)
+  TransportUiState.kt, TransportCallbacks.kt, TransportButton.kt, MasterVolumeSlider.kt (its track filled in primary up to the handle), MetronomeButton.kt
   MasterVolumePopup.kt         below 600 dp of bar width: the 44 dp speaker button ("80 percent") and the pop-up above the bar with the 200 dp slider and its percentage (D1)
   TimeReadout.kt               a Canvas: reads TransportTelemetry in draw and paints "mm:ss.hh / mm:ss.hh" with drawText in tabularTimecode (never a Text recomposed per frame); semantics text from the 10 Hz UiState value, announced at 1 Hz
 ui/tracksettings/
@@ -94,17 +93,22 @@ value updates at 1 Hz to keep screen readers usable); faders and gain readouts: 
 
 D1 tags (2026-10-26, T141; the zoom verdict of 2026-10-27, T144 and T151): added `timeline.toolbar.tempo`,
 `timeline.toolbar.overflow.button` and its rows `timeline.toolbar.overflow.<addAudio | addAudioNewTrack | snap |
-overviewStrip | metronomeSettings>` (`overviewStrip` `selected` while the strip shows, its check `<row>.check`),
-`timeline.toolbar.metronomeSettings`, `timeline.overview` and `timeline.overview.window` (present unless the device hid
+overviewStrip>` (`overviewStrip` `selected` while the strip shows, its check `<row>.check`), `timeline.overview` and `timeline.overview.window` (present unless the device hid
 the strip), `timeline.snapSheet` and `timeline.snapSheet.<bar | quarter | eighth | sixteenth | off>`, `timeline.metronomeSheet.signature`
 (rows `<tag>.<signature id>`), `transport.master.button` and `transport.master.popup` (phones), `transport.master.percent`;
 removed `timeline.ruler.tempo`, `timeline.ruler.signature`, `timeline.toolbar.zoom`, and with the zoom buttons (T144)
 `timeline.zoom.out / .level / .in` and `timeline.toolbar.overflow.zoomControl.<buttons | overviewStrip>`. The journeys'
 `timeline.ruler` and `timeline.lane.0` are unchanged.
 
+Large-screen fixes (2026-12-03): removed `timeline.toolbar.overflow.metronomeSettings`, `timeline.toolbar.metronomeSettings`
+and the full row's GridPicker pill (Snap lives in the overflow at every width, `timeline.toolbar.overflow.snap`); added
+`timeline.toolbar.overflow.fullScreen` to the full row's overflow; `transport.metronome` is now a button that opens the
+metronome sheet (no longer a toggle), and the sheet's switch is `timeline.metronomeSheet.switch` (an anchor in `PerfAnchors`).
+The compact overflow's `timeline.toolbar.overflow.mixer` shows only while the Mixer button is out of the row.
+
 ## Copy (`TimelineCopy`)
 
-"Add track", "Add audio…", "Add audio as new track", "Split", "Undo", "Redo", "Snap", "Snap 1/16" (pill), "Snap: 1/16"
+"Add track", "Add audio…", "Add audio as new track", "Split", "Undo", "Redo", "Snap", "Snap: 1/16"
 (overflow), "Snap to grid", "Overview strip" (overflow), "Overview" and "bars 6 to 15 in view" (the strip's description and state),
 "Track settings", "Move up", "Move down", "Delete track", "Delete clip", "Metronome settings",
 "Effects", "Effects for this track arrive in a later version.", "Stop playback?", "You are leaving

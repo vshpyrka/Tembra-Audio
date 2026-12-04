@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.SnackbarHostState
@@ -14,7 +15,12 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -148,6 +154,69 @@ class TrackSettingsInlineRowTest {
                     }
                 }
             }
+        }
+    }
+
+    /** The Timeline [width] wide at [fontScale] with the open track's settings inline. */
+    private fun ComposeUiTest.setTimelineAt(width: Dp, fontScale: Float = 1f) {
+        setContent {
+            val owner = remember { Owner() }
+            val factory = remember { TestViewModelFactory() }
+            val base = LocalDensity.current
+            CompositionLocalProvider(
+                LocalViewModelStoreOwner provides owner,
+                LocalMetroViewModelFactory provides factory,
+                LocalDensity provides Density(base.density, fontScale),
+            ) {
+                TembraTheme {
+                    // Pinned top-left: wider or taller than a phone's window, the host overflows to the right and below and the header column stays on screen.
+                    Box(Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).requiredSize(width, 900.dp)) {
+                        TimelineScreenContent(
+                            state = shown,
+                            callbacks = TimelineCallbacks.None,
+                            telemetry = ScriptedTransportTelemetry.stopped(0.0),
+                            layout = TimelineLayout.Expanded,
+                            snackbarHostState = SnackbarHostState(),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Spec FR-042 as amended: the inline form starts at the lanes' left edge, so the header column stays uncovered, its
+     * controls in view and hittable beside the form, and the form ends at the right edge of the lanes.
+     */
+    @Test
+    fun theInlineFormStartsAtTheLanesLeftEdgeAndLeavesTheHeaderColumnUncovered() = runComposeUiTest {
+        shown = state(drums)
+        setTimelineAt(width = 1200.dp)
+        waitForIdle()
+        val lane = onNodeWithTag(TimelineTestTags.lane(0)).getUnclippedBoundsInRoot()
+        val header = onNodeWithTag(TimelineTestTags.header(0)).getUnclippedBoundsInRoot()
+        val form = onNodeWithTag(TrackSettingsTestTags.INLINE).getUnclippedBoundsInRoot()
+        assertEquals(lane.left.value, form.left.value, 0.5f, "the form does not start at the lanes' left edge")
+        assertTrue(form.left >= header.right - 0.5.dp, "the form covers the header column")
+        assertEquals(lane.right.value, form.right.value, 0.5f, "the form does not end at the lanes' right edge")
+        // The open track's header and the next track's header stay in view and take taps.
+        onNodeWithTag(TimelineTestTags.header(0)).assertIsDisplayed()
+        onNodeWithTag(TimelineTestTags.chevron(0)).assertIsDisplayed().assertHasClickAction()
+        onNodeWithTag(TimelineTestTags.mute(0)).assertIsDisplayed().assertHasClickAction()
+        onNodeWithTag(TimelineTestTags.solo(0)).assertIsDisplayed().assertHasClickAction()
+    }
+
+    /** Spec 013 FR-063: the narrowest lanes area of a 840 dp window, at the largest font scale, clips nothing of the form. */
+    @Test
+    fun theInlineFormFitsTheNarrowestLanesAreaAtTheLargestFontScale() = runComposeUiTest {
+        shown = state(drums).copy(expandedSection = 1)
+        setTimelineAt(width = 760.dp, fontScale = 2f)
+        waitForIdle()
+        val form = onNodeWithTag(TrackSettingsTestTags.INLINE).getUnclippedBoundsInRoot()
+        assertTrue(form.left >= 200.dp - 0.5.dp && form.right <= 760.dp + 0.5.dp, "the form leaves the lanes' area: $form")
+        for (tag in listOf(EffectsTestTags.SECTION, EffectsTestTags.ADD, TrackSettingsTestTags.NAME)) {
+            val bounds = onNodeWithTag(tag).getUnclippedBoundsInRoot()
+            assertTrue(bounds.left >= form.left - 0.5.dp && bounds.right <= form.right + 0.5.dp, "$tag is clipped by the form's edges: $bounds in $form")
         }
     }
 

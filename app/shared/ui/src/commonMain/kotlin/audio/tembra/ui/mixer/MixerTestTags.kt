@@ -22,6 +22,9 @@ object MixerTestTags {
     /** The mixer window's root (feature 012, spec FR-021a). */
     const val WINDOW = "mixer.window"
 
+    /** The mixer window header's back button (spec FR-021a). */
+    const val WINDOW_BACK = "mixer.window.back"
+
     fun strip(index: Int): String = "mixer.strip.$index"
     fun number(index: Int): String = "mixer.strip.number.$index"
     fun fader(index: Int): String = "mixer.strip.fader.$index"

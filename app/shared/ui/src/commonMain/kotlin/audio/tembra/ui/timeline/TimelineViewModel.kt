@@ -36,7 +36,6 @@ import audio.tembra.core.project.SetMuted
 import audio.tembra.core.project.SetPan
 import audio.tembra.core.project.SetSoloed
 import audio.tembra.core.project.SetTempo
-import audio.tembra.core.project.SetTimeSignature
 import audio.tembra.core.project.SplitClip
 import audio.tembra.core.project.TrackId
 import audio.tembra.core.project.ZoomLevel
@@ -64,6 +63,7 @@ import audio.tembra.ui.effects.EffectsCopy
 import audio.tembra.ui.effects.RackMessage
 import audio.tembra.ui.effects.RackViewStore
 import audio.tembra.ui.metronome.TapCaption
+import audio.tembra.ui.transport.MetronomeSheetController
 import audio.tembra.ui.mixer.MasterUi
 import audio.tembra.ui.mixer.MixerAnchors
 import audio.tembra.ui.mixer.MixerHeight
@@ -142,8 +142,15 @@ class TimelineViewModel(
     /** Whether this device shows the overview strip (spec FR-015; T151): outside [view], so opening another project keeps it. */
     private val overviewStripShown = MutableStateFlow(true)
 
-    /** The last global metronome settings the preferences emitted: outside [view] for the same reason (T147). */
-    private val metronomeSettings = MutableStateFlow(MetronomeSettings())
+    /**
+     * The metronome settings sheet's intents and the last global settings the preferences emitted (outside [view] for
+     * the same reason, T147), shared with the other screens whose transport bar opens the sheet.
+     */
+    private val metronome = MetronomeSheetController(session, preferences, viewModelScope) { rejection ->
+        val message = TimelineMessage.EditRejected(rejection)
+        if (message.text.isNotEmpty()) local.trySend(message)
+    }
+    private val metronomeSettings: StateFlow<MetronomeSettings> get() = metronome.settings
 
     /** The transport bar's width (feature 010, spec FR-007): decides where Record and the monitor toggle sit. */
     private val barWidth = MutableStateFlow(0.dp)
@@ -280,7 +287,7 @@ class TimelineViewModel(
 
     fun setMasterVolume(percent: Int) = edit(SetMasterVolume(Percent.clamped(percent)))
 
-    fun toggleMetronome() = session.setMetronome(!session.state.value.metronomeOn)
+    fun toggleMetronome() = metronome.toggle()
 
     // --- Viewport ----------------------------------------------------------------------------------------------------
 
@@ -585,8 +592,7 @@ class TimelineViewModel(
 
     /** The metronome sheet's count-in (spec FR-015): a project setting, read-only during a take (FR-018). */
     fun setCountIn(countIn: CountIn) {
-        if (takeRunning()) return
-        session.setCountIn(countIn)
+        metronome.setCountIn(countIn)
     }
 
     /** The denied snackbar's action (spec FR-020): the system settings, or the prompt again. */
@@ -721,10 +727,7 @@ class TimelineViewModel(
         session.closeEditGroup()
     }
 
-    fun setTimeSignature(signature: TimeSignature) {
-        if (takeRunning()) return
-        edit(SetTimeSignature(signature))
-    }
+    fun setTimeSignature(signature: TimeSignature) = metronome.setTimeSignature(signature)
 
     /** A tap in the tempo dialog: the run's average becomes the tempo at once; the run ends two seconds after the last tap, as one undo step. */
     fun tapTempo(atNanos: Long) {
@@ -748,25 +751,14 @@ class TimelineViewModel(
 
     // --- Metronome settings sheet: the global metronome's preferences (spec FR-038, FR-039) ----------------------------
 
-    fun selectClickSound(sound: ClickSound) = updateMetronome { it.copy(sound = sound) }
+    fun selectClickSound(sound: ClickSound) = metronome.selectClickSound(sound)
 
-    fun selectSubdivision(subdivision: Subdivision) = updateMetronome { it.copy(subdivision = subdivision) }
+    fun selectSubdivision(subdivision: Subdivision) = metronome.selectSubdivision(subdivision)
 
     /** Cycles one accent cell of the pattern laid over the project's signature; a hand-edited pattern has no named style. */
-    fun cycleBeat(index: Int) {
-        val signature = session.state.value.project?.timeSignature ?: return
-        updateMetronome { settings ->
-            val laid = settings.style?.pattern(signature) ?: settings.pattern.resizedTo(signature.beats)
-            if (index !in laid.levels.indices) return@updateMetronome settings
-            val pattern = laid.cycle(index)
-            settings.copy(pattern = pattern, style = MetronomeStyle.matching(pattern, signature))
-        }
-    }
+    fun cycleBeat(index: Int) = metronome.cycleBeat(index)
 
-    fun selectStyle(style: MetronomeStyle) {
-        val signature = session.state.value.project?.timeSignature ?: return
-        updateMetronome { it.copy(style = style, pattern = style.pattern(signature)) }
-    }
+    fun selectStyle(style: MetronomeStyle) = metronome.selectStyle(style)
 
     fun importCustomSound() {
         local.trySend(TimelineMessage.CustomSoundFromMetronome)
@@ -1027,15 +1019,9 @@ class TimelineViewModel(
         return if (stored == null) fitted else fitted.withZoom(stored)
     }
 
-    private fun updateMetronome(transform: (MetronomeSettings) -> MetronomeSettings) {
-        viewModelScope.launch(CoroutineName("updateMetronome")) {
-            preferences.update { snapshot -> snapshot.copy(settings = transform(snapshot.settings)) }
-        }
-    }
-
     private suspend fun observePreferences() = coroutineScope {
         launch(CoroutineName("observeOverviewStrip")) { timelinePreferences.overviewStripShown.collect { overviewStripShown.value = it } }
-        preferences.snapshot.collect { snapshot -> metronomeSettings.value = snapshot.settings }
+        metronome.observe()
     }
 
     private fun scheduleViewStateSave() {

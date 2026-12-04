@@ -103,6 +103,19 @@ this one.
   meter, Solo, Mute, fader and name; full shows the complete strips; the handle drags between
   them (FR-018).
 
+### Session 2026-12-03 (the owner's review on a phone and the Android desktop emulator)
+
+- Q: On a phone the toolbar has a Mixer button and the overflow menu has a "Mixer" row too. →
+  A: The owner: "maybe it would be good to leave only one that is not in the more menu". The
+  toolbar's Mixer button is the only one; the overflow's "Mixer" row is shown only while the
+  toolbar has no room for the button (the largest font sizes on a narrow phone, where the button
+  yields to the tempo pill), so the mixer is always reachable (FR-017).
+- Q: With Timeline in full screen on a desktop, "Open in a window" fills the screen with the
+  mixer and nothing leads back. → A: The owner: "there is no way to go back to the timeline or
+  to the app". The mixer's window has a header with a "Back to Timeline" button and the title
+  "Mixer"; the button, Back and Escape close the window and bring Timeline's window to the front
+  (FR-021a).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Balance the tracks with faders (Priority: P1)
@@ -471,7 +484,9 @@ windows close.
   the transport bar stays visible and usable while the mixer is open.
 - **FR-017**: The toolbar MUST carry a Mixer button (the design's sliders glyph; icon-only, with
   a tooltip) that opens and closes the mixer; it is a toggle whose state is visible. On
-  keyboards "X" MUST do the same (FR-029).
+  keyboards "X" MUST do the same (FR-029). It MUST be the mixer's only entry in the toolbar: in
+  compact windows the overflow menu MUST NOT repeat it, except while the toolbar has no room for
+  the button, when a checked "Mixer" row in the overflow serves instead (amended 2026-12-03).
 - **FR-018 (compact, narrower than 600 dp)**: The mixer MUST be a bottom sheet over the lanes,
   opened by the Mixer button or "X" only (no handle or swipe target on the timeline while the
   sheet is closed; Clarifications, session 2026-11-03), with a handle labelled "Mixer" on the
@@ -498,7 +513,11 @@ windows close.
   second window with the console strips side by side as the tablet split screens show, follows
   the same project, transport, selection and undo history as the main window, closes with the
   project, and while it is open the Mixer button and "X" in the main window bring it to the
-  front instead of opening the sheet. Feature 011 left several windows of the app out of its
+  front instead of opening the sheet. The window MUST open with a header holding a "Back to
+  Timeline" button (icon-only, with a tooltip) and the title "Mixer", in every window state, a
+  full-screen one included; the button, Back and Escape MUST close the window and bring the
+  main window to the front, after which the Mixer button opens the sheet again (amended
+  2026-12-03: in full screen the window had no way back). Feature 011 left several windows of the app out of its
   scope, so this requirement is optional: the plan MAY deliver it last or defer it to a
   follow-up feature, and MUST say which.
 - **FR-022**: When the window crosses a breakpoint while the mixer is open (a resized desktop

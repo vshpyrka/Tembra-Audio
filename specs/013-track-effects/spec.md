@@ -209,6 +209,14 @@ After the second implementation's first build, with its findings listed for the 
   lights the part of its curve the wave reaches (FR-075). The reverb and the delay show
   nothing live: their pictures are of time. FR-076 bounds the cost.
 
+### Session 2026-12-03 (the owner's review on the Android desktop emulator)
+
+- Q: The inline settings, with the rack, cover the column of track headers. → A: The owner:
+  "show this effects menu where the actual timeline with tracks is, and I don't want to cover
+  the left panel". The inline form takes the lanes' area only (009 FR-042); the rack's two
+  columns follow that narrower area, as the session of 2026-11-12 decided for the rack's own
+  area (FR-063).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Put an effect on a track and hear it (Priority: P1)
@@ -991,8 +999,9 @@ until the sound breaks up and read the notice; run the automated random-settings
 
 - **FR-063**: Where the rack's own area is narrower than 840 dp the cards MUST stand in one
   column, and from 840 dp in two columns as the tablet design shows; the settings screen and the
-  master effects screen have the window's width, the inline form the width of Timeline's content
-  beside the navigation. An open card's plot MUST be as wide as the card and
+  master effects screen have the window's width, the inline form the width of the lanes' area
+  (Timeline's content beside the navigation less the column of track headers, since 2026-12-03;
+  009 FR-042). An open card's plot MUST be as wide as the card and
   at least 120 dp tall; in a window shorter than 480 dp the open card MUST place its plot beside
   its knobs so that both fit between the screen's header and the transport bar. At 360 dp of
   width the section's header, one open card of any effect and the transport bar MUST be whole.

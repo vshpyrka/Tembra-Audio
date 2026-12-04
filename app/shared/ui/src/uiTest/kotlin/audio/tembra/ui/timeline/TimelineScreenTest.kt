@@ -106,6 +106,9 @@ class TimelineScreenTest {
             calls += "sheet($it)"
             screen.value = screen.value.copy(sheet = it)
         },
+        onMetronomeToggle = {
+            calls += "metronomeToggle"
+        },
         onMetronomeSettings = {
             calls += "metronomeSettings"
             screen.value = screen.value.copy(sheet = TimelineSheet.MetronomeSettings)
@@ -267,9 +270,10 @@ class TimelineScreenTest {
         val inSlot = onAllNodes(hasClickAction()).fetchSemanticsNodes().map { it.boundsInRoot }.filter { it.overlaps(slot) }
         assertEquals(emptyList(), inSlot, "nothing sits in the ruler's header-column slot $slot")
         val tempo = onNodeWithTag(TimelineTestTags.TOOLBAR_TEMPO).getUnclippedBoundsInRoot()
-        val metronome = onNodeWithTag(TimelineTestTags.METRONOME_SETTINGS).getUnclippedBoundsInRoot()
-        assertTrue(tempo.right <= metronome.left, "the tempo pill $tempo is not before the metronome button $metronome")
-        onNodeWithTag(TimelineTestTags.GRID).assertContentDescriptionEquals("Snap 1/16")
+        // No metronome button and no Snap pill in the row: the transport bar's button and the overflow's Snap row serve.
+        onNodeWithTag("timeline.toolbar.metronomeSettings").assertDoesNotExist()
+        onNodeWithTag("timeline.toolbar.grid").assertDoesNotExist()
+        assertTrue(tempo.right <= onNodeWithTag(TimelineTestTags.OVERFLOW_BUTTON).getUnclippedBoundsInRoot().left, "the tempo pill $tempo is not before the overflow")
     }
 
     /** The tempo pill opens the dialog (spec FR-036); the metronome sheet's menu changes the signature (FR-037, FR-039; D1). */
@@ -282,12 +286,41 @@ class TimelineScreenTest {
         onNodeWithTag(TEMPO_DIALOG_TAG).assertExists()
         screen.value = screen.value.copy(sheet = null)
         waitForIdle()
-        onNodeWithTag(TimelineTestTags.OVERFLOW_BUTTON).performClick()
-        onNodeWithTag(TimelineTestTags.OVERFLOW_METRONOME_SETTINGS).performClick()
+        onNodeWithTag(PerfAnchors.TRANSPORT_METRONOME).performClick()
         onNodeWithTag(METRONOME_SHEET_TAG).assertExists()
         onNodeWithTag(TimelineTestTags.METRONOME_SHEET_SIGNATURE).performClick()
         onNodeWithTag("${TimelineTestTags.METRONOME_SHEET_SIGNATURE}.${TimeSignature.ThreeFour.id}").performClick()
         assertEquals(listOf("sheet(TempoDialog)", "metronomeSettings", "signature(3/4)"), calls)
+    }
+
+    /** On a wide window the overflow's "Snap: 1/16" opens the same snap sheet as on a phone (the pill left the row). */
+    @Test
+    fun theWideOverflowSnapRowOpensTheSnapSheet() = runComposeUiTest {
+        setScreen(demoState(), TimelineLayout.Expanded, width = 900.dp)
+        mainClock.autoAdvance = true
+        onNodeWithTag(TimelineTestTags.OVERFLOW_BUTTON).performClick()
+        onNodeWithTag(TimelineTestTags.OVERFLOW_SNAP).assertTextEquals("Snap: 1/16").performClick()
+        onNodeWithTag(TimelineTestTags.SNAP_SHEET).assertExists()
+        assertEquals(listOf("sheet(GridMenu)"), calls)
+    }
+
+    /** The sheet's switch carries the click's state and sends the toggle; other settings are not gated by it. */
+    @Test
+    fun theMetronomeSheetsSwitchTogglesTheClick() = runComposeUiTest {
+        setScreen(demoState().copy(sheet = TimelineSheet.MetronomeSettings), TimelineLayout.Compact)
+        mainClock.autoAdvance = true
+        onNodeWithTag(PerfAnchors.TIMELINE_METRONOME_SWITCH)
+            .assertContentDescriptionEquals("Metronome")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Off"))
+            .assertIsOff()
+            .performClick()
+        assertEquals(listOf("metronomeToggle"), calls)
+        screen.value = screen.value.copy(metronomeOn = true)
+        waitForIdle()
+        onNodeWithTag(PerfAnchors.TIMELINE_METRONOME_SWITCH)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "On"))
+            .assertIsOn()
+        onNodeWithTag(TimelineTestTags.METRONOME_SHEET_SIGNATURE).assertIsEnabled()
     }
 
     @Test

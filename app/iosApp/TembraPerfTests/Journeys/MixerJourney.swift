@@ -54,7 +54,7 @@ struct MixerJourney {
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.anchor(Anchors.mixerSheet))
         XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 5), .completed, "the mixer sheet did not close")
         undoAll(app)
-        app.tapAnchor(Anchors.transportPlay)
+        app.pauseIfPlaying()
         app.tapAnchor(Anchors.transportSkipStart)
     }
 

@@ -43,7 +43,7 @@ struct RecordingJourney {
                        "undo was not enabled after the take ended")
         // Disarm so that every iteration starts disarmed.
         app.tapAnchor(Anchors.trackArm(last))
-        app.tapAnchor(Anchors.transportPlay)
+        app.pauseIfPlaying()
         // The take, then the track: the document is unchanged across iterations.
         app.tapAnchor(Anchors.timelineUndo)
         app.tapAnchor(Anchors.timelineUndo)

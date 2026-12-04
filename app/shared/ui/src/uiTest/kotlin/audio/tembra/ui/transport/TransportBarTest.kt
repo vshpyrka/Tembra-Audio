@@ -192,12 +192,21 @@ class TransportBarTest {
         assertTrue(speaker.left >= bar.left && speakerWidth >= 44.dp - 1.dp && speakerWidth <= 44.dp + 1.dp, "the speaker button is not a 44 dp target inside the bar: $speaker in $bar")
     }
 
-    /** A long press on the toggle opens the metronome settings sheet (spec FR-040; T108, US5). */
+    /** A tap on the metronome button opens the metronome settings sheet and toggles nothing (spec FR-040; T108, US5). */
     @Test
-    fun aLongPressOnTheMetronomeToggleOpensItsSettings() = runComposeUiTest {
+    fun aTapOnTheMetronomeButtonOpensItsSettings() = runComposeUiTest {
         setBar()
-        onNodeWithTag(PerfAnchors.TRANSPORT_METRONOME).performTouchInput { longClick() }
+        onNodeWithTag(PerfAnchors.TRANSPORT_METRONOME).performClick()
         assertEquals(listOf("metronomeSettings"), calls)
+    }
+
+    @Test
+    fun theMetronomeButtonShowsTheClickState() = runComposeUiTest {
+        setBar()
+        onNodeWithTag(PerfAnchors.TRANSPORT_METRONOME)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, TransportCopy.stateOff))
+            .assertContentDescriptionEquals(TransportCopy.metronome)
     }
 
     @Test
@@ -209,7 +218,7 @@ class TransportBarTest {
         onNodeWithTag(STEP_BACK_TAG).assertContentDescriptionEquals(TransportCopy.stepBack)
         onNodeWithTag(STEP_FORWARD_TAG).assertContentDescriptionEquals(TransportCopy.stepForward)
         onNodeWithTag(PerfAnchors.TRANSPORT_METRONOME)
-            .assertContentDescriptionEquals(TransportCopy.metronomeOn)
+            .assertContentDescriptionEquals(TransportCopy.metronome)
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, TransportCopy.stateOff))
         onNodeWithTag(MASTER_BUTTON_TAG)
             .assertContentDescriptionEquals(TransportCopy.masterVolume)
@@ -375,7 +384,7 @@ class TransportBarTest {
         onNodeWithTag(STEP_BACK_TAG).performClick()
         onNodeWithTag(STEP_FORWARD_TAG).performClick()
         onNodeWithTag(PerfAnchors.TRANSPORT_METRONOME).performClick()
-        assertEquals(listOf("playPause", "skipToStart", "stepBar(-1)", "stepBar(1)", "metronome"), calls)
+        assertEquals(listOf("playPause", "skipToStart", "stepBar(-1)", "stepBar(1)", "metronomeSettings"), calls)
     }
 
     @Test

@@ -82,6 +82,17 @@ class AndroidWindowCapabilities(private val context: Context) : WindowCapabiliti
         window?.finishAndRemoveTask()
     }
 
+    /**
+     * The mixer window's way back (its header's button, the system Back and Escape): the timeline's task comes to the
+     * front (`MainActivity` is the only activity of its task) and the mixer's own task is removed, which reports the
+     * window closed through [windowDestroyed].
+     */
+    fun closeMixerWindowToTimeline() {
+        val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+        window?.finishAndRemoveTask()
+    }
+
     /** 720 × 480 dp, centred on the display the app knows, so the window opens beside the timeline's rather than over it. */
     private fun defaultBounds(): Rect {
         val metrics = context.resources.displayMetrics

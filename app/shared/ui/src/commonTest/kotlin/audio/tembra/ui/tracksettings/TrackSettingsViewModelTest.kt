@@ -95,6 +95,7 @@ class TrackSettingsViewModelTest {
         scope = scope,
         overviewReader = { overview },
         ioDispatcher = dispatcher,
+        endWatchIntervalMs = Long.MAX_VALUE, // the end-of-project watcher would keep virtual time from running dry
     )
     private val store = RackViewStore()
     private val bassTrack = demo.tracks[1].id
@@ -105,7 +106,7 @@ class TrackSettingsViewModelTest {
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(dispatcher)
-        viewModel = TrackSettingsViewModel(session, store)
+        viewModel = TrackSettingsViewModel(session, store, FakeMetronomePreferences())
     }
 
     @AfterTest
@@ -206,7 +207,7 @@ class TrackSettingsViewModelTest {
         openDrums()
         viewModel.editName("Ki")
         assertEquals("Ki", session.settingsDraft.value?.name)
-        val other = TrackSettingsViewModel(session, store)
+        val other = TrackSettingsViewModel(session, store, FakeMetronomePreferences())
         other.open(drumsTrack)
         runCurrent()
         assertEquals("Ki", other.uiState.value.nameField, "the inline form takes over the typed name")
@@ -286,6 +287,21 @@ class TrackSettingsViewModelTest {
         assertEquals(40, ui().transport.masterVolume)
         viewModel.toggleMetronome()
         assertTrue(ui().transport.metronomeOn)
+    }
+
+    /** The transport bar's metronome button opens the Timeline's sheet here too: its state follows the session and its switch toggles the click. */
+    @Test
+    fun theMetronomeSheetsStateFollowsTheSessionAndItsSwitchTogglesTheClick() = test {
+        openDrums()
+        runCurrent()
+        assertEquals(false, viewModel.metronomeUi.value?.on)
+        viewModel.metronome.toggle()
+        runCurrent()
+        assertEquals(true, viewModel.metronomeUi.value?.on)
+        assertTrue(ui().transport.metronomeOn)
+        viewModel.metronome.setTimeSignature(audio.tembra.core.metronome.TimeSignature.ThreeFour)
+        runCurrent()
+        assertEquals(audio.tembra.core.metronome.TimeSignature.ThreeFour, viewModel.metronomeUi.value?.signature)
     }
 
     // --- The rack (feature 013, contracts/effects-session.md "State holders"; T081) ------------------------------------
@@ -451,7 +467,7 @@ class TrackSettingsViewModelTest {
         viewModel.rackScrolled(240)
         assertEquals(240, viewModel.rackScroll)
 
-        val other = TrackSettingsViewModel(session, store)
+        val other = TrackSettingsViewModel(session, store, FakeMetronomePreferences())
         other.open(drumsTrack)
         assertEquals(240, other.rackScroll, "the hand-off between the two forms keeps it")
         other.open(bassTrack)

@@ -53,6 +53,7 @@ object Anchors {
     const val TRANSPORT_SKIP_START = "transport.skipStart"
     const val TRANSPORT_METRONOME = "transport.metronome"
     const val TRANSPORT_READOUT = "transport.readout"
+    const val TIMELINE_METRONOME_SWITCH = "timeline.metronomeSheet.switch"
     const val DIALOG_STOP_AND_LEAVE_CONFIRM = "dialog.stopAndLeave.confirm"
 
     // Feature 009's design iteration D1 (T146): the phone bar's speaker button, its pop-up's slider, the overview strip
@@ -271,6 +272,18 @@ object Anchors {
         throw AssertionError("perf anchor '$tag' not found at rest within $timeoutMs ms")
     }
 
+    /** The play button's glyph while the project plays (`PlayPauseButton`: `<tag>.icon.<glyph>`, `TembraIcon.PauseFilled`). */
+    const val TRANSPORT_PAUSE_GLYPH = "$TRANSPORT_PLAY.icon.PauseFilled"
+
+    /**
+     * Pauses when the project is still playing. Playback stops by itself at the end of the last clip and returns to
+     * where the run began, so a journey that plays for a while cannot tap Play to pause: after the stop that tap
+     * would start the project again.
+     */
+    fun UiDevice.pauseIfPlaying() {
+        if (hasObject(selector(TRANSPORT_PAUSE_GLYPH))) tap(TRANSPORT_PLAY)
+    }
+
     /** A tap on the anchor once it stands still. */
     fun UiDevice.tapAtRest(tag: String) {
         anchorAtRest(tag).click()
@@ -297,6 +310,17 @@ object Anchors {
             if (arrived(timeoutMs)) return
         }
         throw AssertionError("tapping perf anchor '$tag' did not ${if (gone) "dismiss" else "bring"} $result within ${RESULT_MS + timeoutMs} ms")
+    }
+
+    /**
+     * Turns the metronome click on or off (the transport button opens the metronome settings sheet, where the click's
+     * switch is): tap `transport.metronome`, wait for the sheet's switch, turn it, close the sheet with Back.
+     */
+    fun UiDevice.toggleMetronomeClick() {
+        tapFor(TRANSPORT_METRONOME, selector(TIMELINE_METRONOME_SWITCH))
+        tapToTurn(TIMELINE_METRONOME_SWITCH) { it.isChecked }
+        pressBack()
+        check(wait(Until.gone(selector(TIMELINE_METRONOME_SWITCH)), TIMEOUT_MS)) { "the metronome settings sheet did not close" }
     }
 
     /**
