@@ -4,7 +4,7 @@ package audio.tembra.ui.tuner
  * Where the meter's rows sit for a given width, display density, font scale and [size]: the status pill, the note, the
  * arc (a [MeterGeometry] fitted into a 1.8 : 1 box), the readout row and the Flat/Sharp row. Design pixels of the text
  * rows scale with density and font scale so large fonts grow the meter instead of clipping it (spec FR-023); the pill
- * geometry is fixed in dp so the meter test can probe its dot. [MeterSize.Compact] shortens every text row for phone
+ * is sized by its measured text, so its functions take that width. [MeterSize.Compact] shortens every text row for phone
  * landscape; [widthForHeight] inverts the height rule so a short card can size the meter to fit.
  */
 class MeterLayout(val width: Float, val density: Float = 1f, val fontScale: Float = 1f, val size: MeterSize = MeterSize.Regular) {
@@ -26,16 +26,18 @@ class MeterLayout(val width: Float, val density: Float = 1f, val fontScale: Floa
     val geometryLeft: Float = (width - geometry.width) / 2f
     val geometryTop: Float = arcTop + (arcHeight - geometry.height) / 2f
 
-    /** The "In tune" pill: centred in its row, fixed dp size, dot then text. */
-    val pillWidth: Float = PILL_WIDTH_DP * textScale
+    /** The "In tune" pill's height, centred in its row. */
     val pillHeight: Float = PILL_HEIGHT_DP * textScale
     val pillPaddingX: Float = PILL_PADDING_DP * density
     val pillDotRadius: Float = PILL_DOT_DP * density / 2f
     val pillGap: Float = PILL_GAP_DP * density
     val pillCenter: Pair<Float, Float> = Pair(width / 2f, pillRowHeight / 2f)
-    val pillLeft: Float = width / 2f - pillWidth / 2f
-    val pillDotCenter: Pair<Float, Float> = Pair(pillLeft + pillPaddingX + pillDotRadius, pillRowHeight / 2f)
-    val pillTextLeft: Float = pillLeft + pillPaddingX + pillDotRadius * 2f + pillGap
+
+    /** The pill as wide as its content (padding, dot, gap, text, padding), dot then text; [textWidth] is the measured width of the uppercase label in screen pixels. */
+    fun pillWidth(textWidth: Float): Float = pillPaddingX + pillDotRadius * 2f + pillGap + textWidth + pillPaddingX
+    fun pillLeft(textWidth: Float): Float = width / 2f - pillWidth(textWidth) / 2f
+    fun pillDotCenter(textWidth: Float): Pair<Float, Float> = Pair(pillLeft(textWidth) + pillPaddingX + pillDotRadius, pillRowHeight / 2f)
+    fun pillTextLeft(textWidth: Float): Float = pillLeft(textWidth) + pillPaddingX + pillDotRadius * 2f + pillGap
 
     val noteBaseline: Float = pillRowHeight + noteRowHeight - noteDescent(size) * textScale
     val readoutCenterY: Float = arcTop + arcHeight + readoutRowHeight / 2f
@@ -56,7 +58,6 @@ class MeterLayout(val width: Float, val density: Float = 1f, val fontScale: Floa
         const val ARC_ASPECT = 1.8f
         private const val PILL_ROW = 36f
         private const val PILL_ROW_COMPACT = 28f
-        private const val PILL_WIDTH_DP = 108f
         private const val PILL_HEIGHT_DP = 24f
         private const val PILL_PADDING_DP = 12f
         private const val PILL_DOT_DP = 6f

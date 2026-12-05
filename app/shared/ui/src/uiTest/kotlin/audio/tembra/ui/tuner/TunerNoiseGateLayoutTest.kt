@@ -237,7 +237,7 @@ class TunerNoiseGateLayoutTest {
         assertWhole(GATE, what)
         assertWhole("$GATE.slider", what)
         val gate = rect(GATE)
-        for (tag in listOf(METER, "tuner.instrument", "tuner.mode", "tuner.pill")) {
+        for (tag in listOf(METER, "tuner.instrument", if (layoutInUse == TunerLayout.Phone) "tuner.mode.byEar" else "tuner.mode", "tuner.pill")) {
             assertTrue(!gate.intersects(rect(tag)), "$what: the control $gate overlaps $tag ${rect(tag)}")
         }
         if (inSettings) {
@@ -252,10 +252,10 @@ class TunerNoiseGateLayoutTest {
     @Test
     fun onScreenAtEveryWindowSizeAndFontScale() = runComposeUiTest {
         val windows = listOf(
-            DpSize(320.dp, 568.dp) to TunerLayout.Stacked,
-            DpSize(360.dp, 740.dp) to TunerLayout.Stacked,
+            DpSize(320.dp, 568.dp) to TunerLayout.Phone,
+            DpSize(360.dp, 740.dp) to TunerLayout.Phone,
             // The iPhone Duo's outer display.
-            DpSize(466.dp, 678.dp) to TunerLayout.Stacked,
+            DpSize(466.dp, 678.dp) to TunerLayout.Phone,
             DpSize(800.dp, 360.dp) to TunerLayout.Landscape,
             DpSize(1024.dp, 1366.dp) to TunerLayout.Wide,
             DpSize(1366.dp, 1024.dp) to TunerLayout.Wide,
@@ -310,9 +310,9 @@ class TunerNoiseGateLayoutTest {
         val upright = DpSize(360.dp, 740.dp)
         val sideways = DpSize(740.dp, 360.dp)
         val changes = listOf(
-            Change("upright", upright, null, Fold.None, TunerLayout.Stacked),
+            Change("upright", upright, null, Fold.None, TunerLayout.Phone),
             Change("sideways", sideways, null, Fold.None, TunerLayout.Landscape),
-            Change("upright again", upright, null, Fold.None, TunerLayout.Stacked),
+            Change("upright again", upright, null, Fold.None, TunerLayout.Phone),
             Change("opened flat", FOLD_INNER, null, Fold.None, TunerLayout.Wide),
             Change("tabletop", FOLD_INNER, TunerLayout.Tabletop, Fold.Tabletop, TunerLayout.Tabletop),
             Change("book", FOLD_INNER, TunerLayout.Wide, Fold.Book, TunerLayout.Wide),
@@ -336,7 +336,7 @@ class TunerNoiseGateLayoutTest {
     @Test
     fun aScreenReaderMeetsTheControlWhereItIsSeen() = runComposeUiTest {
         val forms = listOf(
-            Change("upright", DpSize(360.dp, 740.dp), null, Fold.None, TunerLayout.Stacked),
+            Change("upright", DpSize(360.dp, 740.dp), null, Fold.None, TunerLayout.Phone),
             Change("sideways", DpSize(740.dp, 360.dp), null, Fold.None, TunerLayout.Landscape),
             Change("opened flat", FOLD_INNER, null, Fold.None, TunerLayout.Wide),
             Change("tabletop", FOLD_INNER, TunerLayout.Tabletop, Fold.Tabletop, TunerLayout.Tabletop),
@@ -350,7 +350,7 @@ class TunerNoiseGateLayoutTest {
                 node.children.forEach(::visit)
             }
             visit(onRoot(useUnmergedTree = true).fetchSemanticsNode())
-            val before = if (form.form == TunerLayout.Stacked || (form.form == TunerLayout.Wide && form.fold == Fold.None)) METER else "tuner.mode"
+            val before = if (form.form == TunerLayout.Phone || (form.form == TunerLayout.Wide && form.fold == Fold.None)) METER else "tuner.mode"
             assertTrue(order.indexOf(before) in 0 until order.indexOf("$GATE.slider"), "${form.name}: the control does not come after $before in $order")
         }
     }

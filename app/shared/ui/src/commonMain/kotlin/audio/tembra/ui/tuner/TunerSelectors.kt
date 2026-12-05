@@ -15,12 +15,16 @@ import audio.tembra.core.tuner.TunerMode
 import audio.tembra.ui.theme.TembraTheme
 
 /**
- * The selector bar above both modes (spec FR-002, FR-023): instrument, audio-state pill and mode. The string count
- * is not here: it only matters to By Ear, so it sits beside the tuning preset in that card (clarified 2026-09-28).
- * [TunerLayout.Wide] puts the three on one row (the tabletop form uses [TunerTabletopSettings] instead and takes the
- * same one-row branch should it ever be passed); the stacked layout uses two rows (instrument + pill; mode). Phone
- * landscape does not use this bar: [TunerSettingsColumn] holds the same controls in a column. It takes only the
- * fields it renders, so the 10 Hz reading never recomposes it.
+ * The selector bar above both modes (spec FR-002, FR-023): instrument and mode, and for the forms that keep it the
+ * audio-state pill. The string count is not here: it only matters to By Ear, so it sits beside the tuning preset in
+ * that card (clarified 2026-09-28). [TunerLayout.Wide] puts instrument at the start and mode at the end of one row;
+ * the stacked and pocket forms put the same two on one row that wraps only at large fonts; none of the three shows the
+ * pill; wide and stacked have it in the Auto Listen card's top strip as on the phone, while the pocket form leaves it
+ * out entirely (its meter's own status says the same). The tabletop form uses [TunerTabletopSettings]
+ * instead and takes a one-row branch with the pill should it ever be passed; the phone form has one row of instrument
+ * tabs and the button to the other mode ([ModeSwitchButton]). Phone landscape does not use this bar:
+ * [TunerSettingsColumn] holds the same controls in a column, pill included. It takes only the fields it renders, so
+ * the 10 Hz reading never recomposes it.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -34,7 +38,7 @@ internal fun TunerSelectors(
 ) {
     val spacing = TembraTheme.spacing
     when (layout) {
-        TunerLayout.Wide, TunerLayout.Tabletop -> Row(
+        TunerLayout.Tabletop -> Row(
             modifier = modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(spacing.sm),
             verticalAlignment = Alignment.CenterVertically,
@@ -44,9 +48,20 @@ internal fun TunerSelectors(
             Spacer(modifier = Modifier.weight(1f))
             ModeControl(mode = mode, onMode = callbacks.onMode)
         }
-        // A screen too short for two rows: instrument and mode share one (wrapping only at large fonts); the pill, which
-        // only reports, is left out, as the meter's own status says the same.
-        TunerLayout.Pocket -> FlowRow(
+        // Instrument at the start and mode at the end of one row: the pill, which only reports, is in the Auto Listen
+        // card's top strip (as on the phone) in the wide form, and left out of the pocket form, whose meter says the same.
+        TunerLayout.Wide -> Row(
+            modifier = modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            InstrumentControl(instrument = instrument, onInstrument = callbacks.onInstrument)
+            Spacer(modifier = Modifier.weight(1f))
+            ModeControl(mode = mode, onMode = callbacks.onMode)
+        }
+        // Instrument and mode share one row (wrapping only at large fonts), as the stacked form's pill is in the card
+        // and the pocket form's screen is too short for a second row.
+        TunerLayout.Stacked, TunerLayout.Pocket -> FlowRow(
             modifier = modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalArrangement = Arrangement.spacedBy(spacing.xs),
@@ -55,7 +70,18 @@ internal fun TunerSelectors(
             InstrumentControl(instrument = instrument, onInstrument = callbacks.onInstrument)
             ModeControl(mode = mode, onMode = callbacks.onMode)
         }
-        TunerLayout.Stacked, TunerLayout.Landscape -> Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
+        // The phone: instrument tabs and the one button that switches to the other mode, on one row (wrapping only at
+        // large fonts); the tabs stay put whatever the button's width, and the pill is in the Auto Listen card.
+        TunerLayout.Phone -> FlowRow(
+            modifier = modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(spacing.xs),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            InstrumentTabs(instrument = instrument, onInstrument = callbacks.onInstrument)
+            ModeSwitchButton(to = if (mode == TunerMode.AutoListen) TunerMode.ByEar else TunerMode.AutoListen, onMode = callbacks.onMode)
+        }
+        TunerLayout.Landscape -> Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
             // The first row wraps onto a further line when large fonts make its controls wider than the window.
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),

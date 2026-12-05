@@ -44,7 +44,7 @@ import audio.tembra.ui.theme.TembraTheme
 /**
  * The design's segmented selector (research R9, spec FR-002, FR-024, FR-025). Segments keep the drawn 32 dp or 28 dp
  * height while their interactive box is at least 44 dp (`minimumInteractiveComponentSize`); the container pill is
- * drawn behind them at its design height. Each segment is a tab with its label as description; hover raises an
+ * drawn behind them at its design height. Each segment is a tab with its label as description (it draws the spec's `text`); hover raises an
  * inactive label to `onSurface`, keyboard focus draws a `primary` ring, and the active fill fades over the motion
  * token. Selecting the selected segment calls nothing. [widths] decides whether segments hug their labels or share the
  * caller's width equally. With a [testTag], every segment carries `<tag>.<id>` and its drawn surface `<tag>.<id>.surface`.
@@ -200,7 +200,7 @@ private fun RowScope.Segment(
                 )
             }
             Text(
-                text = item.label,
+                text = item.text,
                 style = textStyle,
                 color = content,
                 maxLines = 1,

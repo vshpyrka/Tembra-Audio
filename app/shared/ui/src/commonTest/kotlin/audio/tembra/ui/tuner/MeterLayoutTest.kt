@@ -42,4 +42,17 @@ class MeterLayoutTest {
         assertEquals(0f, MeterLayout.widthForHeight(10f))
         assertEquals(0f, MeterLayout.widthForHeight(100f, density = 3f, size = MeterSize.Compact))
     }
+
+    @Test
+    fun theInTunePillIsCentredAndHugsItsText() {
+        val layout = MeterLayout(340f, density = 2f)
+        val textWidth = 70f
+        val left = layout.pillLeft(textWidth)
+        val right = left + layout.pillWidth(textWidth)
+        assertTrue(abs(left + layout.pillWidth(textWidth) / 2f - layout.width / 2f) < 0.01f, "the pill is not centred: $left..$right")
+        val textLeft = layout.pillTextLeft(textWidth)
+        assertEquals(layout.pillPaddingX, right - (textLeft + textWidth), "the space right of the text")
+        val dotLeft = layout.pillDotCenter(textWidth).first - layout.pillDotRadius
+        assertEquals(layout.pillPaddingX, dotLeft - left, "the padding left of the dot")
+    }
 }

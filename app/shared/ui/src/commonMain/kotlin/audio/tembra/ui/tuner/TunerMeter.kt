@@ -178,31 +178,34 @@ private fun DrawScope.drawStatusPill(
     frameNanos: Long,
 ) {
     val text = measurer.measure(TunerCopy.inTune.uppercase(), styles.pill)
+    val textWidth = text.size.width.toFloat()
     val (_, centerY) = layout.pillCenter
     val top = centerY - layout.pillHeight / 2
+    val left = layout.pillLeft(textWidth)
+    val pillSize = Size(layout.pillWidth(textWidth), layout.pillHeight)
     val radius = CornerRadius(layout.pillHeight / 2)
     drawRoundRect(
         color = palette.surfaceContainerHigh.copy(alpha = 0.8f),
-        topLeft = Offset(layout.pillLeft, top),
-        size = Size(layout.pillWidth, layout.pillHeight),
+        topLeft = Offset(left, top),
+        size = pillSize,
         cornerRadius = radius,
     )
     drawRoundRect(
         color = if (lit) palette.primary.copy(alpha = 0.2f) else palette.outlineVariant,
-        topLeft = Offset(layout.pillLeft, top),
-        size = Size(layout.pillWidth, layout.pillHeight),
+        topLeft = Offset(left, top),
+        size = pillSize,
         cornerRadius = radius,
         style = Stroke(width = 1f),
     )
     // Tailwind's animate-pulse: opacity between 1 and 0.5 once a second.
     val dotAlpha = if (lit && pulse) 0.75f + 0.25f * kotlin.math.sin(frameNanos / 1_000_000_000.0 * 2 * kotlin.math.PI).toFloat() else 1f
     val dotColor = if (lit) palette.primary.copy(alpha = dotAlpha) else palette.onSurfaceVariant
-    val (dotX, dotY) = layout.pillDotCenter
+    val (dotX, dotY) = layout.pillDotCenter(textWidth)
     drawCircle(color = dotColor, radius = layout.pillDotRadius, center = Offset(dotX, dotY))
     drawText(
         textLayoutResult = text,
         color = if (lit) palette.primary else palette.onSurfaceVariant,
-        topLeft = Offset(layout.pillTextLeft, centerY - text.size.height / 2f),
+        topLeft = Offset(layout.pillTextLeft(textWidth), centerY - text.size.height / 2f),
     )
 }
 

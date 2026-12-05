@@ -1,5 +1,11 @@
 package audio.tembra.ui.tuner
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,6 +16,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -73,13 +80,27 @@ internal fun TuningPresetPicker(current: TuningPreset, presets: List<TuningPrese
             Icon(imageVector = TembraIcons.vector(TembraIcon.MusicNote), contentDescription = null, tint = colors.primary, modifier = Modifier.size(spacing.pickerIconSize))
             Column(modifier = Modifier.weight(1f)) {
                 Text(text = TunerCopy.tuningPreset.uppercase(), style = TembraTheme.typographyExtras.microLabel, color = colors.outline, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    text = "${current.name} (${current.summary})",
-                    style = TembraTheme.typography.labelMedium,
-                    color = colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                // The name crossfades with the string cards' timing; the lambda's preset is drawn, so the old one fades out intact.
+                val motion = TembraTheme.motion
+                AnimatedContent(
+                    targetState = current,
+                    modifier = Modifier.fillMaxWidth(),
+                    transitionSpec = {
+                        fadeIn(tween(motion.effectiveDuration, easing = motion.standardEasing)) togetherWith
+                            fadeOut(tween(motion.effectiveDuration, easing = motion.standardEasing)) using SizeTransform(clip = false)
+                    },
+                    contentAlignment = Alignment.CenterStart,
+                    contentKey = { it.id },
+                    label = "presetName",
+                ) { preset ->
+                    Text(
+                        text = "${preset.name} (${preset.summary})",
+                        style = TembraTheme.typography.labelMedium,
+                        color = colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             Icon(imageVector = TembraIcons.vector(TembraIcon.ExpandMore), contentDescription = null, tint = colors.outlineVariant, modifier = Modifier.size(spacing.pickerIconSize))
         }

@@ -12,9 +12,9 @@ import kotlin.test.assertEquals
 class TunerLayoutTest {
 
     @Test
-    fun compactWindowsAreAlwaysStacked() {
-        assertEquals(TunerLayout.Stacked, TunerLayout.from(WindowWidth.Compact, isShort = false))
-        assertEquals(TunerLayout.Stacked, TunerLayout.from(WindowWidth.Compact, isShort = true))
+    fun compactWindowsAreAlwaysThePhoneForm() {
+        assertEquals(TunerLayout.Phone, TunerLayout.from(WindowWidth.Compact, isShort = false))
+        assertEquals(TunerLayout.Phone, TunerLayout.from(WindowWidth.Compact, isShort = true))
     }
 
     @Test
@@ -45,7 +45,13 @@ class TunerLayoutTest {
     }
 
     @Test
-    fun onlyTheStackedFormGivesWayToAShortScreen() {
+    fun aPhoneScreenGivesWayToAShortScreenAsTheStackedFormDoes() {
+        for (height in listOf(463, 268, 505)) assertEquals(TunerLayout.Pocket, TunerLayout.Phone.forContentHeight(height.dp), "$height dp")
+        for (height in listOf(506, 800)) assertEquals(TunerLayout.Phone, TunerLayout.Phone.forContentHeight(height.dp), "$height dp")
+    }
+
+    @Test
+    fun onlyTheStackedAndPhoneFormsGiveWayToAShortScreen() {
         for (layout in listOf(TunerLayout.Wide, TunerLayout.Landscape, TunerLayout.Tabletop, TunerLayout.Pocket)) {
             assertEquals(layout, layout.forContentHeight(200.dp))
         }

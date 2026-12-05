@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -31,6 +32,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -40,6 +42,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -79,14 +82,16 @@ internal fun StringCard(
     val border = if (playing) colors.secondary else colors.outlineVariant.copy(alpha = BORDER_ALPHA)
     val glow = gradients.playingGlow
     val sizeModifier = when (layout) {
-        TunerLayout.Stacked, TunerLayout.Wide, TunerLayout.Pocket -> Modifier.squareOrTaller()
+        TunerLayout.Stacked, TunerLayout.Phone, TunerLayout.Wide, TunerLayout.Pocket -> Modifier.squareOrTaller()
         TunerLayout.Landscape, TunerLayout.Tabletop -> Modifier.fillMaxHeight()
     }
     val padding = when (layout) {
-        TunerLayout.Stacked, TunerLayout.Pocket -> spacing.md
+        TunerLayout.Stacked, TunerLayout.Phone, TunerLayout.Pocket -> spacing.md
         TunerLayout.Wide -> spacing.md + spacing.xs / 2
         TunerLayout.Landscape, TunerLayout.Tabletop -> spacing.sm
     }
+    // A tap anywhere on the card does what the Audition button does; the button itself is the accessible control.
+    val currentToggle by rememberUpdatedState(if (playing) onStop else onAudition)
     Column(
         modifier = modifier
             .testTag("tuner.card.${string.numeral}")
@@ -109,6 +114,8 @@ internal fun StringCard(
             }
             .background(fill, shape)
             .border(spacing.seam, border, shape)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .pointerInput(Unit) { detectTapGestures { currentToggle() } }
             .padding(padding),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {

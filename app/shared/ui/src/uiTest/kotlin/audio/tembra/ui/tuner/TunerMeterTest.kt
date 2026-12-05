@@ -21,6 +21,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
@@ -52,6 +53,7 @@ class TunerMeterTest {
     private var lowest = Color.Unspecified
     private var fontScale = 1f
     private var pixelDensity = 1f
+    private var pillTextWidth = 0f
     private val telemetry = ScriptedTelemetry()
 
     private fun snapshot(hz: Float?) = PitchSnapshot().apply {
@@ -87,6 +89,7 @@ class TunerMeterTest {
                 val meter: @androidx.compose.runtime.Composable () -> Unit = {
                     fontScale = LocalDensity.current.fontScale
                     pixelDensity = LocalDensity.current.density
+                    pillTextWidth = rememberTextMeasurer().measure(TunerCopy.inTune.uppercase(), TembraTheme.typography.labelSmall).size.width.toFloat()
                     // The theme's lowest surface behind the meter: the pixel probes read it where nothing is drawn, whatever the
                     // window (black on Android) or the off-screen surface (iOS) would show.
                     Box(Modifier.width(width).background(TembraTheme.colors.surfaceContainerLowest)) {
@@ -139,7 +142,7 @@ class TunerMeterTest {
             .assertContentDescriptionEquals("Tuner meter")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "E2, in tune"))
         val (image, layout) = meterImage()
-        val dot = image.at(layout.pillDotCenter)
+        val dot = image.at(layout.pillDotCenter(pillTextWidth))
         assertTrue(dot.violetness() > LIT_VIOLETNESS, "pill dot $dot is not lit in primary")
         val needle = image.at(layout.toMeter(layout.geometry.needlePoint(2.0, 0.85f)))
         assertTrue(needle.isCloserTo(secondary, lowest), "needle block $needle is not secondary")
@@ -156,7 +159,7 @@ class TunerMeterTest {
         assertTrue(image.warmth(layout, layout.flatLabelCenter) > image.warmth(layout, layout.sharpLabelCenter) + 0.01f, "Flat is not highlighted")
         val needle = image.at(layout.toMeter(layout.geometry.needlePoint(-20.0, 0.85f)))
         assertTrue(needle.isCloserTo(secondary, lowest), "needle block $needle is not on the flat side")
-        val dot = image.at(layout.pillDotCenter)
+        val dot = image.at(layout.pillDotCenter(pillTextWidth))
         assertTrue(dot.violetness() < LIT_VIOLETNESS, "pill dot $dot should be unlit")
     }
 
@@ -184,7 +187,7 @@ class TunerMeterTest {
         setMeter(reading = null, hz = null)
         onNodeWithTag("tuner.meter").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Listening"))
         val (image, layout) = meterImage()
-        val dot = image.at(layout.pillDotCenter)
+        val dot = image.at(layout.pillDotCenter(pillTextWidth))
         assertTrue(dot.violetness() < LIT_VIOLETNESS, "pill dot $dot should be unlit")
         val flat = image.warmth(layout, layout.flatLabelCenter)
         val sharp = image.warmth(layout, layout.sharpLabelCenter)
