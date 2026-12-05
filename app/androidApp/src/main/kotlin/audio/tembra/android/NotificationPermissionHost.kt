@@ -12,7 +12,8 @@ import androidx.core.content.ContextCompat
  * session (Android 13+). Without it the service's "Running" notification and its Stop action never show, which was the
  * B12 ruling until 2026-10-15 (contracts/background-playback.md). Playback never waits for the answer; a grant re-posts
  * the notification of the service already running through [onGranted]. The graph owns one instance; [MainActivity]
- * attaches its launcher in `onCreate` and detaches in `onDestroy`, like [MicrophonePermissionHost].
+ * attaches its launcher in `onCreate` and detaches in `onDestroy`, and only the attached activity's detach counts, like
+ * [MicrophonePermissionHost].
  */
 class NotificationPermissionHost internal constructor(
     private val sdk: Int = Build.VERSION.SDK_INT,
@@ -20,22 +21,29 @@ class NotificationPermissionHost internal constructor(
 ) {
     constructor(onGranted: () -> Unit) : this(Build.VERSION.SDK_INT, onGranted)
 
+    /** The activity whose permission check and launcher [isGranted] and [launch] hold. */
+    private var owner: Any? = null
     private var isGranted: (() -> Boolean)? = null
     private var launch: ((String) -> Unit)? = null
     private var asked = false
 
     fun attach(activity: ComponentActivity, launcher: ActivityResultLauncher<String>) = attach(
+        owner = activity,
         isGranted = { ContextCompat.checkSelfPermission(activity, PERMISSION) == PackageManager.PERMISSION_GRANTED },
         launch = { permission -> launcher.launch(permission) },
     )
 
-    /** Test seam: [isGranted] and [launch] stand in for the permission check and the activity result launcher. */
-    internal fun attach(isGranted: () -> Boolean, launch: (String) -> Unit) {
+    /** Test seam: [isGranted] and [launch] stand in for [owner]'s permission check and its activity result launcher. */
+    internal fun attach(owner: Any, isGranted: () -> Boolean, launch: (String) -> Unit) {
+        this.owner = owner
         this.isGranted = isGranted
         this.launch = launch
     }
 
-    fun detach() {
+    /** [owner] is going away and the host lets go of it; any other caller is ignored. */
+    fun detach(owner: Any) {
+        if (this.owner !== owner) return
+        this.owner = null
         isGranted = null
         launch = null
     }

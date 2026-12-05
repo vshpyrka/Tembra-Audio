@@ -38,7 +38,8 @@ class MainActivity : ComponentActivity() {
         // document pickers (feature 009, contracts/project-storage.md): one document, or several in picker order.
         val pickerHost = appGraph.audioFilePickerHost
         pickerHost.attach(
-            one = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> pickerHost.onResult(uri) },
+            this,
+            one =registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> pickerHost.onResult(uri) },
             many = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> pickerHost.onResult(uris) },
         )
         // The notifications prompt for the metronome's "Running" notification (Android 13+, contracts/background-playback.md).
@@ -116,10 +117,12 @@ class MainActivity : ComponentActivity() {
         data.addAll(systemShortcutGroups())
     }
 
+    // The graph's hosts outlive this activity: each lets go of it here. Each detach names the activity, because a finishing
+    // window's onDestroy can run after the next window's onCreate, and must leave that window's launchers in place.
     override fun onDestroy() {
-        appGraph.microphonePermissionHost.detach()
-        appGraph.audioFilePickerHost.detach()
-        appGraph.notificationPermissionHost.detach()
+        appGraph.microphonePermissionHost.detach(this)
+        appGraph.audioFilePickerHost.detach(this)
+        appGraph.notificationPermissionHost.detach(this)
         appGraph.androidWindowControls.detach(this)
         appGraph.androidDroppedFilesReader.detach(this)
         // The timeline window closing for good closes the mixer's window with it (feature 012, spec FR-021a): the console has
