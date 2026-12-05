@@ -60,7 +60,11 @@ class FullScreenTest {
         DesktopApp.tap("timeline.toolbar.overflow.button")
         DesktopApp.findText("Exit full screen").click()
         var returned = DesktopWindow.windowBoundsPx()
-        runCatching { DesktopApp.waitUntil("the window to return") { DesktopWindow.windowBoundsPx().also { returned = it } == windowed } }
+        try {
+            DesktopApp.waitUntil("the window to return") { DesktopWindow.windowBoundsPx().also { returned = it } == windowed }
+        } catch (_: IllegalStateException) {
+            // A timeout leaves the last bounds seen to the assertion below, which names them and the display.
+        }
         assertEquals("the window after full screen (was $windowed, display ${displayWidth}x$displayHeight)", windowed, returned)
 
         val elapsed = (SystemClock.elapsedRealtimeNanos() - started) / 1e9
