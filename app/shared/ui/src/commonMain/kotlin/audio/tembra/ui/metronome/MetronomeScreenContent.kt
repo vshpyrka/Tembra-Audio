@@ -44,6 +44,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.Layout
@@ -90,7 +92,7 @@ import audio.tembra.ui.shortcuts.RegisterOverlay
 
 /**
  * The stateless metronome screen the UI tests drive (contracts/metronome-screen.md, spec FR-028). Three forms:
- * - [MetronomeLayout.Stacked]: the compact [MetronomeSettingsPanel] over the dial card, which takes the remaining
+ * - [MetronomeLayout.Stacked] and [MetronomeLayout.Phone] (the dial card edge to edge): the compact [MetronomeSettingsPanel] over the dial card, which takes the remaining
  *   height, and the tap and play row pinned below them; the column scrolls only when the dial would drop under its
  *   minimum (see [StackedMetronome]);
  * - [MetronomeLayout.Wide]: the settings (with the sound picker as tiles in a "Click timbre" card) in a left column a
@@ -126,9 +128,11 @@ fun MetronomeScreenContent(
     // Above the layout branches: focus returns to the same control in the new form (feature 011, FR-007).
     val focusMemory = remember { FocusMemory() }
     Box(modifier = modifier.fillMaxSize()) {
-        // The tag sits inside the page margin, where the content starts, as the tuner's does.
+        // The tag sits inside the page margin, where the content starts, as the tuner's does; the phone form has only
+        // a vertical margin (its dial card runs edge to edge, the other parts pad themselves), so its tag spans the width.
         val margin = when (layout) {
             MetronomeLayout.Wide -> Modifier.padding(spacing.pageMargin)
+            MetronomeLayout.Phone -> Modifier.padding(vertical = spacing.sm)
             MetronomeLayout.Stacked, MetronomeLayout.Landscape, MetronomeLayout.Tabletop, MetronomeLayout.Pocket -> Modifier.padding(horizontal = spacing.pageMargin, vertical = spacing.sm)
         }
         // A very wide window keeps the expanded width, centred (feature 011, spec FR-008).
@@ -136,7 +140,8 @@ fun MetronomeScreenContent(
             // Space, ↑/↓ (Shift for 10) and T (feature 011, spec FR-018), after the focused control.
             .metronomeKeyHandling(callbacks)
         when (layout) {
-            MetronomeLayout.Stacked -> StackedMetronome(state = state, callbacks = callbacks, telemetry = telemetry, modifier = root)
+            MetronomeLayout.Phone -> StackedMetronome(state = state, callbacks = callbacks, telemetry = telemetry, fullBleed = true, modifier = root)
+            MetronomeLayout.Stacked -> StackedMetronome(state = state, callbacks = callbacks, telemetry = telemetry, fullBleed = false, modifier = root)
             MetronomeLayout.Wide -> WideMetronome(state = state, callbacks = callbacks, telemetry = telemetry, verticalFold = verticalFold, modifier = root)
             MetronomeLayout.Landscape -> LandscapeMetronome(state = state, callbacks = callbacks, telemetry = telemetry, modifier = root)
             MetronomeLayout.Tabletop -> TabletopMetronome(state = state, callbacks = callbacks, telemetry = telemetry, fold = fold, modifier = root)
@@ -152,11 +157,14 @@ fun MetronomeScreenContent(
  * slider, tap and play are all in view. The ring grows with that height between [MetronomeDefaults.DialMin] and
  * [MetronomeDefaults.CompactDialMax]; only when it would drop under the minimum (a small phone, large fonts) does the
  * column get taller than its viewport and scroll, the card at its minimum. The sizes are worked out in layout from the
- * viewport and the measured settings: nothing measured is written back to composition.
+ * viewport and the measured settings: nothing measured is written back to composition. With [fullBleed] (the phone
+ * form) the root has no side margin: the dial card spans the width with square corners, and the settings and the tap and
+ * play row pad themselves by the page margin.
  */
 @Composable
-private fun StackedMetronome(state: MetronomeUiState, callbacks: MetronomeCallbacks, telemetry: BeatTelemetry, modifier: Modifier) {
+private fun StackedMetronome(state: MetronomeUiState, callbacks: MetronomeCallbacks, telemetry: BeatTelemetry, fullBleed: Boolean, modifier: Modifier) {
     val spacing = TembraTheme.spacing
+    val inset = if (fullBleed) Modifier.padding(horizontal = spacing.pageMargin) else Modifier
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(spacing.md)) {
         // The column's weighted height fixes the scroll container, which passes it on to SettingsOverDial as the
         // minimum height: the viewport arrives without a BoxWithConstraints, so this composes in the composition and
@@ -171,16 +179,22 @@ private fun StackedMetronome(state: MetronomeUiState, callbacks: MetronomeCallba
                     callbacks = callbacks,
                     telemetry = telemetry,
                     layout = MetronomeLayout.Stacked,
-                    modifier = Modifier.fillMaxWidth().testTag(SETTINGS_TAG),
+                    modifier = inset.fillMaxWidth().testTag(SETTINGS_TAG),
                 )
             },
             dialCard = {
-                DialCard(state = state, callbacks = callbacks, discs = CardDiscs.TopStartBottomEnd, modifier = Modifier.fillMaxSize()) {
+                DialCard(
+                    state = state,
+                    callbacks = callbacks,
+                    discs = CardDiscs.TopStartBottomEnd,
+                    modifier = Modifier.fillMaxSize(),
+                    shape = if (fullBleed) RectangleShape else null,
+                ) {
                     DialInCard(state, callbacks, cap = MetronomeDefaults.CompactDialMax)
                 }
             },
         )
-        TransportRow(state = state, callbacks = callbacks, modifier = Modifier.fillMaxWidth())
+        TransportRow(state = state, callbacks = callbacks, modifier = inset.fillMaxWidth())
     }
 }
 
@@ -761,7 +775,8 @@ private fun LandscapeDialPane(state: MetronomeUiState, callbacks: MetronomeCallb
 
 /**
  * The dial card: the `tempoDialCard` glow with the `tempoDialOverlay` tint and the corner [discs], holding [dial] and
- * the slider (capped at [sliderMaxWidth] when given) centred under it.
+ * the slider (capped at [sliderMaxWidth] when given) centred under it. A [shape] replaces the 16 dp corners (the phone
+ * form's square, edge-to-edge card).
  */
 @Composable
 private fun DialCard(
@@ -771,6 +786,7 @@ private fun DialCard(
     modifier: Modifier,
     sliderMaxWidth: Dp = Dp.Unspecified,
     padding: Dp = TembraTheme.spacing.md,
+    shape: Shape? = null,
     dial: @Composable ColumnScope.() -> Unit,
 ) {
     val spacing = TembraTheme.spacing
@@ -781,6 +797,7 @@ private fun DialCard(
         discs = discs,
         overlay = null,
         testTag = "metronome.dialCard",
+        shape = shape ?: RoundedCornerShape(TembraShapes.large),
     ) {
         Column(
             modifier = Modifier.fillMaxSize().padding(padding),

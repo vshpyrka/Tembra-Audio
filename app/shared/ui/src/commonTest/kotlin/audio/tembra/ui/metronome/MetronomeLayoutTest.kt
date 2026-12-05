@@ -15,9 +15,9 @@ class MetronomeLayoutTest {
         MetronomeLayout.from(WindowSizeClass.BREAKPOINTS_V1.computeWindowSizeClass(widthDp, heightDp))
 
     @Test
-    fun compactWindowsAreAlwaysStacked() {
-        assertEquals(MetronomeLayout.Stacked, MetronomeLayout.from(WindowWidth.Compact, isShort = false))
-        assertEquals(MetronomeLayout.Stacked, MetronomeLayout.from(WindowWidth.Compact, isShort = true))
+    fun compactWindowsAreAlwaysPhone() {
+        assertEquals(MetronomeLayout.Phone, MetronomeLayout.from(WindowWidth.Compact, isShort = false))
+        assertEquals(MetronomeLayout.Phone, MetronomeLayout.from(WindowWidth.Compact, isShort = true))
     }
 
     @Test
@@ -34,7 +34,7 @@ class MetronomeLayoutTest {
 
     @Test
     fun measuredWindows() {
-        assertEquals(MetronomeLayout.Stacked, layoutOf(360, 800))
+        assertEquals(MetronomeLayout.Phone, layoutOf(360, 800))
         assertEquals(MetronomeLayout.Stacked, layoutOf(600, 900))
         assertEquals(MetronomeLayout.Wide, layoutOf(840, 500))
         assertEquals(MetronomeLayout.Landscape, layoutOf(900, 400))
@@ -49,19 +49,30 @@ class MetronomeLayoutTest {
      */
     @Test
     fun aStackedScreenWithUnder506DpOfContentTakesThePocketForm() {
-        for (height in listOf(463, 368, 268, 505)) {
-            assertEquals(MetronomeLayout.Pocket, MetronomeLayout.Stacked.forContentHeight(height.dp), "$height dp")
-        }
-        for (height in listOf(506, 584, 660, 800)) {
-            assertEquals(MetronomeLayout.Stacked, MetronomeLayout.Stacked.forContentHeight(height.dp), "$height dp")
+        for (form in listOf(MetronomeLayout.Stacked, MetronomeLayout.Phone)) {
+            for (height in listOf(463, 368, 268, 505)) {
+                assertEquals(MetronomeLayout.Pocket, form.forContentHeight(height.dp), "$form $height dp")
+            }
+            for (height in listOf(506, 584, 660, 800)) {
+                assertEquals(form, form.forContentHeight(height.dp), "$form $height dp")
+            }
         }
     }
 
     @Test
-    fun onlyTheStackedFormGivesWayToAShortScreen() {
+    fun onlyTheStackedAndPhoneFormsGiveWayToAShortScreen() {
         for (layout in listOf(MetronomeLayout.Wide, MetronomeLayout.Landscape, MetronomeLayout.Tabletop, MetronomeLayout.Pocket)) {
             assertEquals(layout, layout.forContentHeight(200.dp))
         }
+    }
+
+    @Test
+    fun aCompactWindowOnTheIphoneDuoTakesThePocketForm() {
+        val compact = WindowSizeClass.BREAKPOINTS_V1.computeWindowSizeClass(360, 800)
+        assertEquals(MetronomeLayout.Pocket, MetronomeLayout.from(compact, fold = null, iphoneDuo = true))
+        assertEquals(MetronomeLayout.Phone, MetronomeLayout.from(compact, fold = null, iphoneDuo = false))
+        val medium = WindowSizeClass.BREAKPOINTS_V1.computeWindowSizeClass(600, 900)
+        assertEquals(MetronomeLayout.Stacked, MetronomeLayout.from(medium, fold = null, iphoneDuo = true))
     }
 
     @Test

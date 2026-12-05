@@ -32,6 +32,7 @@ import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -39,6 +40,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.layout.LookaheadScope
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.platform.testTag
@@ -311,7 +314,13 @@ private fun SoundMenuItem(
     )
 }
 
-/** The expanded layout's grid: two columns of 44 dp tiles, 6 dp apart, in the spec's order with Custom last. */
+/**
+ * The expanded layout's grid: two columns of 44 dp tiles, 6 dp apart, in the spec's order with Custom last. The
+ * selection is one [SoundSelectionPlate] that glides to the newly chosen tile: the grid is a [LookaheadScope] so the
+ * plate's bounds can be animated between tiles, and the plate is movable content so a selection change moves the same
+ * element instead of drawing a new one. The selected tile and its row draw above the rest (`zIndex`) so the plate is not
+ * covered by later tiles on its way. No tile is selected when Custom is chosen but unavailable, and then no plate shows.
+ */
 @Composable
 private fun SoundTiles(
     sound: ClickSound,
@@ -325,41 +334,53 @@ private fun SoundTiles(
     modifier: Modifier,
 ) {
     val count = BuiltInClickSound.entries.size + 1
-    Column(modifier = modifier.testTag(testTag), verticalArrangement = Arrangement.spacedBy(MetronomeDefaults.SoundTileGap)) {
-        for (row in 0 until (count + 1) / 2) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(MetronomeDefaults.SoundTileGap)) {
-                for (column in 0 until 2) {
-                    val index = row * 2 + column
-                    val cell = Modifier.weight(1f)
-                    val builtIn = BuiltInClickSound.entries.getOrNull(index)
-                    when {
-                        builtIn != null -> {
-                            val entry = ClickSound.BuiltIn(builtIn)
-                            val selected = sound == entry
-                            ClickSoundTile(
-                                label = builtIn.label,
-                                icon = ClickSoundGlyphs.of(builtIn),
-                                selected = selected,
-                                onClick = { if (!selected) onSelect(entry) },
-                                modifier = cell,
-                                testTag = "$testTag.${builtIn.id}",
+    val selectedIndex = when {
+        sound is ClickSound.BuiltIn -> BuiltInClickSound.entries.indexOf(sound.sound)
+        customSelected -> count - 1
+        else -> -1
+    }
+    LookaheadScope {
+        val scope = this
+        val plate = remember(scope, testTag) { movableContentOf { SoundSelectionPlate(scope, "$testTag.selection") } }
+        Column(modifier = modifier.testTag(testTag), verticalArrangement = Arrangement.spacedBy(MetronomeDefaults.SoundTileGap)) {
+            for (row in 0 until (count + 1) / 2) {
+                val rowModifier = if (selectedIndex >= 0 && selectedIndex / 2 == row) Modifier.zIndex(1f) else Modifier
+                Row(modifier = rowModifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(MetronomeDefaults.SoundTileGap)) {
+                    for (column in 0 until 2) {
+                        val index = row * 2 + column
+                        val cell = Modifier.weight(1f)
+                        val builtIn = BuiltInClickSound.entries.getOrNull(index)
+                        when {
+                            builtIn != null -> {
+                                val entry = ClickSound.BuiltIn(builtIn)
+                                val selected = sound == entry
+                                ClickSoundTile(
+                                    label = builtIn.label,
+                                    icon = ClickSoundGlyphs.of(builtIn),
+                                    selected = selected,
+                                    onClick = { if (!selected) onSelect(entry) },
+                                    modifier = cell,
+                                    testTag = "$testTag.${builtIn.id}",
+                                    plate = plate,
+                                )
+                            }
+                            index == count - 1 -> ClickSoundTile(
+                                label = customName ?: MetronomeCopy.custom,
+                                icon = ClickSoundGlyphs.custom(filled = customSound is CustomSoundState.Available),
+                                selected = customSelected,
+                                onClick = onCustom,
+                                modifier = cell.semantics { contentDescription = MetronomeCopy.customEntry(customName) },
+                                dashed = customName == null,
+                                enabled = customSound != CustomSoundState.Importing,
+                                muted = customSound is CustomSoundState.Unavailable,
+                                trailing = onReplace?.let { replace ->
+                                    { ReplaceCustomButton(onReplace = replace, testTag = "$testTag.$REPLACE_ID") }
+                                },
+                                testTag = "$testTag.$CUSTOM_ID",
+                                plate = plate,
                             )
+                            else -> Spacer(cell)
                         }
-                        index == count - 1 -> ClickSoundTile(
-                            label = customName ?: MetronomeCopy.custom,
-                            icon = ClickSoundGlyphs.custom(filled = customSound is CustomSoundState.Available),
-                            selected = customSelected,
-                            onClick = onCustom,
-                            modifier = cell.semantics { contentDescription = MetronomeCopy.customEntry(customName) },
-                            dashed = customName == null,
-                            enabled = customSound != CustomSoundState.Importing,
-                            muted = customSound is CustomSoundState.Unavailable,
-                            trailing = onReplace?.let { replace ->
-                                { ReplaceCustomButton(onReplace = replace, testTag = "$testTag.$REPLACE_ID") }
-                            },
-                            testTag = "$testTag.$CUSTOM_ID",
-                        )
-                        else -> Spacer(cell)
                     }
                 }
             }

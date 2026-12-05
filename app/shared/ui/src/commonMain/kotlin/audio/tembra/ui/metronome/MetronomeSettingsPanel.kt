@@ -36,7 +36,7 @@ import audio.tembra.ui.theme.TembraTheme
 
 /**
  * The metronome's settings in the design's order (contracts/metronome-screen.md, research R10), shaped by [layout]:
- * - [MetronomeLayout.Stacked] (design iteration D1): one compact "bar shape" card, tagged `metronome.bar`, holding the
+ * - [MetronomeLayout.Stacked] and [MetronomeLayout.Phone] (design iteration D1): one compact "bar shape" card, tagged `metronome.bar`, holding the
  *   signature menu and the subdivision tiles on one line, the accent cells in one row and the style row, then the
  *   click sound pill centred under it; the card is small enough that the dial keeps its size under it on a phone;
  * - [MetronomeLayout.Landscape] (T150, T152): the same card restacked for the narrow column (see
@@ -57,7 +57,7 @@ internal fun MetronomeSettingsPanel(
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(TembraTheme.spacing.md)) {
         when (layout) {
             // The tabletop form lays out its own controls card (MetronomeScreenContent) and never reaches this panel.
-            MetronomeLayout.Stacked, MetronomeLayout.Tabletop -> {
+            MetronomeLayout.Phone, MetronomeLayout.Stacked, MetronomeLayout.Tabletop -> {
                 BarShapeCard(state = state, callbacks = callbacks, telemetry = telemetry)
                 SoundPicker(state, callbacks, ClickSoundPickerLayout.Dropdown, Modifier.align(Alignment.CenterHorizontally))
             }
