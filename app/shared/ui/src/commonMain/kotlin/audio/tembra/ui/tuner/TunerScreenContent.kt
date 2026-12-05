@@ -1,5 +1,12 @@
 package audio.tembra.ui.tuner
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +20,7 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -30,8 +38,10 @@ import audio.tembra.ui.posture.VerticalFold
 import audio.tembra.ui.theme.TembraTheme
 
 /**
- * The stateless tuner screen the UI tests drive (contracts/tuner-screen.md). [TunerLayout.Stacked] and [TunerLayout.Wide]
- * put the selector bar above the Auto Listen or By Ear card; [TunerLayout.Landscape] puts the settings column beside
+ * The stateless tuner screen the UI tests drive (contracts/tuner-screen.md). [TunerLayout.Stacked], [TunerLayout.Phone],
+ * [TunerLayout.Wide] and [TunerLayout.Pocket] put the selector bar above the Auto Listen or By Ear card; the audio-state
+ * pill is in the Auto Listen card's top strip in the first three, and the mode card fades in over the one it replaces
+ * in those three too (the pocket form swaps them at once); [TunerLayout.Landscape] puts the settings column beside
  * it (spec FR-023); [TunerLayout.Tabletop] splits the screen at the tabletop [fold]: the Auto Listen or By Ear card above
  * it, [TunerTabletopSettings] below it (feature 005, FR-003, FR-004; a null [fold] splits in half, as the UI tests do),
  * the regions tagged `tuner.tabletop.upper` and `.lower`; [TunerLayout.Wide] with a book-posture [verticalFold] puts
@@ -75,24 +85,7 @@ fun TunerScreenContent(
         .focusable()
         // A, E, the string numbers, Space and L (feature 011, spec FR-018a), after the focused control.
         .tunerKeyHandling({ state }, callbacks, platform)
-    val gate = state.noiseGate
-    val listening = state.audio == AudioState.Listening
-    val soundAboveGate = state.soundAboveGate
-    val noiseGate: (@Composable () -> Unit)? = if (state.showNoiseGate) {
-        {
-            NoiseGateSlider(
-                gate = gate,
-                onGate = callbacks.onNoiseGate,
-                onGateSettled = callbacks.onNoiseGateSettled,
-                telemetry = telemetry,
-                listening = listening,
-                soundAboveGate = soundAboveGate,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    } else {
-        null
-    }
+    val noiseGate = noiseGateFooter(state, callbacks, telemetry)
     when (layout) {
         TunerLayout.Landscape -> Row(modifier = root, horizontalArrangement = Arrangement.spacedBy(spacing.md)) {
             TunerSettingsColumn(
@@ -155,7 +148,7 @@ fun TunerScreenContent(
             },
             end = {
                 when (state.mode) {
-                    TunerMode.AutoListen -> ModePane(state = state, callbacks = callbacks, telemetry = telemetry, layout = layout, modifier = Modifier.fillMaxSize())
+                    TunerMode.AutoListen -> ModePane(state = state, callbacks = callbacks, telemetry = telemetry, layout = layout, modifier = Modifier.fillMaxSize(), pillStrip = false)
                     TunerMode.ByEar -> ByEarCardsPane(
                         preset = state.preset,
                         playingIndex = state.audition?.stringIndex,
@@ -165,7 +158,7 @@ fun TunerScreenContent(
                 }
             },
         )
-        TunerLayout.Stacked, TunerLayout.Wide, TunerLayout.Pocket -> Column(modifier = root, verticalArrangement = Arrangement.spacedBy(spacing.md)) {
+        TunerLayout.Stacked, TunerLayout.Phone, TunerLayout.Wide, TunerLayout.Pocket -> Column(modifier = root, verticalArrangement = Arrangement.spacedBy(spacing.md)) {
             TunerSelectors(
                 instrument = state.instrument,
                 mode = state.mode,
@@ -173,19 +166,70 @@ fun TunerScreenContent(
                 callbacks = callbacks,
                 layout = layout,
             )
-            ModePane(
-                state = state,
-                callbacks = callbacks,
-                telemetry = telemetry,
-                layout = layout,
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                autoListenFooter = noiseGate,
-            )
+            if (layout == TunerLayout.Pocket) {
+                ModePane(
+                    state = state,
+                    callbacks = callbacks,
+                    telemetry = telemetry,
+                    layout = layout,
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    autoListenFooter = noiseGate,
+                )
+            } else {
+                SwitchingModePane(state = state, callbacks = callbacks, telemetry = telemetry, layout = layout, modifier = Modifier.fillMaxWidth().weight(1f))
+            }
         }
     }
 }
 
-/** The Auto Listen card or the By Ear card for the current mode; [autoListenFooter] goes to the foot of the Auto Listen card. */
+/**
+ * The Auto Listen card or the By Ear card for the state's mode, switched with the phone's transition in the phone,
+ * stacked and wide forms: the incoming card fades in over the outgoing one.
+ */
+@Composable
+private fun SwitchingModePane(
+    state: TunerUiState,
+    callbacks: TunerCallbacks,
+    telemetry: PitchTelemetry,
+    layout: TunerLayout,
+    modifier: Modifier,
+) {
+    val motion = TembraTheme.motion
+    // Each switch draws its incoming card above the outgoing one, whichever way it goes: a counter that only grows.
+    val drawOrder = remember { floatArrayOf(0f) }
+    // The transition starts only on a mode change (a new reading is not a new target). The card of the current mode
+    // shows the live state; the outgoing card shows the last state applied while its mode was current, the moment just
+    // before the switch, so nothing on it moves (the noise gate, the pill, the meter's place) under the incoming one.
+    // The holder is a plain map written in a SideEffect, not state: it is read only by a card that is leaving, and a write
+    // in composition (or a state write) would recompose the card it is meant to freeze.
+    val lastSeen = remember { HashMap<TunerMode, TunerUiState>() }
+    SideEffect { lastSeen[state.mode] = state }
+    AnimatedContent(
+        targetState = state.mode,
+        modifier = modifier,
+        transitionSpec = {
+            // The outgoing card stays fully opaque under the incoming one until that is opaque, then goes: a plain
+            // crossfade would show both half see-through, and the card is a solid surface. The fade is linear: an
+            // opacity change with the standard easing is most of the way in five frames and reads as a cut.
+            (fadeIn(tween(motion.effectiveDuration, easing = LinearEasing)) togetherWith ExitTransition.KeepUntilTransitionsFinished)
+                .apply { targetContentZIndex = ++drawOrder[0] }
+                .using(SizeTransform(clip = false))
+        },
+        label = "modePane",
+    ) { mode ->
+        val paneState = if (mode == state.mode) state else lastSeen[mode] ?: state
+        ModePane(
+            state = paneState,
+            callbacks = callbacks,
+            telemetry = telemetry,
+            layout = layout,
+            modifier = Modifier.fillMaxSize(),
+            autoListenFooter = noiseGateFooter(paneState, callbacks, telemetry),
+        )
+    }
+}
+
+/** The Auto Listen card or the By Ear card for the state's mode; [autoListenFooter] goes to the foot of the Auto Listen card. */
 @Composable
 private fun ModePane(
     state: TunerUiState,
@@ -194,6 +238,7 @@ private fun ModePane(
     layout: TunerLayout,
     modifier: Modifier,
     autoListenFooter: (@Composable () -> Unit)? = null,
+    pillStrip: Boolean = layout.pillInCard,
 ) {
     when (state.mode) {
         TunerMode.AutoListen -> AutoListenPane(
@@ -205,6 +250,8 @@ private fun ModePane(
             onRequestMicrophone = callbacks.onRequestMicrophone,
             modifier = modifier,
             footer = autoListenFooter,
+            pill = state.pill,
+            pillStrip = pillStrip,
         )
         TunerMode.ByEar -> ByEarPane(
             guitarStrings = state.guitarStrings.takeIf { state.instrument.hasStringCount },
@@ -215,6 +262,25 @@ private fun ModePane(
             callbacks = callbacks,
             layout = layout,
             modifier = modifier,
+        )
+    }
+}
+
+/** The noise gate slider for the foot of the Auto Listen card, or null while [TunerUiState.showNoiseGate] is false; built from the fields it shows only. */
+private fun noiseGateFooter(state: TunerUiState, callbacks: TunerCallbacks, telemetry: PitchTelemetry): (@Composable () -> Unit)? {
+    if (!state.showNoiseGate) return null
+    val gate = state.noiseGate
+    val listening = state.audio == AudioState.Listening
+    val soundAboveGate = state.soundAboveGate
+    return {
+        NoiseGateSlider(
+            gate = gate,
+            onGate = callbacks.onNoiseGate,
+            onGateSettled = callbacks.onNoiseGateSettled,
+            telemetry = telemetry,
+            listening = listening,
+            soundAboveGate = soundAboveGate,
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }

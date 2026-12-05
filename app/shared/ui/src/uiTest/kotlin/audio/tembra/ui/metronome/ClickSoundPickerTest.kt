@@ -5,6 +5,17 @@ import androidx.compose.foundation.interaction.HoverInteraction
 import androidx.compose.foundation.interaction.Interaction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.DpRect
+import audio.tembra.ui.theme.LocalTembraMotion
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -63,6 +74,7 @@ class ClickSoundPickerTest {
     private var onSurface = Color.Unspecified
     private var onSurfaceVariant = Color.Unspecified
     private var pixelDensity = 1f
+    private var primaryInk = Color.Unspecified
 
     private val ids = listOf("classic-wood", "808-rim", "digital-beep", "cowbell", "mechanical", "custom")
 
@@ -399,5 +411,147 @@ class ClickSoundPickerTest {
         assertTrue(dashed >= 6, "the empty Custom tile's border is not dashed: $dashed runs")
         val solid = edgeRuns("808-rim")
         assertTrue(solid <= 2, "a built-in tile's border is dashed: $solid runs")
+    }
+
+    // --- The selection plate glides between tiles (lookahead, animateBounds) -----------------------------------------------
+
+    private var glideSound by mutableStateOf<ClickSound>(ClickSound.BuiltIn(BuiltInClickSound.ClassicWood))
+
+    private fun ComposeUiTest.setGlidingTiles(
+        start: BuiltInClickSound,
+        layout: ClickSoundPickerLayout = ClickSoundPickerLayout.Tiles,
+        reduceMotion: Boolean = false,
+    ) {
+        glideSound = ClickSound.BuiltIn(start)
+        mainClock.autoAdvance = false
+        setContent {
+            TembraTheme {
+                secondary = TembraTheme.colors.secondary
+                primaryInk = TembraTheme.colors.primary
+                pixelDensity = LocalDensity.current.density
+                val motion = if (reduceMotion) TembraTheme.motion.copy(reduceMotion = true) else TembraTheme.motion
+                CompositionLocalProvider(LocalTembraMotion provides motion) {
+                    Box(Modifier.width(560.dp).background(TembraTheme.colors.surface)) {
+                        ClickSoundPicker(
+                            sound = glideSound,
+                            customSound = CustomSoundState.None,
+                            layout = layout,
+                            onSelect = { glideSound = it },
+                            onImportCustom = {},
+                            onReplaceCustom = {},
+                            testTag = "sound",
+                        )
+                    }
+                }
+            }
+        }
+        repeat(8) { mainClock.advanceTimeByFrame() }
+    }
+
+    private fun ComposeUiTest.plates() = onAllNodesWithTag("sound.selection", useUnmergedTree = true)
+
+    /**
+     * The plate's drawn bounds. The semantics bounds report where a lookahead animation is going, so this reads the layout
+     * coordinates, which follow the animation frame by frame.
+     */
+    private fun ComposeUiTest.plateBounds(): DpRect {
+        val node = plates().onFirst().fetchSemanticsNode()
+        val coordinates = node.layoutInfo.coordinates
+        val origin = coordinates.positionInRoot()
+        return with(Density(pixelDensity)) {
+            DpRect(origin.x.toDp(), origin.y.toDp(), (origin.x + coordinates.size.width).toDp(), (origin.y + coordinates.size.height).toDp())
+        }
+    }
+
+    private fun ComposeUiTest.tileBounds(id: String) = onNodeWithTag("sound.$id").getUnclippedBoundsInRoot()
+
+    @Test
+    fun theSelectionPlateSitsOnTheSelectedTile() = runComposeUiTest {
+        setGlidingTiles(BuiltInClickSound.Cowbell)
+        plates().assertCountEquals(1)
+        assertEquals(tileBounds("cowbell"), plateBounds())
+    }
+
+    private fun ComposeUiTest.assertGlide(from: BuiltInClickSound, to: BuiltInClickSound) {
+        setGlidingTiles(from)
+        val old = tileBounds(from.id)
+        val new = tileBounds(to.id)
+        runOnIdle { glideSound = ClickSound.BuiltIn(to) }
+        mainClock.advanceTimeByFrame()
+        mainClock.advanceTimeBy(150)
+        plates().assertCountEquals(1)
+        val mid = plateBounds()
+        if (old.left != new.left) assertTrue(mid.left > minOf(old.left, new.left) && mid.left < maxOf(old.left, new.left), "$from to $to: left ${mid.left} not between ${old.left} and ${new.left}")
+        if (old.top != new.top) assertTrue(mid.top > minOf(old.top, new.top) && mid.top < maxOf(old.top, new.top), "$from to $to: top ${mid.top} not between ${old.top} and ${new.top}")
+        mainClock.advanceTimeBy(600)
+        plates().assertCountEquals(1)
+        assertEquals(new, plateBounds())
+        // The tiles themselves never moved.
+        assertEquals(old, tileBounds(from.id))
+        assertEquals(new, tileBounds(to.id))
+    }
+
+    @Test
+    fun thePlateGlidesDownAndAcross() = runComposeUiTest { assertGlide(BuiltInClickSound.ClassicWood, BuiltInClickSound.Mechanical) }
+
+    @Test
+    fun thePlateGlidesUpAndAcross() = runComposeUiTest { assertGlide(BuiltInClickSound.Cowbell, BuiltInClickSound.ClassicWood) }
+
+    @Test
+    fun reducedMotionMovesThePlateAtOnce() = runComposeUiTest {
+        setGlidingTiles(BuiltInClickSound.ClassicWood, reduceMotion = true)
+        runOnIdle { glideSound = ClickSound.BuiltIn(BuiltInClickSound.Mechanical) }
+        mainClock.advanceTimeBy(48)
+        plates().assertCountEquals(1)
+        assertEquals(tileBounds("mechanical"), plateBounds())
+    }
+
+    @Test
+    fun theGlidingPlateDrawsAboveTheTilesItPassesOver() = runComposeUiTest {
+        setGlidingTiles(BuiltInClickSound.ClassicWood)
+        val old = tileBounds("classic-wood")
+        val new = tileBounds("mechanical")
+        runOnIdle { glideSound = ClickSound.BuiltIn(BuiltInClickSound.Mechanical) }
+        mainClock.advanceTimeByFrame()
+        mainClock.advanceTimeBy(150)
+        val plate = plateBounds()
+        assertTrue(plate.top > old.top && plate.top < new.top, "the plate is not between the rows: ${plate.top}")
+        // The plate's top border, at its horizontal middle, lies over the 808 Rim tile or the Digital Beep tile (row two).
+        val root = onNodeWithTag("sound").getUnclippedBoundsInRoot()
+        val image = onNodeWithTag("sound").captureToImage()
+        val x = (((plate.left + plate.right) / 2 - root.left).value * pixelDensity).toInt()
+        val probe = ((plate.top - root.top).value * pixelDensity).toInt()
+        val hit = (probe..probe + pixelDensity.toInt()).minOf { y -> image.averageColorAt(x, y, radius = 0).distanceTo(secondary) }
+        assertTrue(hit < 0.1f, "the plate's border does not draw over the tiles beneath it")
+    }
+
+    @Test
+    fun theSettledTilesKeepTheirLook() = runComposeUiTest {
+        setGlidingTiles(BuiltInClickSound.Cowbell)
+        fun interior(id: String): Color {
+            val image = onNodeWithTag("sound.$id").captureToImage()
+            // Right part of the tile, away from the glyph and the name.
+            return image.averageColorAt(image.width - (12 * pixelDensity).toInt(), image.height / 2, radius = 1)
+        }
+        val ink = interior("cowbell")
+        val rest = interior("808-rim")
+        assertTrue(ink.distanceTo(rest) > 0.02f, "the selected tile's interior looks like an unselected one")
+        assertTrue(ink.distanceTo(secondary) > 0.02f, "the interior is the border colour")
+    }
+
+    @Test
+    fun theFocusRingDrawsOverTheSelectionPlate() = runComposeUiTest {
+        setGlidingTiles(BuiltInClickSound.Cowbell)
+        onNodeWithTag("sound.cowbell").requestFocus()
+        repeat(3) { mainClock.advanceTimeByFrame() }
+        val image = onNodeWithTag("sound.cowbell").captureToImage()
+        val edge = image.averageColorAt((pixelDensity / 2).toInt(), image.height / 2, radius = 0)
+        assertTrue(edge.distanceTo(primaryInk) < 0.1f, "the focused selected tile's edge is not the primary ring: $edge")
+    }
+
+    @Test
+    fun theDropdownLayoutHasNoPlate() = runComposeUiTest {
+        setGlidingTiles(BuiltInClickSound.Cowbell, layout = ClickSoundPickerLayout.Dropdown)
+        plates().assertCountEquals(0)
     }
 }

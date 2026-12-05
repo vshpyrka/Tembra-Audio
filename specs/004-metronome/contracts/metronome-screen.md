@@ -75,6 +75,14 @@ Column(testTag "screen.metronome", padding pageMargin)
 │       └── TempoSlider(tempo, onTempo)                                                                   "metronome.slider"
 └── Row(pinned, gap md): TapTempoButton(caption, onTap) "metronome.tap"; PlayPauseButton(running, onTogglePlayback) "metronome.play"
 
+Phone (2026-12-05, the owner's request; `MetronomeLayout.Phone`, every compact-width window; spec Session 2026-12-05):
+the Stacked composition with the root padded only vertically (sm): the dial card spans the window's width with
+`RectangleShape` (no corners, `TembraGradientCard(shape = …)`), while the bar-shape card, the sound pill and the
+pinned row are padded by `pageMargin` themselves; `screen.metronome` therefore spans the width. Stacked itself is the
+medium band of a tall window and keeps the margin and the 16 dp corners. Phone gives way to Pocket under
+`PocketBelow`, as Stacked does, and to the Duo's Pocket (`from(…, iphoneDuo)`). Tests: `MetronomePhoneLayoutTest`,
+`MetronomeLayoutTest`.
+
 On a 411 × 891 dp phone (Pixel 6 Pro) and a 402 × 874 dp phone (iPhone 17) at the default font scale the dial card, its slider and the pinned row are all inside the viewport without scrolling; TimeSignatureChips and SubdivisionChips (with labels and the same note glyphs as icons) remain the Wide controls; Landscape uses the compact card too (revised 2026-10-01).
 
 Pocket (experiment, 2026-10-03, iPhone Duo closed outer display only; not yet a requirement of spec.md): the
@@ -108,6 +116,7 @@ top bar, kept as the tiers' short cases).
 Wide (840 dp or wider and 480 dp or taller):
 Row(testTag "screen.metronome", padding pageMargin, gap md)
 ├── Column(width max(1/3, wideSettingsMinWidth), verticalScroll): MetronomeSettingsPanel with ClickSoundPicker(layout = Tiles) in a "CLICK TIMBRE" card
+│   (2026-12-05: choosing a tile moves one selection plate from the old tile to the new one over the motion token while both tiles' colours fade in step; see design-system-additions.md)
 └── Column(weight 1, gap md)
     ├── TembraGradientCard(meterCompact, discs = TopEndBottomStart, weight 1): TempoDial (max 420 dp, centred) + TempoSlider
     └── Card: Row(max 448 dp, centred): TapTempoButton (weight 1) + PlayPauseButton
@@ -167,5 +176,5 @@ contracts/click-sounds.md.
   `assertDisplayedWithin`), `TempoDialTest` (drag on the ring → tempo; wheel; keys; steppers
   disabled at 40 and 240; hold repeats after 400 ms with the frozen clock), `AccentCellsTest`
   (`ScriptedBeatTelemetry` lights cell 2; nothing lit when stopped; glow static under reduce
-  motion), `ClickSoundPickerTest` (dropdown and tiles; selection; Replace), `TembraPillTest`,
+  motion), `ClickSoundPickerTest` (dropdown and tiles; selection; Replace; since 2026-12-05 the tiles' plate: on the selected tile, gliding down and up across columns, above the tiles it passes, at once under reduce motion, the focus ring above it, the settled look unchanged, none in the dropdown), `MetronomePhoneLayoutTest` (2026-12-05: the phone's edge-to-edge dial card, the margins of the other parts, the stacked card's margin), `TembraPillTest`,
   `TembraChipRowTest`.

@@ -537,6 +537,17 @@ project document opens sounding as it did. Every lane green on every target with
 
 ---
 
+## Phase 14: The metronome sheet's labelled rows (2026-12-05)
+
+**Goal**: the owner's request (FR-039 amended 2026-12-05; `contracts/timeline-screen.md`, feature 010's `contracts/timeline-recording-ui.md`): the metronome sheet opens fully expanded and scrolls, every setting stands in a labelled row (label at the start, control at the end, wrapping at large fonts; only "Subdivision" read aloud, the other controls announce their own names), the count-in pill shows only its value, the style pill reads "None" when no style matches, and every dropdown takes the click sound pill's plain look (`MenuPillLook.Plain`) with the tempo row as tall as the others (44 dp).
+
+- [X] T165 `MetronomeSettingsSheet` (`rememberBottomSheetState(initialValue = Hidden, enabledValues = setOf(Hidden, Expanded))`, as `SnapSheet` does; the deprecated `skipPartiallyExpanded` would break the warning gate), `CountInMenu`, `StyleMenu(placeholder)`, `TimeSignatureMenu(look)`, `MenuPill(look)`, `TimelineCopy` (`MetronomeSettingsSheetTest`, `TimeSignatureMenuTest`)
+- [X] T166 Contracts: `contracts/timeline-screen.md`, feature 010's `contracts/timeline-recording-ui.md`; spec FR-039
+- [X] T167 `audio.tembra.ui.timeline.*` (295 tests) and `audio.tembra.ui.metronome.*` on the iPhone 18 Pro simulator; `:shared:ui:compileAndroidMain` with no warnings; release builds on the desktop emulator, the iPhone 18 Pro and iPad mini simulators and the iPhone 14
+- [ ] T168 Retake the metronome sheet captures (phone, tablet, phone landscape, large font) and check whether the fully expanded sheet clears the gesture handle at 360 dp (T154)
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies

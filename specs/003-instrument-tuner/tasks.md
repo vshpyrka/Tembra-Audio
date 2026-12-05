@@ -348,6 +348,25 @@ description: "Task list for feature 003: instrument tuner"
 
 ---
 
+## Phase 12: Phone controls, the pill in the Auto Listen card, and motion (2026-12-04 to 2026-12-05)
+
+**Goal**: the owner's experiment on phones and its follow-ups (spec Clarifications, Session 2026-12-05; FR-002, FR-006, FR-017, FR-018, FR-023, FR-027; `contracts/tuner-screen.md` "Phone"): fewer labels on a phone held upright, the audio-state pill in the Auto Listen card on phones, tablets and desktop windows, and the switches between modes, instruments and presets animated. Landscape, tabletop, book and pocket keep their look. Tests first, as everywhere.
+
+- [X] T167 `TunerLayout.Phone` for compact widths (`Stacked` keeps the medium band; `Phone` gives way to `Pocket` under `PocketBelow`); `StringCard`, `StringCardGrid` and the noise gate treat it as `Stacked` (`TunerLayoutTest`, `TunerNoiseGateLayoutTest`)
+- [X] T168 The phone's selector row: `TembraTabs` for the instrument (`SegmentSpec.text` draws a shorter text than the label) and `ModeSwitchButton` naming the other mode, its label and glyph crossfading while its width glides (`TunerPhoneLayoutTest`: tabs, button, glide, tabs staying put; `TembraTabsTest` and `ModeSwitchButtonTest`: role and selection, 44 dp, hover, focus ring, keyboard activation)
+- [X] T169 The pill in a strip across the Auto Listen card's top (`PillStrip`, `TunerLayout.pillInCard`) in the phone, stacked and wide forms; no pill in By Ear there; the book split keeps it in its controls card (`pillStrip = false`); the stacked bar becomes one row (`TunerPhoneLayoutTest`, `TunerLargeScreenLayoutTest`, `TunerScreenLayoutTest.oneSelectorRowWhenStacked`, `TunerScreenPlayingTest`)
+- [X] T170 The phone's By Ear row: the string count as "6" and "7", the picker (least width `presetPickerMinWidthCompact`) and `LoopToneButton` (an icon toggle with a tooltip, FR-024; `LoopToneButtonTest`) on one row at 360 dp; on guitar and cello the count fades and the picker glides while the row's layout stays put (`StringCountMotion`); the loop button takes the platform's minimum interactive size as the string count does, so the row keeps its height with or without the count (`switchingToCelloKeepsTheControlsRowsHeight`)
+- [X] T171 A tap anywhere on a string card auditions or stops it, in every form; the "In tune" pill as wide as its text (`MeterLayoutTest`, `TunerMeterTest`); the preset name crossfades in every form
+- [X] T172 The mode cards fade in over each other in the phone, stacked and wide forms (`SwitchingModePane`: linear fade over the motion token, the outgoing card frozen at the last state of its mode, a growing draw order; at once under reduce motion; the pocket form swaps at once)
+- [X] T173 Specs: `spec.md` (Session 2026-12-05 and the amended FRs), `contracts/tuner-screen.md`, `contracts/design-system-additions.md`, `data-model.md` §8, `quickstart.md` §5, feature 005's and 006's contracts
+- [X] T174 `audio.tembra.ui.tuner.*` and `audio.tembra.ui.designsystem.*` on the iPhone 18 Pro simulator; `:shared:ui:compileAndroidMain` with no warnings; release builds on the desktop emulator, the iPhone 18 Pro and iPad mini simulators and the iPhone 14
+- [ ] T175 Stitch: the phone tuner screens (Auto Listen, By Ear) and the tablet tuner screens show the new selector row and the pill's place, `design/stitch/` re-pulled (needs the owner's OK)
+- [ ] T176 Retake the tuner captures in `screenshots/` (phone portrait, tablet, desktop window, large font) and update `screenshots/NOTES.md`
+- [ ] T177 The device lanes (`checkAndroidDevice`) on the desktop emulator and the attached phones and tablet
+- [ ] T178 After merge: a labelled performance session for the `tuner` journey on the Pixel 6 Pro and the iPhone 14 (`tuner.modeSwitch` now spans the fade; the journey's anchors `tuner.mode.byEar` and `tuner.mode.autoListen` are the phone button's two tags)
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies

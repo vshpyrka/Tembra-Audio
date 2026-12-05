@@ -89,7 +89,7 @@ A plain class held with `remember`, like `NeedleSmoother`; a pause longer than 1
 needs. Each receiver takes an optional slot whose absence removes its space:
 
 ```kotlin
-internal fun AutoListenPane(…, modifier: Modifier = Modifier, footer: (@Composable () -> Unit)? = null)
+internal fun AutoListenPane(…, modifier: Modifier = Modifier, footer: (@Composable () -> Unit)? = null, pill: AudioStatePill? = null, pillStrip: Boolean = layout.pillInCard)   // pill and pillStrip: 2026-12-05, feature 003
 internal fun TunerSettingsColumn(…, modifier: Modifier = Modifier, autoListenControls: (@Composable () -> Unit)? = null)
 internal fun TunerTabletopSettings(…, modifier: Modifier = Modifier, autoListenControls: (@Composable () -> Unit)? = null)
 ```
@@ -97,6 +97,7 @@ internal fun TunerTabletopSettings(…, modifier: Modifier = Modifier, autoListe
 | `TunerLayout` | Receiver | Placement |
 |---|---|---|
 | `Stacked` | `AutoListenPane(footer = …)` | At the foot of the card, under the gauge, the card's inner width |
+| `Phone` (2026-12-05), `Pocket` | `AutoListenPane(footer = …)` | As `Stacked` |
 | `Wide` | `AutoListenPane(footer = …)` | At the foot of the card, centred, `widthIn(max = meterMaxWidthWide)` |
 | `Landscape` | `TunerSettingsColumn(autoListenControls = …)` | After `ModeControl`, the column's width |
 | `Tabletop` | `TunerTabletopSettings(autoListenControls = …)` | After `ModeControl`, in the centred column |

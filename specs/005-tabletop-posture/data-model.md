@@ -50,6 +50,7 @@ keeps `min`; otherwise the largest card, raised to `min`. `full` is the card thr
 |---|---|
 | `Stacked`, `Wide`, `Landscape` | Unchanged bands (width 600 / 840 dp, height 480 dp) |
 | `Tabletop` (new) | The window is in tabletop posture (a non-null `TabletopFold`), at any size class |
+| `Phone` (added 2026-12-05 by features 003 and 004) | A compact-width window (under 600 dp), which `Stacked` held before; `Stacked` keeps the medium band |
 
 - `from(windowSizeClass, fold: TabletopFold?)`: `Tabletop` when `fold != null`, otherwise the existing
   `from(windowSizeClass)`.

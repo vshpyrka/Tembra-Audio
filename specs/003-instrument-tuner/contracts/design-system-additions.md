@@ -35,6 +35,13 @@ enum class SegmentedStyle { Large, Small }        // Large: 32 dp segments on su
 
 @Composable fun TembraGradientCard(glow: RadialGlow, modifier: Modifier = Modifier, testTag: String, content: @Composable BoxScope.() -> Unit)
 //   rounded 16 dp, surfaceContainerLowest, 1 dp seam outlineVariant at 20 %, radial glow + the two corner discs drawn behind content
+
+// 2026-12-05 (the phone tuner, spec Clarifications Session 2026-12-05):
+data class SegmentSpec(…, val text: String = label)   // `text` is drawn, `label` stays the node's description ("6" drawn for "6-String")
+@Composable fun TembraTabs(items: List<SegmentSpec>, selectedId: String, onSelect: (String) -> Unit, modifier: Modifier = Modifier, testTag: String? = null)
+//   content-width tabs with no container: the selected tab's text in primary over a focusRingWidth underline, the others onSurfaceVariant rising to onSurface on hover or press;
+//   colours fade over the motion token, keyboard focus draws a primary ring, role = Tab + selected, ≥ 44 dp per tab, selecting the selected tab calls nothing; item testTag "$testTag.$id"
+TembraGradientCard(…, shape: Shape = RoundedCornerShape(TembraShapes.large))   // the metronome's phone dial card passes RectangleShape (feature 004, Session 2026-12-05)
 ```
 
 **Tests** (`uiTest`): `TembraSegmentedControlTest` (selection, semantics, hover, focus, 44 dp, both styles),

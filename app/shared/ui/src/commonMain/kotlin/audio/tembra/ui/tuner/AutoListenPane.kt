@@ -2,6 +2,7 @@ package audio.tembra.ui.tuner
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -28,7 +29,10 @@ import audio.tembra.ui.theme.TembraTheme
  * fields it renders, so the 10 Hz [reading] is the one input that recomposes it. In the stacked and wide layouts an
  * optional [footer] (the noise gate control, feature 006 FR-016) keeps the foot of the card and the meter is fitted
  * to the height above it ([MeterOverFooter]); it is left out with the denied panel. A [microphoneNotice] (the
- * permission refused, or no microphone at all: feature 011) takes the meter's place.
+ * permission refused, or no microphone at all: feature 011) takes the meter's place. In [TunerLayout.Phone],
+ * [TunerLayout.Stacked] and [TunerLayout.Wide] the [pill] sits in a strip across the card's top, right-aligned and kept
+ * (empty) while there is none; the landscape and tabletop forms carry it in their settings instead, and so does a wide
+ * window split at a hinge, which passes `pillStrip = false`.
  */
 @Composable
 internal fun AutoListenPane(
@@ -40,42 +44,73 @@ internal fun AutoListenPane(
     onRequestMicrophone: () -> Unit,
     modifier: Modifier = Modifier,
     footer: (@Composable () -> Unit)? = null,
+    pill: AudioStatePill? = null,
+    pillStrip: Boolean = layout.pillInCard,
+) {
+    TembraGradientCard(glow = TembraTheme.gradients.meterCompact, modifier = modifier, testTag = "tuner.autoListen") {
+        // The phone, stacked and wide forms carry the audio-state pill in a strip of its own at the card's top, so it
+        // never meets the meter; a microphone notice has no strip.
+        if (pillStrip && microphoneNotice == null) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                PillStrip(pill = pill)
+                Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                    CardBody(reading, listening, microphoneNotice, telemetry, layout, onRequestMicrophone, footer)
+                }
+            }
+        } else {
+            CardBody(reading, listening, microphoneNotice, telemetry, layout, onRequestMicrophone, footer)
+        }
+    }
+}
+
+/** Whether the form puts the audio-state pill in the Auto Listen card's top strip rather than in its selectors. */
+internal val TunerLayout.pillInCard: Boolean
+    get() = this == TunerLayout.Phone || this == TunerLayout.Stacked || this == TunerLayout.Wide
+
+/** What fills the Auto Listen card: the meter (with its footer) or the microphone notice, by [layout]. */
+@Composable
+private fun CardBody(
+    reading: MeterReading?,
+    listening: Boolean,
+    microphoneNotice: MicrophoneNotice?,
+    telemetry: PitchTelemetry,
+    layout: TunerLayout,
+    onRequestMicrophone: () -> Unit,
+    footer: (@Composable () -> Unit)?,
 ) {
     val spacing = TembraTheme.spacing
-    TembraGradientCard(glow = TembraTheme.gradients.meterCompact, modifier = modifier, testTag = "tuner.autoListen") {
-        when {
-            layout == TunerLayout.Landscape || layout == TunerLayout.Tabletop -> FittedMeter(
-                reading = reading,
-                listening = listening,
-                microphoneNotice = microphoneNotice,
-                telemetry = telemetry,
-                onRequestMicrophone = onRequestMicrophone,
-            )
-            footer != null && microphoneNotice == null -> MeterOverFooter(
-                reading = reading,
-                listening = listening,
-                telemetry = telemetry,
-                wide = layout == TunerLayout.Wide,
-                footer = footer,
-            )
-            else -> Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScrollWithScrollbar(rememberScrollState())
-                    .padding(horizontal = spacing.md, vertical = spacing.lg),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (microphoneNotice != null) {
-                    MicrophoneNoticePanel(notice = microphoneNotice, onRequestMicrophone = onRequestMicrophone, modifier = Modifier.fillMaxWidth())
-                } else {
-                    TunerMeter(
-                        telemetry = telemetry,
-                        reading = reading,
-                        listening = listening,
-                        testTag = "tuner.meter",
-                        modifier = Modifier.widthIn(max = if (layout == TunerLayout.Wide) spacing.meterMaxWidthWide else spacing.meterMaxWidth).fillMaxWidth(),
-                    )
-                }
+    when {
+        layout == TunerLayout.Landscape || layout == TunerLayout.Tabletop -> FittedMeter(
+            reading = reading,
+            listening = listening,
+            microphoneNotice = microphoneNotice,
+            telemetry = telemetry,
+            onRequestMicrophone = onRequestMicrophone,
+        )
+        footer != null && microphoneNotice == null -> MeterOverFooter(
+            reading = reading,
+            listening = listening,
+            telemetry = telemetry,
+            wide = layout == TunerLayout.Wide,
+            footer = footer,
+        )
+        else -> Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScrollWithScrollbar(rememberScrollState())
+                .padding(horizontal = spacing.md, vertical = spacing.lg),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (microphoneNotice != null) {
+                MicrophoneNoticePanel(notice = microphoneNotice, onRequestMicrophone = onRequestMicrophone, modifier = Modifier.fillMaxWidth())
+            } else {
+                TunerMeter(
+                    telemetry = telemetry,
+                    reading = reading,
+                    listening = listening,
+                    testTag = "tuner.meter",
+                    modifier = Modifier.widthIn(max = if (layout == TunerLayout.Wide) spacing.meterMaxWidthWide else spacing.meterMaxWidth).fillMaxWidth(),
+                )
             }
         }
     }

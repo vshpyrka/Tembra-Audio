@@ -76,6 +76,8 @@ data class TembraSpacing(
     val cardButtonHeight: Dp = 36.dp,
     /** Narrowest useful preset picker: the overline plus a preset name before the toggle wraps below it. */
     val presetPickerMinWidth: Dp = 200.dp,
+    /** The phone By Ear row's least picker width: the string count, the picker and the loop icon share one row down to a 360 dp wide phone, and the picker still wraps below it at large fonts. */
+    val presetPickerMinWidthCompact: Dp = 120.dp,
     /** Large segment horizontal padding: `px-space-md`; small: `px-space-sm`. */
     val segmentPaddingLarge: Dp = 12.dp,
     val segmentPaddingSmall: Dp = 8.dp,

@@ -12,6 +12,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import audio.tembra.ui.theme.LinearGlow
 import audio.tembra.ui.theme.RadialGlow
@@ -19,7 +20,7 @@ import audio.tembra.ui.theme.TembraShapes
 import audio.tembra.ui.theme.TembraTheme
 
 /**
- * The tuner's and the metronome's content card (research R9 of feature 003, R10 of feature 004): 16 dp corners on
+ * The tuner's and the metronome's content card (research R9 of feature 003, R10 of feature 004): [shape] (16 dp corners by default) on
  * `surfaceContainerLowest` with a 1 dp seam in `outlineVariant` at 20 %, the screen's radial [glow], the two blurred
  * corner discs placed by [discs] and an optional [overlay] (the dial card's vertical tint), all drawn as brushes behind
  * the content in that order.
@@ -31,11 +32,11 @@ fun TembraGradientCard(
     discs: CardDiscs = CardDiscs.TopStartBottomEnd,
     overlay: LinearGlow? = null,
     testTag: String? = null,
+    shape: Shape = RoundedCornerShape(TembraShapes.large),
     content: @Composable BoxScope.() -> Unit,
 ) {
     val colors = TembraTheme.colors
     val gradients = TembraTheme.gradients
-    val shape = RoundedCornerShape(TembraShapes.large)
     Box(
         modifier = modifier
             .testTagIfSet(testTag)

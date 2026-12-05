@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.InputModeManager
@@ -39,6 +40,7 @@ import audio.tembra.ui.designsystem.enterKeyboardMode
 import audio.tembra.ui.metronome.components.TimeSignatureMenu
 import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraTheme
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -192,5 +194,27 @@ class TimeSignatureMenuTest {
         onNodeWithTag("metronome.signature").performKeyInput { pressKey(Key.Enter) }
         waitForIdle()
         onNodeWithTag("metronome.signature.3-4").assertExists()
+    }
+
+    /** Other screens keep the filled accent pill: the default look is `secondaryContainer`. */
+    @Test
+    fun theDefaultLookStaysTheFilledAccentPill() = runComposeUiTest {
+        var accent = Color.Unspecified
+        setContent {
+            TembraTheme {
+                accent = TembraTheme.colors.secondaryContainer
+                Box(Modifier.size(320.dp).background(TembraTheme.colors.surface), contentAlignment = Alignment.TopStart) {
+                    TimeSignatureMenu(selected = TimeSignature.FourFour, onSelect = {})
+                }
+            }
+        }
+        waitForIdle()
+        val pixels = onNodeWithTag("metronome.signature").captureToImage().toPixelMap()
+        val x = with(density) { 6.dp.toPx() }.toInt()
+        val sample = pixels[x, pixels.height / 2]
+        assertTrue(
+            abs(sample.red - accent.red) <= 0.02f && abs(sample.green - accent.green) <= 0.02f && abs(sample.blue - accent.blue) <= 0.02f,
+            "the default pill's fill $sample is not the accent $accent",
+        )
     }
 }

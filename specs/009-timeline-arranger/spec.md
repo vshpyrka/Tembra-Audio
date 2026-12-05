@@ -1035,7 +1035,11 @@ clips, overlaps or hides behind the transport bar.
   switch (FR-038) and the Metronome destination's sound picker, subdivision, accent cells and
   style controls, with the tempo shown read-only as the project's and the time signature chosen there
   (FR-037, D1); changes made
-  there MUST be the same settings the Metronome destination shows and changes.
+  there MUST be the same settings the Metronome destination shows and changes. *Amended
+  2026-12-05 (the owner's request): the sheet opens fully expanded, with no half-open state, and
+  scrolls in a short window; each setting is a labelled row (the label at the start, the control
+  at the end, wrapping under the label at large fonts), and its dropdowns share the quiet look of
+  the click sound pill (contracts/timeline-screen.md).*
 - **FR-040**: The standalone Metronome destination MUST keep its own tempo and settings as
   feature 004 defined; it is reached only after project playback has stopped (FR-008a); the
   project tempo MUST never change it and it MUST never change the project.

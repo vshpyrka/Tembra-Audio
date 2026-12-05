@@ -28,8 +28,10 @@ import audio.tembra.ui.designsystem.verticalScrollWithScrollbar
 import audio.tembra.ui.theme.TembraTheme
 
 /**
- * The By Ear card (spec FR-017, contracts/tuner-screen.md): in the stacked and wide layouts the string count (guitar
- * only, [guitarStrings] null hides it), the preset picker and the loop toggle sit above the string cards; in phone
+ * The By Ear card (spec FR-017, contracts/tuner-screen.md): the phone form puts one row above the cards with the string
+ * count (as numbers), the preset picker and the loop icon toggle, and shows no audio-state pill (the playing card says
+ * "Playing"); in the stacked and wide layouts the string
+ * count (guitar only, [guitarStrings] null hides it), the preset picker and the loop toggle sit above the string cards; in phone
  * landscape those live in the settings column and the cards fill the card in two rows (research R9); above a tabletop
  * fold (feature 005, FR-004) the cards fill the card the same way and the settings sit below the fold. Wide, the
  * square cards shrink to fit the card's height ([FittedByEarBlock], feature 005) and the block sits in its middle; the
@@ -54,6 +56,28 @@ internal fun ByEarPane(
     when (layout) {
         TunerLayout.Landscape, TunerLayout.Tabletop -> TembraGradientCard(glow = gradients.byEarWide, modifier = modifier, testTag = "tuner.byEar") {
             FilledStringCards(strings = strings, travel = travel, playingIndex = playingIndex, layout = layout, onAudition = callbacks.onAudition, onStop = callbacks.onStopAudition)
+        }
+        // The phone: one scrolling column with the controls row (string count, preset, loop icon) over the cards.
+        TunerLayout.Phone -> TembraGradientCard(glow = gradients.byEarCompact, modifier = modifier, testTag = "tuner.byEar") {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScrollWithScrollbar(rememberScrollState())
+                    .padding(spacing.md),
+                verticalArrangement = Arrangement.spacedBy(spacing.md),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                PhoneByEarControls(guitarStrings, preset, presets, loopTone, callbacks, maxWidth = spacing.byEarGridMaxWidth)
+                StringCardGrid(
+                    strings = strings,
+                    travel = travel,
+                    playingIndex = playingIndex,
+                    layout = layout,
+                    onAudition = callbacks.onAudition,
+                    onStop = callbacks.onStopAudition,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
         TunerLayout.Stacked, TunerLayout.Pocket -> TembraGradientCard(glow = gradients.byEarCompact, modifier = modifier, testTag = "tuner.byEar") {
             Column(
@@ -170,6 +194,51 @@ private fun ByEarControls(
             modifier = Modifier.weight(1f).widthIn(min = spacing.presetPickerMinWidth),
         )
         LoopToneToggle(checked = loopTone, onCheckedChange = callbacks.onLoopTone)
+    }
+}
+
+/**
+ * The phone's controls row: the string count as numbers (guitar only), the picker with the width the others leave (never
+ * under `presetPickerMinWidthCompact`, so the three share one row on a 360 dp wide phone) and the loop icon; when the
+ * count comes or goes it fades in where it stands or out where it stood, taking no room on its way out, and the picker
+ * is drawn gliding to its new place and width while the row's layout stays put ([StringCountMotion]).
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PhoneByEarControls(
+    guitarStrings: GuitarStringCount?,
+    preset: TuningPreset,
+    presets: List<TuningPreset>,
+    loopTone: Boolean,
+    callbacks: TunerCallbacks,
+    maxWidth: Dp,
+) {
+    val spacing = TembraTheme.spacing
+    val motion = rememberStringCountMotion(guitarStrings)
+    LookaheadScope {
+        Box(modifier = Modifier.widthIn(max = maxWidth).fillMaxWidth()) {
+            // Under the row, so the picker glides over it.
+            motion.leaving?.let {
+                StringCountControl(guitarStrings = it, onGuitarStrings = {}, numbersOnly = true, modifier = motion.gone(this@LookaheadScope))
+            }
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(spacing.sm),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (guitarStrings != null) {
+                    StringCountControl(guitarStrings = guitarStrings, onGuitarStrings = callbacks.onGuitarStrings, numbersOnly = true, modifier = motion.present(this@LookaheadScope))
+                }
+                TuningPresetPicker(
+                    current = preset,
+                    presets = presets,
+                    onPreset = callbacks.onPreset,
+                    modifier = Modifier.weight(1f).widthIn(min = spacing.presetPickerMinWidthCompact).then(motion.beside(spacing.sm)),
+                )
+                LoopToneButton(checked = loopTone, onCheckedChange = callbacks.onLoopTone)
+            }
+        }
     }
 }
 

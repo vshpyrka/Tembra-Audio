@@ -30,6 +30,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.DpSize
@@ -63,6 +64,7 @@ class TunerScreenLayoutTest {
     private var inputModeManager: InputModeManager? = null
     private var fontScale = 1f
     private var pixelDensity = 1f
+    private var pillTextWidth = 0f
 
     private val zeroScale = object : MotionDurationScale {
         override val scaleFactor: Float get() = 0f
@@ -111,6 +113,7 @@ class TunerScreenLayoutTest {
                     val content: @androidx.compose.runtime.Composable () -> Unit = {
                         fontScale = LocalDensity.current.fontScale
                         pixelDensity = LocalDensity.current.density
+                        pillTextWidth = rememberTextMeasurer().measure(TunerCopy.inTune.uppercase(), TembraTheme.typography.labelSmall).size.width.toFloat()
                         val sized = window
                         Box(modifier = if (sized != null) Modifier.requiredSize(sized) else Modifier) {
                             TunerScreenContent(state = current, callbacks = TunerCallbacks.None, telemetry = telemetry, layout = currentLayout)
@@ -181,8 +184,10 @@ class TunerScreenLayoutTest {
         // A wide window: on a 360 dp phone (OPPO CPH2239) the picker's 200 dp minimum wraps it below the string count.
         val wide = DpSize(830.dp, 740.dp)
         setScreen(autoListen, TunerLayout.Wide, size = wide)
-        val tops = listOf("tuner.instrument", "tuner.pill", "tuner.mode").map { bounds(it) }
+        // The pill is in the Auto Listen card's top strip, so the row is instrument at the start and mode at the end.
+        val tops = listOf("tuner.instrument", "tuner.mode").map { bounds(it) }
         for (b in tops) assertTrue(abs((b.top + b.bottom).value / 2 - (tops[0].top + tops[0].bottom).value / 2) < 1f, "selectors are not on one row: $tops")
+        assertTrue(bounds("tuner.pill").top >= bounds("tuner.autoListen").top, "the pill is not in the Auto Listen card")
         setScreen(byEarSeven, TunerLayout.Wide, size = wide)
         val strings = bounds("tuner.strings")
         val picker = bounds("tuner.preset.picker")
@@ -191,9 +196,11 @@ class TunerScreenLayoutTest {
     }
 
     @Test
-    fun twoRowsWhenStacked() = runComposeUiTest {
+    fun oneSelectorRowWhenStacked() = runComposeUiTest {
         setScreen(autoListen, TunerLayout.Stacked)
-        assertTrue(bounds("tuner.mode").top >= bounds("tuner.instrument").bottom, "the mode selector is not below the instrument selector")
+        // The pill moved into the Auto Listen card, so instrument and mode share one row.
+        assertTrue(abs(bounds("tuner.mode").middle() - bounds("tuner.instrument").middle()) < 1f, "the mode selector is not on the instrument selector's row")
+        assertTrue(bounds("tuner.instrument").right <= bounds("tuner.mode").left, "the instrument selector is not before the mode selector")
         setScreen(byEarSeven, TunerLayout.Stacked)
         assertTrue(bounds("tuner.strings").top >= bounds("tuner.mode").bottom, "the string count is not below the mode selector")
         assertTrue(bounds("tuner.preset.picker").top >= bounds("tuner.strings").top, "the picker is above the string count")
@@ -428,12 +435,12 @@ class TunerScreenLayoutTest {
         val layout = MeterLayout(sharp.width.toFloat(), pixelDensity, fontScale)
         val probe = layout.toMeter(layout.geometry.needlePoint(20.0, 0.85f))
         val sharpBlock = sharp.averageColorAt(probe.first.roundToInt(), probe.second.roundToInt())
-        val dotBefore = sharp.averageColorAt(layout.pillDotCenter.first.roundToInt(), layout.pillDotCenter.second.roundToInt())
+        val dotBefore = sharp.averageColorAt(layout.pillDotCenter(pillTextWidth).first.roundToInt(), layout.pillDotCenter(pillTextWidth).second.roundToInt())
         telemetry.snapshot.frequencyHz = 81.46f
         repeat(3) { mainClock.advanceTimeByFrame() }
         val flat = onNodeWithTag("tuner.meter").captureToImage()
         val flatBlock = flat.averageColorAt(probe.first.roundToInt(), probe.second.roundToInt())
-        val dotAfter = flat.averageColorAt(layout.pillDotCenter.first.roundToInt(), layout.pillDotCenter.second.roundToInt())
+        val dotAfter = flat.averageColorAt(layout.pillDotCenter(pillTextWidth).first.roundToInt(), layout.pillDotCenter(pillTextWidth).second.roundToInt())
         assertTrue(sharpBlock.red - flatBlock.red > 0.1f || sharpBlock.green - flatBlock.green > 0.1f, "needle did not move under reduce motion: $sharpBlock -> $flatBlock")
         assertTrue(abs(dotBefore.alpha - dotAfter.alpha) < 0.01f, "pill dot pulses under reduce motion")
     }

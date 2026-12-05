@@ -49,14 +49,26 @@ import audio.tembra.ui.theme.TembraShapes
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.shortcuts.RegisterOverlay
 
+/** How a [MenuPill] is drawn. */
+internal enum class MenuPillLook {
+    /** The filled selected-chip look (`secondaryContainer`); the default. */
+    Accent,
+
+    /** The click sound pill's look, for a pill that sits at the end of a labelled row. */
+    Plain,
+}
+
 /**
  * The compact layouts' menu pill (design iteration D1): a fully rounded pill in the selected-chip accent
  * (`secondaryContainer`, hover and press `secondary`) showing [label] with an `expand_more` chevron, drawn 32 dp tall
  * inside a 44 dp target, a button described by [description] whose state reads "Collapsed" or "Expanded" with its menu.
  * The menu on `surfaceContainerHighest` lists [entries] with a trailing check on [selectedId]; choosing another calls
  * [onSelect], the current one selects nothing again. The pill carries [testTag], its drawn label `<testTag>.label` and
- * each entry `<testTag>.<id>` with its check `<testTag>.<id>.check`. Keyboard focus draws the `primary` ring; Enter opens
- * the menu. [TimeSignatureMenu] and [StyleMenu] are this pill for their values.
+ * each entry `<testTag>.<id>` with its check `<testTag>.<id>.check`. Keyboard focus draws the `primary` ring; Enter
+ * opens the menu. [look] picks the drawing: [MenuPillLook.Accent] (the default) is the filled chip above,
+ * [MenuPillLook.Plain] the click sound pill's quiet look (`surfaceContainerHigh`, hover and press
+ * `surfaceContainerHighest`, `onSurface` text, `outline` chevron, no minimum height), for a pill at the end of a
+ * labelled row. The menu is the same for both. [TimeSignatureMenu] and [StyleMenu] are this pill for their values.
  */
 @Composable
 internal fun MenuPill(
@@ -69,6 +81,7 @@ internal fun MenuPill(
     modifier: Modifier = Modifier,
     /** False draws the pill dimmed and read-only (the count-in while a take runs, feature 010 FR-018). */
     enabled: Boolean = true,
+    look: MenuPillLook = MenuPillLook.Accent,
 ) {
     val colors = TembraTheme.colors
     val spacing = TembraTheme.spacing
@@ -78,8 +91,19 @@ internal fun MenuPill(
     val pressed by source.collectIsPressedAsState()
     val focused by source.collectIsFocusedAsState()
     val raised = enabled && (hovered || pressed)
-    val fill = if (raised) colors.secondary else colors.secondaryContainer.copy(alpha = if (enabled) 1f else DISABLED_ALPHA)
-    val content = if (raised) colors.onSecondary else colors.onSecondaryContainer.copy(alpha = if (enabled) 1f else DISABLED_ALPHA)
+    val plain = look == MenuPillLook.Plain
+    val dim = if (enabled) 1f else DISABLED_ALPHA
+    val fill = when {
+        plain -> if (raised) colors.surfaceContainerHighest else colors.surfaceContainerHigh
+        raised -> colors.secondary
+        else -> colors.secondaryContainer.copy(alpha = dim)
+    }
+    val content = when {
+        plain -> colors.onSurface.copy(alpha = dim)
+        raised -> colors.onSecondary
+        else -> colors.onSecondaryContainer.copy(alpha = dim)
+    }
+    val chevron = if (plain) colors.outline.copy(alpha = dim) else content
     val ring = spacing.focusRingWidth
     val ringColor = colors.primary
 
@@ -99,14 +123,20 @@ internal fun MenuPill(
             ) {
                 Row(
                     modifier = Modifier
-                        .heightIn(min = spacing.chipHeight)
+                        .then(if (plain) Modifier else Modifier.heightIn(min = spacing.chipHeight))
                         .drawBehind {
                             val radius = CornerRadius(size.height / 2)
                             drawRoundRect(color = fill, cornerRadius = radius)
                             if (focused) drawFocusRing(ringColor, ring.toPx(), radius)
                         }
-                        .padding(start = spacing.md, end = spacing.sm),
-                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                        .then(
+                            if (plain) {
+                                Modifier.padding(horizontal = spacing.md, vertical = MetronomeDefaults.SoundPillVerticalPadding)
+                            } else {
+                                Modifier.padding(start = spacing.md, end = spacing.sm)
+                            },
+                        ),
+                    horizontalArrangement = Arrangement.spacedBy(if (plain) spacing.sm else spacing.xs),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     // The pill's description already names the value: the drawn label stays out of the merged node.
@@ -120,7 +150,7 @@ internal fun MenuPill(
                     Icon(
                         imageVector = TembraIcons.vector(TembraIcon.ExpandMore),
                         contentDescription = null,
-                        tint = content,
+                        tint = chevron,
                         modifier = Modifier.size(MetronomeDefaults.SoundPillChevronSize),
                     )
                 }

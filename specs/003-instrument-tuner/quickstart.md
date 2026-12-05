@@ -102,7 +102,9 @@ entry's frequency within 1 cent on the real engine of both platforms. Release bu
 
 1. In By Ear with **Loop Tone** active, tap **Audition** on E2: a clean tone sounds at once through
    the current output route, the card is outlined in the accent colour, its button reads **Playing**,
-   the pill reads **TONE OUT**. It keeps sounding for a minute or more with no gap or click.
+   the pill reads **TONE OUT** (phone landscape, tabletop and book; since 2026-12-05 the phone
+   held upright, the stacked and the wide forms show no pill in By Ear, and the card's **Playing**
+   says the same). It keeps sounding for a minute or more with no gap or click.
 2. Tap **Audition** on A2: E2 stops, A2 starts, no overlap, no gap you can hear. Tap **Playing**: silence,
    no click.
 3. Switch Loop Tone off and audition D3: the tone lasts about two seconds and the card returns to

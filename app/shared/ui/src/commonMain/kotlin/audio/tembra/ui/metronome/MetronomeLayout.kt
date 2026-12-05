@@ -8,10 +8,15 @@ import audio.tembra.ui.theme.WindowWidth
 
 /**
  * The form the metronome takes, derived from the window and never stored (data-model.md §9): the tuner's bands.
- * [Stacked] under 600 dp and in the medium band of a tall window, [Wide] from 840 dp when the window is at least
+ * [Phone] under 600 dp, [Stacked] in the medium band of a tall window, [Wide] from 840 dp when the window is at least
  * 480 dp tall, and [Landscape] from 600 dp when it is shorter than that.
  */
 enum class MetronomeLayout {
+    /**
+     * The compact-width form: [Stacked] with the dial card running edge to edge (no side margin, square corners); the
+     * settings and the tap and play row keep the page margin.
+     */
+    Phone,
     Stacked,
     Wide,
     Landscape,
@@ -20,15 +25,16 @@ enum class MetronomeLayout {
     Tabletop,
 
     /**
-     * The dial-first form for a screen too short for the [Stacked] card over the dial: the accent cells over the dial
+     * The dial-first form for a screen too short for the [Stacked] or [Phone] card over the dial: the accent cells over the dial
      * card, which fills the height, the tap and play row under it, and the other settings in a sheet. Born as the
-     * iPhone Duo experiment (its closed screen); since 2026-10-16 also any [Stacked] screen under [PocketBelow] of
+     * iPhone Duo experiment (its closed screen); since 2026-10-16 also any [Stacked] or [Phone] screen under [PocketBelow] of
      * content (a short desktop window, a split-screen half), where the dial gives way to a tempo row in the shortest.
      */
     Pocket;
 
-    /** [Pocket] in place of [Stacked] when the screen's content is under [PocketBelow] tall; every other form stays. */
-    fun forContentHeight(height: Dp): MetronomeLayout = if (this == Stacked && height < PocketBelow) Pocket else this
+    /** [Pocket] in place of [Stacked] or [Phone] when the screen's content is under [PocketBelow] tall; every other form stays. */
+    fun forContentHeight(height: Dp): MetronomeLayout =
+        if ((this == Stacked || this == Phone) && height < PocketBelow) Pocket else this
 
     companion object {
         /**
@@ -41,7 +47,7 @@ enum class MetronomeLayout {
         val PocketBelow: Dp = 506.dp
 
         fun from(width: WindowWidth, isShort: Boolean): MetronomeLayout = when (width) {
-            WindowWidth.Compact -> Stacked
+            WindowWidth.Compact -> Phone
             WindowWidth.Medium -> if (isShort) Landscape else Stacked
             WindowWidth.Expanded -> if (isShort) Landscape else Wide
         }
@@ -56,11 +62,11 @@ enum class MetronomeLayout {
         fun from(windowSizeClass: WindowSizeClass, fold: TabletopFold?): MetronomeLayout =
             if (fold != null) Tabletop else from(windowSizeClass)
 
-        /** As [from], with [Pocket] in place of a compact-width [Stacked] form on the iPhone Duo (the experiment). */
+        /** As [from], with [Pocket] in place of a compact-width [Phone] form on the iPhone Duo (the experiment). */
         fun from(windowSizeClass: WindowSizeClass, fold: TabletopFold?, iphoneDuo: Boolean): MetronomeLayout {
             val layout = from(windowSizeClass, fold)
             val compact = WindowWidth.from(windowSizeClass) == WindowWidth.Compact
-            return if (iphoneDuo && compact && layout == Stacked) Pocket else layout
+            return if (iphoneDuo && compact && layout == Phone) Pocket else layout
         }
     }
 }
