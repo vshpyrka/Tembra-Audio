@@ -115,6 +115,18 @@ Worked examples (A = Accent, C = Click, s = Sub; subdivision ticks in lower case
   tuner's two corner discs. The wide and book forms keep their discs in the opposite corners,
   and the landscape form and the pocket form's ring card have none.
 
+### Session 2026-12-05
+
+- Q (the owner's request): How wide is the dial card on a phone held upright? → A: Edge to edge.
+  Below 600 dp the dial card spans the whole width with square corners; the bar-shape card, the
+  sound pill and the Tap Tempo and play row keep the page margin. Tablets keep the 16 dp corners
+  and the margin.
+- Q (the owner's request): Should the sound tiles of the expanded layout animate when a sound is
+  chosen? → A: Yes. The selected tile's highlight moves from the old tile to the new one over the
+  motion token, across rows and columns, while both tiles' colours fade in step; it passes above
+  the tiles between them. Under reduce motion it moves at once. Once it settles the tiles look as
+  before. The dropdown of the other layouts is unchanged.
+
 ## User Scenarios & Testing *(mandatory)*
 
 The users of this feature are musicians who open Tembra Audio to practise or warm up to a steady
@@ -550,6 +562,8 @@ and the picker with the platform screen reader.
   Cowbell, Mechanical and Custom, marking the current one and showing the current sound's name
   when closed. In the expanded layout of FR-028 it is the design's grid of tiles with glyphs; in
   every other layout (compact, medium and phone landscape) it is a dropdown opened from a pill.
+  *Amended 2026-12-05: in the grid, choosing a sound moves the selected tile's highlight to the
+  new tile over the motion token, and at once under reduce motion (FR-032).*
 
 **Custom sound**
 
@@ -596,7 +610,9 @@ and the picker with the platform screen reader.
   and play controls are visible without scrolling on a phone in portrait at the default font
   scale, and the column scrolls only when the dial would fall under its minimum size, with the
   Tap Tempo and play controls always visible at the bottom (revised 2026-10-01: the separate
-  cards pushed the dial off screen); in windows 840 dp or wider that are at least 480 dp tall the
+  cards pushed the dial off screen; amended 2026-12-05: below 600 dp the dial card runs edge to
+  edge with square corners while the other parts keep the page margin, and between 600 and 839
+  dp it keeps both); in windows 840 dp or wider that are at least 480 dp tall the
   settings cards (with the picker as a tile grid) form a left column, the dial and slider fill
   the area beside them and the Tap Tempo and play controls sit beneath the dial; between 600 and
   839 dp the compact rules apply; in windows at least 600 dp wide and shorter than 480 dp (a
@@ -632,7 +648,8 @@ and the picker with the platform screen reader.
   tabular figures. The dial MUST match the design's gradient arc on visual review.
 - **FR-032**: When the platform's reduce-motion setting is on, the beat cells MUST still light on
   the beat, but the glow, pulsing and any decorative animation of the dial, the tap button and
-  the play button MUST be disabled.
+  the play button MUST be disabled. *Amended 2026-12-05: so MUST the sound tiles' moving
+  highlight (FR-021).*
 
 **Quality**
 

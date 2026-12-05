@@ -348,6 +348,21 @@ description: "Task list for feature 004: metronome"
 
 ---
 
+## Phase 13: The phone's edge-to-edge dial card and the sound tiles' moving selection (2026-12-05)
+
+**Goal**: two requests of the owner (spec Clarifications, Session 2026-12-05; FR-021, FR-028, FR-032): below 600 dp the dial card runs edge to edge with square corners while the other parts keep the page margin, and in the expanded layout's "Click timbre" grid the selection's highlight moves from the old tile to the new one. Tablets, landscape, tabletop and pocket keep their look; the settled tiles look as before. Tests first.
+
+- [X] T158 `MetronomeLayout.Phone` for compact widths (`Stacked` keeps the medium band; `Phone` gives way to `Pocket` and to the Duo's `Pocket`); `StackedMetronome(fullBleed)` pads the settings and the pinned row and draws the dial card with `RectangleShape` through `TembraGradientCard(shape)` (`MetronomePhoneLayoutTest`, `MetronomeLayoutTest`)
+- [X] T159 The tiles' selection plate: `ClickSoundPicker` (Tiles) in a `LookaheadScope` with one `SoundSelectionPlate` moved by `movableContentOf` and animated by `Modifier.animateBounds`; `ClickSoundTile(plate)` fades its own colours in step and draws its focus ring over the plate; the selected tile and row above the others (`ClickSoundPickerTest`: eight new tests)
+- [X] T160 Specs: `spec.md` (Session 2026-12-05, FR-021, FR-028, FR-032), `contracts/metronome-screen.md`, `contracts/design-system-additions.md` (also `MenuPillLook` and `StyleMenu(placeholder)` for feature 009's sheet), `data-model.md` §9
+- [X] T161 `audio.tembra.ui.metronome.*` and `audio.tembra.ui.timeline.*` on the iPhone 18 Pro simulator; `:shared:ui:compileAndroidMain` with no warnings; release builds on the desktop emulator, the iPhone 18 Pro and iPad mini simulators and the iPhone 14; the glide captured part-way on the desktop emulator
+- [ ] T162 Stitch: the phone metronome screen's dial card edge to edge, `design/stitch/` re-pulled (needs the owner's OK)
+- [ ] T163 Retake the phone metronome captures in `screenshots/` and update `screenshots/NOTES.md`
+- [ ] T164 The device lanes (`checkAndroidDevice`) on the desktop emulator and the attached phones and tablet
+- [ ] T165 After merge: a labelled performance session for the `metronome` journey on the Pixel 6 Pro and the iPhone 14
+
+---
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies

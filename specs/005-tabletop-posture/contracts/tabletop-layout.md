@@ -53,7 +53,7 @@ least `spacing.md` after it (`TunerHingeLayoutTest`).
 In `TunerLayout.Wide` every `tuner.card.<numeral>` is square (±1 dp) and at least `stringCardMinWide`; the grid is
 centred in `tuner.byEar`; four strings are two rows of two; seven strings in an 830 × 740 dp host are three rows, in a
 776 × 560 dp host all inside `tuner.byEar` without scrolling (`TunerScreenLayoutTest.wideCardsAreSquareInACentredGrid`,
-`aShorterWideWindowFitsAllSevenCards`, `WideStringGridTest`). Stacked (phone portrait) is unchanged and scrolls.
+`aShorterWideWindowFitsAllSevenCards`, `WideStringGridTest`). Stacked (phone portrait; since 2026-12-05 `Phone` there and `Stacked` the medium band, feature 003 Session 2026-12-05) is unchanged and scrolls.
 
 ## Unchanged
 

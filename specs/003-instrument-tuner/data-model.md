@@ -169,7 +169,14 @@ so a short pane can size the meter to fit (research R9, landscape table).
 `TunerLayout` (pure, unit-tested): `Stacked` (width under 600 dp, or under 840 dp when the window
 is 480 dp or taller), `Wide` (840 dp or wider and 480 dp or taller), `Landscape` (600 dp or wider
 and shorter than 480 dp); `from(windowSizeClass)` reads window-core's width and height
-breakpoints.
+breakpoints. Since 2026-12-05 a width under 600 dp takes `Phone` (the instrument tabs, the mode
+button, the pill in the Auto Listen card: contracts/tuner-screen.md) and `Stacked` is the medium
+band of a tall window only; `Phone` gives way to `Pocket` under `PocketBelow` as `Stacked` does.
+`TunerLayout.pillInCard` (`Phone`, `Stacked`, `Wide`) says which forms carry the audio-state pill
+in the Auto Listen card. `MeterLayout`'s "In tune" pill is sized by its measured text since
+2026-12-05 (`pillWidth(textWidth)` and the positions after it; the fixed 108 dp width is gone).
+Token added on 2026-12-05: `TembraSpacing.presetPickerMinWidthCompact` = 120 dp, the phone By Ear
+row's least picker width.
 
 Tokens added to the theme (data, tested for parity with research R9 in `TunerTokensTest`):
 

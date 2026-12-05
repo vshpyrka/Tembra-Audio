@@ -30,7 +30,7 @@ object ListeningPolicy { fun desired(inputs: PolicyInputs): DesiredAudio }
 //   LifecycleStartEffect(Unit) { viewModel.foreground(true); onStopOrDispose { viewModel.foreground(false) } }   // start/stop, not resume/pause (analysis M1)
 //   LifecycleResumeEffect(Unit) { viewModel.onResumed(); onPauseOrDispose { } }
 //   val testSignal = LocalTunerTestSignal.current; LaunchedEffect(testSignal) { viewModel.useTestSignal(testSignal) }
-//   layout = TunerLayout.from(currentWindowAdaptiveInfo().windowSizeClass)   // Stacked / Wide / Landscape (data-model.md §8)
+//   layout = TunerLayout.from(currentWindowAdaptiveInfo().windowSizeClass)   // Phone / Stacked / Wide / Landscape (data-model.md §8; Phone since 2026-12-05)
 
 // TunerScreenContent.kt — stateless; what UI tests drive
 @Composable fun TunerScreenContent(state: TunerUiState, callbacks: TunerCallbacks, telemetry: PitchTelemetry, layout: TunerLayout, modifier: Modifier = Modifier)
@@ -41,20 +41,39 @@ data class TunerCallbacks(onInstrument, onGuitarStrings, onPreset, onMode, onLoo
 
 ```
 Column(testTag "screen.tuner" (the shell's `screen.<id>` convention; feature 002's tests keep working), padding pageMargin, gap md)
-├── TunerSelectors(layout)                                       Stacked: two rows; Wide: one row (Landscape: see below)
+├── TunerSelectors(layout)                                       one row in Stacked and Wide (2026-12-05; Stacked had two rows: instrument + pill; mode); Phone and Landscape: see below
 │   ├── TembraSegmentedControl(items Guitar|Cello, text only, style Large) "tuner.instrument", items "tuner.instrument.<id>"
-│   ├── AudioStatePill(state.pill)                                       "tuner.pill" (absent when null; contentDescription = pill.label in sentence case, drawn in capitals; MicActive primary + Mic, ToneOut secondary + VolumeUp, TestSignal tertiary + GraphicEq)
-│   └── TembraSegmentedControl(Auto Listen|By Ear, icons, style Small)  "tuner.mode"
-└── when (state.mode)
+│   └── TembraSegmentedControl(Auto Listen|By Ear, icons, style Small)  "tuner.mode"   Wide: at the row's end; Stacked: FlowRow(SpaceBetween), wrapping only at large fonts
+└── AnimatedContent(state.mode)   (2026-12-05) the incoming card fades in, linearly over the motion token, above the outgoing one; the outgoing card keeps the last state applied while its mode was current and stays opaque until it is covered; each switch draws the new card above; at once under reduce motion
     AutoListen → TembraGradientCard(gradient meterCompact, testTag "tuner.autoListen")
+        ├── PillStrip: AudioStatePill(state.pill) at the top right   "tuner.pill" (2026-12-05: was in the selector bar; the strip keeps its height while the pill is null, so the meter does not move when it appears; no strip with a microphone notice; contentDescription = pill.label in sentence case, drawn in capitals; MicActive primary + Mic, ToneOut secondary + VolumeUp, TestSignal tertiary + GraphicEq)
         ├── if state.showDeniedState: MicrophoneDeniedState(onRequestMicrophone)           "tuner.denied", button "tuner.denied.action"
         └── else: TunerMeter(telemetry, reading = state.reading, width capped by the caller)  "tuner.meter" (one Canvas, research R8)
-    ByEar → TembraGradientCard(gradient byEarCompact / byEarWide, testTag "tuner.byEar")
+    ByEar → TembraGradientCard(gradient byEarCompact / byEarWide, testTag "tuner.byEar")   no pill (2026-12-05); the sounding card says "Playing"
         ├── Row: TembraSegmentedControl(6-String|7-String, style Small)    "tuner.strings", only when instrument.hasStringCount (clarified 2026-09-28: By Ear only)
         │        TuningPresetPicker(state.preset, state.presets, onPreset)  "tuner.preset.picker", menu items "tuner.preset.item.<id>"
         │        LoopToneToggle(state.loopTone, onLoopTone)                 "tuner.loop"
         └── StringCardGrid(columns = Stacked 2, Wide 3, Landscape ⌈n / 2⌉)
             └── StringCard(string, playing = audition?.stringIndex == index, onAudition, onStop)   "tuner.card.<numeral>", button "tuner.card.<numeral>.audition"
+
+A wide window split at a book hinge (feature 005, design iteration D3) is unchanged: its controls card keeps the pill
+and its Auto Listen card has no pill strip (`pillStrip = false`).
+
+Phone (2026-12-05, the owner's experiment; `TunerLayout.Phone`, every compact-width window; spec Clarifications,
+Session 2026-12-05):
+Column(testTag "screen.tuner", padding pageMargin, gap md)
+├── FlowRow(SpaceBetween, wrapping only at large fonts)
+│   ├── TembraTabs(Guitar|Cello)                                  "tuner.instrument", tabs "tuner.instrument.<id>": content-width text, the selected one `primary` with a `focusRingWidth` underline
+│   └── ModeSwitchButton(to = the other mode)                     "tuner.mode.<id of that mode>": a rounded button with that mode's glyph and name, at least 44 dp tall; its label and glyph crossfade while its width glides, its right edge and the tabs staying put
+└── the same AnimatedContent(state.mode) as above
+    AutoListen → as above: the pill strip, the meter, the noise gate at the foot (feature 006)
+    ByEar → TembraGradientCard "tuner.byEar", one scrolling column, no pill
+        ├── FlowRow: StringCountControl(numbersOnly) "tuner.strings" (guitar only: "6" | "7", announced "6-String" | "7-String")
+        │            TuningPresetPicker(weight 1, never under presetPickerMinWidthCompact 120 dp, so the three share one row on a 360 dp phone)   "tuner.preset.picker"
+        │            LoopToneButton   "tuner.loop": the repeat glyph in a 44 dp square, `primaryContainer` while on, `surfaceContainerHigh` when off; Role.Switch named "Loop Tone", its name as a tooltip on hover and focus
+        │   (guitar and cello: the count fades in where it stands or out where it stood, taking no room on its way out, and the picker is drawn gliding to its new place and width while the row's layout stays put: StringCountMotion)
+        └── StringCardGrid(2 columns)
+Under `TunerLayout.PocketBelow` of content height Phone gives way to Pocket, as Stacked does.
 
 Pocket (2026-10-16, owner's request after the tablet window-size survey; not yet in spec.md): TunerScreen measures its
 own content height (BoxWithConstraints, after the shell's bar or rail, the status bar and a desktop caption) and takes
@@ -79,7 +98,8 @@ Row(testTag "screen.tuner", padding pageMargin × sm, gap md)
 ```
 
 **TunerMeter** draws everything from the snapshot each frame while listening (`PitchFrameLoop`),
-and from `state.reading` (or the resting state) when not: status pill ("In tune" lit or unlit),
+and from `state.reading` (or the resting state) when not: status pill ("In tune" lit or unlit; as wide as
+its padding, dot, gap and measured text since 2026-12-05, before a fixed 108 dp),
 note + octave (or "Listening"), the gauge (data-model.md §8), needle with smoothed angle, "82.4 Hz"
 readout and reference chip (hidden when resting), Flat/Sharp row with the highlighted side.
 Semantics on the meter node: `contentDescription = "Tuner meter"`, `stateDescription` from
@@ -88,8 +108,11 @@ Semantics on the meter node: `contentDescription = "Tuner meter"`, `stateDescrip
 **Selectors and buttons**: hover state, focus ring (`focusRingWidth`), keyboard activation,
 44 dp targets via `minimumInteractiveComponentSize()`; segmented items `role = Tab, selected`;
 toggle `role = Switch, toggleable`; cards' buttons `role = Button` with `contentDescription`
-"Audition E2" / "Stop E2"; card `stateDescription` "Playing" when sounding. Reduce motion: the
-pill dot does not pulse and the Playing level animation is static (spec FR-027); the needle still moves.
+"Audition E2" / "Stop E2"; card `stateDescription` "Playing" when sounding. Since 2026-12-05 a tap
+anywhere on a card does what its button does (the button stays the accessible control), and the preset
+picker's name crossfades on a change of preset, in every form. Reduce motion: the
+pill dot does not pulse and the Playing level animation is static (spec FR-027); the needle still moves;
+the transitions of 2026-12-05 happen at once.
 
 **Copy** (`TunerCopy.kt`, created with the state types in Phase 3 and asserted by tests): "Mic active", "Tone out", "Test signal", "In tune", "Listening", "Reference" (the chip: "REFERENCE 82.4 HZ"), "Flat", "Sharp", "Tuning Preset", "Loop Tone", "Active", "Off", "Audition", "Playing", "Tuner meter", denied title
 "Microphone needed", denied text "Tembra Audio listens to your instrument to show its tuning.
@@ -115,3 +138,10 @@ Allow the microphone to use Auto Listen.", denied button "Allow microphone".
   order, 44 dp on every control, large-font render with `assertDisplayedWithin` on every label);
   `TunerMeterTest` (scripted `PitchTelemetry`: in-tune pill lit at 2 cents, Flat highlighted at −20,
   Sharp at +20, needle clamped at +80, resting state, semantics text).
+- `uiTest` (2026-12-05): `TunerPhoneLayoutTest` (the tabs, the mode button and its glide, the pill's
+  corner and the meter staying put when it appears, one controls row at 360 and 390 dp, the string
+  count's fade and the picker's glide both ways, the loop button, no pill in By Ear, the mode cards'
+  overlap, frozen outgoing card, linear fade and reduce motion), `TunerLargeScreenLayoutTest` (the
+  same pill, By Ear and mode-card checks in the stacked and wide forms, the wide bar, the stacked
+  one row at 600 dp and its wrap at the largest font), `ModeSwitchButtonTest`, `LoopToneButtonTest`
+  (the tooltip) and `designsystem/TembraTabsTest` (role, selection, 44 dp, hover, focus ring, keys).

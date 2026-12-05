@@ -81,6 +81,28 @@ screen and the screenshot for the tablet screen.
   and an unreadable shape). The mode selector keeps its microphone and ear icons. The Stitch
   tuner screens drop the icons in every size.
 
+### Session 2026-12-05
+
+- Q (the owner's experiment on phones, 2026-12-04 and 2026-12-05): What should the tuner show on a
+  phone held upright? → A: Fewer labels. The instrument is a pair of tabs ("Guitar", "Cello") and
+  the mode is one button that names the mode a tap switches to ("By Ear" in Auto Listen, "Auto
+  Listen" in By Ear), both on one row. The audio-state pill sits in the top-right corner of the
+  Auto Listen card; the By Ear card shows no pill, as the sounding card already says "Playing". By
+  Ear's controls share one row above the cards: the string count drawn as "6" and "7" (announced
+  "6-String" and "7-String"), the preset picker, and the loop toggle as an icon button. A tap
+  anywhere on a string card auditions it, as its button does. Phone landscape is unchanged.
+- Q: Do the phone's controls move? → A: Yes, over the motion token and not at all under reduce
+  motion (FR-027). Switching mode fades the new card in over the old one, which holds still until
+  it is covered. The mode button's label and glyph crossfade while its width glides. The preset
+  name crossfades. When the string count comes or goes (guitar and cello), it fades in or out where
+  it stands and the preset picker glides to its new place and width.
+- Q: What do tablets and desktop windows take from the phone? → A: The pill's place and the mode
+  switch's fade. In the stacked form (600 to 839 dp, a tall window) and the wide form, the pill
+  sits in the Auto Listen card's top-right corner and By Ear shows none. The stacked form's
+  instrument and mode selectors now share one row, which wraps only at large fonts. Switching mode
+  fades as on the phone. Both forms keep their segmented selectors. The landscape, tabletop, book
+  and pocket forms are unchanged; the book form keeps the pill in its controls card.
+
 ## User Scenarios & Testing *(mandatory)*
 
 The users of this feature are guitarists and cellists who open Tembra Audio to get their
@@ -279,8 +301,9 @@ cards with the platform screen reader.
 **Acceptance Scenarios**:
 
 1. **Given** a window narrower than 600 dp, **When** either mode is shown, **Then** the
-   instrument and mode selectors stack in two rows above the content, the meter fills the width,
-   By Ear cards form two columns, and nothing is clipped or overlapping.
+   instrument tabs and the mode button share one row above the content (amended 2026-12-05;
+   before, the selectors stacked in two rows), the meter fills the width, By Ear cards form two
+   columns, and nothing is clipped or overlapping.
 2. **Given** a window 840 dp or wider and at least 480 dp tall, **When** either mode is shown,
    **Then** the selectors sit in one row, the meter is centred in its card, By Ear cards form
    three columns, and no right-hand panel is shown.
@@ -345,7 +368,10 @@ cards with the platform screen reader.
   By Ear MUST offer a string-count selector with the segments "6-String" and "7-String" beside
   the tuning preset picker; like the picker (FR-017) it MUST NOT appear in Auto Listen
   (clarified 2026-09-28: Auto Listen is chromatic and does not use it). Exactly one segment of
-  each selector MUST be selected at any time.
+  each selector MUST be selected at any time. *Amended 2026-12-05: in a window narrower than 600 dp
+  the instrument selector is drawn as two tabs, the mode selector as one button that names the
+  other mode and switches to it, and the string count as "6" and "7". Each keeps its full label
+  for accessibility services. FR-006 says where the pill sits.*
 - **FR-003**: The tuning presets MUST be the fixed lists below, in this order, with the first
   entry as the default for its instrument and string count. Each preset is shown by name with
   its string notes from lowest to highest. Frequencies use the A4 = 440 Hz reference.
@@ -377,7 +403,10 @@ cards with the platform screen reader.
   pill MAY draw its text in capitals but MUST announce the sentence-case label to accessibility
   services; in debug builds it reads "Test signal" while a test signal (FR-032) feeds the tuner. The two
   states are mutually exclusive: the microphone is never listened to while a tone sounds and no
-  tone sounds while listening.
+  tone sounds while listening. *Amended 2026-12-05: below 600 dp and in the stacked and wide
+  forms, the pill sits in the top-right corner of the Auto Listen card and By Ear shows none. The
+  sounding card's "Playing" stands in for "Tone out" there. The landscape, tabletop and book forms
+  keep the pill in their settings, and the pocket form shows none.*
 
 **Auto Listen**
 
@@ -436,7 +465,9 @@ cards with the platform screen reader.
 **By Ear**
 
 - **FR-017**: By Ear MUST show the tuning preset picker, a "Loop Tone" toggle labelled "Active"
-  when on, and one card per string of the active preset ordered from the lowest string to the
+  when on (amended 2026-12-05: below 600 dp it is an icon button with the repeat glyph, named
+  "Loop Tone", lit while on, and showing its name as a tooltip on hover and focus, FR-024), and
+  one card per string of the active preset ordered from the lowest string to the
   highest. Each card MUST show the string numeral (Roman, "I" for the highest string, counting
   up towards the lowest), the target frequency in Hz to one decimal, the note name with octave
   (large) and an "Audition" button.
@@ -447,7 +478,8 @@ cards with the platform screen reader.
   the device's current output route. While it sounds the
   card MUST be outlined in the accent colour and its button MUST read "Playing"; tapping
   "Playing" MUST stop the tone. Only one tone MUST sound at a time: auditioning another card
-  stops the first.
+  stops the first. *Amended 2026-12-05: a tap anywhere on a card MUST do what its button does;
+  the button stays the control that accessibility services reach.*
 - **FR-019**: With "Loop Tone" on, the tone MUST repeat seamlessly (no gap, no click) until the
   user stops it, auditions another string, or a stop condition in FR-020 occurs. With "Loop
   Tone" off, the built-in tone MUST sound once for about two seconds (a recording plays once in
@@ -473,11 +505,14 @@ cards with the platform screen reader.
 
 **Layout, input and accessibility**
 
-- **FR-023**: Both modes MUST adapt to the window: in windows narrower than 600 dp the selectors
-  occupy two rows (instrument and pill; mode), the meter spans the content width and the cards
-  form two columns; in windows 840 dp or wider that are at least 480 dp tall
-  the selectors share one row, the meter is centred in its card and the cards form three
-  columns; between the two widths the layout follows the narrower rules. In windows at least
+- **FR-023**: Both modes MUST adapt to the window: in windows narrower than 600 dp the instrument
+  tabs and the mode button share one row (amended 2026-12-05; before, two rows: instrument and
+  pill; mode), the meter spans the content width and the cards form two columns; in windows 840
+  dp or wider that are at least 480 dp tall the selectors share one row, the meter is centred in
+  its card and the cards form three columns; between the two widths the layout follows the
+  narrower rules, except that the selectors stay segmented and share one row (amended 2026-12-05;
+  it wraps only at large fonts). In these three forms the audio-state pill sits in the Auto Listen
+  card (FR-006). Switching mode fades the new card in over the old one (FR-027). In windows at least
   600 dp wide but shorter than 480 dp (a phone held sideways) the selectors, the audio-state pill
   and, in By Ear, the string count, the tuning preset and the loop toggle MUST stand in a settings
   column beside the content without scrolling at the default font size; the meter MUST fit the remaining height without scrolling; and the cards
@@ -500,7 +535,9 @@ cards with the platform screen reader.
 - **FR-027**: When the platform's reduce-motion setting is on, the needle MUST still move, but
   decorative animation (the "Playing" level indicator, any pulsing of the audio-state pill or
   the "In tune" pill)
-  MUST be disabled.
+  MUST be disabled. *Amended 2026-12-05: the same holds for the transitions of 2026-12-05 (the
+  mode cards' fade, the mode button's crossfade, the preset name's crossfade, and the string
+  count's fade with the picker's glide); under reduce motion each change happens at once.*
 
 **Quality**
 
@@ -658,7 +695,9 @@ cards with the platform screen reader.
   transport bar (none of the tuner screens shows one). The tablet design's decorative guitar
   illustration is excluded. The expanded-width layout keeps the design's one-row selector bar,
   centred meter and three-column cards; the medium band (600 to 839 dp) follows the compact
-  rules. The phone-landscape layout (added 2026-09-28) follows the Stitch "Mobile Landscape Auto
+  rules. Since 2026-12-05, the phone held upright departs from the Stitch phone screens (tabs, one
+  mode button, the pill in the Auto Listen card), and so do the stacked and wide forms in the
+  pill's place and the stacked form's one row (Clarifications, Session 2026-12-05). The phone-landscape layout (added 2026-09-28) follows the Stitch "Mobile Landscape Auto
   Listen Tuner" and "Mobile Landscape By Ear" screens: a settings column beside the content; the
   pane headers and the "Pitch reference" row of those screens are not reproduced.
 - **Test signals are a developer tool.** They exist so the meter can be verified and captured
