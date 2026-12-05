@@ -6,13 +6,15 @@ import androidx.compose.ui.Modifier
 import audio.tembra.core.project.CountIn
 import audio.tembra.ui.metronome.components.MenuEntry
 import audio.tembra.ui.metronome.components.MenuPill
+import audio.tembra.ui.metronome.components.MenuPillLook
 import audio.tembra.ui.timeline.TimelineCopy
 import audio.tembra.ui.timeline.TimelineTestTags
 
 /**
  * The count-in setting in the metronome sheet (feature 010, spec FR-015; contracts/timeline-recording-ui.md
- * "CountInMenu"): a [MenuPill] row "Count-in: Off / 1 bar / 2 bars" under the time signature, read-only while a take
- * runs ([enabled], FR-018). Tagged `metronome.sheet.countIn`; the entries `metronome.sheet.countIn.<id>`.
+ * "CountInMenu"): a [MenuPill] naming the value ("Off", "1 bar", "2 bars") beside the sheet's "Count-in" label,
+ * announced "Count-in, 1 bar", drawn in the plain look of the sheet's click sound pill, read-only while a take runs
+ * ([enabled], FR-018). Tagged `metronome.sheet.countIn`; the entries `metronome.sheet.countIn.<id>`.
  */
 @Composable
 internal fun CountInMenu(
@@ -23,7 +25,7 @@ internal fun CountInMenu(
 ) {
     val entries = remember { CountIn.entries.map { MenuEntry(it.name, label(it)) } }
     MenuPill(
-        label = "${TimelineCopy.countIn}: ${label(value)}",
+        label = label(value),
         description = "${TimelineCopy.countIn}, ${label(value)}",
         entries = entries,
         selectedId = value.name,
@@ -31,6 +33,7 @@ internal fun CountInMenu(
         testTag = TimelineTestTags.COUNT_IN,
         modifier = modifier,
         enabled = enabled,
+        look = MenuPillLook.Plain,
     )
 }
 
