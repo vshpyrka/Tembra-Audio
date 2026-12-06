@@ -128,6 +128,11 @@ dependencies {
     // Writes the shipped baseline profile into ART's profile directory on the first launch, so a direct
     // `adb install` benefits (feature 008, FR-006) and the comparison's Partial(Require) state can rely on it (D4).
     implementation(libs.androidx.profileinstaller)
+    // Debug builds report leaked activities and services (app/README.md § Memory leaks); release, perf and the
+    // baseline-profile generation build (nonMinifiedRelease) never carry it.
+    debugImplementation(libs.leakcanary.android)
+    // MemoryLeakTest asserts that closed windows and a stopped playback service are collected.
+    androidTestImplementation(libs.leakcanary.android.instrumentation)
     // AndroidMicrophonePermissionTest (feature 003) and the feature 004 host and picker tests are instrumented tests of this module.
     androidTestImplementation(libs.androidx.test.runner)
     // AndroidBackgroundPlaybackHostTest (feature 004): ServiceTestRule binds the metronome foreground service.

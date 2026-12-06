@@ -170,12 +170,41 @@ Where tests live:
 | `androidHostTest` | JVM host only | tests that read repository files (`ThemeJsonParityTest`) |
 | `uiTest` (`:shared:ui`) | iOS simulator, Android device | `runComposeUiTest` screen tests (they need a real UI platform): `NavigationShellTest`, `TembraNavigationBarTest`, `TembraNavigationRailTest`, `TembraTopBarTest`, `TembraSupportingPaneTest`, `EmptyStateTest`, `ReduceMotionTest`, `RememberLayoutModeTest`, `AppContentTest`, `DesignTokenPreviewTest`; tuner: `TunerScreenTest`, `TunerScreenByEarTest`, `TunerScreenPlayingTest`, `TunerScreenDeniedTest`, `TunerScreenLayoutTest`, `TunerMeterTest`, `TunerMeterLayoutTest`, `TembraSegmentedControlTest`, `TembraToggleTest`, `TembraStatusPillTest`, `TembraGradientCardTest`; metronome: `MetronomeScreenTest`, `MetronomeControlsTest`, `TempoDialTest`, `AccentCellsTest`, `ClickSoundPickerTest`, `TembraChipRowTest`, `TembraPillTest` |
 | `iosTest`, `androidDeviceTest` | one platform | the real `NativeAudioEngine` (descriptor, tone round trip, idle reading, `TunerSignalEndToEndTest`: every test signal through the real engine), `IosAudioSessionTest` / `AndroidAudioFocusTest`, `DataStoreTunerPreferencesTest`, platform directories; metronome: `MetronomeTimingEndToEndTest` (start latency and tick spacing through the real engine), `BecomingNoisyReceiverTest`, `DataStoreMetronomePreferencesTest`, `CustomClickSoundStoreFileTest`; `IosMicrophonePermissionTest`, `IosBackgroundPlaybackHostTest`, `IosSoundFilePickerTest` (`:shared:ui`); `AndroidBackTest` (system back through the shell, Espresso) |
-| `androidTest` (`:androidApp`) | Android device | `AndroidMicrophonePermissionTest`: the activity-hosted permission implementation; `AndroidBackgroundPlaybackHostTest` (the metronome foreground service) and `AndroidSoundFilePickerTest` (the WAV picker, through `TestSoundProvider`); run with `./gradlew :androidApp:connectedDebugAndroidTest` |
+| `androidTest` (`:androidApp`) | Android device | `AndroidMicrophonePermissionTest`: the activity-hosted permission implementation; `AndroidBackgroundPlaybackHostTest` (the metronome foreground service) and `AndroidSoundFilePickerTest` (the WAV picker, through `TestSoundProvider`); `MemoryLeakTest` (LeakCanary: closed windows and a stopped playback service are collected, see [Memory leaks](#memory-leaks)); run with `./gradlew :androidApp:connectedDebugAndroidTest` |
 | `androidHostTest` (`:shared:ui`) | JVM host only | `IconAssetsTest` (glyph files normalised, pinned commit, licence bundled); `UiTestEntryPointTest` (every Compose UI test starts at the module's own `runComposeUiTest`) |
 | `commonTest` (feature 009) | JVM host, iOS simulator, Android device | `:shared:core` `project` and `timeline`: the document, the editor, the history, the playback policy, the library query, the viewport, ruler labels, snap, clip hits, time formats; `:shared:data` `projects`: the codec and its golden `fixtures/demo-project.json`, migrations, the validator, the Okio repository on `FakeFileSystem`, the importer, overviews, autosave, the demo installer, and `timeline`: the overview strip's device preference; `:shared:ui`: `ProjectSessionTest`, `ArrangementMapperTest`, `MetronomeBridgeTest`, `ShellViewModelGuardTest`, `TimelineViewModelTest`, `TrackSettingsViewModelTest`, `ProjectsViewModelTest`, `RelativeTimeTest`, `ProjectsLayoutTest`, `TimelineLayoutTest`, `TransportUiStateTest` |
 | `uiTest` (feature 009) | iOS simulator, Android device | `TransportBarTest`, `TimelineRulerTest`, `PlayheadOverlayTest`, `TrackLaneTest`, `TrackLaneGestureTest`, `TimelineScreenTest`, `TrackHeaderTest`, `GainReadoutTest`, `InstrumentLabelMenuTest`, `GridPickerTest`, `SnapSheetTest`, `OverviewStripTest`, `MasterVolumePopupTest`, `TempoDialogTest`, `MetronomeSettingsSheetTest`, `TimelineKeyboardTest`, `TimelineSemanticsTest`, `TimelineLargeFontTest`, `TrackSettingsScreenTest`, `TrackSettingsInlineRowTest`, `ProjectsScreenTest`, `ProjectCardTest`, `ProjectOverviewChartTest`, `ProjectsKeyboardTest`, `TembraMenuTest`, `TembraTooltipTest`, `TembraTextFieldTest`, `TembraDialogTest`, `TembraCardTest`, `StopAndLeaveDialogTest` |
 | `iosTest`, `androidDeviceTest` (feature 009) | one platform | `NativeAudioEngineTransportTest` and `TransportTimingEndToEndTest` (the real transport: sources, arrangement, play, seek, pause, the inspector and the overview builder; the bare simulator test process has no output unit and skips the playback checks), `IosAudioFilePickerTest`, `AudioFilePickerHostTest` and `AndroidBackgroundPlaybackHostTest` (`:androidApp`) |
 | `engine/tests` | macOS host | Catch2, offline, no audio device: `engine_info_test`, `seqlock_test`, `ring_buffer_test`, `band_pass_test`, `mpm_test` (accuracy and octave), `tuner_analyzer_test`, `tone_generator_test`, `sample_player_test`, `recordings_on_pitch_test`, `engine_core_state_test` (with `fake_audio_device.h`); metronome: `metronome_renderer_test` (ten-minute timing), `click_synth_test`, `click_sample_builder_test`, `custom_sound_loader_test` (with `wav_fixtures.h`), `triple_buffer_test` |
+
+## Memory leaks
+
+Debug builds of `:androidApp` carry [LeakCanary](https://square.github.io/leakcanary/) 2.14 (`debugImplementation`).
+It watches every destroyed activity and service and, when one is still reachable about five seconds later, dumps the
+heap, finds the reference that holds it and posts a notification. While it dumps, the app's Java side stops for a few
+seconds. Release builds, the `perf` measurement build and `nonMinifiedRelease` (the baseline-profile build) never carry
+it, so performance rounds and profiles are unaffected.
+
+```bash
+# The leak list (the debug build has no "Leaks" launcher icon: src/debug/res/values/leakcanary.xml)
+adb shell am start -n com.tembraaudio/leakcanary.internal.activity.LeakActivity
+
+# The leak assertions alone, on one target (about 20 s of tests: one heap dump for the detection check, more only
+# when something is retained)
+tools/gradlew-device.sh <serial> :androidApp:connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=audio.tembra.android.MemoryLeakTest
+```
+
+In instrumentation runs LeakCanary turns its automatic heap dumps off (it sees JUnit on the classpath), so the device
+lanes are not interrupted; a test asks for detection with `LeakAssertions.assertNoLeaks()` from
+`leakcanary-android-instrumentation`. `MemoryLeakTest` asserts that the main window, recreated after every primary
+destination has composed in it, and the mixer's own window are collected once closed, and that the playback service is
+collected once stopped; its first test proves that detection reports an object that is still held. A failure prints the
+leak trace from the GC root to the leaking object.
+
+What it does not cover: the ViewModels in Navigation 3's entry stores (LeakCanary watches ViewModels only in a
+`FragmentActivity`'s or a Fragment's store, and both activities are `ComponentActivity`), the engine's native (C++)
+memory, and iOS.
 
 ## CI and dependency updates
 

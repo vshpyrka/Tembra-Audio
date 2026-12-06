@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        LeakCanary (debug builds only) would add a second "Leaks" launcher icon; launcher-driven scripts and captures
+        expect one. Its notification opens the leak list, and so does
+        `adb shell am start -n com.tembraaudio/leakcanary.internal.activity.LeakActivity` (app/README.md § Memory leaks).
+    -->
+    <bool name="leak_canary_add_launcher_icon">false</bool>
+</resources>
