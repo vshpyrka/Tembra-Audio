@@ -131,7 +131,8 @@ One desktop emulator at a time: with both running (one windowed), one crashed tw
 
 ## 5. Pointer, keyboard and drops (User Stories 3–5)
 
-- Hover every icon-only control on each destination (tooltips) and every other control (a hover state over exactly
+- Hover every icon-only control on each destination, and every control that shows only a letter, a value or a switch
+  (tooltips), and every other control (a hover state over exactly
   the area that clicks), right-click a clip, a track header and a project card (menus at the pointer), drag a clip with
   the mouse and press Escape mid-drag, scroll and Shift-scroll and Ctrl-scroll the timeline, pinch on the trackpad,
   wheel over the tempo dial and each slider. Watch the pointer shape (Android): hand over controls, text in fields,

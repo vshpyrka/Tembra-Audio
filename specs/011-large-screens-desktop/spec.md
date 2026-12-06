@@ -194,14 +194,16 @@ opens menus, dragging moves, the wheel scrolls and adjusts, and the pointer shap
 window.
 
 **Independent Test**: On a desktop device and on an iPad, with a mouse, then with a trackpad, hover every icon-only
-control on every destination,
+control and every control that shows only a letter, a value or a switch (M, S, a gain readout, a slider) on every
+destination,
 right-click a clip, a track header and a project card, move a clip by dragging it, scroll and zoom the timeline, turn
 the tempo with the wheel, and watch the pointer shape over each kind of element.
 
 **Acceptance Scenarios**:
 
 1. **Given** a pointer, **When** it rests on any icon-only control on any destination, including the navigation
-   items, **Then** a tooltip names it, and every interactive control shows a hover state.
+   items, or on a control that does not spell out its name (M, S, a gain readout, a slider, a switch), **Then** a
+   tooltip names it, and every interactive control shows a hover state.
 2. **Given** an item that has a menu (a clip, a track header, a project card), **When** the user right-clicks it or
    taps with two fingers on a trackpad, **Then** the item's menu opens at the pointer, the same menu that its overflow
    button or a long-press opens.
@@ -402,7 +404,9 @@ the tests of Google's desktop app quality guidelines in scope (SC-010).
 **Pointer**
 
 - **FR-011**: Every interactive control on every destination MUST show a hover state, and every icon-only control,
-  including the navigation items, MUST show a tooltip naming it on hover.
+  including the navigation items, MUST show a tooltip naming it on hover. So MUST every control whose name is not
+  written on it: one that shows only a letter (M, S) or a value (a gain readout, a slider), and a switch (amended
+  2026-12-06: the owner found the timeline's M, S and gain readout without one).
 - **FR-012**: Every item that has a menu (clips, track headers, project cards) MUST open that menu at the pointer on a
   secondary click (right-click, or a two-finger tap on a trackpad).
 - **FR-013**: A clip MUST move with a press-and-drag of the mouse or trackpad, without a long-press, within its track
@@ -517,7 +521,7 @@ the tests of Google's desktop app quality guidelines in scope (SC-010).
   at the left edge of the timeline, zoom, selection, open sheet or dialog, focus) is unchanged.
 - **SC-004**: The layout settles at the new size in the time of one screen refresh after the window stops changing, and
   no content is clipped, overlapped or hidden at any size from the minimum window to a 4K display.
-- **SC-005**: 100% of icon-only controls show a tooltip on hover; 100% of items with a menu open it on a secondary
+- **SC-005**: 100% of icon-only controls, and of controls that do not spell out their name, show a tooltip on hover; 100% of items with a menu open it on a secondary
   click; 100% of touch gestures have a pointer or keyboard equivalent.
 - **SC-006**: Every shortcut the app offers appears in the shortcut overview, and none fires while typing in a text
   field.
