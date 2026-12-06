@@ -102,16 +102,23 @@ scrolling: the bar-shape card without the cells (TimeSignatureMenu + Subdivision
 
 Pocket for short screens (2026-10-16, owner's request after the tablet window-size survey; not yet in spec.md): on any
 device, MetronomeScreen measures its own content height (BoxWithConstraints, after the shell's bar or rail, the status
-bar and a desktop caption) and takes Pocket in place of Stacked under `MetronomeLayout.PocketBelow` (506 dp): a
+bar and a desktop caption) and takes Pocket in place of Stacked under `MetronomeLayout.PocketBelow` (618 dp): a
 772 × 511 dp desktop window had 407 dp under the shell's former top bar and showed 14 dp of the Stacked dial; it has
-463 dp without the bar. The line was 450 dp until the bar was removed (2026-10-16) and moved by the bar's 56 dp, so
-the same windows take Pocket; Stacked itself fits whole from 618 dp at 4/4 and scrolls under that. Pocket then steps down with its height (`pocketTier`,
+463 dp without the bar. The line was 450 dp until the bar was removed (2026-10-16) and moved by the bar's 56 dp to
+506 dp. Since 2026-12-05 (the owner's request: a 795 × 568 dp desktop window, 520 dp under its 48 dp caption, showed
+Stacked scrolling with half the dial under the fold) it is where Stacked fits whole: 617.3 dp at the default font
+while the accent cells keep one row, which they do in every time signature for Stacked (504–743 dp wide) and for Phone
+from about 380 dp, so no screen under it scrolls the Stacked column; a 360 × 720 dp phone with three-button navigation
+(584 dp) takes Pocket too, the survey's 700 × 708 dp window (660 dp) keeps Stacked. Known gap: 7/8 on a 360 dp phone
+wraps its cells into two rows and needs 717 dp, so such a phone between 618 and 717 dp still scrolls in 7/8 (a line
+that followed the signature would switch the form when 7/8 is chosen). Pocket then steps down with its height (`pocketTier`,
 weighed from the parts' tokens): cells + ring (ring ≥ 160 dp) → cells + TempoRow ("−", the readout with the marking
 beside it, "+", the settings button; the dial's slider node, tagged "metronome.tempoRow", steppers ".down"/".up") +
 slider → TempoRow + slider → TempoRow alone; when the cells leave the screen the sheet's card holds them. Tap and play
 keep their pinned row in every tier. Tests: MetronomeLayoutTest (the rule), MetronomeScreenTest `pocketIn…` (708 × 407,
 560 × 312, 420 × 212 dp hosts, the content areas of 772 × 511, 560 × 480 and 420 × 380 dp windows under the former
-top bar, kept as the tiers' short cases).
+top bar, kept as the tiers' short cases) and `the{Stacked,Phone}FormFitsWithoutScrollingFromThePocketLine` (each
+form at `PocketBelow` tall, every signature, no scroll, the dial at 160 dp or more).
 
 Wide (840 dp or wider and 480 dp or taller):
 Row(testTag "screen.metronome", padding pageMargin, gap md)

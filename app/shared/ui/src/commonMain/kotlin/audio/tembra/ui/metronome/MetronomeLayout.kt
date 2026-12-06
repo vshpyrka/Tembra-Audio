@@ -38,13 +38,18 @@ enum class MetronomeLayout {
 
     companion object {
         /**
-         * The content height under which [Stacked] gives way to [Pocket]. The tablet survey (2026-10-16) found the
-         * dial under the fold in a 772 × 511 dp desktop window and whole in a 700 × 708 dp one; the line was 450 dp
-         * under the shell's 56 dp top bar and moved with the bar's removal (the same day) to 506 dp, so the same
-         * windows take [Pocket]: the 772 × 511 window (463 dp now) does, a 360 × 720 dp phone held upright with
-         * three-button navigation (584 dp) keeps [Stacked]. Stacked fits whole from 618 dp at 4/4; under that it scrolls.
+         * The content height under which [Stacked] gives way to [Pocket]: where [Stacked] stops fitting whole. Its bar-shape
+         * card, sound pill, dial card at the 160 dp dial and the pinned tap and play row need 617.3 dp at the default
+         * font while the accent cells keep one row (every time signature from about 380 dp wide, the whole medium band
+         * beside the rail included; 7/8 on a 360 dp phone wraps into two rows and needs 717 dp, so it still scrolls),
+         * so under 618 dp it would scroll and cut the dial at the viewport. Since 2026-12-05 (the owner's request after a
+         * 795 × 568 dp desktop window, 520 dp under its caption, showed half the dial) that is the line, so the
+         * 772 × 511 dp survey window (463 dp), that window and a 360 × 720 dp phone with three-button navigation
+         * (584 dp) take [Pocket], and the survey's 700 × 708 dp window (660 dp) keeps [Stacked]. It was 506 dp from
+         * 2026-10-16 (450 dp under the shell's former 56 dp top bar), which left [Stacked] scrolling between the two.
+         * Larger fonts can still make [Stacked] scroll above the line.
          */
-        val PocketBelow: Dp = 506.dp
+        val PocketBelow: Dp = 618.dp
 
         fun from(width: WindowWidth, isShort: Boolean): MetronomeLayout = when (width) {
             WindowWidth.Compact -> Phone

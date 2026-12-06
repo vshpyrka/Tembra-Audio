@@ -631,8 +631,8 @@ class MetronomeScreenTest {
     /** A 360 × 640 dp phone less the same chrome as the Pixel (191 dp): the dial cannot keep its size without scrolling. */
     private val smallPhoneHost = DpSize(360.dp, 449.dp)
 
-    /** Composes the Stacked screen once (Android allows one `setContent` per test); the returned setter switches host and state. */
-    private fun ComposeUiTest.setStackedForms(): (DpSize, MetronomeUiState) -> Unit {
+    /** Composes the [layout] screen once (Android allows one `setContent` per test); the returned setter switches host and state. */
+    private fun ComposeUiTest.setStackedForms(layout: MetronomeLayout = MetronomeLayout.Stacked): (DpSize, MetronomeUiState) -> Unit {
         var form by mutableStateOf(pixelHost to loaded)
         mainClock.autoAdvance = false
         setContent {
@@ -643,7 +643,7 @@ class MetronomeScreenTest {
                         state = form.second,
                         callbacks = callbacks,
                         telemetry = telemetry,
-                        layout = MetronomeLayout.Stacked,
+                        layout = layout,
                         snackbarHostState = remember { SnackbarHostState() },
                     )
                 }
@@ -704,6 +704,48 @@ class MetronomeScreenTest {
         assertTrue(bounds("metronome.dial").height >= 160.dp - 0.5.dp, "the dial is ${bounds("metronome.dial").height}")
         val root = bounds("screen.metronome")
         for (tag in listOf("metronome.tap", "metronome.play")) assertTrue(root.contains(bounds(tag)), "$tag is not pinned on screen")
+    }
+
+    /**
+     * The line where Pocket gives way to the stacked card (2026-12-05): at [MetronomeLayout.PocketBelow] of content the
+     * Stacked form (the medium band: 600–839 dp windows less the 96 dp rail) and the Phone form (compact widths) keep
+     * the bar-shape card, the sound pill, the dial card with its 160 dp dial and slider, tap and play in view without
+     * scrolling, in every time signature whose accent cells keep one row; any shorter screen takes Pocket
+     * ([MetronomeLayoutTest]).
+     */
+    @Test
+    fun theStackedFormFitsWithoutScrollingFromThePocketLine() = runComposeUiTest {
+        assertStackedFitsAtThePocketLine(MetronomeLayout.Stacked, widths = listOf(504.dp, 699.dp, 743.dp))
+    }
+
+    /**
+     * The Phone form likewise, except 7/8 under about 380 dp wide: its seven cells cannot keep 44 dp in one row there and
+     * wrap into two, which makes the column about 100 dp taller (717 dp at 360 dp), so that case still scrolls above the line.
+     */
+    @Test
+    fun thePhoneFormFitsWithoutScrollingFromThePocketLine() = runComposeUiTest {
+        assertStackedFitsAtThePocketLine(MetronomeLayout.Phone, widths = listOf(360.dp, 393.dp, 411.dp, 599.dp)) { width ->
+            TimeSignature.entries.filter { width >= 393.dp || it != TimeSignature.SevenEight }
+        }
+    }
+
+    private fun ComposeUiTest.assertStackedFitsAtThePocketLine(
+        layout: MetronomeLayout,
+        widths: List<Dp>,
+        signatures: (Dp) -> List<TimeSignature> = { TimeSignature.entries },
+    ) {
+        val show = setStackedForms(layout)
+        for (width in widths) for (signature in signatures(width)) {
+            show(DpSize(width, MetronomeLayout.PocketBelow), loaded.copy(settings = settingsFor(signature)))
+            val what = "$layout $width × ${MetronomeLayout.PocketBelow}, ${signature.label}"
+            assertEquals(0f, scrollRange(), "$what: the column scrolls")
+            val root = bounds("screen.metronome")
+            for (tag in listOf("metronome.bar", "metronome.sound", "metronome.dialCard", "metronome.dial", "metronome.slider", "metronome.tap", "metronome.play")) {
+                assertTrue(root.contains(bounds(tag)), "$what: $tag (${bounds(tag)}) is outside the screen $root")
+            }
+            assertTrue(bounds("metronome.dial").height >= 160.dp - 0.5.dp, "$what: the dial is ${bounds("metronome.dial").height}")
+            assertTrue(bounds("metronome.dialCard").contains(bounds("metronome.slider")), "$what: the slider is not in the dial card")
+        }
     }
 
     /**

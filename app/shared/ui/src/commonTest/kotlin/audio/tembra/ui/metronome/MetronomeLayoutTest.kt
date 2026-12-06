@@ -42,18 +42,18 @@ class MetronomeLayoutTest {
     }
 
     /**
-     * The tablet survey (2026-10-16): desktop windows of 772 × 511, 560 × 480 and 420 × 380 dp leave the screen 463, 368
-     * and 268 dp of content now that the shell has no top bar (407, 312 and 212 dp under it), too little for the stacked
-     * card over the dial, which ends under the fold; so does a 360 × 640 dp phone (505 dp). A 360 × 720 dp phone with
-     * three-button navigation (584 dp) and the survey's 700 × 708 dp window (660 dp) keep the stacked card.
+     * Pocket wherever the stacked card over the dial would scroll (2026-12-05, the owner's request): the tablet survey's
+     * desktop windows of 772 × 511, 560 × 480 and 420 × 380 dp (463, 368 and 268 dp of content), a 360 × 640 dp phone
+     * (505 dp), the 795 × 568 dp desktop window (520 dp under its 48 dp caption) and a 360 × 720 dp phone with
+     * three-button navigation (584 dp) all take Pocket; the survey's 700 × 708 dp window (660 dp) keeps the stacked card.
      */
     @Test
-    fun aStackedScreenWithUnder506DpOfContentTakesThePocketForm() {
+    fun aStackedScreenWithUnder618DpOfContentTakesThePocketForm() {
         for (form in listOf(MetronomeLayout.Stacked, MetronomeLayout.Phone)) {
-            for (height in listOf(463, 368, 268, 505)) {
+            for (height in listOf(463, 368, 268, 505, 520, 584, 617)) {
                 assertEquals(MetronomeLayout.Pocket, form.forContentHeight(height.dp), "$form $height dp")
             }
-            for (height in listOf(506, 584, 660, 800)) {
+            for (height in listOf(618, 660, 800)) {
                 assertEquals(form, form.forContentHeight(height.dp), "$form $height dp")
             }
         }

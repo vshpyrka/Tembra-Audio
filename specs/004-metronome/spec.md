@@ -126,6 +126,11 @@ Worked examples (A = Accent, C = Click, s = Sub; subdivision ticks in lower case
   motion token, across rows and columns, while both tiles' colours fade in step; it passes above
   the tiles between them. Under reduce motion it moves at once. Once it settles the tiles look as
   before. The dropdown of the other layouts is unchanged.
+- Q (the owner's request, after a 795 × 568 dp desktop window scrolled the compact card and cut
+  the dial in half): May a screen too short for the compact card over the dial scroll? → A: No.
+  Wherever that column would not fit whole at the default font, the screen takes its dial-first
+  form instead (the accent cells over the dial card, the other settings in a sheet behind a
+  settings button), as short windows already did; taller screens keep the compact card.
 
 ## User Scenarios & Testing *(mandatory)*
 
