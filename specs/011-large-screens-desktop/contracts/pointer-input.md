@@ -37,10 +37,11 @@ root; no Boolean shape flags), `compose-ui-testing-patterns` (hover and press st
 |---|---|---|---|---|---|---|
 | Navigation items | exists | exists (`NavigationItemIcon`) | Hand | — | — | — |
 | Icon-only toolbar, transport, header buttons | exists | audit: every one | Hand | — | — | — |
+| Letter and value controls (M, S, gain readout), switches | exists | the control's name (2026-12-06) | Hand | — | — | — |
 | Clip | exists | — | grab / grabbing while dragging | menu at pointer (exists) | press-drag (exists after slop) | — |
 | Track header (both layouts) | exists | — | Hand on controls | track menu at pointer (new) | — | — |
 | Project card | exists | — | Hand | card menu at pointer (new) | — | — |
-| Sliders and dials | exists | value readout | Hand | — | drag (exists) | step (new for sliders) |
+| Sliders and dials | exists | the control's name, above a slider's handle (2026-12-06) | Hand | — | drag (exists) | step (new for sliders) |
 | Text fields | — | — | Text | — | — | — |
 | Timeline viewport | — | — | — | — | — | scroll, Shift = horizontal, Ctrl/⌘ = zoom at pointer; trackpad `Scale` events on both platforms, Android trackpad `Pan` events (new) |
 
@@ -85,6 +86,8 @@ Every touch gesture has a pointer or keyboard equivalent that needs no precise o
 - `TooltipCoverageTest` (uiTest): every icon-only control in Timeline, Tuner, Metronome, Projects and the shell exposes a
   tooltip when an injected `HoverInteraction.Enter` is emitted (a semantics walk finds icon-only nodes by role and
   absent text), and every interactive control's hover state renders (screenshot of the hovered state per component).
+  Since 2026-12-06 the walk also takes every control with a click or value action whose visible text does not name it
+  (M, S, a gain readout, a slider, a switch), and covers the mixer window and a track's settings with its rack.
 - `ViewportGesturesTest` (uiTest): wheel scrolls vertically; Shift+wheel scrolls time; Ctrl+wheel zooms keeping the
   beat under the pointer; a `Scale` pointer event zooms (Android lane).
 - `ClipDragEscapeTest` (uiTest): Escape during a mouse drag returns the clip to its start.

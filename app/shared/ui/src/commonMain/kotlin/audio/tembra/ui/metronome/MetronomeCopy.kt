@@ -21,6 +21,7 @@ internal object MetronomeCopy {
     const val collapsed = "Collapsed"
 
     // Tempo.
+    const val tempo = "Tempo"
     const val bpm = "BPM"
     const val increaseTempo = "Increase tempo"
     const val decreaseTempo = "Decrease tempo"

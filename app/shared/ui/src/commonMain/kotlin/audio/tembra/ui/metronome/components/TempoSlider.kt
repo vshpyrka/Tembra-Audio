@@ -70,6 +70,7 @@ internal fun TempoSlider(
     ) {
         Text(text = Tempo.MIN.toString(), style = labelStyle, color = colors.outline)
         TembraSlider(
+            tooltip = MetronomeCopy.tempo,
             value = tempo.bpm.toFloat(),
             onValueChange = { offer(Tempo.clamped(it.roundToInt())) },
             modifier = Modifier

@@ -1,5 +1,7 @@
 package audio.tembra.ui.timeline
 
+import androidx.compose.foundation.interaction.HoverInteraction
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -14,6 +16,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
@@ -103,5 +106,15 @@ class GainReadoutTest {
         setReadout(GainDb.Unity)
         onNodeWithTag("gain").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { val _ = it(-2.3f) }
         assertEquals(listOf(-2.5f), changes.map { it.value })
+    }
+
+    @Test
+    fun theTooltipNamesItOnHover() = runComposeUiTest {
+        val source = MutableInteractionSource()
+        setContent { TembraTheme { GainReadout(gain = GainDb.Unity, onGain = {}, interactionSource = source, testTag = "gain") } }
+        onNodeWithText(GAIN_DESCRIPTION).assertDoesNotExist()
+        assertTrue(source.tryEmit(HoverInteraction.Enter()))
+        waitForIdle()
+        onNodeWithText(GAIN_DESCRIPTION).assertExists()
     }
 }

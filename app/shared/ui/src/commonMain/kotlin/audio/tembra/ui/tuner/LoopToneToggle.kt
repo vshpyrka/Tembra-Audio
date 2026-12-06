@@ -33,7 +33,7 @@ internal fun LoopToneToggle(checked: Boolean, onCheckedChange: (Boolean) -> Unit
             Text(text = TunerCopy.loopTone.uppercase(), style = TembraTheme.typographyExtras.microLabel, color = colors.secondary, maxLines = 1)
             Text(text = if (checked) TunerCopy.active else TunerCopy.off, style = TembraTheme.typographyExtras.microLabel, color = colors.onSurface, maxLines = 1)
         }
-        TembraToggle(checked = checked, onCheckedChange = onCheckedChange, testTag = "tuner.loop")
+        TembraToggle(checked = checked, onCheckedChange = onCheckedChange, testTag = "tuner.loop", tooltip = TunerCopy.loopTone)
     }
 }
 

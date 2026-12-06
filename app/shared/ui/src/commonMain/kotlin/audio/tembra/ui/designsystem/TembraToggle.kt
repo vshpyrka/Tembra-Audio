@@ -32,7 +32,8 @@ import audio.tembra.ui.theme.TembraTheme
  * The design's 32 × 16 dp switch (research R9, spec FR-024): a `secondary` track when on, `surfaceContainerHighest`
  * when off, a 12 dp `onSecondaryContainer` knob that slides over the motion token; hover lightens the track, keyboard
  * focus draws a `primary` ring; the drawn track sits inside a 44 dp toggleable target with `Switch` semantics. With a
- * [testTag], the drawn track carries `<tag>.track`.
+ * [testTag], the drawn track carries `<tag>.track`. A [tooltip] names the switch on hover and keyboard focus (feature 011,
+ * FR-011).
  */
 @Composable
 fun TembraToggle(
@@ -40,13 +41,15 @@ fun TembraToggle(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     testTag: String? = null,
+    tooltip: String? = null,
+    interactionSource: MutableInteractionSource? = null,
 ) {
     val spacing = TembraTheme.spacing
     val colors = TembraTheme.colors
     val motion = TembraTheme.motion
-    val interactionSource = remember { MutableInteractionSource() }
-    val hovered by interactionSource.collectIsHoveredAsState()
-    val focused by interactionSource.collectIsFocusedAsState()
+    val source = interactionSource ?: remember { MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    val focused by source.collectIsFocusedAsState()
     val offTrack = if (hovered) colors.surfaceBright else colors.surfaceContainerHighest
     val onTrack = if (hovered) lerp(colors.secondary, colors.onSecondary, 0.1f) else colors.secondary
     val knobInset = (spacing.toggleHeight - spacing.toggleKnob) / 2
@@ -68,7 +71,7 @@ fun TembraToggle(
             .testTagIfSet(testTag)
             .focusIdentity(testTag)
             .hoverArea(hovered, TembraShapes.extraLarge)
-            .pointerHoverIcon(PointerIcon.Hand).toggleable(value = checked, interactionSource = interactionSource, indication = null, role = Role.Switch, onValueChange = onCheckedChange)
+            .pointerHoverIcon(PointerIcon.Hand).toggleable(value = checked, interactionSource = source, indication = null, role = Role.Switch, onValueChange = onCheckedChange)
             .minimumInteractiveComponentSize(),
         contentAlignment = Alignment.Center,
     ) {
@@ -93,5 +96,6 @@ fun TembraToggle(
                     }
                 },
         )
+        if (tooltip != null) TembraTooltipOverlay(text = tooltip, interactionSource = source)
     }
 }

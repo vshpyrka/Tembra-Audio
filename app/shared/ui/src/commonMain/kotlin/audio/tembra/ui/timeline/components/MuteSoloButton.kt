@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import audio.tembra.ui.designsystem.TembraTooltipOverlay
 import audio.tembra.ui.designsystem.drawFocusRing
 import audio.tembra.ui.theme.TembraShapes
 import audio.tembra.ui.theme.TembraTheme
@@ -29,7 +30,8 @@ import audio.tembra.ui.theme.TembraTheme
 /**
  * The square M or S toggle of a track header (spec FR-024; the pulled phone screen): [size] square with the `small`
  * radius, filled in the track's [tint] while [checked] (text `onSurface` inverse), `surfaceContainerHigh` otherwise;
- * hover raises the fill, keyboard focus draws the `primary` ring. A `Switch` named [description].
+ * hover raises the fill, keyboard focus draws the `primary` ring. A `Switch` named [description], which is also its hover
+ * and focus tooltip: the letter alone does not say what it does.
  */
 @Composable
 internal fun MuteSoloButton(
@@ -72,5 +74,6 @@ internal fun MuteSoloButton(
         contentAlignment = Alignment.Center,
     ) {
         Text(letter, style = TembraTheme.typography.labelLarge, color = content)
+        TembraTooltipOverlay(text = description, interactionSource = source)
     }
 }

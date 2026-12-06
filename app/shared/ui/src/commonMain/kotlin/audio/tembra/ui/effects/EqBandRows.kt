@@ -138,6 +138,7 @@ private fun BandRow(
             onCheckedChange = { on -> onBandOn(band, on) },
             modifier = Modifier.semantics { contentDescription = EffectsCopy.bandName(band + 1) },
             testTag = EffectsTestTags.bandOn(index, band),
+            tooltip = EffectsCopy.bandName(band + 1),
         )
     }
 }

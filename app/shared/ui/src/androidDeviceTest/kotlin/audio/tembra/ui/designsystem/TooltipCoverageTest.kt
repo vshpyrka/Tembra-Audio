@@ -21,18 +21,26 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import audio.tembra.core.effects.EffectType
 import audio.tembra.core.metronome.TimeSignature
 import audio.tembra.core.project.GainDb
+import audio.tembra.core.project.Pan
 import audio.tembra.core.project.TrackId
+import audio.tembra.ui.effects.RackFixtures
 import audio.tembra.ui.metronome.MetronomeCallbacks
 import audio.tembra.ui.metronome.MetronomeLayout
 import audio.tembra.ui.metronome.MetronomeScreenContent
 import audio.tembra.ui.metronome.MetronomeUiState
 import audio.tembra.ui.metronome.ScriptedBeatTelemetry
+import audio.tembra.ui.mixer.MixerWindowContent
+import audio.tembra.ui.mixer.MixerWindowUiState
+import audio.tembra.ui.mixer.ScriptedMixTelemetry
+import audio.tembra.ui.mixer.StripUi
 import audio.tembra.ui.projects.ProjectsCallbacks
 import audio.tembra.ui.projects.ProjectsLayout
 import audio.tembra.ui.projects.ProjectsScreenContent
 import audio.tembra.ui.projects.ProjectsUiState
+import audio.tembra.ui.session.InputTelemetry
 import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.ScriptedTransportTelemetry
@@ -41,6 +49,10 @@ import audio.tembra.ui.timeline.TimelineLayout
 import audio.tembra.ui.timeline.TimelineScreenContent
 import audio.tembra.ui.timeline.TimelineUiState
 import audio.tembra.ui.timeline.TrackUi
+import audio.tembra.ui.tracksettings.TrackSettingsCallbacks
+import audio.tembra.ui.tracksettings.TrackSettingsScreenContent
+import audio.tembra.ui.tracksettings.TrackSettingsUiState
+import audio.tembra.ui.transport.TransportCallbacks
 import audio.tembra.ui.tuner.ScriptedTelemetry
 import audio.tembra.ui.tuner.TunerCallbacks
 import audio.tembra.ui.tuner.TunerLayout
@@ -52,11 +64,13 @@ import kotlin.test.assertTrue
 import org.junit.Assume.assumeTrue
 
 /**
- * Tooltips on every icon-only control (feature 011, spec FR-011; contracts/pointer-input.md "Coverage"): a semantics
- * walk finds each control with a click action, a description and no visible text inside it on the Timeline, Tuner,
- * Metronome and Projects destinations (disabled ones included), hovers it with the mouse, and expects its name to
- * appear as a tooltip. The failure lists every control that has none; a destination may have none at all (the tuner's
- * controls all show text). (The navigation items' tooltips are `TembraNavigationRailTest`'s.)
+ * Tooltips on every control that does not spell out its name (feature 011, spec FR-011; contracts/pointer-input.md
+ * "Coverage"): a semantics walk finds each control with a click or a value action and a description that no visible
+ * text inside it names: icon-only controls, and controls that show only a letter ("M", "S") or a value ("0.0dB") on the
+ * Timeline, Tuner, Metronome and Projects destinations, the mixer window and a track's settings (disabled ones
+ * included); it hovers each with the mouse and expects its name to appear as one more text on screen, the tooltip. The
+ * failure lists every control that has none; a destination may have none at all (the tuner's controls all show text).
+ * (The navigation items' tooltips are `TembraNavigationRailTest`'s.)
  *
  * Android only: on the iOS simulator lane the test's synthetic mouse hover reaches a disabled button's `hoverable` but
  * not an enabled `clickable` (2026-11-03), so the iPad's hover tooltips are checked by hand (quickstart §5); the tooltip
@@ -65,23 +79,33 @@ import org.junit.Assume.assumeTrue
 @OptIn(ExperimentalTestApi::class)
 class TooltipCoverageTest {
 
-    /** A control with a name and no visible text anywhere inside it (the unmerged tree keeps the text nodes apart). */
-    private val iconOnly = SemanticsMatcher("an icon-only control") { node ->
-        node.config.getOrNull(SemanticsActions.OnClick) != null &&
-            !node.config.getOrNull(SemanticsProperties.ContentDescription).isNullOrEmpty() &&
-            !node.showsText()
+    /**
+     * A control with a name that no visible text inside it spells out (the unmerged tree keeps the text nodes apart): no
+     * text at all, or only a letter or a value. A text names the control when it holds the whole name, or when the name
+     * holds it as whole words (a track header's "Drums" in "Drums, track 1").
+     */
+    private val unnamedOnScreen = SemanticsMatcher("a control that does not show its name") { node ->
+        val description = node.config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull()
+        (SemanticsActions.OnClick in node.config || SemanticsActions.SetProgress in node.config) &&
+            !description.isNullOrEmpty() &&
+            node.visibleTexts().none { it.names(description) }
     }
 
     /**
      * Controls that show their name as text on screen but replace their semantics with a fuller description, so the
-     * walk sees no text node in them: the snap and tempo pills, the sort menu and the tap-tempo button.
+     * walk sees no text node in them: the snap and tempo pills, the sort menu, the tap-tempo button and the metronome's
+     * beat cells (each draws its level, "ACCENT", and its state names it).
      */
-    private val textShownOnScreen = listOf("Snap ", "Tempo ", "Sort by ", "Tap tempo")
+    private val textShownOnScreen = listOf("Snap ", "Tempo ", "Sort by ", "Tap tempo", "Beat ")
 
-    private fun SemanticsNode.showsText(): Boolean =
-        !config.getOrNull(SemanticsProperties.Text).isNullOrEmpty() || children.any { it.showsText() }
+    private fun SemanticsNode.visibleTexts(): List<String> =
+        config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }.filter { it.isNotBlank() } + children.flatMap { it.visibleTexts() }
 
-    private fun ComposeUiTest.assertEveryIconOnlyControlHasATooltip(screen: String, content: @Composable () -> Unit) {
+    private fun String.names(description: String): Boolean =
+        contains(description, ignoreCase = true) ||
+            Regex("(^|\\W)${Regex.escape(trim())}(\\W|$)", RegexOption.IGNORE_CASE).containsMatchIn(description)
+
+    private fun ComposeUiTest.assertEveryUnnamedControlHasATooltip(screen: String, content: @Composable () -> Unit) {
         // Inside a default desktop window (1382 × 864 dp less its caption on Tembra_Desktop_API37), so the transport bar at
         // the foot can be hovered; clear of the window's top so a tooltip has room above a toolbar.
         var window = IntSize.Zero
@@ -99,23 +123,25 @@ class TooltipCoverageTest {
             "needs a window of $DESKTOP_WIDTH_DP × $DESKTOP_HEIGHT_DP dp (a desktop window or a landscape tablet), not $widthDp × $heightDp",
             widthDp >= DESKTOP_WIDTH_DP && heightDp >= DESKTOP_HEIGHT_DP,
         )
-        val controls = onAllNodes(iconOnly, useUnmergedTree = true).fetchSemanticsNodes().map { it.config[SemanticsProperties.ContentDescription].first() }
+        val controls = onAllNodes(unnamedOnScreen, useUnmergedTree = true).fetchSemanticsNodes().map { it.config[SemanticsProperties.ContentDescription].first() }
         val missing = mutableListOf<String>()
         controls.forEachIndexed { index, description ->
             if (textShownOnScreen.any { description.startsWith(it) }) return@forEachIndexed
-            val node = onAllNodes(iconOnly, useUnmergedTree = true)[index]
+            // The same words may stand on screen already (the settings' "Gain" label beside its readout): the tooltip is one more.
+            val before = onAllNodes(hasText(description)).fetchSemanticsNodes().size
+            val node = onAllNodes(unnamedOnScreen, useUnmergedTree = true)[index]
             node.performMouseInput { moveTo(center) }
             mainClock.advanceTimeBy(1_500)
-            if (onAllNodes(hasText(description)).fetchSemanticsNodes().isEmpty()) missing += description
+            if (onAllNodes(hasText(description)).fetchSemanticsNodes().size <= before) missing += description
             node.performMouseInput { moveTo(Offset(-50f, -50f)) }
             mainClock.advanceTimeBy(1_500)
         }
-        assertTrue(missing.isEmpty(), "$screen: icon-only controls without a tooltip: $missing")
+        assertTrue(missing.isEmpty(), "$screen: controls without a tooltip: $missing")
     }
 
     @Test
     fun timeline() = runComposeUiTest {
-        assertEveryIconOnlyControlHasATooltip("Timeline") {
+        assertEveryUnnamedControlHasATooltip("Timeline") {
             TimelineScreenContent(
                 state = TimelineUiState(
                     loaded = true, timeSignature = TimeSignature.FourFour,
@@ -130,15 +156,48 @@ class TooltipCoverageTest {
     }
 
     @Test
+    fun mixerWindow() = runComposeUiTest {
+        assertEveryUnnamedControlHasATooltip("Mixer") {
+            MixerWindowContent(
+                state = MixerWindowUiState(
+                    open = true,
+                    strips = persistentListOf(
+                        StripUi(
+                            id = TrackId("t1"), index = 0, number = 1, name = "Drums", colorIndex = 0,
+                            gainDb = GainDb.Unity, pan = Pan.Centre, muted = false, soloed = false, audible = true,
+                        ),
+                    ),
+                ),
+                callbacks = TimelineCallbacks.None,
+                telemetry = ScriptedMixTelemetry.silent(1),
+                inputTelemetry = InputTelemetry { _, _ -> },
+            )
+        }
+    }
+
+    @Test
+    fun trackSettings() = runComposeUiTest {
+        assertEveryUnnamedControlHasATooltip("Track settings") {
+            TrackSettingsScreenContent(
+                state = TrackSettingsUiState(trackId = TrackId("t1"), name = "Drums", rack = RackFixtures.rackOf(EffectType.Compressor)),
+                callbacks = TrackSettingsCallbacks.None,
+                transportCallbacks = TransportCallbacks.None,
+                telemetry = ScriptedTransportTelemetry.stopped(0.0),
+                onBack = {},
+            )
+        }
+    }
+
+    @Test
     fun tuner() = runComposeUiTest {
-        assertEveryIconOnlyControlHasATooltip("Tuner") {
+        assertEveryUnnamedControlHasATooltip("Tuner") {
             TunerScreenContent(state = TunerUiState(loaded = true), callbacks = TunerCallbacks.None, telemetry = ScriptedTelemetry(), layout = TunerLayout.Wide)
         }
     }
 
     @Test
     fun metronome() = runComposeUiTest {
-        assertEveryIconOnlyControlHasATooltip("Metronome") {
+        assertEveryUnnamedControlHasATooltip("Metronome") {
             MetronomeScreenContent(
                 state = MetronomeUiState(loaded = true), callbacks = MetronomeCallbacks.None, telemetry = ScriptedBeatTelemetry(),
                 layout = MetronomeLayout.Wide, snackbarHostState = remember { SnackbarHostState() },
@@ -148,7 +207,7 @@ class TooltipCoverageTest {
 
     @Test
     fun projects() = runComposeUiTest {
-        assertEveryIconOnlyControlHasATooltip("Projects") {
+        assertEveryUnnamedControlHasATooltip("Projects") {
             ProjectsScreenContent(
                 state = ProjectsUiState(loaded = true), callbacks = ProjectsCallbacks.None,
                 layout = ProjectsLayout.ThreeColumns, snackbarHostState = remember { SnackbarHostState() },

@@ -1,5 +1,6 @@
 package audio.tembra.ui.designsystem
 
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
@@ -24,11 +25,16 @@ import kotlin.math.abs
  * release ends the change as Material's keys do. The wheel moves it the same step per notch, up (away from the user)
  * raising it (feature 011, spec FR-014): one step per wheel event whatever its magnitude, so a mouse notch and a
  * trackpad flick each move it once, on both platforms.
+ *
+ * The whole slider reports hover to [interactionSource], so the thumb's hover state shows wherever the pointer is over
+ * the slider, and [tooltip] names the slider above the thumb on hover and keyboard focus (feature 011, FR-011): a
+ * slider shows its value, not what it sets.
  */
 @Composable
 internal fun TembraSlider(
     value: Float,
     onValueChange: (Float) -> Unit,
+    tooltip: String,
     modifier: Modifier = Modifier,
     valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
     steps: Int = 0,
@@ -48,7 +54,7 @@ internal fun TembraSlider(
     Slider(
         state = state,
         onValueChange = onValueChange,
-        modifier = modifier.pointerInput(Unit) {
+        modifier = modifier.hoverable(interactionSource).pointerInput(Unit) {
             awaitPointerEventScope {
                 while (true) {
                     val event = awaitPointerEvent()
@@ -81,7 +87,7 @@ internal fun TembraSlider(
         },
         onValueChangeFinished = onValueChangeFinished,
         interactionSource = interactionSource,
-        thumb = thumb,
+        thumb = { sliderState -> TembraTooltip(text = tooltip, interactionSource = interactionSource) { thumb(sliderState) } },
         track = track,
     )
 }
