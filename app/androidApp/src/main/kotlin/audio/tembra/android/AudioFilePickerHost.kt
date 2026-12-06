@@ -1,5 +1,6 @@
 package audio.tembra.android
 
+import android.app.Activity
 import android.net.Uri
 import androidx.activity.result.ActivityResultLauncher
 import kotlinx.coroutines.CompletableDeferred
@@ -7,8 +8,9 @@ import kotlinx.coroutines.CompletableDeferred
 /**
  * Bridges the activity's `OpenDocument` and `OpenMultipleDocuments` launchers to [AndroidAudioFilePicker]
  * (contracts/project-storage.md; generalised from the metronome's picker host), like [MicrophonePermissionHost]: the
- * graph owns one instance; [MainActivity] attaches its launchers in `onCreate` and detaches in `onDestroy`. Used on
- * the main thread only. The function constructor lets tests substitute the launchers.
+ * graph owns one instance; [MainActivity] attaches its launchers in `onCreate` and detaches in `onDestroy`, and only
+ * the attached activity's detach counts. Used on the main thread only. The function constructor lets tests substitute
+ * the launchers.
  */
 class AudioFilePickerHost() {
 
@@ -18,17 +20,29 @@ class AudioFilePickerHost() {
         this.launchMany = launchMany
     }
 
+    /** The activity whose launchers [launchOne] and [launchMany] hold. */
+    private var owner: Any? = null
     private var launchOne: ((Array<String>) -> Unit)? = null
     private var launchMany: ((Array<String>) -> Unit)? = null
     private var pending: CompletableDeferred<List<Uri>?>? = null
 
-    fun attach(one: ActivityResultLauncher<Array<String>>, many: ActivityResultLauncher<Array<String>>) {
-        launchOne = { mimeTypes -> one.launch(mimeTypes) }
-        launchMany = { mimeTypes -> many.launch(mimeTypes) }
+    fun attach(activity: Activity, one: ActivityResultLauncher<Array<String>>, many: ActivityResultLauncher<Array<String>>) = attach(
+        owner = activity,
+        launchOne = { mimeTypes -> one.launch(mimeTypes) },
+        launchMany = { mimeTypes -> many.launch(mimeTypes) },
+    )
+
+    /** Test seam: [launchOne] and [launchMany] stand in for [owner]'s activity result launchers. */
+    internal fun attach(owner: Any, launchOne: (Array<String>) -> Unit, launchMany: (Array<String>) -> Unit) {
+        this.owner = owner
+        this.launchOne = launchOne
+        this.launchMany = launchMany
     }
 
-    /** The activity is going away; a pending pick resolves as cancelled. */
-    fun detach() {
+    /** [owner] is going away: the host lets go of it, and a pending pick resolves as cancelled. Any other caller is ignored. */
+    fun detach(owner: Any) {
+        if (this.owner !== owner) return
+        this.owner = null
         launchOne = null
         launchMany = null
         pending?.complete(null)

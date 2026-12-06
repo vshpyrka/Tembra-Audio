@@ -7,8 +7,10 @@ import kotlinx.coroutines.CompletableDeferred
 
 /**
  * Bridges the activity's permission launcher to [AndroidMicrophonePermission] (research R6). The graph owns one
- * instance; [MainActivity] attaches its launcher in `onCreate` and detaches in `onDestroy`. The function constructor
- * lets tests substitute the launcher.
+ * instance and outlives the activity: [MainActivity] attaches its launcher in `onCreate` and detaches in `onDestroy`.
+ * Only the attached activity's detach counts: a finishing activity's `onDestroy` can run after its successor's
+ * `onCreate`, and must not take the successor's launcher away. The function constructor lets tests substitute the
+ * launcher.
  */
 class MicrophonePermissionHost internal constructor(
     private var launch: ((String) -> Unit)?,
@@ -19,15 +21,28 @@ class MicrophonePermissionHost internal constructor(
     /** Test constructor: [launch] stands in for the activity result launcher; no rationale is ever shown. */
     constructor(launch: (String) -> Unit) : this(launch, { false })
 
+    /** The activity whose launcher [launch] and [rationale] hold. */
+    private var owner: Any? = null
     private var pending: CompletableDeferred<Boolean>? = null
     private var asked = false
 
-    fun attach(activity: ComponentActivity, launcher: ActivityResultLauncher<String>) {
-        launch = { permission -> launcher.launch(permission) }
-        rationale = { activity.shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO) }
+    fun attach(activity: ComponentActivity, launcher: ActivityResultLauncher<String>) = attach(
+        owner = activity,
+        launch = { permission -> launcher.launch(permission) },
+        rationale = { activity.shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO) },
+    )
+
+    /** Test seam: [launch] and [rationale] stand in for [owner]'s launcher and its rationale check. */
+    internal fun attach(owner: Any, launch: (String) -> Unit, rationale: () -> Boolean) {
+        this.owner = owner
+        this.launch = launch
+        this.rationale = rationale
     }
 
-    fun detach() {
+    /** [owner] is going away: the host lets go of it, and a pending request resolves as denied. Any other caller is ignored. */
+    fun detach(owner: Any) {
+        if (this.owner !== owner) return
+        this.owner = null
         launch = null
         rationale = null
         pending?.complete(false)

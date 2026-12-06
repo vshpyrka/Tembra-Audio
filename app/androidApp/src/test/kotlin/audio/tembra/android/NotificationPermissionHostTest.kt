@@ -15,7 +15,7 @@ class NotificationPermissionHostTest {
     private var reposts = 0
 
     private fun host(sdk: Int) = NotificationPermissionHost(sdk = sdk, onGranted = { reposts++ }).also {
-        it.attach(isGranted = { granted }, launch = { permission -> launched += permission })
+        it.attach(owner = this, isGranted = { granted }, launch = { permission -> launched += permission })
     }
 
     @Test
@@ -43,7 +43,7 @@ class NotificationPermissionHostTest {
     fun withoutAnActivityItAsksLater() {
         val host = NotificationPermissionHost(sdk = 33, onGranted = {})
         host.requestOnceForPlayback()
-        host.attach(isGranted = { granted }, launch = { permission -> launched += permission })
+        host.attach(owner = this, isGranted = { granted }, launch = { permission -> launched += permission })
         host.requestOnceForPlayback()
         assertEquals(listOf("android.permission.POST_NOTIFICATIONS"), launched)
     }
