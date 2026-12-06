@@ -37,6 +37,7 @@ internal fun GainSlider(
     val source = interactionSource ?: remember { MutableInteractionSource() }
     val value = if (gain == GainDb.Silence) MIN_DB else gain.value.coerceIn(MIN_DB, GainDb.MAX)
     TembraSlider(
+        tooltip = TrackSettingsCopy.gain,
         value = value,
         onValueChange = { raw ->
             val tenths = (raw * 10f).roundToInt() / 10f

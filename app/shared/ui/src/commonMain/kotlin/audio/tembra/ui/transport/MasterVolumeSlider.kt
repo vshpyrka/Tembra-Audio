@@ -67,6 +67,7 @@ internal fun MasterVolumeSlider(
     }
 
     TembraSlider(
+        tooltip = TransportCopy.masterVolume,
         value = percent.toFloat(),
         onValueChange = { offer(it.roundToInt()) },
         modifier = modifier

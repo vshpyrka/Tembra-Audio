@@ -4,7 +4,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.PlainTooltip
@@ -73,6 +75,19 @@ fun TembraTooltip(
             enableUserInput = false,
             content = content,
         )
+    }
+}
+
+/**
+ * [TembraTooltip] for a control whose root is a [Box] that must keep its caller's modifier (a `weight` in a row, the
+ * caller's semantics and test tag): the last child of that box, it spans the control without taking part in its
+ * measurement and anchors the tooltip to the control's whole bounds. It takes no pointer input, so the control's own
+ * `hoverable` or `clickable`, fed by the same [interactionSource], still decides when the tooltip shows.
+ */
+@Composable
+fun BoxScope.TembraTooltipOverlay(text: String, interactionSource: MutableInteractionSource, testTag: String? = null) {
+    TembraTooltip(text = text, interactionSource = interactionSource, modifier = Modifier.matchParentSize(), testTag = testTag) {
+        Box(Modifier.fillMaxSize())
     }
 }
 

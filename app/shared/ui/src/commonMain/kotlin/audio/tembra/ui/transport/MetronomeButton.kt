@@ -1,6 +1,7 @@
 package audio.tembra.ui.transport
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -70,6 +71,8 @@ internal fun MetronomeButton(
                     if (fill != null) drawCircle(color = fill, radius = radius)
                     if (focused) drawFocusRing(ringColor, ring.toPx(), CornerRadius(radius))
                 }
+                // A disabled clickable reports no hover: a disabled button tracks it itself, so it still names itself (FR-011).
+                .then(if (enabled) Modifier else Modifier.hoverable(source))
                 .pointerHoverIcon(PointerIcon.Hand).clickable(
                     interactionSource = source,
                     indication = null,

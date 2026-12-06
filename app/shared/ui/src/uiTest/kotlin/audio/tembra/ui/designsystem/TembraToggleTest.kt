@@ -1,5 +1,7 @@
 package audio.tembra.ui.designsystem
 
+import androidx.compose.foundation.interaction.HoverInteraction
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -19,6 +21,7 @@ import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import audio.tembra.ui.testing.runComposeUiTest
@@ -105,5 +108,24 @@ class TembraToggleTest {
         val image = onNodeWithTag("tg.track", useUnmergedTree = true).captureToImage()
         val knobSide = image.averageColorAt(image.width * 4 / 5, image.height / 2)
         assertTrue(!knobSide.approximately(secondary, 0.05f), "knob did not reach the right side within a frame: $knobSide")
+    }
+
+    @Test
+    fun aTooltipNamesTheSwitchOnHoverWhenGiven() = runComposeUiTest {
+        val source = MutableInteractionSource()
+        setContent { TembraTheme { TembraToggle(checked = false, onCheckedChange = {}, testTag = "tg", tooltip = "All effects", interactionSource = source) } }
+        onNodeWithText("All effects").assertDoesNotExist()
+        assertTrue(source.tryEmit(HoverInteraction.Enter()))
+        waitForIdle()
+        onNodeWithText("All effects").assertExists()
+    }
+
+    @Test
+    fun noTooltipWithoutOne() = runComposeUiTest {
+        val source = MutableInteractionSource()
+        setContent { TembraTheme { TembraToggle(checked = false, onCheckedChange = {}, testTag = "tg", interactionSource = source) } }
+        assertTrue(source.tryEmit(HoverInteraction.Enter()))
+        waitForIdle()
+        assertTrue(onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)).fetchSemanticsNodes().isEmpty(), "a switch without a tooltip showed text")
     }
 }

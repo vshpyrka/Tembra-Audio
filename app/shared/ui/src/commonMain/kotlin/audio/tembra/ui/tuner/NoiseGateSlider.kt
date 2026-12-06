@@ -99,6 +99,7 @@ internal fun NoiseGateSlider(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(text = TunerCopy.off, style = endLabelStyle, color = colors.outline, modifier = Modifier.semantics { hideFromAccessibility() })
             TembraSlider(
+                tooltip = TunerCopy.noiseGate,
                 value = gate.step.toFloat(),
                 onValueChange = { value ->
                     val next = NoiseGate.ofStep(value.roundToInt())

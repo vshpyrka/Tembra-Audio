@@ -153,6 +153,7 @@ internal fun EffectCardHeader(
                     onCheckedChange = onOn,
                     modifier = Modifier.semantics { contentDescription = name },
                     testTag = EffectsTestTags.cardOn(effect.index),
+                    tooltip = name,
                 )
             }
         }

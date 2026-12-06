@@ -51,6 +51,7 @@ internal fun RackHeader(
             onCheckedChange = onOn,
             modifier = Modifier.semantics { contentDescription = EffectsCopy.allEffects },
             testTag = EffectsTestTags.RACK_ON,
+            tooltip = EffectsCopy.allEffects,
         )
         if (showHistory) {
             TransportButton(icon = TembraIcon.Undo, description = EffectsCopy.undo, onClick = onUndo, enabled = canUndo, testTag = EffectsTestTags.UNDO)

@@ -57,6 +57,7 @@ internal fun GallerySlider(
             Text(text = words, style = TembraTheme.typographyExtras.tabularParam, color = colors.onSurfaceVariant)
         }
         TembraSlider(
+            tooltip = name,
             value = current,
             onValueChange = onValueChange,
             modifier = Modifier

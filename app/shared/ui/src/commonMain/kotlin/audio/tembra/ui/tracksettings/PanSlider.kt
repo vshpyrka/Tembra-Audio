@@ -47,6 +47,7 @@ internal fun PanSlider(
     val source = interactionSource ?: remember { MutableInteractionSource() }
     Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(spacing.md), verticalAlignment = Alignment.CenterVertically) {
         TembraSlider(
+            tooltip = TrackSettingsCopy.pan,
             value = pan.percent.toFloat(),
             onValueChange = { raw ->
                 val next = Pan.clamped(raw.roundToInt())

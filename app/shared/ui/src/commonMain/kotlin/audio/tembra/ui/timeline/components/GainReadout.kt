@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import audio.tembra.core.project.GainDb
+import audio.tembra.ui.designsystem.TembraTooltipOverlay
 import audio.tembra.ui.designsystem.drawFocusRing
 import audio.tembra.ui.theme.TembraShapes
 import audio.tembra.ui.theme.TembraTheme
@@ -44,7 +45,7 @@ import kotlin.math.roundToInt
  * "−2.4dB" in `tabularParam` on `surfaceContainerHigh`; a vertical drag sets it ([DRAG_DB_PER_DP] per dp), the
  * arrow keys move it [ARROW_STEP_DB], the page keys [PAGE_STEP_DB], a double tap returns to 0 dB; below
  * [SILENCE_DB] it reads "−∞". Range semantics (`progressBarRangeInfo`, `setProgress`) over [SILENCE_DB]..+6 so
- * screen readers can adjust it. Named "Gain" with its readout as the state.
+ * screen readers can adjust it. Named "Gain" with its readout as the state; the name is also its hover and focus tooltip.
  */
 @Composable
 internal fun GainReadout(
@@ -128,6 +129,7 @@ internal fun GainReadout(
                 Text(caption, style = TembraTheme.typographyExtras.microLabel, color = colors.onSurfaceVariant, maxLines = 1)
             }
         }
+        TembraTooltipOverlay(text = GAIN_DESCRIPTION, interactionSource = source)
     }
 }
 
