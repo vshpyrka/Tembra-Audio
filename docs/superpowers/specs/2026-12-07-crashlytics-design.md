@@ -14,7 +14,8 @@ crashes with readable stacks, but only from users who share diagnostics with Goo
   mapping file and native symbols on Android, the dSYM on iOS, which holds the static `TembraShared` framework too).
 - The Firebase config files never enter git. Forks, pull-request CI and contributors build without them, with
   Crashlytics off.
-- Release builds from the Play workflow on `main` carry the config and upload the mapping file and symbols.
+- Release builds from the Play workflow on `main` carry the config (environment `firebase`, secret
+  `GOOGLE_SERVICES_JSON`, deployment branch `main` only) and upload the mapping file and symbols.
 - The privacy policy, Play's Data safety form and the publishing guide say what is collected before a build with
   Crashlytics reaches testers.
 
@@ -51,9 +52,11 @@ a red build when the config is absent; an unmeasured startup regression.
 
 ## Decided
 
-- A new Firebase project for the app, separate from the Cloud project holding the Play upload key; Google Analytics
-  off. API keys keep Firebase's automatic API restrictions; an Android app restriction is added and checked with a
-  test crash.
+- Firebase is added to the existing Cloud project `tembra-audio`, which also holds the Play upload key and the
+  GitHub publishing trust (the owner's choice; a separate project was advised for isolation). So access to Firebase is
+  granted only through Firebase's narrow roles (Crashlytics Viewer and the like), never Owner or Editor on the
+  project, and the auto-created API keys stay restricted to Firebase APIs. Google Analytics off. An Android app
+  restriction is added to the key and checked with a test crash.
 - Collection on in release builds; off in debug and perf builds (manifest flag on Android, Info.plist flag on iOS).
   No consent switch for now: it would be a visual change, which the owner approves separately.
 - Android needs no Kotlin code: the SDK starts itself through its content provider and finds nothing to start without
@@ -70,5 +73,6 @@ a red build when the config is absent; an unmeasured startup regression.
 ## Left to the builder
 
 Exact Gradle wiring for the conditional uploads, the iOS build phases' input and output files, the test crash
-mechanism for verification, and the bundle identifier registered for iOS (the local build appends `TEAM_ID`; asked
-when the owner registers the iOS app).
+mechanism for verification. The iOS app is registered under the bundle identifier the owner's builds use,
+`com.tembraaudio` followed by the local `TEAM_ID`; an App Store identifier, when there is one, becomes a second iOS
+app in the same project.
