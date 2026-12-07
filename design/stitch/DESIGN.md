@@ -136,7 +136,8 @@ spacing:
 
 <!--
 Source of truth: Google Stitch project "Tembra Audio DAW Design"
-https://stitch.withgoogle.com/projects/12040171611712589599
+https://stitch.google.com/projects/16693028110420337061
+(migrated copy, 2026-12-04, of the original project 12040171611712589599, from which this file was pulled)
 Design system asset: assets/fb1657e091d24ba8a3e2aa5dee703ce3 (version 1)
 Pulled verbatim via the Stitch MCP server on 2026-09-17. Edit in Stitch, then re-pull; do not hand-edit here.
 -->
