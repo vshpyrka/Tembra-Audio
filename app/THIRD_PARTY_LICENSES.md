@@ -1,7 +1,8 @@
 # Third-party licences
 
 Every dependency of the application, with its licence (Constitution VI: permissive licences only in the
-shipped binary, with one exception since v1.4.0: the closed-source Google libraries Crashlytics needs on Android). Versions are pinned in `gradle/libs.versions.toml` unless a path is given.
+shipped binary, with one exception since v1.4.0: the closed-source Google libraries Crashlytics needs on Android; the iOS Firebase SDK
+is open source). Versions are pinned in `gradle/libs.versions.toml` unless a path is given.
 Last reviewed: 2026-12-07 (crash reporting with Firebase Crashlytics, `docs/crash-reporting.md`).
 
 ## Shipped in the app binaries
@@ -39,6 +40,15 @@ Last reviewed: 2026-12-07 (crash reporting with Firebase Crashlytics, `docs/cras
 | kotlinx-coroutines-play-services (transitive, through Firebase) | 1.11.0 | Apache-2.0 | https://github.com/Kotlin/kotlinx.coroutines |
 | AndroidX Fragment (`androidx.fragment:fragment`, held at the catalogue's version over the 1.1.0 Play services asks for), with `androidx.loader:loader` and `androidx.viewpager:viewpager` | 1.9.1 | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/fragment |
 | javax.inject (transitive, through Firebase) | 1 | Apache-2.0 | https://github.com/javax-inject/javax-inject |
+| Firebase Apple SDK, iOS only through Swift Package Manager (`firebase-ios-sdk`: FirebaseCrashlytics with FirebaseCore, FirebaseCoreExtension, FirebaseCoreInternal, FirebaseInstallations, FirebaseSessions, FirebaseRemoteConfigInterop); pinned in `iosApp/iosApp.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved` | 13.2.0 | Apache-2.0 | https://github.com/firebase/firebase-ios-sdk |
+| GoogleDataTransport (iOS, through Firebase; delivers Crashlytics reports) | 10.1.1 | Apache-2.0 | https://github.com/google/GoogleDataTransport |
+| GoogleUtilities (iOS, through Firebase: Environment, Logger, NSData, UserDefaults) | 8.1.6 | Apache-2.0 | https://github.com/google/GoogleUtilities |
+| Promises (`FBLPromises`, iOS, through Firebase) | 2.4.1 | Apache-2.0 | https://github.com/google/promises |
+| nanopb (iOS, through Firebase) | 2.30910.1 | zlib | https://github.com/firebase/nanopb |
+
+`Package.resolved` also pins packages that `firebase-ios-sdk` declares for its other products (abseil-cpp-binary,
+app-check, google-ads-on-device-conversion-ios-sdk, GoogleAppMeasurement, grpc-binary, gtm-session-fetcher,
+interop-ios-for-google-sdks, leveldb); Crashlytics links none of them, so none ships in the app.
 
 ## Test-only
 
@@ -55,7 +65,9 @@ Last reviewed: 2026-12-07 (crash reporting with Firebase Crashlytics, `docs/cras
 | Tool | Version | Licence |
 |---|---|---|
 | Gradle (wrapper) | 9.9.1 | Apache-2.0 |
-| Android Gradle Plugin | 9.5.1 | Apache-2.0 |
+| Android Gradle Plugin | 9.5.3 | Apache-2.0 |
+| Google services Gradle plugin, Firebase Crashlytics Gradle plugin (mapping file and native symbol upload) | 4.6.0, 3.0.8 | Apache-2.0 |
+| Crashlytics `upload-symbols` (dSYM upload, run from the `firebase-ios-sdk` package checkout) | 13.2.0 | Apache-2.0 |
 | Kotlin Gradle Plugin, Compose Multiplatform Gradle plugin, Metro Gradle plugin | 2.5.0, 1.12.1, 1.6.1 | Apache-2.0 |
 | CMake (Android SDK package), Ninja | 3.31.6 | BSD-3-Clause, Apache-2.0 |
 | Android NDK | 29.0.14206865 | Apache-2.0 / NDK licence |
