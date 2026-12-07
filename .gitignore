@@ -45,3 +45,9 @@ app/perf/*.egg-info/
 # Instruments recordings (xctrace record writes <template>_<bundle>_<date>.trace bundles to the
 # current directory); the perf pipeline keeps its own under app/perf/data/
 *.trace/
+
+# Firebase configuration (crash reporting): never committed. The owner keeps local copies (app/androidApp/google-services.json,
+# app/iosApp/iosApp/GoogleService-Info.plist) and the Play workflow writes the Android one from a GitHub environment secret
+# on main; builds without them run with Crashlytics off (docs/crash-reporting.md).
+google-services.json
+GoogleService-Info.plist
