@@ -1,7 +1,17 @@
 // :androidApp — thin Android shell: Application (Metro graph) and MainActivity (Compose host).
+import com.google.firebase.crashlytics.buildtools.gradle.CrashlyticsExtension
+
 plugins {
     id("tembra.android.app")
+    // Crash reporting (docs/crash-reporting.md, constitution v1.4.0): the official Crashlytics plugin, and google-services
+    // when google-services.json is present, applied by the convention beside AGP.
+    id("tembra.android.crashlytics")
 }
+
+// Crash reporting: google-services.json is the owner's git-ignored copy, or the Play workflow's, written from the
+// `firebase` environment's secret on main. Without it (a fork, a pull request, a contributor) the app builds with no
+// Firebase configuration, Firebase finds nothing to start, and no build uploads anything.
+val firebaseConfigured: Boolean = layout.projectDirectory.file("google-services.json").asFile.isFile
 
 // Google Play needs a larger version code on every upload: the Play workflow passes the number of commits on main as
 // -Ptembra.versionCode (docs/google-play-publishing.md); local builds keep 1. The version name comes from
@@ -51,6 +61,25 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += listOf("release")
         }
+        // Crash reports come from the release build type alone. Debug, perf and the baseline-profile builds start
+        // Crashlytics with collection off (the manifest's firebase_crashlytics_collection_enabled, set per variant in
+        // androidComponents below), and only release uploads its R8 mapping file and the engine's native symbols, and
+        // only when the config is present.
+        configureEach {
+            val reportsCrashes = name == "release"
+            configure<CrashlyticsExtension> {
+                mappingFileUploadEnabled = reportsCrashes && firebaseConfigured
+                nativeSymbolUploadEnabled = reportsCrashes && firebaseConfigured
+            }
+        }
+    }
+}
+
+// The Crashlytics plugin uploads the mapping file with the build but leaves the native symbols to a task of their own;
+// every release build that carries the config runs it, so the engine's frames are readable in any crash it reports.
+if (firebaseConfigured) {
+    tasks.matching { it.name == "assembleRelease" || it.name == "bundleRelease" }.configureEach {
+        finalizedBy("uploadCrashlyticsSymbolFileRelease")
     }
 }
 
@@ -106,6 +135,10 @@ androidComponents {
         }
     }
     onVariants { variant ->
+        // Crash collection is on in the release variant alone. Set per variant rather than per build type: the
+        // baseline-profile plugin derives nonMinifiedRelease with initWith(release), which copies release's placeholders,
+        // so a build-type value would switch collection on in the profile-generation build.
+        variant.manifestPlaceholders.put("crashlyticsCollectionEnabled", (variant.buildType == "release").toString())
         if (variant.buildType in setOf("release", "perf")) {
             val mergeTask = "merge${variant.name.replaceFirstChar { it.uppercase() }}ArtProfile"
             tasks.matching { it.name == mergeTask }.configureEach { dependsOn(checkBaselineProfileCommitted) }
@@ -128,6 +161,16 @@ dependencies {
     // Writes the shipped baseline profile into ART's profile directory on the first launch, so a direct
     // `adb install` benefits (feature 008, FR-006) and the comparison's Partial(Require) state can rely on it (D4).
     implementation(libs.androidx.profileinstaller)
+    // Crash reporting (docs/crash-reporting.md): Crashlytics with its NDK handler, declared here and in no other module
+    // (constitution v1.4.0, Principle VI). It starts itself through Firebase's content provider, so the app has no
+    // Firebase code; without google-services.json there is nothing for it to start.
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.crashlytics.ndk)
+    // play-services-basement, which Crashlytics brings, asks for androidx.fragment 1.1.0; the activity-result API needs
+    // 1.3.0 or newer, and lint fails the release build on the old one. The constraint holds it to the catalogue's line.
+    constraints {
+        implementation(libs.androidx.fragment)
+    }
     // Debug builds report leaked activities and services (app/README.md § Memory leaks); release, perf and the
     // baseline-profile generation build (nonMinifiedRelease) never carry it.
     debugImplementation(libs.leakcanary.android)

@@ -110,11 +110,22 @@ samples; a pure editor makes undo, autosave and sync mechanical.
   `docs/research/kmp-code-architecture.md` and MUST carry a permissive licence (MIT, Apache-2.0,
   BSD, ISC, Zlib, public domain). GPL, AGPL and commercial libraries MUST NOT be linked into the
   shipped binary; LGPL only if unavoidable and dynamically linked.
+- One exception to the licence rule (amended 2026-12-07, crash reporting): the Android app MAY
+  ship the closed-source Google client libraries that Firebase Crashlytics (Apache-2.0) requires
+  and that Google distributes under the Android Software Development Kit License, which are the
+  `com.google.android.gms:play-services-*` libraries and
+  `com.google.firebase:firebase-measurement-connector`. They MUST reach the app only as
+  transitive dependencies of Crashlytics, the Firebase dependencies MUST be declared in
+  `:androidApp` alone (never in the C++ engine or a `:shared:*` module), and each of them MUST
+  be listed with its licence in `THIRD_PARTY_LICENSES.md`. Any other closed-source library, and
+  any other SDK that brings one in, needs its own amendment. The iOS Firebase SDK is open source
+  and needs no exception.
 - Prefer the platform and the decided libraries over custom implementations; prefer deleting
   code over adding configuration.
 
 Rationale: an open-source project with a small team survives on a small surface area and clean
-licensing.
+licensing. Crash reports from users' devices are worth one fenced closed-source dependency; the
+fence keeps the engine and the shared code free of it.
 
 ### VII. Code Organisation
 
@@ -181,6 +192,9 @@ specifications technology-free and the test-first loop of Principle III intact.
   Stretch for time-stretch, KissFFT or pffft for spectral work, hand-written DSP with STK and
   Maximilian as references. JUCE, Tracktion, Rubber Band, KFR, Superpowered and élastique are
   forbidden.
+- Crash reporting (amended 2026-12-07): Firebase Crashlytics, set up in the two app shells
+  (`:androidApp` and the Xcode app `iosApp`) only. No `:shared:*` module and no engine code
+  depends on Firebase.
 - Design source of truth: `design/stitch/DESIGN.md` and `theme.json`. Primary DAW destinations are
   Timeline, Tuner, Pads and Projects; the navigation also carries Metronome and Profile. Effects
   is not a destination (amended 2026-11-11, feature 013, by the owner's decision in that feature's
@@ -306,4 +320,4 @@ specifications technology-free and the test-first loop of Principle III intact.
 - `CLAUDE.md` is the runtime guidance file for agents working in this repository; it MUST point
   at this constitution and MUST NOT restate rules in a way that drifts from it.
 
-**Version**: 1.3.7 | **Ratified**: 2026-09-19 | **Last Amended**: 2026-12-04
+**Version**: 1.4.0 | **Ratified**: 2026-09-19 | **Last Amended**: 2026-12-07
