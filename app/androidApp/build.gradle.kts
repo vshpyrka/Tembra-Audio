@@ -62,11 +62,11 @@ android {
             matchingFallbacks += listOf("release")
         }
         // Crash reports come from the release build type alone. Debug, perf and the baseline-profile builds start
-        // Crashlytics with collection off (the manifest's firebase_crashlytics_collection_enabled), and only release
-        // uploads its R8 mapping file and the engine's native symbols, and only when the config is present.
+        // Crashlytics with collection off (the manifest's firebase_crashlytics_collection_enabled, set per variant in
+        // androidComponents below), and only release uploads its R8 mapping file and the engine's native symbols, and
+        // only when the config is present.
         configureEach {
             val reportsCrashes = name == "release"
-            manifestPlaceholders["crashlyticsCollectionEnabled"] = reportsCrashes.toString()
             configure<CrashlyticsExtension> {
                 mappingFileUploadEnabled = reportsCrashes && firebaseConfigured
                 nativeSymbolUploadEnabled = reportsCrashes && firebaseConfigured
@@ -135,6 +135,10 @@ androidComponents {
         }
     }
     onVariants { variant ->
+        // Crash collection is on in the release variant alone. Set per variant rather than per build type: the
+        // baseline-profile plugin derives nonMinifiedRelease with initWith(release), which copies release's placeholders,
+        // so a build-type value would switch collection on in the profile-generation build.
+        variant.manifestPlaceholders.put("crashlyticsCollectionEnabled", (variant.buildType == "release").toString())
         if (variant.buildType in setOf("release", "perf")) {
             val mergeTask = "merge${variant.name.replaceFirstChar { it.uppercase() }}ArtProfile"
             tasks.matching { it.name == mergeTask }.configureEach { dependsOn(checkBaselineProfileCommitted) }
