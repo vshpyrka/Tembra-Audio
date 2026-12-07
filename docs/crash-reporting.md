@@ -26,9 +26,19 @@ Per Firebase's [Play data disclosure](https://firebase.google.com/docs/android/p
   installation ID.
 
 The app attaches no custom keys, logs or user identifiers, and Google Analytics is not in the app, so reports carry no
-breadcrumbs. Nothing from the user's music goes into a report: no audio, recordings, projects or file names.
-Crashlytics keeps crash data and its identifiers for 90 days, then starts removing them from live and backup
-systems.
+breadcrumbs. The app puts none of the user's audio, recordings or projects into a report. Crashlytics keeps crash
+data and its identifiers for 90 days, then starts removing them from live and backup systems.
+
+Crashlytics also brings the Firebase Sessions SDK, which sends a session record whether or not the app crashes. A
+session starts at launch and again when the app returns after more than 30 minutes in the background (the SDK's
+default, `SessionInitiator.swift` and `SDKDefaultSettings.swift` on iOS), and the record is sent only when Crashlytics
+collection is on (`FirebaseSessions.swift`), so only release builds send one. Per the
+[Play data disclosure](https://firebase.google.com/docs/android/play-data-disclosure#sessions) it holds app metadata
+(package name, OS information, SDK version, network connection type), device metadata (manufacturer and model) and
+"usage data such as the time an app was foregrounded to start a new session"; the iOS SDK's event also carries the
+session identifier and the Firebase installation ID, and fills in the network type only when Firebase Performance is
+in the app, which it is not. Firebase uses it "to provide crash and performance metrics for the application".
+Firebase's privacy page gives no retention period for these records.
 
 ## Where the configuration lives
 
@@ -48,7 +58,8 @@ this way, and so does the owner after moving a file out of its folder.
 
 The Play workflow writes `google-services.json` from the `firebase` environment before it builds, on `main` only:
 the environment admits the `main` branch alone, a `main` run with the secret missing fails rather than releasing a
-build without crash reporting, and a manual run from another branch builds without it
+build without crash reporting (when the repository publishes to Play; a fork builds without it), and a manual run
+from another branch builds without it
 ([`.github/workflows/play-closed-testing.yml`](../.github/workflows/play-closed-testing.yml)). Nothing builds the iOS
 app in CI for distribution yet, so the plist has no GitHub copy.
 
@@ -113,7 +124,8 @@ developer; these follow from it and from Play's
 | Does the app collect or share user data? | Yes | Crash reports leave the device |
 | Is collected data encrypted in transit? | Yes | Firebase sends it over HTTPS |
 | **App info and performance → Crash logs** | Collected, not shared, required, purpose Analytics | Play's "Crash logs" are "stack traces, or other information directly related to a crash" |
-| **App info and performance → Diagnostics** | Collected, not shared, required, purpose Analytics | The device metadata is technical diagnostics |
+| **App info and performance → Diagnostics** | Collected, not shared, required, purpose Analytics | The device and app metadata in reports and session records is technical diagnostics |
+| **App activity → App interactions** | Collected, not shared, required, purpose Analytics | A session record carries the time the app came to the foreground; Play's definitions name no closer type ("App interactions": "how a user interacts with the app"), so this declares it rather than leave it out |
 | **Device or other IDs** | Collected, not shared, required, purpose Analytics | Play lists the Firebase installation ID as an example |
 
 "Not shared": Play does not count a transfer to a service provider that processes data on the developer's behalf as

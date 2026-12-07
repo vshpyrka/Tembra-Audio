@@ -4,16 +4,17 @@ Effective date: 7 December 2026
 
 Tembra Audio is a music app for tuning, playing to a metronome and recording on your phone or tablet. It is
 developed by Victor Shpyrka. This privacy policy explains what the app does with information on your device. The
-short version: your music, recordings and projects stay on your device. The only thing the app sends is a crash
-report when the app crashes, so that we can find and fix the fault.
+short version: your music, recordings and projects stay on your device. The app sends only technical information
+for finding and fixing faults: a crash report when it crashes, and a small record each time a session of use begins.
 
 ## What the app does not do
 
 - It has no account and no sign-in.
-- It contains no advertising, no analytics and no third-party tracking, and it does not use your device's
-  advertising ID.
+- It contains no advertising and no third-party tracking, records nothing about what you do inside the app (such as
+  the screens you open or what you tap), and does not use your device's advertising ID.
 - It does not ask for your name, e-mail address, contacts or location.
-- We do not sell any information, and we do not use crash reports for anything but fixing the app.
+- We do not sell any information, and we do not use crash reports or session records for anything but finding and
+  fixing faults in the app.
 
 ## What stays on your device
 
@@ -27,7 +28,7 @@ report when the app crashes, so that we can find and fix the fault.
 - **Notifications.** If you allow notifications, the app shows one while the metronome or a project is playing, so
   you can stop playback from outside the app.
 
-## Crash reports
+## Crash reports and session records
 
 When the app crashes, it saves a crash report and sends it the next time you open the app. Reports go to Firebase
 Crashlytics, a Google service that processes them on our behalf (https://firebase.google.com/support/privacy). A
@@ -41,20 +42,27 @@ report contains:
   Firebase installation identifier), which let us count how many installations a crash affects. They are not your
   device's advertising ID and do not tell us who you are.
 
-A crash report never contains your audio, recordings, projects or file names. Only the versions of the app
-distributed to testers and users send reports. To send them, the Android app requests Android's internet permission.
+A session begins when you open the app, and again when you return to it after more than half an hour away. Each
+time, the app sends a small session record to the same service: when the session began, the app's name and version,
+the operating system and its version, the device's manufacturer and model, on Android the type of network connection
+(for example Wi-Fi or mobile data), a random session identifier and the Firebase installation identifier described
+above. Crashlytics uses these records for its crash and performance statistics about the app.
+
+Crash reports and session records do not include your audio, recordings or projects. Only the versions of the app
+distributed to testers and users send them. To send them, the Android app requests Android's internet permission.
 
 ## Retention and deletion
 
-Crashlytics keeps crash reports for 90 days, after which Google starts deleting them from its systems. Everything else
+Crashlytics keeps crash reports and their identifiers for 90 days, after which Google starts deleting them from its
+systems. Google's Firebase documentation gives no separate retention period for session records. Everything else
 the app stores stays on your device for as long as you keep it there. You can delete a project in the app, delete all
 of the app's data by clearing its storage in your device settings, or remove everything by uninstalling the app. We
 hold no copy of that data.
 
 ## Security
 
-Your data is kept in the app's private storage, which Android protects from other apps. Crash reports are the only
-data the app sends, and they are encrypted in transit (HTTPS).
+Your data is kept in the app's private storage, which Android protects from other apps. Crash reports and session
+records are the only data the app sends, and they are encrypted in transit (HTTPS).
 
 ## Services provided by Google
 
@@ -68,8 +76,8 @@ data the app sends, and they are encrypted in transit (HTTPS).
 
 ## Children
 
-The app does not ask anyone, including children, for personal information. Crash reports contain only the technical
-information described above.
+The app does not ask anyone, including children, for personal information. Crash reports and session records contain
+only the technical information described above.
 
 ## Changes to this policy
 
