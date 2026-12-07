@@ -1,8 +1,8 @@
 # Third-party licences
 
 Every dependency of the application, with its licence (Constitution VI: permissive licences only in the
-shipped binary). Versions are pinned in `gradle/libs.versions.toml` unless a path is given.
-Last reviewed: 2026-10-27 (feature 010, recording; no new dependency).
+shipped binary, with one exception since v1.4.0: the closed-source Google libraries Crashlytics needs on Android). Versions are pinned in `gradle/libs.versions.toml` unless a path is given.
+Last reviewed: 2026-12-07 (crash reporting with Firebase Crashlytics, `docs/crash-reporting.md`).
 
 ## Shipped in the app binaries
 
@@ -32,6 +32,13 @@ Last reviewed: 2026-10-27 (feature 010, recording; no new dependency).
 | Space Grotesk (`shared/ui/src/commonMain/composeResources/font/space_grotesk_*.ttf`) | 2.0.0 (Medium and Bold static files; SemiBold instanced from the variable font with fontTools) | SIL Open Font License 1.1 (`composeResources/files/OFL-SpaceGrotesk.txt`) | https://github.com/floriankarsten/space-grotesk |
 | Inter (`shared/ui/src/commonMain/composeResources/font/inter_*.ttf`) | 4.x variable font from google/fonts, Regular/Medium/SemiBold instanced with fontTools | SIL Open Font License 1.1 (`composeResources/files/OFL-Inter.txt`) | https://github.com/rsms/inter |
 | Android NDK libc++ shared runtime (`libc++_shared.so`) | NDK 29.0.14206865 | Apache-2.0 with LLVM exceptions | https://developer.android.com/ndk |
+| Firebase Crashlytics for Android with its NDK handler, and the Firebase libraries it brings (`com.google.firebase`: `firebase-crashlytics-ndk`, `firebase-crashlytics`, `firebase-sessions`, `firebase-installations`, `firebase-installations-interop`, `firebase-common`, `firebase-components`, `firebase-annotations`, `firebase-config-interop`, `firebase-datatransport`, `firebase-encoders`, `firebase-encoders-json`, `firebase-encoders-proto`; Android only, `:androidApp`) | BoM 35.2.0 (Crashlytics 21.1.0) | Apache-2.0 | https://github.com/firebase/firebase-android-sdk |
+| Crashpad, linux-syscall-support and mini_chromium, compiled into Crashlytics' NDK libraries (`libcrashlytics*.so`) | as bundled by `firebase-crashlytics-ndk` 21.1.0 | Apache-2.0 (Crashpad), BSD-3-Clause (linux-syscall-support, mini_chromium) | https://github.com/firebase/firebase-android-sdk/tree/main/firebase-crashlytics-ndk/src/third_party |
+| Google Data Transport (`com.google.android.datatransport`: `transport-api`, `transport-runtime`, `transport-backend-cct`; delivers Crashlytics reports) | 5.0.0 | Apache-2.0 | https://github.com/firebase/firebase-android-sdk |
+| Google Play services client libraries (`com.google.android.gms:play-services-basement`, `play-services-tasks`) and `com.google.firebase:firebase-measurement-connector`, transitive dependencies of Crashlytics | 18.9.0, 18.4.0, 20.0.1 | Android Software Development Kit License (closed source; the one exception Constitution VI allows, v1.4.0) | https://developer.android.com/studio/terms |
+| kotlinx-coroutines-play-services (transitive, through Firebase) | 1.11.0 | Apache-2.0 | https://github.com/Kotlin/kotlinx.coroutines |
+| AndroidX Fragment (`androidx.fragment:fragment`, held at the catalogue's version over the 1.1.0 Play services asks for), with `androidx.loader:loader` and `androidx.viewpager:viewpager` | 1.9.1 | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/fragment |
+| javax.inject (transitive, through Firebase) | 1 | Apache-2.0 | https://github.com/javax-inject/javax-inject |
 
 ## Test-only
 
