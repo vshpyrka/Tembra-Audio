@@ -18,7 +18,9 @@
 # credential (it ships inside every bundle, and its API key is restricted to Firebase), so "build code and credentials
 # never meet" still holds; it is kept secret so that forks and other branches cannot report into the project. The cases:
 # - push to main: the file is written and the bundle reports crashes;
-# - push to main with the secret empty or missing: the job fails, rather than releasing a build without crash reporting;
+# - push to main with the secret empty or missing: the job fails, rather than releasing a build without crash reporting,
+#   when the repository publishes to Play (GCP_PLAY_SERVICE_ACCOUNT set); a fork, or this repository before its Play
+#   setup, builds without Crashlytics instead;
 # - manual run from any other branch: the job names the environment `unconfigured-build`, which has no secrets (GitHub
 #   creates it, unprotected and empty, on its first use), writes no file and builds without Crashlytics. GitHub does not
 #   document what an empty environment name does, so the job never relies on one.
@@ -134,10 +136,16 @@ jobs:
         if: github.ref == 'refs/heads/main'
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          # The publish job's own switch: only a repository that releases to Play must report crashes.
+          PUBLISHES: ${{ vars.GCP_PLAY_SERVICE_ACCOUNT != '' }}
         run: |
           if [[ -z $GOOGLE_SERVICES_JSON ]]; then
-            echo "::error::The firebase environment has no GOOGLE_SERVICES_JSON secret, so this release would not report crashes. Set it as docs/crash-reporting.md describes."
-            exit 1
+            if [[ $PUBLISHES == true ]]; then
+              echo "::error::The firebase environment has no GOOGLE_SERVICES_JSON secret, so this release would not report crashes. Set it as docs/crash-reporting.md describes."
+              exit 1
+            fi
+            echo "::notice::No Firebase config and no Play publishing (a fork, or before setup): building without crash reporting."
+            exit 0
           fi
           printf '%s' "$GOOGLE_SERVICES_JSON" > androidApp/google-services.json
           # A damaged paste fails here with a message that quotes none of the file.
