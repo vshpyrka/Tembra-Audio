@@ -22,7 +22,11 @@ what to do when a run fails. The pieces live in:
 1. **`build` job** (Ubuntu runner, about 10 minutes with a warm cache). Checks out `main`, counts its commits for the
    version code, runs `checkAndroidHost` and `:androidApp:bundleRelease` with the same zero-warnings gates as CI,
    and keeps the bundle as a short-lived artifact. The bundle is **unsigned**: this job holds no credentials of any
-   kind, so the hundreds of build dependencies it executes never see a key or a token.
+   kind, so the hundreds of build dependencies it executes never see a key or a token. On `main` it first writes the
+   Firebase configuration `google-services.json` from the `firebase` environment, so the release reports crashes and
+   uploads its mapping file and symbols to Crashlytics. That file is not a credential (it ships inside every bundle);
+   the environment keeps it to `main` so that forks and other branches cannot report into the project
+   ([crash-reporting.md](crash-reporting.md)).
 2. **`publish` job** (a few minutes). Never runs Gradle. It asks GitHub for an OIDC token, exchanges it with Google
    Cloud for a 30-minute access token of the publishing service account, reads the upload key from Secret Manager into
    a private temporary folder, signs the bundle with the JDK's `jarsigner`, checks that the signer is the registered
@@ -144,6 +148,8 @@ Checked against the release bundle built on 2026-11-03:
 | 16 KB memory pages for native code | Every `.so` in the bundle has 16 KB-aligned `LOAD` segments (NDK 29) |
 | No device gets an app that cannot run | The bundle carries `arm64-v8a` and `x86_64` only, the engine's two ABIs, so Play offers the app to 64-bit devices only. Before this change the androidx libraries added `armeabi-v7a` and `x86` folders without the engine. |
 | Crash reports Play can read | R8's mapping file and the native symbol tables (`SYMBOL_TABLE`) ride in the bundle |
+| Crash reports from every tester (Firebase Crashlytics, since 2026-12-07) | Builds from `main` carry the Firebase configuration and upload the same mapping file and symbols to Crashlytics; Play's own reports come only from users who share diagnostics with Google ([crash-reporting.md](crash-reporting.md)) |
+| A Data safety section that matches the app | Crash logs, diagnostics and installation IDs, collected for analytics and not shared ([crash-reporting.md](crash-reporting.md#google-play-data-safety)); update it in Play Console before the first build with Crashlytics reaches testers |
 | A privacy policy, linked on the store listing and inside the app | [`docs/privacy-policy.md`](privacy-policy.md), linked in Play Console as https://github.com/vshpyrka/Tembra-Audio/blob/main/docs/privacy-policy.md; the in-app link is still to be built |
 | Foreground service declaration | Media playback now, microphone once recording (feature 010) is on `main`; each needs a short video |
 
@@ -174,7 +180,7 @@ pull request that adds the workflow before stage 14, which starts the workflow o
 | 8 | Upload key | Confirm | Generates the key, stores it and its password in Secret Manager, grants the service account read access, saves the public certificate to `~/.config/tembra-audio/upload_certificate.pem` |
 | 9 | Repository variables | | Sets the six variables with `gh variable set` |
 | 10 | Service account in Play Console | Invite it with **Release apps to testing tracks** on Tembra Audio only | Prints the e-mail address |
-| 11 | App content | Privacy policy, app access, ads, content rating, target audience, data safety, foreground services | Lists each declaration |
+| 11 | App content | Privacy policy, app access, ads, content rating, target audience, data safety (answers in [crash-reporting.md](crash-reporting.md#google-play-data-safety)), foreground services | Lists each declaration |
 | 12 | Store listing | Descriptions, icon, feature graphic, screenshots, category Music & Audio | Lists the assets |
 | 13 | Testers | Add up to 100 internal testers; later, closed testers on the **Alpha** track | |
 | 14 | First signed bundle | | Runs the workflow with `publish` off, waits, downloads the signed bundle |

@@ -48,6 +48,12 @@ xcrun simctl launch "iPhone 18 Pro" com.tembraaudio
 Or open `app/iosApp/iosApp.xcodeproj` in Xcode and press Run. Signing: `Configuration/Config.xcconfig`
 (`TEAM_ID` empty is fine for the simulator).
 
+Crash reporting (Firebase Crashlytics) needs two git-ignored files that only the owner has:
+`androidApp/google-services.json` and `iosApp/iosApp/GoogleService-Info.plist`. Without them everything builds and
+runs as usual with crash reporting off; with them, release builds report crashes and upload their mapping file,
+symbols or dSYM, and debug and perf builds still send nothing. Setup, testing and the store declarations:
+[`docs/crash-reporting.md`](../docs/crash-reporting.md).
+
 Effects (feature 013) need no launch argument: a track's rack is the "Effects" section of its settings ("Effects" in
 the track's menu, or the key E on Timeline), and the master's rack opens from the "FX" button of the mixer's master
 strip. Two arguments exist for work on them:

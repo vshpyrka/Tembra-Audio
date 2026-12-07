@@ -1,19 +1,19 @@
 # Tembra Audio privacy policy
 
-Effective date: 3 November 2026
+Effective date: 7 December 2026
 
 Tembra Audio is a music app for tuning, playing to a metronome and recording on your phone or tablet. It is
 developed by Victor Shpyrka. This privacy policy explains what the app does with information on your device. The
-short version: the app keeps everything on your device and sends nothing to us or to anyone else.
+short version: your music, recordings and projects stay on your device. The only thing the app sends is a crash
+report when the app crashes, so that we can find and fix the fault.
 
 ## What the app does not do
 
 - It has no account and no sign-in.
-- It does not connect to the internet. The Android app does not request Android's internet permission, so it cannot
-  send data anywhere.
-- It contains no advertising, no analytics and no third-party tracking or crash-reporting tools, and it does not use
-  your device's advertising ID.
-- We do not collect, sell or share any personal or sensitive information.
+- It contains no advertising, no analytics and no third-party tracking, and it does not use your device's
+  advertising ID.
+- It does not ask for your name, e-mail address, contacts or location.
+- We do not sell any information, and we do not use crash reports for anything but fixing the app.
 
 ## What stays on your device
 
@@ -27,16 +27,34 @@ short version: the app keeps everything on your device and sends nothing to us o
 - **Notifications.** If you allow notifications, the app shows one while the metronome or a project is playing, so
   you can stop playback from outside the app.
 
+## Crash reports
+
+When the app crashes, it saves a crash report and sends it the next time you open the app. Reports go to Firebase
+Crashlytics, a Google service that processes them on our behalf (https://firebase.google.com/support/privacy). A
+report contains:
+
+- the technical record of the crash: where in the app's code it happened, and the app's state at that moment;
+- information about the device: its model, operating system version, CPU type, memory, free storage and whether it is
+  rooted or jailbroken;
+- the app's version;
+- two random identifiers created for this installation of the app (a Crashlytics installation identifier and a
+  Firebase installation identifier), which let us count how many installations a crash affects. They are not your
+  device's advertising ID and do not tell us who you are.
+
+A crash report never contains your audio, recordings, projects or file names. Only the versions of the app
+distributed to testers and users send reports. To send them, the Android app requests Android's internet permission.
+
 ## Retention and deletion
 
-Everything the app stores stays on your device for as long as you keep it there. You can delete a project in the app,
-delete all of the app's data by clearing its storage in your device settings, or remove everything by uninstalling
-the app. We hold no copy, so there is nothing for us to retain or delete.
+Crashlytics keeps crash reports for 90 days, after which Google starts deleting them from its systems. Everything else
+the app stores stays on your device for as long as you keep it there. You can delete a project in the app, delete all
+of the app's data by clearing its storage in your device settings, or remove everything by uninstalling the app. We
+hold no copy of that data.
 
 ## Security
 
-Your data is kept in the app's private storage, which Android protects from other apps. Because the app never
-transmits your data, no data is sent over a network.
+Your data is kept in the app's private storage, which Android protects from other apps. Crash reports are the only
+data the app sends, and they are encrypted in transit (HTTPS).
 
 ## Services provided by Google
 
@@ -50,7 +68,8 @@ transmits your data, no data is sent over a network.
 
 ## Children
 
-The app does not collect personal information from anyone, including children.
+The app does not ask anyone, including children, for personal information. Crash reports contain only the technical
+information described above.
 
 ## Changes to this policy
 
