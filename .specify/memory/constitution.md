@@ -182,7 +182,9 @@ specifications technology-free and the test-first loop of Principle III intact.
   Maximilian as references. JUCE, Tracktion, Rubber Band, KFR, Superpowered and élastique are
   forbidden.
 - Design source of truth: `design/stitch/DESIGN.md` and `theme.json`. Primary DAW destinations are
-  Timeline, Tuner, Pads and Projects; the navigation also carries Metronome and Profile. Effects
+  Timeline, Tuner, Pads and Projects; the navigation also carries Metronome and Profile. Pads
+  joins the navigation with feature 014 as the fourth of six items: Timeline, Tuner, Metronome,
+  Pads, Projects, Profile (amended 2026-12-07; the Pads paragraph below states what it is). Effects
   is not a destination (amended 2026-11-11, feature 013, by the owner's decision in that feature's
   clarification session): a track's effects are part of that track's settings, and the master's
   effects open on a screen reached from the mixer's master strip. Until then Effects was listed
@@ -212,6 +214,18 @@ specifications technology-free and the test-first loop of Principle III intact.
   bar metronome toggle MUST drive that same click from the project tempo map, it takes over the
   tempo and time signature from the project, and it MUST NOT duplicate the sound set, the models
   or the scheduler.
+- The Pads destination is the drum sequencer of the open project (amended 2026-12-07, feature
+  014, by the owner's decisions in that feature's clarification session). It has no tempo, time
+  signature or content of its own: a project gains drum tracks, whose pattern clips lie on the
+  timeline beside the audio clips, and Pads edits those patterns; no beat is kept outside a
+  project. It takes the tempo, the time signature, the transport and the click from the project
+  and MUST NOT duplicate their models. It carries Timeline's transport bar, as this constitution
+  requires of every DAW screen, driving the same transport, without Record: recording and arming
+  belong to Timeline. Moving between Timeline and Pads MUST NOT stop playback. Drum sounds are
+  scheduled by the engine under Principle I, and a pattern's hits are stored in beats under
+  Principle V. Until this amendment Pads was named among the primary destinations and described
+  nowhere. The concept screens' "Record to Timeline", a beat made apart from the project and
+  then recorded into it, is not followed.
 - Product name is "Tembra Audio".
 
 ## Development Workflow & Quality Gates
@@ -221,7 +235,8 @@ specifications technology-free and the test-first loop of Principle III intact.
   MUST NOT contain technology choices; plans MUST cite this constitution's principles in their
   Constitution Check and justify any deviation.
 - Build order is fixed: project scaffold, navigation shell, tuner, metronome, audio spine with
-  transport and timeline (one feature), recording, mixer, effects, automation, loops and speed,
+  transport and timeline (one feature), recording, mixer, effects, drum sequencer, automation,
+  loops and speed,
   collaboration. A plan MUST NOT pull later work forward without amending this order here. The
   tuner precedes the audio spine (amended 2026-09-26): it is the first feature to capture audio
   and produce sound, and its input and output paths MUST obey Principle I so the audio spine can
@@ -252,20 +267,36 @@ specifications technology-free and the test-first loop of Principle III intact.
   and confirmed in that feature's clarification session that automation follows as its own
   feature, which records and plays changes of the settings the effects introduce and draws its
   lanes with the same curve toolkit. The step this order called "effects and automation" is
-  therefore two consecutive steps, effects (feature 013) and automation (feature 014); nothing is
-  pulled forward, and loops and speed and collaboration follow automation in that order. Clips
+  therefore two consecutive steps, effects (feature 013) and automation (feature 014, and
+  feature 015 since 2026-12-07); nothing is pulled forward, and loops and speed and
+  collaboration follow automation in that order. Clips
   follow the project tempo (amended 2026-12-04, feature 009): the owner found the demo project's
   clips overlapping and out of time after a tempo change and pulled one part of loops and speed
   forward into the timeline, the time-stretch that keeps a clip on its bars at its own pitch, with
   a switch per clip; `specs/009-timeline-arranger` is amended in place. The rest of loops and speed
   (the loop library, loop regions, playback speed) keeps its place and automation stays the next
-  feature. These
+  feature. The drum sequencer follows effects (amended 2026-12-07, feature 014): the owner asked
+  for a drum sequencer that opens in the app and is a track of the timeline, a step this order
+  did not name although Pads has been a primary destination from the first version. It is a new
+  step between effects and automation: the drum sequencer is feature 014 and automation becomes
+  feature 015, so automation is no longer the next feature; loops and speed and collaboration
+  follow automation as before. One narrow part of loops and speed is pulled forward with it, by
+  the owner's decision in that feature's clarification session: playback that repeats the bars
+  of the pattern on show, on the Pads destination only, behind a "Loop" switch there, so that a
+  beat is built against the recording. Timeline gains no loop region and no loop control, and
+  the rest of loops and speed (the loop library, loop regions, playback speed) keeps its place.
+  These
   amendments invalidate no spec or plan: `specs/011-large-screens-desktop/spec.md` is written to
   this order; `specs/010-timeline-recording/spec.md` is written to this order but names the mixer
   "feature 011" and is read as "feature 012"; `specs/009-timeline-arranger/spec.md` names the
   mixer "feature 010" and recording "feature 011" and is read with the two swapped;
   `specs/013-track-effects/spec.md` is written to this order, and where specs 009, 010 and 012
-  name "effects and automation" as one feature they are read as features 013 and 014; the order
+  name "effects and automation" as one feature they are read as features 013 and 015 (014 until
+  2026-12-07); `specs/013-track-effects/spec.md` and its plan name automation "feature 014" and
+  "the next feature" and are read as feature 015, after the drum sequencer;
+  `specs/014-drum-sequencer/spec.md` is written to this order and names the requirements of
+  specs 002, 009, 010 and 011 that it amends, among them the navigation's five destinations
+  (002 FR-002) and their five shortcut numbers (011 FR-017), which become six; the order
   quoted in earlier specs is historical.
 - Every feature instruments itself (amended 2026-10-08): every feature after the performance
   pipeline (feature 007) that adds a user-facing interaction or an engine path MUST add, in the
@@ -306,4 +337,4 @@ specifications technology-free and the test-first loop of Principle III intact.
 - `CLAUDE.md` is the runtime guidance file for agents working in this repository; it MUST point
   at this constitution and MUST NOT restate rules in a way that drifts from it.
 
-**Version**: 1.3.7 | **Ratified**: 2026-09-19 | **Last Amended**: 2026-12-04
+**Version**: 1.5.0 | **Ratified**: 2026-09-19 | **Last Amended**: 2026-12-07

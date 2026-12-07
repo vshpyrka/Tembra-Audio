@@ -40,10 +40,10 @@
   inventory, the baseline profile, performance journeys, sections and counters, the reference
   devices) and file names of the design system. It names no language, framework or library; how
   the kits' sounds are produced and how the repeat is rendered are left to the plan.
-- Open before `/speckit-plan`, and not a defect of the specification: the constitution's build
-  order names no drum sequencer and leaves loop playback to a later step. The amendment is
-  described under "Where this feature sits in the build order" and is made through
-  `/speckit-constitution`.
+- The constitution's build order named no drum sequencer and left loop playback to a later
+  step. The amendment described under "Where this feature sits in the build order" was made
+  through `/speckit-constitution` on 2026-12-07 (v1.5.0), so nothing stands before
+  `/speckit-plan`.
 - Research limits are stated in the specification: BandLab's and Soundtrap's help pages and two
   further sources could be read in excerpts only, and what those apps show on a phone at once
   was not verified; no requirement rests on the unverified points.

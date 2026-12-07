@@ -30,8 +30,9 @@ Reviewed on 2026-12-07:
 - `design/stitch/DESIGN.md` ("Trigger Matrix / Drum Pads", the 44 px minimum touch target, the
   wine pad colours of `theme.json`) and `design/stitch/README.md`, which records that the phone
   screen uses a palette of its own and step colours that are not in the design system.
-- The constitution (v1.3.7): Pads is a primary destination and a DAW screen that carries the
-  transport bar, as Timeline does. Specs 002, 009, 010 and 013 each left Pads to its own feature.
+- The constitution as it stood before this feature's amendment (v1.3.7): Pads is a primary
+  destination and a DAW screen that carries the transport bar, as Timeline does. Specs 002, 009,
+  010 and 013 each left Pads to its own feature.
 - Research of 2026-12-07 into how the most used apps build a drum step sequencer and how they
   cope with a phone screen. The facts in the second table come from the makers' own guides unless
   a source is marked as read in excerpts only; the sources are listed under the table.
@@ -108,20 +109,21 @@ relied on.
 
 ## Where this feature sits in the build order
 
-The constitution's build order (v1.3.7) is: project scaffold, navigation shell, tuner, metronome,
-audio spine with transport and timeline (009), recording (010), large screens and desktop (011),
-mixer (012), effects (013), automation, loops and speed, collaboration. It names no drum
-sequencer. It does name Pads as a primary destination, which no feature has built, and the owner
-asks for the sequencer now. **This feature (014) is therefore a new step between effects and
-automation; automation becomes feature 015.** It also brings one narrow part of "loops and speed"
-forward: playback that repeats a span of bars, on the Pads destination only (FR-053 to FR-057).
-Timeline gains no loop region, and the loop library, loop regions and playback speed keep their
-place.
+Until this feature the constitution's build order (v1.3.7) was: project scaffold, navigation
+shell, tuner, metronome, audio spine with transport and timeline (009), recording (010), large
+screens and desktop (011), mixer (012), effects (013), automation, loops and speed,
+collaboration. It named no drum sequencer. It did name Pads as a primary destination, which no
+feature had built, and the owner asks for the sequencer now. **This feature (014) is therefore a
+new step between effects and automation; automation becomes feature 015.** It also brings one
+narrow part of "loops and speed" forward: playback that repeats a span of bars, on the Pads
+destination only (FR-053 to FR-057). Timeline gains no loop region, and the loop library, loop
+regions and playback speed keep their place.
 
-One amendment through `/speckit-constitution` MUST be made before `/speckit-plan`: it adds the
-drum sequencer to the order as the step after effects, records that the repeat of a pattern's
-bars on Pads is pulled forward from loops and speed, states what Pads is (the drum sequencer of
-the open project), and renumbers automation. `CLAUDE.md`'s build-order note follows it.
+The constitution was amended to this through `/speckit-constitution` on 2026-12-07 (v1.5.0),
+before the plan: the amendment adds the drum sequencer to the order as the step after effects,
+records that the repeat of a pattern's bars on Pads is pulled forward from loops and speed,
+states what Pads is (the drum sequencer of the open project) and renumbers automation.
+`CLAUDE.md`'s build-order note follows it.
 
 Earlier specifications left work to this feature and are amended by it:
 
@@ -1066,7 +1068,7 @@ performance journey.
   added in a clarification session.
 - **Build order and the constitution.** The owner's request is taken as the decision to build
   the drum sequencer before automation. The amendment described under "Where this feature sits
-  in the build order" is made through `/speckit-constitution` before `/speckit-plan`.
+  in the build order" was made through `/speckit-constitution` on 2026-12-07 (v1.5.0).
 - **The destination keeps the name "Pads".** It is the name the constitution and the concept
   give it, the eight sound pads are playable there, and it leaves room for the live entry and
   the sound pads of later features. With it the navigation has six items, as it had until
