@@ -52,7 +52,7 @@ Reviewed on 2026-12-07:
 | A playhead line across the grid | Both screens | **Kept** as the lit column of the step that is sounding (FR-043) |
 | A grid of four rows by sixteen steps under a header "4 Drum Tracks", "M / S" and the numbers 1 to 16 in four groups | Tablet | **Kept** as the grid form with eight sounds, M and S per sound and the beats marked (FR-033). "Drum tracks" there are the kit's sounds; in this specification a drum track is the track on Timeline |
 | Rows "Kick 48Hz • −0.8dB", "Snare 185Hz • −1.2dB", "Clap Stereo • −2.5dB", "Closed Hat Tight • −4.0dB" with a glyph each | Tablet | The name, the glyph and a level per sound are **kept** (FR-048). The pitch and character captions are **excluded**: a sound has no tuning or variants in this feature |
-| A number from 60 to 127 on every lit step, with brightness to match | Tablet | **Not followed**: three named levels drawn by how full the step is, without numbers (FR-040). 127 loudness values cannot be set or read on a step the size of a fingertip, BandLab's drum machine uses three, and the app's own metronome already teaches three levels |
+| A number from 60 to 127 on every lit step, with brightness to match | Tablet | **Not followed**, by the owner's decision (Clarifications): three named levels drawn by how full the step is, without numbers (FR-040). 127 loudness values cannot be set or read on a step the size of a fingertip, BandLab's drum machine uses three, and the app's own metronome already teaches three levels |
 | Rows in pink, lavender, amber and cyan | Tablet | **Not followed**: amber and cyan are not in the design system (`README.md` records the drift). Sounds are told apart by name, glyph and place; hits use the design system's pad colours (FR-070) |
 | "Sound Pads · 12 Categories" (Bass, Drums, Piano, Rock, …) under the grid | Both screens | **Excluded**: it is the loop library of the later "loops and speed" feature, not part of a drum sequencer |
 | Transport bar: volume, rewind, play, forward, "00:04.25 / 00:32.00", "1x", a menu | Both screens | **Kept** as Timeline's transport bar without Record (FR-003). The speed pill stays excluded, as feature 009 decided |
@@ -73,7 +73,7 @@ Reviewed on 2026-12-07:
 | Loudness of a hit: three levels by tapping (BandLab), or a separate mode in which a drag sets 1 to 127 (GarageBand, Logic, FL Studio Mobile, Koala) | As named | **Three levels, in a mode of their own** (FR-039) |
 | Swing is one amount for the instrument; BandLab's applies to all its patterns. Two scales exist: 50 % straight to about 75 % (Linn and the MPC, 66 % a triplet) and 0 % straight | BandLab, GarageBand, Logic; Roger Linn's own account | **One amount per drum track on the 0 to 100 % scale** the design shows, 100 % the triplet (FR-050) |
 | The pattern stays an editable pattern in a region of the timeline | Logic, BandLab, FL Studio Mobile | **Followed** (FR-014). GarageBand instead has the user press Record while the sequencer plays, which writes a region on the track: the model of the concept's "Record to Timeline" |
-| Copies of a pattern: Logic's regions are each their own; BandLab places lettered patterns A to H | As named | **Each pattern clip owns its pattern** (FR-014): a change in the chorus never changes the verse by surprise |
+| Copies of a pattern: Logic's regions are each their own; BandLab places lettered patterns A to H | As named | **Each pattern clip owns its pattern** (FR-014), by the owner's decision (Clarifications): a change in the chorus never changes the verse by surprise |
 | A region longer than its pattern repeats it; BandLab's phone menu loops a region 4, 8 or 16 times; FL's clips loop when their data runs out and are resized by a handle | Logic, BandLab, FL Studio Mobile | **Followed**: the clip repeats its pattern to its end, set by a handle (FR-016, FR-020) |
 | Ready-made patterns to start from | GarageBand, BandLab ("pre-made or Empty"), Splice (featured beats) | **Followed** as "Beats" (FR-058) |
 | "Fill every step / each 2 / each 4" and "Clear" for a row | FL Studio Mobile | **Followed** (FR-059) |
@@ -163,6 +163,19 @@ Earlier specifications left work to this feature and are amended by it:
 - Q: Should tapping the drum sounds with fingers be recorded into the pattern in this feature? →
   A: No. Tapping a sound plays it at once; hits are entered on the step grid. Recording live taps
   is left to a later feature.
+- Q: When the same pattern is used in several places of a song, should editing it in one place
+  change it in the others? → A: No. Every pattern clip owns its pattern and "Duplicate" makes a
+  separate copy, so that a change in one part of a song never changes another. (Not chosen:
+  duplicates that stay linked until made independent; a second command "Duplicate linked".)
+- Q: How finely should the loudness of a single hit be set? → A: In three levels, Soft, Normal
+  and Accent: a tap in the Level mode moves a hit to the next one, and the step shows the level
+  by how full it is, without a number. (Not chosen: the concept's loudness from 1 to 127 set by
+  a drag; two levels, Normal and Accent.)
+- Q: What should the sequencer show on a tablet held upright, or in a window about 600 to 880 dp
+  wide, where sixteen steps do not fit in one row at 44 dp? → A: The focus form, as on a phone,
+  with larger pads and a larger overview; the grid form appears only where a whole bar fits in
+  one row. (Not chosen: a grid with the bar in two halves, one above the other; a grid showing
+  half a bar per page.)
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -251,16 +264,18 @@ effect, add a second drum track from "+ Track", and return to the sequencer from
 
 On a phone held upright the musician never has to aim at a tiny square: the eight sounds are
 eight pads, and the chosen sound's sixteen steps are sixteen pads in four rows, a beat to a row.
-A small picture above them shows the whole beat. On a tablet the same pattern is one grid, every
-sound a row and every step a square a finger covers comfortably. Turning the phone or resizing
-the window moves between the forms without losing anything.
+A small picture above them shows the whole beat. On a tablet held sideways the same pattern is
+one grid, every sound a row and every step a square a finger covers comfortably; held upright,
+the tablet shows the phone's form with larger pads. Turning the device or resizing the window
+moves between the forms without losing anything.
 
 **Why this priority**: the owner asks first of all for ease of use on phones and tablets. A grid
 of sixteen columns on a phone is the complaint users make of other apps.
 
 **Independent Test**: on a phone of 360 dp width enter a beat of twelve hits across three sounds
-without a wrong step; turn the phone; open the same project on a tablet; resize a desktop window
-from tablet width to phone width while the pattern plays.
+without a wrong step; turn the phone; open the same project on a tablet held sideways and turn
+the tablet upright; resize a desktop window from tablet width to phone width while the pattern
+plays.
 
 **Acceptance Scenarios**:
 
@@ -280,6 +295,9 @@ from tablet width to phone width while the pattern plays.
    selected sound, the same bar and mode, and playback does not falter.
 6. **Given** a phone held sideways, **When** the sequencer is open, **Then** the selected sound's
    steps stand in rows of eight, the sound pads beside them, and nothing is cut off or hidden.
+7. **Given** a tablet held upright, 800 dp wide, and a 4/4 project, **When** the sequencer is
+   open, **Then** it shows the focus form and no grid, and its pads and overview are larger than
+   on a phone and use the room the window has.
 
 ---
 
@@ -691,8 +709,10 @@ performance journey.
   that do what the handle of FR-020 does, one bar at a time.
 - **FR-031**: The sounds and steps MUST be shown in the **grid form** wherever all the steps of
   one bar fit in one row at 44 dp or more each, beside a column for the sounds at least 96 dp
-  wide, and in the **focus form** everywhere else. Which form is shown follows the window and
-  the time signature alone; the user does not choose it.
+  wide, and in the **focus form** everywhere else. For a 4/4 bar that is every window narrower
+  than about 880 dp, a tablet held upright included (Clarifications). There is no third form:
+  the grid is never shown with a bar split over two rows or over two pages. Which form is shown
+  follows the window and the time signature alone; the user does not choose it.
 - **FR-032**: The focus form MUST show: (a) the eight sounds as eight pads in the kit's order,
   each with its glyph and name, the selected one marked, a muted one shown as muted; (b) an
   overview, a small picture of all eight sounds' steps in the bar on show, with the selected
@@ -701,7 +721,9 @@ performance journey.
   on show as pads, in rows of four where the area for them is taller than it is wide and in rows
   of eight where it is wider than it is tall, a last row being shorter where the bar does not
   divide, with the first step of every beat marked and numbered. Every sound pad and step pad
-  MUST measure at least 44 dp in each direction.
+  MUST measure at least 44 dp in each direction. In a window with more room than a phone's, the
+  pads and the overview MUST grow to use it: the form stays the same and no room is left empty
+  beside or below it.
 - **FR-033**: The grid form MUST show the eight sounds as eight rows in the kit's order. Each
   row MUST hold the sound's pad (glyph and name), its M and S, its level where the column has
   room and otherwise in the sound's menu, the menu, and the steps of the bar on show, each at
@@ -934,9 +956,10 @@ performance journey.
   cover the levels of FR-026, the hat rule, the timing of FR-051 and the passage of FR-056.
 - **FR-072**: The feature MUST deliver screenshots, on Android and on the iOS simulator, of: the
   empty state; the focus form on a phone held upright and sideways, in Steps and in Level; the
-  grid form on a tablet; a two-bar pattern with its chips; the kit picker; Beats; a 3/4 and a
-  7/8 pattern; Timeline with a drum track and a selected pattern clip showing its handle, at
-  compact and at expanded width; and the focus form at the largest font size.
+  grid form on a tablet held sideways and the focus form on a tablet held upright; a two-bar
+  pattern with its chips; the kit picker; Beats; a 3/4 and a 7/8 pattern; Timeline with a drum
+  track and a selected pattern clip showing its handle, at compact and at expanded width; and
+  the focus form at the largest font size.
 - **FR-073**: Any dependency added for this feature MUST carry a permissive licence and be
   recorded in the licence inventory, as the constitution requires.
 - **FR-074**: A project's card in Projects (009 FR-051, FR-054) MUST count drum tracks among the
@@ -1073,12 +1096,13 @@ performance journey.
   give it, the eight sound pads are playable there, and it leaves room for the live entry and
   the sound pads of later features. With it the navigation has six items, as it had until
   2026-10-17.
-- **A pattern clip owns its pattern.** Copies are independent, as in Logic, so that a change in
-  one part of a song never changes another by surprise; repeating one pattern is done by a
-  longer clip. Patterns shared between clips are left to a later feature if the owner misses
-  them.
-- **Three levels, not 127.** Chosen for a phone and for agreement with the metronome's three
-  levels; the concept's numbers are not followed. A finer loudness can come with live entry.
+- **A pattern clip owns its pattern**, by the owner's decision (Clarifications). Copies are
+  independent, as in Logic, so that a change in one part of a song never changes another by
+  surprise; repeating one pattern is done by a longer clip, and a beat used in several places is
+  changed in each or duplicated again.
+- **Three levels, not 127**, by the owner's decision (Clarifications): chosen for a phone and
+  for agreement with the metronome's three levels; the concept's numbers are not followed. A
+  finer loudness can come with live entry.
 - **Sixteenth-note steps and at most four bars.** They cover the beats of the styles listed in
   FR-058; rolls and triplets need the step sizes and note repeat that FR-075 leaves out.
 - **A new pattern clip runs to the end of the song** (at least four bars): most beats are meant
@@ -1097,8 +1121,9 @@ performance journey.
   Karoryfer's CC0 kits as candidates to examine) or generated is for the plan; FR-049 sets the
   licence, the size and the balance. The kit names avoid other makers' product names.
 - **The grid form needs about 880 dp** of width for a 4/4 bar, so tablets held sideways and
-  desktop windows show it, and phones in both orientations and narrow windows show the focus
-  form.
+  desktop windows show it, and phones in both orientations, tablets held upright and narrower
+  windows show the focus form, by the owner's decision (Clarifications). A fuller view for a
+  tablet held upright can be judged once the owner has seen the focus form there.
 - **Haptics** follow the system's own setting; the app adds no setting for them.
 - **Audio clips keep feature 009's edits.** The handle and "Duplicate" are for pattern clips;
   offering them for audio clips is a separate decision.
