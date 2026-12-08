@@ -4,7 +4,8 @@
 
 **Input**: Feature specification from `/specs/014-drum-sequencer/spec.md` (with the
 clarifications of 2026-12-07: independent pattern copies, three hit levels, the focus form on
-upright tablets), read against constitution v1.5.0.
+upright tablets; and those of 2026-12-08, the owner's decisions on the findings of
+`/speckit-analyze`), read against constitution v1.6.0.
 
 ## Summary
 
@@ -62,7 +63,8 @@ step shown within one frame, 95 of 100 (SC-006); the three per-frame sections wi
 zero late hits (SC-008); startup within the gate (SC-012).
 
 **Constraints**: nothing Kotlin on the audio callback; no allocation, lock, I/O or tracing in it;
-every loop bounded by fixed capacities; musical positions in beats; permissive licences only;
+every loop bounded by fixed capacities; musical positions in beats, a pattern's places as bar
+and step counts (Principle V); permissive licences only;
 kits at most 3 MB of download (SC-011); every target at least 44 dp (SC-003); zero compiler
 warnings; every Gradle command through `gradle-run`.
 
@@ -77,25 +79,30 @@ directory, five C functions.
 
 | Principle | Check | Status |
 |---|---|---|
-| I. Real-Time Audio Isolation | Hits are scheduled, voiced and wrapped in C++ inside the callback from a fixed table (triple buffer), a fixed fifo of taps and immutable heads retired two blocks later; Kotlin sends the table, the rule and taps, and never times anything. No allocation, lock, I/O or trace in the new callback code: `src/drums` real-time files join `TEMBRA_RT_SOURCES`, and an allocation-hook test renders a full table. Decoding (kits, heads) runs on host threads. | Pass |
-| II. Shared Kotlin Control Plane | One engine, one facade: `DrumsAudio` joins `AudioEngine` with JNI and cinterop actuals, no new `expect`. MVVM: `PadsViewModel` with one `StateFlow<PadsUiState>`; the sounding step and the pulses are read from `TransportTelemetry` in draw lambdas, never through a `StateFlow`. | Pass |
-| III. Test-First Engineering | Each story starts with failing tests: `commonTest` for the model, edits, codec, beats and clocks; ViewModel and session tests on `FakeAudioEngine`; `uiTest` for both forms, the gestures, keys and semantics; Catch2 for scheduling at three block sizes, voices, the trigger and 500 wraps. No Kotlin test needs a device's audio. | Pass |
+| I. Real-Time Engine Isolation | Hits are scheduled, voiced and wrapped in C++ inside the callback from a fixed table (triple buffer), a fixed fifo of taps and immutable heads retired two blocks later; Kotlin sends the table, the rule and taps, and never times anything. No allocation, lock, I/O or trace in the new callback code: `src/drums` real-time files join `TEMBRA_RT_SOURCES`, and an allocation-hook test renders a full table. Decoding (kits, heads) runs on host threads. | Pass |
+| II. Shared Kotlin Control Plane, Compose Multiplatform UI | One engine, one facade: `DrumsAudio` joins `AudioEngine` with JNI and cinterop actuals, no new `expect`. MVVM: `PadsViewModel` with one `StateFlow<PadsUiState>`; the sounding step and the pulses are read from `TransportTelemetry` in draw lambdas, never through a `StateFlow`. | Pass |
+| III. Test-First | Each story starts with failing tests: `commonTest` for the model, edits, codec, beats and clocks; ViewModel and session tests on `FakeAudioEngine`; `uiTest` for both forms, the gestures, keys and semantics; Catch2 for scheduling at three block sizes, voices, the trigger and 500 wraps. No Kotlin test needs a device's audio: all use `FakeAudioEngine`, except the two `NativeAudioEngineDrumsTest`s in the device and simulator source sets, which drive the bridge itself as `NativeAudioEngineTest` has since feature 009. | Pass |
 | IV. Adaptive, Input-Agnostic UI | The form follows the component's measured size, not a device class; every target is at least 44 dp at every window size and in six signatures (a size test over the matrix); every action has a pointer, a keyboard and a screen-reader path; hover, focus ring, tooltips and reduce motion follow the existing components; only theme tokens are used. | Pass |
-| V. Musical Time and Document Integrity | Clip starts, lengths and offsets are beats; a hit's place is a step, a fixed fraction of a beat (R4, flagged for the analysis); the engine converts through the tempo map at render time; every change is a pure `ProjectEdit` with snapshot undo; the file is versioned, a project without drums is unchanged, and a project with drums is refused, not damaged, by an earlier version. | Pass |
-| VI. Simplicity and Permissive Dependencies | No dependency added. Each new mechanism reuses an existing form (triple buffer, fifo, click voices, prime path). The four entries of Complexity Tracking are the places where the simplest form was not enough. Kits are own work or CC0, each sound in the inventory. | Pass, with four justified entries |
-| VII. Readable, Modular Code | One top-level type per file; new packages `core.drums`, `ui.pads`, engine directory `src/drums`; `internal` by default; no screen takes a ViewModel below its wiring composable; the exhaustive `when`s stay without `else`. | Pass |
-| VIII. Skill-Guided Kotlin and Compose | Routed through `using-chrisbanes-skills` (R27); the owning skill and its rules per package, and a review task per phase that writes `evidence/skill-review.md`, are in contracts/skills-and-audit.md; every Gradle command runs through `gradle-run`. | Pass |
+| V. Document Model in Beats | Clip starts and lengths are beats. A hit's place is a bar and a step (a sixteenth note) and a clip's offset a whole number of bars: the counts the principle names for a drum pattern since v1.6.0 (R4), because a beat is a quarter in x/4 and an eighth in x/8 while a step stays a sixteenth. The engine converts them through the time signature and the tempo map at render time; nothing is stored in samples or seconds; every change is a pure `ProjectEdit` with snapshot undo; the file is versioned, a project without drums is unchanged, and a project with drums is refused, not damaged, by an earlier version. | Pass |
+| VI. Simplicity | No dependency added. Each new mechanism reuses an existing form (triple buffer, fifo, click voices, prime path). The four entries of Complexity Tracking are the places where the simplest form was not enough. Kits are own work or CC0, each sound in the inventory. | Pass, with four justified entries |
+| VII. Code Organisation | One top-level type per file; new packages `core.drums`, `ui.pads`, engine directory `src/drums`; `internal` by default; no screen takes a ViewModel below its wiring composable; the exhaustive `when`s stay without `else`. | Pass |
+| VIII. Skill-Guided Kotlin and Compose Implementation | Routed through `using-chrisbanes-skills` (R27); the owning skill and its rules per package, and a review task per phase that writes `evidence/skill-review.md`, are in contracts/skills-and-audit.md; every Gradle command runs through `gradle-run`. | Pass |
 | Technology & Architecture Constraints | Pads is the fourth of six destinations and carries the transport bar without Record (v1.5.0); design tokens from `design/stitch` (no token added); Navigation 3, Metro, Room and DataStore untouched; JSON project file. | Pass |
-| Development Workflow & Quality Gates | Build order: 014 after effects, the repeat of a pattern's bars on Pads only (v1.5.0). The feature ships its sections, counters, anchors, journey and baseline profile and is measured with a labelled session after the merge. Zero warnings; lanes on every attached target. | Pass |
+| Development Workflow & Quality Gates | Build order: 014 after effects, the repeat of a pattern's bars on Pads only (v1.5.0). The feature ships its sections, counters, anchors, journey and baseline profile and is measured with a labelled session after the merge. Zero warnings; lanes on every attached target; the compose compiler report is produced and read in the final review (T163); the pull request names the principle behind each non-obvious decision and carries the screenshots (T168). | Pass |
 
 **Post-design re-check (after Phase 1)**: the data model and the six contracts were written
-against the table above and change no row. Three places where the design reads the spec rather
-than repeats it are flagged for `/speckit-analyze`, not hidden: a hit's place as a step number
-(R4, FR-062 "in beats"), the grid form's threshold of about 1 010 dp instead of "about 880 dp"
-for 4/4 (R17, FR-031 against FR-033 and FR-065), and hits drawn in the active pad colour instead
-of the pad-at-rest colour (R23, FR-070 against FR-040's 3:1). One timing limit is stated: a Loop
-switched on less than the heads' build time before the end of a repetition begins one repetition
-later (R11, FR-057). None is a principle violation; the gate passes.
+against the table above and change no row. Four places where the design read the spec rather
+than repeated it were flagged for `/speckit-analyze` and settled by the owner on 2026-12-08
+(spec, Clarifications): a hit's place as a bar and a step (R4), for which the constitution was
+amended to v1.6.0 and FR-062 reworded; the grid form from about 1 010 dp for 4/4 (R17), now
+FR-031's own figure; hits in the active pad colour (R23), now FR-070's; and the time a passage
+of the repeat takes to prepare (R11), now FR-057's 200 ms. The same analysis changed the design
+in five places: a rule that replaces an armed rule waits for its heads while the armed one
+keeps wrapping, and a head is matched per source, so no edit costs an exact passage (R11); the
+kits load from the first of three moments and taps wait for them (R8); a track opened without
+a pattern shows its own empty state (data-model §9); the selection Pads leaves for Timeline
+(data-model §4.2); and paints under way together are one undo step (data-model §1.9). The gate
+passes.
 
 ## Project Structure
 
@@ -187,7 +194,7 @@ app/
 │   │   │                                   TembraNavDisplay, ShellViewModel
 │   │   ├── shortcuts/                      ShortcutScope.Pads, ShortcutAction, PadsShortcuts,
 │   │   │                                   catalogue, dispatcher, copy, targets
-│   │   ├── tracksettings/, mixer/          the kit row; a drum glyph on the strip
+│   │   ├── tracksettings/, mixer/          the kit row; a drum track's menu on the strip
 │   │   ├── projects/                       ComposeDrumKitSource, PadsLoadProject(+Seeder)
 │   │   ├── designsystem/, theme/           PointerShapes (+resize), TembraIcon (+9), DrumGlyphs
 │   │   └── perf/PerfAnchors.kt             + the anchors of the contract
@@ -259,7 +266,8 @@ reuse it. Nothing moves; no module is added.
   hit timing against the click, the repeat's passage, the pad's latency, the hat choke.
 - **With the owner**: the look of hits, pads and the miniature at the first build (the rule on
   visual changes); SC-001 with three people who have not seen the screen; SC-002's ten entries;
-  the three flagged readings before `/speckit-tasks` or in `/speckit-analyze`.
+  the four readings were settled on 2026-12-08 (spec, Clarifications), the look itself stays
+  the owner's to accept on a build.
 - **Stitch**: the two concept screens are replaced by screens that match the app (phone focus
   form, tablet grid form, Timeline with a pattern clip) only with the owner's OK, after the look
   is accepted; `design/stitch` is re-pulled then.

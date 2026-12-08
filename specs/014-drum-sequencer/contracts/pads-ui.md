@@ -12,7 +12,7 @@ rules: [skills-and-audit.md](skills-and-audit.md). Packages are under `audio.tem
 | `Destination` order: Timeline, Tuner, Metronome, **Pads**, Projects, Profile; Pads is icon-only with the `GridView` glyph, the name and tooltip "Pads" (FR-001) | `navigation/Destination.kt`, `DestinationContent.kt` (exhaustive `when`), the bar and the rail unchanged |
 | `hostsTransport` is true for Timeline and Pads | `Destination.kt` |
 | Timeline ↔ Pads never stops playback and never asks; Pads → Tuner, Metronome, Projects, Profile while playing shows the stop-and-leave dialog; entering Pads while a count-in or a take runs asks as every destination does (FR-004) | `ShellViewModel.leaveGuarded` |
-| Entering Pads calls `session.padsVisible(true)` (disarm), leaving calls `padsVisible(false)` (the repeat ends); the transport stays attached between the two hosts | `ShellViewModel.go` |
+| Entering Pads calls `session.padsVisible(true)` (disarm; the kits load if they have not), leaving calls `padsVisible(false)` (the repeat ends); the transport stays attached between the two hosts. Only navigation calls it: the app going behind another or the screen locking does not | `ShellViewModel.go` |
 | Back on Pads goes to Timeline, whose entry never left the back stack: scroll and zoom are as they were | `ShellViewModel.back` |
 | `ShellViewModel.openPads()` is Timeline's way in; what to show is the request in `PadsViewStore` | `TimelineViewModel` |
 | Nested entries (track settings, master effects) stay Timeline's; `ShellUiState.nested` is unchanged | — |
@@ -21,9 +21,14 @@ rules: [skills-and-audit.md](skills-and-audit.md). Packages are under `audio.tem
 
 - `PadsScreen` (wiring, `internal`): obtains `PadsViewModel`, collects `uiState`, builds
   `PadsCallbacks` once, hosts the metronome sheet (`MetronomeSheetHost`), the tempo dialog
-  (`TempoDialog`) and the snackbar; nothing below it sees a ViewModel.
+  (`TempoDialog`) and the snackbar, which also shows the overload notice when Pads is in front
+  (`PadsMessage.Overloaded`; shown, it calls `session.overloadNoticeShown()`); nothing below it
+  sees a ViewModel.
 - `PadsViewModel`: one `StateFlow<PadsUiState>` combined from the session's state and
   `PadsViewStore`; intents as functions; the mode and the keyboard cursor are its own state.
+  After its own "Add drum track", "Add pattern" and "Duplicate" it leaves the new track or clip
+  as a `Selection` in `PadsViewStore.timelineSelection`, which Timeline takes once (FR-008,
+  FR-023, FR-024).
 - `PadsScreenContent(state, callbacks, telemetry, modifier)`: plain; an exhaustive `when` over
   the four cases of `PadsUiState`; the transport bar at the bottom in every case.
 - The transport bar is `TransportBar` fed through `NestedTransport`, which gains a `record`
@@ -38,6 +43,9 @@ rules: [skills-and-audit.md](skills-and-audit.md). Packages are under `audio.tem
 | `NoPattern` | "<Track> has no pattern yet." | "Add pattern" |
 
 Built with the design system's `EmptyState`; no steps are shown; the transport bar is in place.
+`<Track>` is the track whose header or menu opened the sequencer when that track has no pattern
+clip, and the uppermost drum track when no drum track has one; "Add pattern" adds to that track
+(FR-005, FR-010).
 
 ## 4. Toolbar and controls (FR-029, FR-030, FR-035)
 
@@ -52,7 +60,7 @@ Built with the design system's `EmptyState`; no steps are shown; the transport b
 | Swing | A stepper with the readout "Swing N %" (drag, wheel, arrows; a double tap returns to 0) | Overflow | Controls row |
 | Pattern length | A menu "1 bar", "2 bars", "4 bars" | Overflow | Controls row |
 | Beats | A menu of the signature's beats | Overflow | Controls row |
-| Placement | "On Timeline: bars 9–16" with "−" ("Shorter by one bar") and "+" ("Longer by one bar") | Overflow | Controls row |
+| Placement | "On Timeline: bars 9–16" with "−" ("Shorter by one bar") and "+" ("Longer by one bar"), which move the clip's end to its previous and next bar line (`PatternClipSpan.previousEnd`, `nextEnd`) | Overflow | Controls row |
 | Follow | `TembraToggle` "Follow" | Overflow | Controls row |
 | Clear pattern | A button; acts at once; the snackbar "Pattern cleared" with "Undo" (FR-060) | Overflow | Controls row |
 | Bar chips | `BarChips`: "1", "2" (, "3", "4"); only for a pattern longer than one bar | Above the transport bar | The same |
@@ -107,10 +115,10 @@ One `pointerInput` on the field; a step is found from the position by the layout
 |---|---|---|
 | Tap or click on an empty step | `SetHit` Normal | Nothing |
 | Tap or click on a hit | `SetHit` null | The next level: Normal → Accent → Soft → Normal |
-| Press and move along the row (touch slop passed horizontally; a mouse: at once) | Paint: adds Normal to empty steps if the first step was empty, removes hits if it held one; `PaintHit` for each step reached; the group closes on release | Nothing |
+| Press and move along the row (touch slop passed horizontally; a mouse: at once) | Paint: adds Normal to empty steps if the first step was empty, removes hits if it held one; `PaintHit` for each step reached; the group closes when the last pointer that painted lifts | Nothing |
 | Press and move across the rows first (grid form) | Not consumed: the rows scroll | The same |
 | Long press on a hit, or a secondary click | The level menu at the step: Soft, Normal, Accent, Remove (FR-039) | The same |
-| A second finger | Its own state: taps and paints run side by side | — |
+| A second finger | Its own state: taps and paints run side by side. While a paint is under way, a tap is sent as `PaintHit`, so everything changed until the last painting pointer lifts is one undo step (FR-038) | — |
 
 The drawn state changes in the frame of the touch: the tap's result is applied to a local
 overlay the draw lambda reads at once, and the state that follows from the session replaces it
@@ -121,7 +129,8 @@ takes no edit.
 ### 6.3 Sound and haptics
 
 - While stopped, an added hit or a changed level calls `triggerSound` with the hit's level; a
-  paint calls it once; a removal never (FR-041).
+  paint calls it once; a removal never (FR-041). The session sends nothing until the kits are
+  loaded (FR-049).
 - `StepHaptics.tick()` (`HapticFeedbackType.SegmentFrequentTick` through `LocalHapticFeedback`)
   once for each step a **touch** changes; never for a mouse, a stylus hover, a key or playback
   (FR-042).
@@ -181,7 +190,8 @@ anchors of [perf-instrumentation.md](perf-instrumentation.md).
 
 | Change | Rule |
 |---|---|
-| "+ Track" | Opens `AddTrackMenu`: "Audio track" (what the button did), "Drum track" (`AddDrumTrack` at the playhead, then Pads opens on the new pattern); the empty project's invitation offers the same two (FR-007, FR-008) |
+| "+ Track" | Opens `AddTrackMenu`: "Audio track" (what the button did; `timeline.addTrack.audio`), "Drum track" (`AddDrumTrack` at the playhead, the new track selected, then Pads opens on the new pattern); the empty project's invitation offers the same two (FR-007, FR-008). The journeys and matrices that tapped "+ Track" for an audio track tap the menu's first entry after it (perf-instrumentation.md, Journeys that tap "+ Track") |
+| Selection | `TimelineViewModel` selects the new track after its own `addDrumTrack` and the new clip after `addPattern` and `duplicateClip`; after the same edits made on Pads it takes `PadsViewStore.timelineSelection` once (FR-008, FR-023, FR-024) |
 | A drum track's header | `PadsButton` ("Open drum sequencer") in `ArmButton`'s place and size in `TrackHeader` (36 dp in a 44 dp target) and `TrackHeaderCompact` (44 dp); no arm toggle; "A" does nothing on it (FR-010, FR-013) |
 | A drum track's menu | Track settings, Effects, Drum sequencer, Add pattern, Move up, Move down, Delete track; no "Add audio…" (FR-011). The mixer's strip uses the same menu |
 | Track settings | One more row for a drum track: "Kit: Studio", which opens the sequencer |
@@ -189,8 +199,8 @@ anchors of [perf-instrumentation.md](perf-instrumentation.md).
 | Tap, drag, selection, the overview strip | As for a clip; a move snaps to bar lines whatever Snap says and lands only on a drum track, otherwise the clip returns (FR-021, FR-012) |
 | Opening | A second tap on the selected pattern clip within the double-tap time, a double click, Enter, "Edit pattern" (FR-018) |
 | Context menu (secondary click; long press by touch is the lift, so touch uses the toolbar's overflow) | Edit pattern, Duplicate, Split, Delete; the toolbar's overflow offers Edit pattern and Duplicate while a pattern clip is selected, in "Follow tempo"'s place (FR-019) |
-| The handle | `PatternClipHandle` at the selected clip's end: a 44 dp touch area, `PointerShapes.resizeHorizontal`; the drag is view state, snapped by `PatternClipSpan.endFor`, applied as one `SetPatternClipLength` on release; the timeline scrolls only to follow the drag past an edge; "]" and "[" do one bar (FR-020) |
-| Scissors | Available for a selected pattern clip when the playhead is inside it and a bar line lies inside; `SplitClip` with the playhead (FR-022) |
+| The handle | `PatternClipHandle` at the selected clip's end: a 44 dp touch area, `PointerShapes.resizeHorizontal`; the drag is view state, snapped by `PatternClipSpan.endFor`, applied as one `SetPatternClipLength` on release; the timeline scrolls only to follow the drag past an edge; "]" and "[" move the end to the clip's next and previous bar line (`PatternClipSpan.nextEnd`, `previousEnd`), one bar for every clip whose length is whole bars (FR-020) |
+| Scissors | Available for a selected pattern clip when the playhead is inside it and one of the clip's bar lines lies inside; `SplitClip` with the playhead (FR-022) |
 | "Add audio…", drops | With a drum track selected, "Add audio…" adds as a new track; files dropped on a drum lane are treated as dropped on empty space (FR-012) |
 | While a count-in or a take runs | The ways into the sequencer, "Drum track", "Add pattern" and every pattern clip edit are disabled (FR-013) |
 
@@ -200,21 +210,27 @@ anchors of [perf-instrumentation.md](perf-instrumentation.md).
 
 | Test | Holds |
 |---|---|
-| `PadsSizeMatrixTest` | At 320 × 480, 360 × 740, 411 × 891, 740 × 360, 600 × 960, 840 × 600, 890 × 1 000, 1 012 × 700, 1 280 × 800 and 1 366 × 1 024 dp, in six signatures: the form by data-model §5; every step and sound pad at least 44 × 44 dp; nothing clipped or overlapping; no sideways scroll; at 360 × 740 everything of FR-035 visible without scrolling; the same at the largest font scale without clipping (SC-003) |
-| `StepFieldGestureTest` | Tap, paint (add and remove), no change in other rows, two fingers, the vertical scroll in the grid form, the level mode, the long-press and secondary-click menus, one history entry per gesture |
+| `PadsSizeMatrixTest` | At 320 × 480, 360 × 740, 411 × 891, 740 × 360, 600 × 960, 840 × 600, 890 × 1 000, 1 012 × 700, 1 280 × 800 and 1 366 × 1 024 dp, in six signatures: the form by data-model §5; every step, every sound pad and every other node with a click action (found by the action, not from a list of tags) at least 44 × 44 dp; nothing clipped or overlapping; no sideways scroll; at 360 × 740 everything of FR-035 visible without scrolling; the same at the largest font scale without clipping (SC-003) |
+| `StepFieldGestureTest` | Tap, paint (add and remove), no change in other rows, two fingers, the vertical scroll in the grid form, the level mode, the long-press and secondary-click menus, one history entry per gesture; two paints under way together, and a tap made during a paint, close as one entry when the last painting pointer lifts |
 | `PadsKeyboardTest` | The Tab order, every key of §8, focus kept across a change of form and of bar |
 | `PadsSemanticsTest` | The announcements of §9; the overview has no children |
 | `PadsMarksTest` | With `mainClock.autoAdvance = false`: the sounding step at scripted positions with swing 0 and 100, across a wrap, in both forms; no recomposition of the field between frames (a counter in the test) |
 | `PadsReduceMotionTest` | The mark stays, no pulse, instant bar and form changes |
-| `PadsEmptyStatesTest`, `PadsControlsTest` | §3 and §4 at 360, 700 and 900 dp |
+| `PadsEmptyStatesTest`, `PadsControlsTest` | §3 (with the track named when a track without a pattern was asked for) and §4 at 360, 599, 600, 700, 839, 840 and 900 dp: which controls are in the row and which in the overflow on each side of both limits |
 | `PadsHapticsTest` | One tick per step a touch changes; none for a mouse or a key (a recording `HapticFeedback`) |
-| `TimelinePatternClipTest` | The miniature's marks, the handle's drag and its limits, "]" and "[", the double tap, the menus, a drag to an audio lane returning, the header's button, the "+ Track" menu, the semantics |
+| `TimelinePatternClipTest` | The miniature's marks, the handle's drag and its limits, "]" and "[", a clip that starts between bar lines (the handle and the keys go to its own bar lines), the double tap, the menus, a drag to an audio lane returning, the header's button, the "+ Track" menu, a clip the state selects drawn selected with its handle, the semantics |
 | `ShellPadsTest` | Six items, the order, no dialog between Timeline and Pads, the dialog elsewhere, Back, the modifier with 1 to 6 |
 
 ViewModel tests (`commonTest`, Turbine, `FakeAudioEngine`): `PadsViewModelTest` (every intent,
-the state for each case, Follow, the messages) and the additions to `TimelineViewModelTest`.
+the state for each case, a track asked for without a pattern, Follow, the messages with "Undid a
+change on Timeline" and the overload notice among them, the selection left for Timeline) and
+the additions to `TimelineViewModelTest` (the selection after its own three edits, and taken
+from the store once).
 
 Screenshots (FR-072), by the `ScreenshotMatrix` of both platforms with new states: `padsEmpty`,
 `padsFocus`, `padsFocusLandscape`, `padsFocusLevel`, `padsGrid`, `padsFocusTablet`,
 `padsTwoBars`, `padsKitPicker`, `padsBeats`, `padsThreeFour`, `padsSevenEight`,
-`timelineDrumCompact`, `timelineDrumExpanded`, `padsLargestFont`.
+`timelineDrumCompact`, `timelineDrumExpanded`, `padsLargestFont`. `padsFocusTablet` is taken on
+a tablet held upright that is narrower than the grid form needs: the Pixel Tablet (800 dp) and
+the iPad Pro 11-inch simulator (834 dp). The 13-inch iPad held upright (1 032 dp) shows the
+grid and is not a target for it (FR-031, FR-072).

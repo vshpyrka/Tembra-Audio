@@ -97,9 +97,11 @@ pattern is 32 short lines of JSON instead of 3 840.
 **Alternatives**: a double in beats of the signature's unit (rewritten on every change of unit,
 compared as floats); one JSON object per hit.
 
-**Flagged for `/speckit-analyze`**: FR-062 says "with every position in beats"; this reads a
-step and a bar as positions in beats by definition. If the owner wants literal beat values, only
-the serializer changes.
+**Settled 2026-12-08** (was flagged for `/speckit-analyze`): the analysis found that this broke
+the constitution as it stood ("a pattern's hits are stored in beats"), and that a step is not a
+fixed fraction of a beat, by this section's own rationale. The owner chose the counts: the
+constitution was amended to v1.6.0 (Principle V names a pattern's bar and step and a clip's
+offset in bars as the one kind of position stored as a count) and FR-062 now says the same.
 
 ## R5. Thirteen new edits, three reused
 
@@ -177,13 +179,18 @@ overlap of one sound (unbounded at 240 BPM with every step filled).
 is) and handed to the engine as bytes by `tembra_drum_sound_load` (the tuner's `loadSample`
 precedent: a resource inside an APK has no path). The engine decodes with `WavDecoder`, resamples
 with `SoundResampler` when the stream's rate is not 48 kHz, and keeps the four kits for its own
-life. They are loaded the first time an open project has a drum track; the session holds Play
-until they are ready (`SessionState.kitsReady`).
+life. They are loaded at the first of three moments: a project with a drum track opens, Pads
+comes on show with a project open, or the first drum track is added. The session holds Play
+until they are ready (`SessionState.kitsReady`) and sends no tap or audition before, so nothing
+is asked of an empty slot; the load's duration is logged and held against FR-049's one second
+on the reference devices.
 
 **Rationale**: a kit change is then one index in the table (FR-045's 200 ms); startup and every
-project without drums pay nothing (SC-012); mono keeps one pan law for the track and halves the
-download. Budget: about 5 s of sound per kit, 0.5 MB, 2 MB in all against FR-049's 3 MB, about
-4 MB of floats in memory while a project with drums is or was open.
+project without drums pay nothing until Pads is opened (SC-012), and by the time a first drum
+track's first step is tapped the load, begun when Pads came on show, is done; mono keeps one
+pan law for the track and halves the download. Budget: about 5 s of sound per kit, 0.5 MB, 2 MB
+in all against FR-049's 3 MB, about 4 MB of floats in memory while a project with drums is or
+was open.
 
 **Alternatives**: synthesising in the engine as the click is (no acoustic kit worth the name);
 loading a kit when it is chosen (a decode on the way to the first sound); stereo (twice the
@@ -271,20 +278,36 @@ anchored only at the prologue; `readTransport` extrapolates the audible position
    341 ms of the span's start, the first 16 384 frames from there are decoded through a second
    decoder at the clip's speed into an immutable `RepeatHeads` object, handed over through a
    triple buffer and retired by the two-block rule. The heads are the same on every pass, so they
-   are built once per span and rebuilt only when the arrangement, the tempo, the rule or the span
-   changes. At the wrap the callback reads those sources from their heads and parks each with a
-   request for the frame after its head, which the existing prime path has 341 ms to serve; the
-   shortest span (one 2/4 bar at 240 BPM) is 500 ms.
+   are built once per span start and rebuilt only when the span's start, the tempo or the
+   arrangement changes. Each entry names its source (by a serial that is never reused), the
+   source frame it begins at and its speed, and the callback takes an entry only when all three
+   are what it computes for the wrap. A change that leaves a clip where it was therefore leaves
+   its head good: a pattern edit, a longer span from the same start, an edit to another clip. At
+   the wrap the callback reads those sources from their heads and parks each with a request for
+   the frame after its head, which the existing prime path has 341 ms to serve; the shortest
+   span (one 2/4 bar at 240 BPM) is 500 ms.
 3. **The fade.** Clip audio is faded out over the last 5 ms before the wrap and in over the
    first 5 ms after it, before the rack; drum voices and rack tails are state and ring across
    (FR-056).
 4. **Arming.** A rule set while stopped is armed by `transportPlay`, which builds the heads with
-   its prime. A rule set while playing is armed when its heads are ready; a span that ends
-   before that does not wrap. Once armed, every span end wraps; if the heads are stale then (a
-   tempo change or a seek just before the end), the sources park as after a seek and the passage
-   is counted inexact.
-5. **A pending rule.** A new rule sent with `at_span_end` while a span sounds takes effect at
-   that span's end, by a jump to the new clip's start once its heads are ready (FR-055).
+   its prime. A rule set while playing with no rule armed is armed when the heads for the span
+   the playhead is in are ready; a span that ends before that does not wrap. Once armed, every
+   span end wraps. A source without a good entry at a wrap parks as after a seek and is heard
+   when the prime path has served it. That can follow only from the playhead being moved into
+   another repetition, a new tempo, or a clip added or moved, each inside the build time. A
+   seek and a tempo change interrupt the other tracks by themselves today (`requestSources`
+   parks every source that no longer holds its frame), so a passage within 9 600 frames (200
+   ms) after the callback took a seek, a new tempo or a new arrangement is not counted; any
+   other wrap with a source that has no entry is counted in `inexact_passages`, and that count
+   is the engine's own failures alone (FR-056).
+5. **A replacing rule.** A rule sent while a rule is armed is held as pending beside it, and
+   the armed rule keeps wrapping, exactly, until the pending one's heads are ready. Without
+   `at_span_end` (the same clip with another period, length or offset: a pattern length, a
+   beat, the placement buttons) it then takes the armed rule's place in a block prologue with no
+   jump, the playhead being inside its span by construction. With `at_span_end` (another
+   pattern on show, FR-055) it takes over at the first span end at which its heads are ready,
+   by a jump to the new clip's start. A change close to a span's end therefore takes effect one
+   repetition later and never costs a passage (FR-057).
 6. **The readout.** `readTransport` moves the rendered position back by the latency along the
    path the playhead took, so the audible position is right across a wrap.
 
@@ -298,13 +321,16 @@ prime per source.
 invariant of `pop` and `holds`, and Loop off near the wrap leaves the wrong audio queued); a
 second source per clip primed at the start (twice the rings and a full prime per pass); a plain
 seek at the wrap (a gap of up to 100 ms in every other track); pre-rendering the whole span (up
-to 30 s per track).
+to 30 s per track); a wrap with parked sources whenever the rule had changed close to the end
+(the first plan: an edit could then cost a passage with the other tracks dropping out, and the
+`pads` journey, which changes the pattern's length during the repeat, could fail its zero gate
+without a defect; dropped after `/speckit-analyze`).
 
-**Flagged for `/speckit-analyze`**: FR-057 says switching Loop on begins the repeat "at the end
-of the repetition the playhead is in". By rule 4 a rule that arrives less than the heads' build
-time before that end begins one repetition later. The build time is a few milliseconds for
-unstretched WAV sources and has to be measured for clips that follow the tempo (a
-`StretchReader` warm-up per clip); `evidence/head-build.md` records it.
+**Settled 2026-12-08** (was flagged for `/speckit-analyze`): FR-057 now says that a change
+which needs a passage prepared and comes less than 200 ms before a span's end may take effect
+one repetition later, playback going on as it was until then. The build time is a few
+milliseconds for unstretched WAV sources and has to be measured for clips that follow the tempo
+(a `StretchReader` warm-up per clip); `evidence/head-build.md` records it against the 200 ms.
 
 ## R12. Three counters; the health struct grows to 72 bytes
 
@@ -345,7 +371,8 @@ renders one block with new indices and an old table (ABI rule 1). `ProjectSessio
 `setRepeat(clipId: ClipId?)`, which keeps the rule in step with edits, undo and the tempo, and
 `padsVisible(visible)`, which disarms as leaving Timeline does and clears the rule on leaving.
 `SessionState` gains `kitsReady`. The overload notice of feature 013 is reused with words that
-fit ("…while drums or effects sound").
+name drums and effects; its trigger counts a project with a drum track as it counts one with a
+sounding effect, and Pads shows it as Timeline does (spec, Edge Cases).
 
 **Rationale**: the session already owns the transport's attach and detach and every engine
 push; `pushArrangement` is untouched except that a drum track is a track without clips there.
@@ -396,13 +423,15 @@ room; FR-036's order (overview, pad size, scroll) is a function of the height le
 **Rationale**: the window's size class says nothing about a pane or a desktop window resized by
 hand; the rule must also hold in a `uiTest` at any size.
 
-**Flagged for `/speckit-analyze`**: FR-031 gives "about 880 dp" for 4/4, which is the width for
-a 96 dp column holding the pad alone. FR-033 requires M, S and the menu in every row and FR-065
-makes each 44 dp, which needs 228 dp. The plan keeps the two MUSTs and moves the figure to about
-1 010 dp: the Pixel Tablet (1 280 dp), an iPad mini (1 133 dp) and larger tablets held sideways
-show the grid; a Pixel 9 Pro Fold's inner screen (about 890 dp) and windows between 880 and
-1 010 dp show the focus form with larger pads, which is the direction the owner chose for
-mid-width windows (Clarifications).
+**Settled 2026-12-08** (was flagged for `/speckit-analyze`): FR-031 gave "about 880 dp" for
+4/4, the width for a 96 dp column holding the pad alone, while FR-033 requires M, S and the menu
+in every row and FR-065 makes each 44 dp, which needs 228 dp. The owner kept the two MUSTs:
+FR-031 now names about 1 010 dp. The Pixel Tablet (1 280 dp), an iPad mini (1 133 dp) and
+larger tablets held sideways show the grid, and so does a 13-inch iPad held upright (1 032 dp);
+a Pixel 9 Pro Fold's inner screen (about 890 dp), the Pixel Tablet and an 11-inch iPad held
+upright (800 and 834 dp) show the focus form with larger pads. FR-072's capture of the focus
+form on an upright tablet is therefore made on the Pixel Tablet and on the 11-inch iPad
+simulator.
 
 ## R18. One draw node per step field, one semantics node per step
 
@@ -506,10 +535,10 @@ use Material Symbols' `grid_view`, the glyph of the concept's navigation bar, fe
 `surfaceLevel2`, which is why the lighter surface levels are not used as a step's ground;
 `winePad` is at most 1.68:1 on any of them.
 
-**Flagged for `/speckit-analyze`**: FR-070 names "the pad at rest" for hits, which cannot meet
-FR-040's 3:1 against an empty step. The plan draws hits in the active pad colour and keeps the
-pad-at-rest colour for the sound pads. The look is the owner's to judge at the first build
-(the owner's rule on visual changes).
+**Settled 2026-12-08** (was flagged for `/speckit-analyze`): FR-070 named "the pad at rest" for
+hits, which cannot meet FR-040's 3:1 against an empty step. It now names the active pad colour
+for hits and keeps the pad-at-rest colour for the sound pads. The look is still the owner's to
+judge at the first build (the owner's rule on visual changes).
 
 ## R24. Beats
 

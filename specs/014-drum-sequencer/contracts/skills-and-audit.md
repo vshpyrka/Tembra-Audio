@@ -34,6 +34,13 @@ part C what runs on which thread and how that is shown.
 4. Fix every finding in the same phase, or record why it stands (a rule the constitution or a
    contract overrides) with a pointer to that text.
 5. Run the lanes the fixes touch through `gradle-run`, with `--warning-mode all`.
+6. In the final review of the whole diff, produce the compose compiler report
+   (`./gradlew :shared:ui:assembleRelease -PcomposeReports=true` through `gradle-run`; the
+   report is written under `shared/ui/build/compose_compiler/` and copied to
+   `specs/014-drum-sequencer/evidence/compose-report/`) and read it as the evidence for
+   `compose-performance`: every composable this feature adds that is restartable but not
+   skippable, and every unstable parameter of one, is either fixed or explained in
+   `skill-review.md` (the constitution's quality gate).
 
 The review is done by reading the code, not by asserting compliance; a row that says "no issue"
 without naming what was checked does not count.
@@ -42,8 +49,8 @@ without naming what was checked does not count.
 
 | Part | Deliverable | Pass condition |
 |---|---|---|
-| The callback | `drum_scheduler`, `drum_voices`, the drain of `drum_triggers`, the wrap, the read of a head | In `TEMBRA_RT_SOURCES` (the trace poison holds); `drum_alloc_test` with the allocation hook shows no allocation; no mutex is taken; every loop is bounded by 64 tracks, 256 clips, 32 events, 16 voices, 64 taps, the block's frames |
-| The streamer thread | `RepeatHeads` built and handed over; the park requests after a wrap | Never holds `commands_` while decoding; a head is immutable once handed over; retired two blocks after the callback lets go (`repeat_heads_test`) |
+| The callback | `drum_scheduler`, `drum_voices`, the drain of `drum_triggers`, the wrap, the match and the read of a head | In `TEMBRA_RT_SOURCES` (the trace poison holds: no trace scope in any of them); `drum_alloc_test` with the allocation hook shows no allocation; no mutex is taken; every loop is bounded by 64 tracks, 256 clips, 32 events, 16 voices, 64 taps, the block's frames; a head's entry is found by the source's handle, one comparison per source |
+| The streamer thread | `RepeatHeads` built and handed over, for the armed rule and for a pending one; the park requests after a wrap | Never holds `commands_` while decoding; a head is immutable once handed over; the armed rule's heads stay until the pending rule has taken over; retired two blocks after the callback lets go (`repeat_heads_test`) |
 | Host threads | `tembra_drum_sound_load` (decode, resample), `set_drums`, `set_repeat`, `drum_trigger`, `drums_read` | The bounds of the ABI contract's table; `drum_trigger` holds its mutex for a push only |
 | The blocking dispatcher | `loadDrumSound` × 32, `Res.readBytes` | `DrumsEngineSyncTest` asserts the dispatcher; never the main thread |
 | The main thread | Edits, `DrumTableMapper`, `setDrums`, `triggerDrum`, `setRepeat`, the UI | `pads.stepToggle` and `pads.stepPaint` within a frame in sessions; `setDrums` is a 52 KB copy under a host mutex the callback never takes |

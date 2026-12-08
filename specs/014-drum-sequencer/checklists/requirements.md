@@ -44,6 +44,11 @@
   step. The amendment described under "Where this feature sits in the build order" was made
   through `/speckit-constitution` on 2026-12-07 (v1.5.0), so nothing stands before
   `/speckit-plan`.
+- Validated again on 2026-12-08 after the owner's decisions on the findings of
+  `/speckit-analyze` were written into the specification (Clarifications, Session 2026-12-08;
+  FR-005, FR-014, FR-020, FR-022, FR-031, FR-038, FR-049, FR-055 to FR-057, FR-062, FR-066,
+  FR-070, FR-072, SC-007 and the edge cases): every item passes. The constitution is at v1.6.0
+  since that day (a pattern's places are stored as bar and step counts).
 - Research limits are stated in the specification: BandLab's and Soundtrap's help pages and two
   further sources could be read in excerpts only, and what those apps show on a phone at once
   was not verified; no requirement rests on the unverified points.

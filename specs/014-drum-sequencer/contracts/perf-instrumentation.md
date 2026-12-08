@@ -20,9 +20,9 @@ SC-012; constitution, Quality Gates; research R12, R26). The pipeline's rules ar
 | `TIMELINE_PATTERN_CLIP_DRAW` | timeline | `timeline.patternClipDraw` | `DrawScope.drawPatternClip`, one slice per clip per draw |
 | `ENGINE_PAD_TO_SOUND` | engine | `engine.padToSound` | `PerfTrace.animation` from the press on a sound's pad to `triggers_served` rising |
 | `ENGINE_EDIT_TO_SOUND` | engine | `engine.editToSound` | `PerfTrace.animation` from a step's change while the project plays to the acknowledgement of its table |
-| `ENGINE_PATTERN_RENDER` | engine | `engine.patternRender` | `drum_timing_test` only: the callback's files are on the poison list and never trace; its cost in sessions is the callback load |
+| `ENGINE_PATTERN_RENDER` | engine | `engine.patternRender` | `drum_timing_test` alone, around the blocks it renders. No scope is written in the renderer or in `src/drums`: those files are on the poison list and never trace (Principle I); in sessions the pattern's cost is part of the callback load |
 | `AUDIO_LATE_HITS` | counter | `audio.lateHits` | `tembra_audio_health.late_hits` through `AudioHealthPublisher` |
-| `AUDIO_INEXACT_PASSAGES` | counter | `audio.inexactPassages` | `inexact_passages` |
+| `AUDIO_INEXACT_PASSAGES` | counter | `audio.inexactPassages` | `inexact_passages`: the wraps at which a needed source had no head, those within 200 ms after a seek, a new tempo or a new arrangement aside (ABI rule 15) |
 | `AUDIO_DRUM_VOICES` | counter | `audio.drumVoices` | `drum_voices_max` |
 
 The three intervals that end at a block are closed by `DrumsAckWatcher` (`ui.session`), which
@@ -126,8 +126,25 @@ Both phases read the audio counters; the journey joins `AUDIO_JOURNEYS`.
 | `perf/tracepulse/schema/round-record.schema.json`, `comparison.schema.json` | The journey enums |
 | `perf/tests/` | `test_catalogue.py` and the collectors' fixtures |
 
-The `stress`, `timeline`, `mixer` and `effects` journeys are not changed, so their histories
-stay comparable.
+The `timeline`, `mixer` and `effects` journeys are not changed.
+
+## Journeys that tap "+ Track"
+
+"+ Track" opens a menu from this feature on (FR-007), so every script that tapped it for an
+audio track taps `timeline.addTrack.audio` (`TIMELINE_ADD_TRACK_AUDIO`) after it. Nothing else
+in them changes: the same steps, the same sections, one more tap outside every measured
+section, so their histories stay comparable.
+
+| Script | Place |
+|---|---|
+| `perf-benchmarks/…/journeys/RecordingJourney.kt` | After `device.tap(Anchors.TIMELINE_ADD_TRACK)` |
+| `perf-benchmarks/…/journeys/StressJourney.kt` | After `device.tapIfPresent(Anchors.TIMELINE_ADD_TRACK)`, when it was present |
+| `iosApp/TembraPerfTests/Journeys/RecordingJourney.swift`, `Journeys/StressJourney.swift` | The same two places |
+| `iosApp/TembraPerfTests/RecordingSoakTests.swift` | After `app.tapAnchor(Anchors.timelineAddTrack)` |
+| `iosApp/TembraPerfTests/ScreenshotMatrix.swift` | Both places that add the track to arm |
+
+They are changed in the task that puts the menu behind the button, and the `recording` and
+`stress` journeys are run once on a device and a simulator before that task closes.
 
 ## Engine timing
 
@@ -164,6 +181,11 @@ the report is the pull request's evidence. Gates:
 
 SC-008's two minutes are run once per reference device by hand with the load project (quickstart
 §14); the thirty seconds of `pads-load` are the repeated measure.
+
+Two durations are not sections and are measured once per reference device, by the log line each
+writes in a measurement build: the kits' load (FR-049: within 1 s; `evidence/kit-load.md`) and
+the heads' build for plain and for stretched clips (FR-057: under 200 ms;
+`evidence/head-build.md`).
 
 ## Off the main thread
 

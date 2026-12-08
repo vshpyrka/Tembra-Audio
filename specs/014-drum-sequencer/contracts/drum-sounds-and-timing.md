@@ -50,10 +50,13 @@ nothing and exits 1 when a synthesised file differs from what it would write.
 
 - `DrumKitSource` (`:shared:data`, an interface as `DemoAudioSource` is) gives the bytes of one
   sound; `ComposeDrumKitSource` (`:shared:ui`) reads them with `Res.readBytes`.
-- `DrumsEngineSync` loads all 32 through `loadDrumSound` the first time an open project has a
-  drum track: on opening such a project, or when the first drum track is added. Until the last
-  call returns `SessionState.kitsReady` is false and `play()` waits for it (FR-049); taps and
-  auditions before that are silent. A project without drums loads nothing (SC-012).
+- `DrumsEngineSync` loads all 32 through `loadDrumSound` once, at the first of: a project with
+  a drum track opens, Pads comes on show with a project open, the first drum track is added.
+  Until the last call returns `SessionState.kitsReady` is false, `play()` waits for it and taps
+  and auditions are not sent, so they are silent and nothing is counted late (FR-049). The load
+  has to finish within 1 second on the reference devices; its duration is logged and recorded
+  in `evidence/kit-load.md`. A project without drums loads nothing until Pads is opened
+  (SC-012: its startup, its opening and its playback pay nothing).
 - The engine keeps the kits for its own life: about 4 MB of floats. A failed load is reported
   once and leaves the sound silent and its hits counted as late.
 
@@ -91,7 +94,7 @@ Swing at 4/4 and 120 BPM (a step is 125 ms): 0 % puts the second step at 125.0 m
 | No drift | The frame is a closed form of the beat; nothing accumulates | `drum_scheduler_test`: ten minutes, the last hit against the closed form |
 | The same on both platforms | The same source, double precision, no contraction: equal frames | `drum_scheduler_test` in `engineHostTest` for the arithmetic; one recording per platform held against the other with `--compare` (quickstart §14) for the devices |
 | A tempo change | Followed from the block that takes the new tempo map, as the click (009 FR-036) | `drum_scheduler_test` |
-| An edit | Sounds from the next block: at most one block plus the triple buffer's hand-over, far inside 50 ms (FR-041) | `drum_trigger_test`; `engine.editToSound` in sessions |
+| An edit | Sounds from the next block: at most one block plus the triple buffer's hand-over, far inside 50 ms (FR-041) | `drums_abi_test` (ABI rule 12: a hit added behind the rendered position waits for the next pass, one ahead sounds at its frame); `engine.editToSound` in sessions |
 | A tap | Starts at the next block's first frame; heard after one block and the output latency (FR-046: 80 ms on the reference devices) | `drum_trigger_test`; `engine.padToSound` plus the reported latency; one recording per reference device |
 
 ## 6. The repeat
@@ -105,8 +108,12 @@ Swing at 4/4 and 120 BPM (a step is 125 ms): 0 % puts the second step at 125.0 m
 | The click | Keeps to the bars: re-anchored in the block of the wrap | `repeat_wrap_test` |
 | The position | The readout and the playhead show the audible position through the wrap | `repeat_heads_test` on the record; `PlayheadOverlay` and the Pads marks in `uiTest` with a scripted wrap |
 | Loop on, off, leaving Pads | No gap: without a rule the stream is linear, and nothing has to be undone (FR-057) | `repeat_heads_test` |
-| Loop on close to a span's end | The repeat begins at the first span end at which the heads are ready; the build time is recorded in `evidence/head-build.md` (research R11, flagged) | Measured on the reference devices with plain and stretched clips |
-| The pattern on show changes | The jump to the new clip's start is made at the first span end at which its heads are ready (FR-055) | `repeat_heads_test` |
+| Loop on close to a span's end | The repeat begins at the first span end at which the heads are ready: one repetition later when Loop comes less than the build time before the end. The build time is under 200 ms on the reference devices and recorded in `evidence/head-build.md` (FR-057) | `repeat_heads_test`; measured on the reference devices with plain and stretched clips |
+| The pattern on show changes | The jump to the new clip's start is made at the first span end at which its heads are ready; the armed rule wraps exactly until then (FR-055, FR-057) | `repeat_heads_test` |
+| The pattern's length, a beat of another length, the clip's length or start changes | The new rule is the rule once its heads are ready, without a jump: in the next block when the span's start stays, otherwise after the build time; the armed rule wraps exactly until then, so no such change costs a passage (FR-057) | `repeat_heads_test`: 100 replacements at random distances from the span's end, `inexact_passages` 0 |
+| An edit to a pattern | Nothing to prepare: the heads hold the other tracks' audio, which the edit does not touch | `repeat_wrap_test` with a table published on every pass |
+| The playhead is moved, or the tempo changes, less than 200 ms before a span's end | The wrap is made on time and the drums and the click are exact; the other tracks, which the action itself interrupted, come in when their audio is read; the passage is not counted (FR-056) | `repeat_heads_test` |
+| Every other passage | Exact; a passage that is not is counted in `inexact_passages`, whose gate is 0 | `repeat_wrap_test`, `repeat_heads_test`; the `pads` journey's counter |
 
 ## 7. Measuring on a device
 

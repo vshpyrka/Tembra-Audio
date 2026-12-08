@@ -69,7 +69,10 @@ is made in that file with this feature.
 without drums encodes with version 1 and equals its pre-feature text; a project with drums
 encodes with version 2, decodes to an equal project and encodes to the same text again; the
 golden `specs/014-drum-sequencer/fixtures/drum-project.json` (two drum tracks, six signatures'
-worth of hidden hits, an offset, an unknown kit) byte for byte on both platforms; a version 2
+worth of hidden hits, an offset, an unknown kit) byte for byte: the file itself in the JVM lane
+(`DrumProjectGoldenFileTest` in `androidHostTest`, as `DemoProjectGoldenFileTest` reads its
+file) and the same text as a constant in `commonTest` (`DrumProjectGolden`) on both platforms;
+a version 2
 text given to a codec built with `CURRENT_VERSION = 1` (the codec takes the number as a
 parameter in the test) is `DocumentTooNew`; a version 1 text with a `drums` key (hand-made) is
 read with its drums by this version; malformed rows; every validation failure of §1.8.
@@ -88,8 +91,9 @@ All rules are pure functions of the project and the edit; a rejection changes no
 
 ### 2.2 Placing a new pattern clip (`PatternPlacement.forNew`, FR-015)
 
-1. `start` = the bar line at or before `atBeats`. If a clip of the track covers that bar, the
-   first bar line after it that is not covered.
+1. `start` = the project's bar line at or before `atBeats`, when the whole bar from it is free
+   on the track; otherwise the first bar line after it from which a whole bar is free. (A clip
+   that a signature change left between bar lines can cover part of a bar: FR-028.)
 2. `end` = the project's end (the end of its last clip of either kind) rounded up to a bar line,
    when that is at least four bars after `start`; otherwise `start` + four bars.
 3. `end` = min(`end`, the start of the next clip on the track). Step 1 guarantees at least one
@@ -100,15 +104,18 @@ All rules are pure functions of the project and the edit; a rejection changes no
 
 | Edit | Result | Refused when |
 |---|---|---|
-| `SetPatternClipLength` | The end at the given beat | Less than one bar; not on a bar line; into the next clip (`SpanOccupied`) |
+| `SetPatternClipLength` | The end at the given beat | Less than one bar; not a whole number of bars from the clip's start (the clip's own bar lines, which are the project's for every clip that starts on one); into the next clip (`SpanOccupied`) |
 | `DuplicatePatternClip` | A copy with a new id directly after the clip, the same pattern content, `offsetBars` and name; its length is the original's, shortened to the next clip's start | Less than one bar free (`PatternClipTooShort`); 256 clips (`PatternClipLimitReached`) |
-| `SplitClip` on a pattern clip | Two clips that meet at the pattern bar line nearest `atBeats` strictly inside the clip; the right half's `offsetBars = (offsetBars + leftBars) mod bars` | `atBeats` outside (`SplitOutsideClip`); no bar line inside (`NoBarLineInside`); 256 clips |
+| `SplitClip` on a pattern clip | Two clips that meet at the clip's bar line (whole bars from its start) nearest `atBeats` strictly inside the clip; the right half's `offsetBars = (offsetBars + leftBars) mod bars` | `atBeats` outside (`SplitOutsideClip`); no bar line inside (`NoBarLineInside`); 256 clips |
 | `MoveClip` on a pattern clip | A new start and track; pattern, length, offset unchanged | The target is not a drum track (`ClipKindMismatch`); the span is taken (`SpanOccupied`) |
 | `DeleteClip` on a pattern clip | The clip and its pattern are gone | — |
 
-The UI never sends a value the editor has to correct: `PatternClipSpan.endFor` snaps and clamps
-a wanted end before `SetPatternClipLength` is made, and the move's start is snapped to a bar
-line by Timeline (FR-021).
+The UI never sends a value the editor has to correct: `PatternClipSpan.endFor` snaps a wanted
+end to the clip's bar lines and clamps it before `SetPatternClipLength` is made;
+`PatternClipSpan.nextEnd` and `previousEnd` give "]", "[" and the placement buttons the next and
+the previous such line (one bar away, except from an end that a signature change left between
+two); and the move's start is snapped to a bar line of the project by Timeline (FR-021), after
+which the clip's bar lines are the project's again.
 
 ### 2.4 Pattern edits
 
@@ -141,7 +148,7 @@ its signature's count, at least one hit; `BeatPresets.forSignature` returns at l
 
 | Edit | Coalesces with the entry before it |
 |---|---|
-| `PaintHit` | A `PaintHit` on the same clip and sound; the gesture's end calls `closeEditGroup()` (one drag, one step: FR-038) |
+| `PaintHit` | A `PaintHit` on the same clip, whatever its sound. The step field calls `closeEditGroup()` when the last pointer that painted lifts, and sends a tap made by another pointer while a paint is under way as a `PaintHit` too: one drag is one step, and paints under way together are one step together (FR-038) |
 | `SetSwing` | A `SetSwing` on the same track (a completed drag is one step: FR-050) |
 | `SetSoundGain` | A `SetSoundGain` on the same track and sound (FR-048) |
 | Every other new edit | Never |
@@ -168,7 +175,7 @@ The exhaustive `when`s over `ProjectEdit` (`ProjectEditor.apply`, `ProjectSessio
 
 | Event | Calls on the engine, in order |
 |---|---|
-| A project with a drum track opens, or the first drum track is added | The kits, if not loaded: 32 × `loadDrumSound` on the blocking dispatcher; then `kitsReady` |
+| A project with a drum track opens, `padsVisible(true)` with a project open, or the first drum track is added, whichever comes first | The kits, if not loaded: 32 × `loadDrumSound` on the blocking dispatcher; then `kitsReady`. The load's duration is logged (FR-049: within 1 s on the reference devices) |
 | `openTransport` and every `restore` (open, undo, redo) | `setDrums(table, withNextArrangement = true)` when the project has drums or had them, then `setArrangement`, then the racks as today |
 | An edit that changes which track is at which index (`AddTrack`, `AddDrumTrack`, `MoveTrack`, `DeleteTrack`, the imports that add tracks) | `setDrums(…, withNextArrangement = true)`, then `setArrangement` |
 | An edit of a pattern, a pattern clip, a kit, the swing or a sound's setting | `setDrums(table)` alone |
@@ -185,7 +192,8 @@ once per `Pattern` instance. The table's `version` rises by one with every send.
 `ProjectSession.triggerSound(track, sound, level)` → `triggerDrum(index, sound, level)`: for a
 tap on a sound's pad (Normal, FR-046), and, while the transport is stopped, for a hit that was
 added or whose level changed (its level; a paint: once, for its first step; FR-041). Nothing is
-triggered while a count-in or a take runs.
+triggered while a count-in or a take runs, and nothing while `kitsReady` is false: a pad touched
+before the kits are loaded is silent and asks nothing of the engine (FR-049).
 
 ### 4.3 The repeat
 
@@ -194,11 +202,18 @@ triggered while a count-in or a take runs.
   grid and sends it; it sends it again when an edit, an undo or a signature change alters the
   clip's start, length, offset or period, and `setRepeat(null)` when the clip ceases to exist.
 - A change of the pattern on show while a span sounds is sent with `atSpanEnd = true` (FR-055).
+  Every other re-send (the same clip with another start, length, offset or period) goes without
+  it. The session never waits and never reads the clock for either: while a rule is armed the
+  engine holds the new one as pending and keeps the armed one wrapping until the new one's
+  heads are ready (ABI rule 16), so a change close to a span's end takes effect one repetition
+  later and costs no passage (FR-057).
 - `play()` with a rule and the playhead outside the clip seeks to the clip's start first
   (FR-055); inside the clip it plays from where it is.
 - `padsVisible(false)` clears the rule (FR-057); `padsVisible(true)` disarms (FR-004). The rule
   is cleared before a count-in can start: Record is not on Pads, and Timeline has no rule.
-- The rule lives in the engine: a locked screen or a backgrounded app changes nothing (FR-057).
+- The rule lives in the engine, and `padsVisible` is called by the shell's navigation alone,
+  never by `AppLifecycleObserver`: a locked screen or a backgrounded app changes nothing
+  (FR-057).
 
 ### 4.4 Guards
 
@@ -208,15 +223,26 @@ triggered while a count-in or a take runs.
 - `ShellViewModel.leaveGuarded`: no question between two destinations that host the transport;
   the stop-and-leave dialog from Pads to the four others while playing; the take's dialog on
   entering Pads while capturing (FR-004).
-- The overload notice of feature 013 covers drums: its text names "drums or effects".
+- The overload notice of feature 013 covers drums. The condition in
+  `ProjectSession.audioHealthRead` that skips a project without a sounding effect lets a project
+  with a drum track through as well (`Project.hasDrums`), so drums alone can raise it. For such
+  a project `EffectsCopy.overload` reads "This device can't keep up with all the drums and
+  effects. Mute a track or turn some effects off to stop the crackling."; a project without
+  drums keeps feature 013's sentence. Pads shows the notice as Timeline does
+  (`PadsMessage.Overloaded`, then `session.overloadNoticeShown()`), once per project.
 
 ## 5. View state
 
 `PadsViewStore` loads `ProjectViewState.pads` when a project opens and saves through
 `ProjectSession.saveViewState` when the pattern on show, the selected sound, the bar on show,
 Loop or Follow changes (debounced as zoom is). Timeline writes a request before it calls
-`ShellViewModel.openPads()`; Pads consumes it once. None of it is in the document or the
-history (FR-064).
+`ShellViewModel.openPads()`; Pads consumes it once. A request for a track without a pattern
+clip resolves to that track's `NoPattern` (FR-005) and is not saved as the last on show. In the
+other direction `PadsViewModel` leaves a `Selection` in `PadsViewStore.timelineSelection` after
+its own "Add drum track" (`TrackSelected` of the new track), "Add pattern" and "Duplicate"
+(`ClipSelected` of the new clip), and `TimelineViewModel` takes it once; after the same edits
+made on Timeline it sets its selection itself (FR-008, FR-023, FR-024). None of it is in the
+document or the history (FR-064).
 
 ## 6. The repository
 
@@ -238,6 +264,10 @@ and a wrap), `RepeatSpanTest`, `PatternOnShowTest` (every event of FR-005), `Bea
 `ProjectEditorDrumsTest` (every edit with its undo and redo and every rejection), the codec
 tests of §1.4, `ProjectChangeDrumsTest`, `ProjectDerivedDrumsTest`. In `:shared:ui`
 (`commonTest`, on `FakeAudioEngine`): `DrumsEngineSyncTest` (the call orders of §4.1, the kit
-loading, a failed load), `DrumTableMapperTest`, `ProjectSessionRepeatTest` (§4.3),
-`ProjectSessionDrumsTest` (taps, auditions, coalescing, guards). In `:shared:data`: the view
+loading from each of its three starts and once only, a failed load), `DrumTableMapperTest`,
+`ProjectSessionRepeatTest` (§4.3: the rule and its re-sends, `atSpanEnd` for another pattern
+alone, the seek before Play, and that `flushSave()`, the call the app's lifecycle makes on
+`ON_STOP`, leaves the rule alone), `ProjectSessionDrumsTest` (taps, auditions, nothing sent
+before `kitsReady`, coalescing with two paints under way and a tap between, guards, the
+overload notice raised by a project whose only load is drums). In `:shared:data`: the view
 state's round trip, re-identification, the card's length.
