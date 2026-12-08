@@ -1,8 +1,9 @@
 # Third-party licences
 
 Every dependency of the application, with its licence (Constitution VI: permissive licences only in the
-shipped binary). Versions are pinned in `gradle/libs.versions.toml` unless a path is given.
-Last reviewed: 2026-10-27 (feature 010, recording; no new dependency).
+shipped binary, with one exception since v1.4.0: the closed-source Google libraries Crashlytics needs on Android; the iOS Firebase SDK
+is open source). Versions are pinned in `gradle/libs.versions.toml` unless a path is given.
+Last reviewed: 2026-12-07 (crash reporting with Firebase Crashlytics, `docs/crash-reporting.md`).
 
 ## Shipped in the app binaries
 
@@ -32,6 +33,22 @@ Last reviewed: 2026-10-27 (feature 010, recording; no new dependency).
 | Space Grotesk (`shared/ui/src/commonMain/composeResources/font/space_grotesk_*.ttf`) | 2.0.0 (Medium and Bold static files; SemiBold instanced from the variable font with fontTools) | SIL Open Font License 1.1 (`composeResources/files/OFL-SpaceGrotesk.txt`) | https://github.com/floriankarsten/space-grotesk |
 | Inter (`shared/ui/src/commonMain/composeResources/font/inter_*.ttf`) | 4.x variable font from google/fonts, Regular/Medium/SemiBold instanced with fontTools | SIL Open Font License 1.1 (`composeResources/files/OFL-Inter.txt`) | https://github.com/rsms/inter |
 | Android NDK libc++ shared runtime (`libc++_shared.so`) | NDK 29.0.14206865 | Apache-2.0 with LLVM exceptions | https://developer.android.com/ndk |
+| Firebase Crashlytics for Android with its NDK handler, and the Firebase libraries it brings (`com.google.firebase`: `firebase-crashlytics-ndk`, `firebase-crashlytics`, `firebase-sessions`, `firebase-installations`, `firebase-installations-interop`, `firebase-common`, `firebase-components`, `firebase-annotations`, `firebase-config-interop`, `firebase-datatransport`, `firebase-encoders`, `firebase-encoders-json`, `firebase-encoders-proto`; Android only, `:androidApp`) | BoM 35.2.0 (Crashlytics 21.1.0) | Apache-2.0 | https://github.com/firebase/firebase-android-sdk |
+| Crashpad, linux-syscall-support and mini_chromium, compiled into Crashlytics' NDK libraries (`libcrashlytics*.so`) | as bundled by `firebase-crashlytics-ndk` 21.1.0 | Apache-2.0 (Crashpad), BSD-3-Clause (linux-syscall-support, mini_chromium) | https://github.com/firebase/firebase-android-sdk/tree/main/firebase-crashlytics-ndk/src/third_party |
+| Google Data Transport (`com.google.android.datatransport`: `transport-api`, `transport-runtime`, `transport-backend-cct`; delivers Crashlytics reports) | 5.0.0 | Apache-2.0 | https://github.com/firebase/firebase-android-sdk |
+| Google Play services client libraries (`com.google.android.gms:play-services-basement`, `play-services-tasks`) and `com.google.firebase:firebase-measurement-connector`, transitive dependencies of Crashlytics | 18.9.0, 18.4.0, 20.0.1 | Android Software Development Kit License (closed source; the one exception Constitution VI allows, v1.4.0) | https://developer.android.com/studio/terms |
+| kotlinx-coroutines-play-services (transitive, through Firebase) | 1.11.0 | Apache-2.0 | https://github.com/Kotlin/kotlinx.coroutines |
+| AndroidX Fragment (`androidx.fragment:fragment`, held at the catalogue's version over the 1.1.0 Play services asks for), with `androidx.loader:loader` and `androidx.viewpager:viewpager` | 1.9.1 | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/fragment |
+| javax.inject (transitive, through Firebase) | 1 | Apache-2.0 | https://github.com/javax-inject/javax-inject |
+| Firebase Apple SDK, iOS only through Swift Package Manager (`firebase-ios-sdk`: FirebaseCrashlytics with FirebaseCore, FirebaseCoreExtension, FirebaseCoreInternal, FirebaseInstallations, FirebaseSessions, FirebaseRemoteConfigInterop); pinned in `iosApp/iosApp.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved` | 13.2.0 | Apache-2.0 | https://github.com/firebase/firebase-ios-sdk |
+| GoogleDataTransport (iOS, through Firebase; delivers Crashlytics reports) | 10.1.1 | Apache-2.0 | https://github.com/google/GoogleDataTransport |
+| GoogleUtilities (iOS, through Firebase: Environment, Logger, NSData, UserDefaults) | 8.1.6 | Apache-2.0 | https://github.com/google/GoogleUtilities |
+| Promises (`FBLPromises`, iOS, through Firebase) | 2.4.1 | Apache-2.0 | https://github.com/google/promises |
+| nanopb (iOS, through Firebase) | 2.30910.1 | zlib | https://github.com/firebase/nanopb |
+
+`Package.resolved` also pins packages that `firebase-ios-sdk` declares for its other products (abseil-cpp-binary,
+app-check, google-ads-on-device-conversion-ios-sdk, GoogleAppMeasurement, grpc-binary, gtm-session-fetcher,
+interop-ios-for-google-sdks, leveldb); Crashlytics links none of them, so none ships in the app.
 
 ## Test-only
 
@@ -48,7 +65,9 @@ Last reviewed: 2026-10-27 (feature 010, recording; no new dependency).
 | Tool | Version | Licence |
 |---|---|---|
 | Gradle (wrapper) | 9.9.1 | Apache-2.0 |
-| Android Gradle Plugin | 9.5.1 | Apache-2.0 |
+| Android Gradle Plugin | 9.5.3 | Apache-2.0 |
+| Google services Gradle plugin, Firebase Crashlytics Gradle plugin (mapping file and native symbol upload) | 4.6.0, 3.0.8 | Apache-2.0 |
+| Crashlytics `upload-symbols` (dSYM upload, run from the `firebase-ios-sdk` package checkout) | 13.2.0 | Apache-2.0 |
 | Kotlin Gradle Plugin, Compose Multiplatform Gradle plugin, Metro Gradle plugin | 2.5.0, 1.12.1, 1.6.1 | Apache-2.0 |
 | CMake (Android SDK package), Ninja | 3.31.6 | BSD-3-Clause, Apache-2.0 |
 | Android NDK | 29.0.14206865 | Apache-2.0 / NDK licence |

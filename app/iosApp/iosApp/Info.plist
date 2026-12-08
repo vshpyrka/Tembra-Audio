@@ -65,6 +65,9 @@
 	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<!-- Crash reporting (docs/crash-reporting.md): YES in the Release configuration only (TEMBRA_CRASHLYTICS_COLLECTION). -->
+	<key>FirebaseCrashlyticsCollectionEnabled</key>
+	<string>$(TEMBRA_CRASHLYTICS_COLLECTION)</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Tembra Audio listens to your instrument to show its tuning and records it into your projects.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>

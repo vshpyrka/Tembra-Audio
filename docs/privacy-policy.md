@@ -1,19 +1,20 @@
 # Tembra Audio privacy policy
 
-Effective date: 3 November 2026
+Effective date: 7 December 2026
 
 Tembra Audio is a music app for tuning, playing to a metronome and recording on your phone or tablet. It is
 developed by Victor Shpyrka. This privacy policy explains what the app does with information on your device. The
-short version: the app keeps everything on your device and sends nothing to us or to anyone else.
+short version: your music, recordings and projects stay on your device. The app sends only technical information
+for finding and fixing faults: a crash report when it crashes, and a small record each time a session of use begins.
 
 ## What the app does not do
 
 - It has no account and no sign-in.
-- It does not connect to the internet. The Android app does not request Android's internet permission, so it cannot
-  send data anywhere.
-- It contains no advertising, no analytics and no third-party tracking or crash-reporting tools, and it does not use
-  your device's advertising ID.
-- We do not collect, sell or share any personal or sensitive information.
+- It contains no advertising and no third-party tracking, records nothing about what you do inside the app (such as
+  the screens you open or what you tap), and does not use your device's advertising ID.
+- It does not ask for your name, e-mail address, contacts or location.
+- We do not sell any information, and we do not use crash reports or session records for anything but finding and
+  fixing faults in the app.
 
 ## What stays on your device
 
@@ -27,16 +28,41 @@ short version: the app keeps everything on your device and sends nothing to us o
 - **Notifications.** If you allow notifications, the app shows one while the metronome or a project is playing, so
   you can stop playback from outside the app.
 
+## Crash reports and session records
+
+When the app crashes, it saves a crash report and sends it the next time you open the app. Reports go to Firebase
+Crashlytics, a Google service that processes them on our behalf (https://firebase.google.com/support/privacy). A
+report contains:
+
+- the technical record of the crash: where in the app's code it happened, and the app's state at that moment;
+- information about the device: its model, operating system version, CPU type, memory, free storage and whether it is
+  rooted or jailbroken;
+- the app's version;
+- two random identifiers created for this installation of the app (a Crashlytics installation identifier and a
+  Firebase installation identifier), which let us count how many installations a crash affects. They are not your
+  device's advertising ID and do not tell us who you are.
+
+A session begins when you open the app, and again when you return to it after more than half an hour away. Each
+time, the app sends a small session record to the same service: when the session began, the app's name and version,
+the operating system and its version, the device's manufacturer and model, on Android the type of network connection
+(for example Wi-Fi or mobile data), a random session identifier and the Firebase installation identifier described
+above. Crashlytics uses these records for its crash and performance statistics about the app.
+
+Crash reports and session records do not include your audio, recordings or projects. Only the versions of the app
+distributed to testers and users send them. To send them, the Android app requests Android's internet permission.
+
 ## Retention and deletion
 
-Everything the app stores stays on your device for as long as you keep it there. You can delete a project in the app,
-delete all of the app's data by clearing its storage in your device settings, or remove everything by uninstalling
-the app. We hold no copy, so there is nothing for us to retain or delete.
+Crashlytics keeps crash reports and their identifiers for 90 days, after which Google starts deleting them from its
+systems. Google's Firebase documentation gives no separate retention period for session records. Everything else
+the app stores stays on your device for as long as you keep it there. You can delete a project in the app, delete all
+of the app's data by clearing its storage in your device settings, or remove everything by uninstalling the app. We
+hold no copy of that data.
 
 ## Security
 
-Your data is kept in the app's private storage, which Android protects from other apps. Because the app never
-transmits your data, no data is sent over a network.
+Your data is kept in the app's private storage, which Android protects from other apps. Crash reports and session
+records are the only data the app sends, and they are encrypted in transit (HTTPS).
 
 ## Services provided by Google
 
@@ -50,7 +76,8 @@ transmits your data, no data is sent over a network.
 
 ## Children
 
-The app does not collect personal information from anyone, including children.
+The app does not ask anyone, including children, for personal information. Crash reports and session records contain
+only the technical information described above.
 
 ## Changes to this policy
 

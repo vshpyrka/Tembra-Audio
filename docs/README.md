@@ -54,6 +54,7 @@ Android captures use the status-bar demo mode; the iPad capture comes from `Temb
 
 - **[privacy-policy.md](privacy-policy.md)** — the app's privacy policy, linked from Google Play: https://github.com/vshpyrka/Tembra-Audio/blob/main/docs/privacy-policy.md. Keep it true whenever a feature changes what the app does with data.
 - **[google-play-publishing.md](google-play-publishing.md)** — how a merge to `main` reaches Google Play's internal testing track, and builds are promoted to closed testing: keys and credentials, one-time setup, troubleshooting.
+- **[crash-reporting.md](crash-reporting.md)** — crash reports from release builds through Firebase Crashlytics: what a report contains, where the two configuration files live and how GitHub gets the Android one, the one-time setup, access roles, API keys, the Play Data safety answers, how to test a crash and what to do when nothing arrives.
 
 ## Reports (`reports/`)
 

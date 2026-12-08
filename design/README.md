@@ -2,7 +2,7 @@
 
 ## `stitch/`
 
-The app UI design, exported from Google Stitch (project 12040171611712589599). `stitch/DESIGN.md` and `stitch/theme.json` are the design-system source of truth; `stitch/screens/` holds HTML and full-size screenshots for all 8 screens in phone and tablet variants. See `stitch/README.md` for the screen catalogue, navigation model and build notes.
+The app UI design, exported from Google Stitch (project 16693028110420337061, a migrated copy of the original 12040171611712589599). `stitch/DESIGN.md` and `stitch/theme.json` are the design-system source of truth (since 2026-12-07 `DESIGN.md` holds the migrated project's design system, and `theme.json` the original tokens that the app's theme follows); `stitch/screens/` holds HTML and full-size screenshots for all 8 screens in phone and tablet variants. See `stitch/README.md` for the screen catalogue, navigation model and build notes.
 
 ## `brand/`
 
