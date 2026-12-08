@@ -2,8 +2,9 @@
 
 Phase 1 of the plan. Decisions and their reasons are in [research.md](research.md); the rules
 that other code relies on are in [contracts/](contracts/). Kotlin names are in
-`audio.tembra.core.drums` and `audio.tembra.core.project` unless a package is given; paths are
-relative to `app/`.
+`audio.tembra.core.drums` and `audio.tembra.core.project` unless a package is given (the codec,
+its migrations, the validator and `ValidationFailure` are in `audio.tembra.data.projects`);
+paths are relative to `app/`.
 
 ## 1. Document
 

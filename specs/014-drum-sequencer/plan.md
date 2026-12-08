@@ -152,9 +152,8 @@ app/
 │   │                                       SoundSetting, PatternFill, Beat, BeatPresets,
 │   │                                       PatternClock, PatternOnShow, RepeatSpan, PatternMiniature
 │   └── project/                            Track (+drums), 13 edits, ProjectEditor, ProjectDerived
-│                                           (ClipSpan), ProjectChange, ProjectValidator, ProjectLimits,
-│                                           EditRejection, ValidationFailure, ProjectDocument,
-│                                           ProjectDocumentCodec, migrations, PatternSerializer
+│                                           (ClipSpan), ProjectChange, ProjectLimits, EditRejection,
+│                                           ProjectDocument (versionOf)
 ├── shared/engine/src/
 │   ├── commonMain/…/engine/                DrumsAudio, DrumTable, DrumsSnapshot, RepeatRule,
 │   │                                       TimelineAudio (+setRepeat), AudioEngine, FakeAudioEngine,
@@ -163,8 +162,10 @@ app/
 │   ├── androidMain/…                       NativeAudioEngine.android, DrumTableBuffer
 │   ├── iosMain/…                           NativeAudioEngine.ios
 │   └── perf-catalogue.txt                  + 13 lines
-├── shared/data/src/commonMain/…/projects/  ProjectViewState (+pads), OkioProjectRepository
-│                                           (re-identify pattern clips, card length), DrumKitSource
+├── shared/data/src/commonMain/…/projects/  ProjectDocumentCodec (version by content), migrations,
+│                                           ProjectValidator, ValidationFailure, ProjectViewState
+│                                           (+pads), OkioProjectRepository (re-identify pattern
+│                                           clips, card length), FakeProjectRepository, DrumKitSource
 ├── shared/ui/src/commonMain/
 │   ├── kotlin/audio/tembra/ui/
 │   │   ├── pads/                           NEW: PadsScreen, PadsViewModel, PadsUiState,
@@ -172,35 +173,36 @@ app/
 │   │   │                                   StepFieldState, SoundPad, SoundRow, PatternOverview,
 │   │   │                                   BarChips, PatternToolbar, PatternControls, KitPicker,
 │   │   │                                   PatternPicker, PadsEmptyState, PadsViewStore, PadsCopy,
-│   │   │                                   PadsTestTags, StepHaptics, PadsShortcuts, …
+│   │   │                                   PadsTestTags, StepHaptics, PadsKeyHandling, …
 │   │   ├── session/                        ProjectSession (+setRepeat, padsVisible),
 │   │   │                                   DrumsEngineSync, DrumTableMapper, SessionState,
 │   │   │                                   PlaybackGuard, ArrangementMapper
-│   │   ├── timeline/                       TrackUi, PatternClipUi, TrackLane, PatternClipPainter,
+│   │   ├── timeline/                       TrackUi, PatternClipUi, TimelineViewModel,
+│   │   │                                   TimelineCallbacks, TimelineKeyHandling, TimelineCopy;
+│   │   │                                   components/: TrackLane, PatternClipPainter,
 │   │   │                                   PatternClipHandle, PadsButton, AddTrackMenu, TrackMenu,
-│   │   │                                   ClipMenu, TimelineToolbar, TimelineViewModel,
-│   │   │                                   TimelineCallbacks, OverviewStrip, TimelineCopy
+│   │   │                                   ClipMenu, TimelineToolbar, TrackHeader(Compact),
+│   │   │                                   OverviewStrip
 │   │   ├── navigation/                     Destination (+Pads), DestinationContent,
 │   │   │                                   TembraNavDisplay, ShellViewModel
-│   │   ├── shortcuts/                      ShortcutScope.Pads, ShortcutAction, catalogue,
-│   │   │                                   dispatcher, copy, targets
+│   │   ├── shortcuts/                      ShortcutScope.Pads, ShortcutAction, PadsShortcuts,
+│   │   │                                   catalogue, dispatcher, copy, targets
 │   │   ├── tracksettings/, mixer/          the kit row; a drum glyph on the strip
 │   │   ├── projects/                       ComposeDrumKitSource, PadsLoadProject(+Seeder)
 │   │   ├── designsystem/, theme/           PointerShapes (+resize), TembraIcon (+9), DrumGlyphs
 │   │   └── perf/PerfAnchors.kt             + the anchors of the contract
-│   └── composeResources/                   files/kits/<kit>/<sound>.wav (32), drawable (glyphs),
-│                                           values/strings.xml
+│   └── composeResources/                   files/kits/<kit>/<sound>.wav (32), drawable (glyphs)
 ├── shared/*/src/{commonTest,uiTest,…}/     tests beside each change
-├── androidApp/                             SystemShortcutList, launch extra, baseline profile
-│                                           and its coverage file
-├── iosApp/                                 IosShortcutBridge's menu, launch argument,
+├── shared/ui/src/{androidMain,iosMain}/    SystemShortcutList, IosShortcutBridge, PointerShapes
+├── androidApp/                             launch extra, baseline profile and its coverage file
+├── iosApp/                                 ShortcutCommands (the iPad menu), launch argument,
 │                                           TembraPerfTests (PadsJourney, PadsPerfTests, Anchors,
 │                                           Metrics, ScreenshotMatrix), project file
 ├── perf-benchmarks/…/perf/                 PadsJourney, PadsJourneyBenchmark, Anchors,
 │                                           PerfMetrics, BaselineProfileGenerator,
 │                                           ProfileComparisonBenchmark, ScreenshotMatrix
-├── perf/                                   tracepulse.yml, src/tracepulse (the registration
-│                                           points of README § Adding a journey), schema, tests
+├── perf/                                   tracepulse (the registration points of README
+│                                           § Adding a journey, its schema), tests
 ├── tools/                                  make-drum-kits.py, kits/manifest.json,
 │                                           make-drum-glyphs.py, measure-drum-timing.py, tests/
 ├── THIRD_PARTY_LICENSES.md                 + Bundled sounds

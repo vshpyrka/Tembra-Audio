@@ -118,12 +118,12 @@ Both phases read the audio counters; the journey joins `AUDIO_JOURNEYS`.
 | `shared/engine/perf-catalogue.txt`, `PerfFamily`, `PerfSection`, `PerfCounter`, `AudioHealth`, `AudioHealthPublisher`, `EngineHealthJson` | The names above; three health fields |
 | `perf-benchmarks/…/perf/` | `journeys/PadsJourney.kt`, `PadsJourneyBenchmark.kt` (two `@Test`s), `Anchors.kt`, `PerfMetrics.sectionsOf("pads")`, `BaselineProfileGenerator.journeys()`, `ProfileComparisonBenchmark` (one `@Test`), `ScreenshotMatrix.kt` |
 | `iosApp/TembraPerfTests/` | `Journeys/PadsJourney.swift`, `PadsPerfTests.swift`, `Anchors.swift`, `Metrics.swift` (`sections(of:)`, `engineSections(of:)`), `ScreenshotMatrix.swift`; the Xcode project's file list |
-| `perf/tracepulse.yml`, `config.py` | `journeys` gains `pads` |
-| `perf/src/tracepulse/catalogue.py` | `JOURNEYS_MEASURED`, `JOURNEY_PHASES["pads"] = ("pads-load",)`, `AUDIO_JOURNEYS`, `SECTION_FAMILIES` (`pads`), the audio keys |
-| `orchestrate_android.py`, `orchestrate_ios.py` | `BENCHMARK_CLASS_OF`, `PHASE_METHOD_OF`, `JOURNEY_TEST_CLASSES` |
+| `tracepulse.yml` (the pipeline's configuration), `perf/tracepulse/config.py` | `journeys` gains `pads` |
+| `perf/tracepulse/catalogue.py` | `JOURNEYS_MEASURED`, `JOURNEY_PHASES["pads"] = ("pads-load",)`, `AUDIO_JOURNEYS`, `SECTION_FAMILIES` (`pads`), the audio keys |
+| `perf/tracepulse/orchestrate_android.py`, `orchestrate_ios.py` | `BENCHMARK_CLASS_OF`, `PHASE_METHOD_OF`, `JOURNEY_TEST_CLASSES` |
 | `collect_android.py`, `collect_ios.py`, `traces_android.py` | The class, phase and section maps, the required and expected sections, the three counter keys |
 | `report.py`, `overview.py` | The journey order |
-| `schema/round-record.schema.json`, `schema/comparison.schema.json` | The journey enums |
+| `perf/tracepulse/schema/round-record.schema.json`, `comparison.schema.json` | The journey enums |
 | `perf/tests/` | `test_catalogue.py` and the collectors' fixtures |
 
 The `stress`, `timeline`, `mixer` and `effects` journeys are not changed, so their histories
