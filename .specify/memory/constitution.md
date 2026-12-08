@@ -58,7 +58,14 @@ rule prevents recomposition storms that would defeat the engine's low latency.
   on real audio hardware, window resizing or pointer input by a test on a real device or
   emulator.
 - Kotlin tests MUST NOT link the real engine; they use the fake `AudioEngine`. The engine has its
-  own test target that runs without an audio device.
+  own test target that runs without an audio device. The one exception is `:shared:engine`'s
+  device and simulator tests (the `androidDeviceTest` and `iosTest` source sets), whose subject
+  the fake cannot stand in for: the bridge's own tests (the `NativeAudioEngine…Test` classes),
+  which show that a call, its arguments, its error codes and its records cross JNI and cinterop
+  intact and that a call which must not block its caller does not, and the end-to-end tests of
+  behaviour that depends on real audio hardware, which the rule above sends to a device or
+  emulator. Neither kind replaces the engine's own tests: DSP, scheduling and timing arithmetic
+  MUST be proven there first.
 - A pull request that lowers coverage of a touched module, or adds a public function with no
   test exercising it, MUST NOT be merged.
 
@@ -351,4 +358,4 @@ specifications technology-free and the test-first loop of Principle III intact.
 - `CLAUDE.md` is the runtime guidance file for agents working in this repository; it MUST point
   at this constitution and MUST NOT restate rules in a way that drifts from it.
 
-**Version**: 1.6.0 | **Ratified**: 2026-09-19 | **Last Amended**: 2026-12-08
+**Version**: 1.6.1 | **Ratified**: 2026-09-19 | **Last Amended**: 2026-12-08
