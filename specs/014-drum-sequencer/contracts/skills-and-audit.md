@@ -19,7 +19,7 @@ part C what runs on which thread and how that is shown.
 | The form change, the bar change, the pulses | `compose-animations` | `AnimatedContent` renders each branch from the target its lambda receives; `contentKey` keeps a recomposition with new hits from animating; pulses are drawn from time, not animated state; reduce motion gives `EnterTransition.None` and no pulse |
 | The step field's keys, the Tab order, `padsKeyHandling`, the shortcuts | `compose-focus-navigation` | One focus target for the field; keys are consumed only when handled; `onKeyEvent`, not the preview pass, so text fields and menus win; focus survives a change of form and of bar (the cursor is state, not a requester per step); the focus ring is drawn for the cursor's step |
 | `uiTest` and the previews of `ui.pads` | `compose-ui-testing-patterns` | Tests drive `PadsScreenContent` with state and scripted telemetry; assertions are on semantics and bounds, not on pixels, except the screenshot matrix; `mainClock.autoAdvance = false` for the marks; keys and pointer kinds are injected as such (mouse, touch); every interactive element is found by its tag |
-| Every Gradle command | `gradle-run` | No bare `./gradlew` from an agent session; the wrapper's ledger is quoted in the evidence |
+| Every Gradle command | `gradle-run` | No bare `./gradlew` from an agent session; the wrapper's ledger is quoted in the evidence. `tracepulse` is handed artifacts built that way (`--no-build`, `--apk`); `profile generate`, which starts the wrapper itself, is the one run outside it (plan, Complexity Tracking 6) |
 
 ## B. The review at the end of each phase
 
@@ -49,9 +49,9 @@ without naming what was checked does not count.
 
 | Part | Deliverable | Pass condition |
 |---|---|---|
-| The callback | `drum_scheduler`, `drum_voices`, the drain of `drum_triggers`, the wrap, the match and the read of a head | In `TEMBRA_RT_SOURCES` (the trace poison holds: no trace scope in any of them); `drum_alloc_test` with the allocation hook shows no allocation; no mutex is taken; every loop is bounded by 64 tracks, 256 clips, 32 events, 16 voices, 64 taps, the block's frames; a head's entry is found by the source's handle, one comparison per source |
-| The streamer thread | `RepeatHeads` built and handed over, for the armed rule and for a pending one; the park requests after a wrap | Never holds `commands_` while decoding; a head is immutable once handed over; the armed rule's heads stay until the pending rule has taken over; retired two blocks after the callback lets go (`repeat_heads_test`) |
-| Host threads | `tembra_drum_sound_load` (decode, resample), `set_drums`, `set_repeat`, `drum_trigger`, `drums_read` | The bounds of the ABI contract's table; `drum_trigger` holds its mutex for a push only |
+| The callback | `drum_scheduler`, `drum_voices`, the drain of `drum_triggers`, the wrap, the match and the read of a head | In `TEMBRA_RT_SOURCES` (the trace poison holds: no trace scope in any of them); `drum_alloc_test` with the allocation hook shows no allocation; no mutex is taken; every loop is bounded by 64 tracks, 256 clips, 32 events, 16 voices, 64 taps, the block's frames, and the wraps in a block by `frames / 480 + 1` (ABI rule 13); a head's entry is found by the source's handle, one comparison per source |
+| The streamer thread | `RepeatHeads` built and handed over, for the armed rule and for a pending one; the park requests after a wrap, a tempo-following clip's served as one stretcher run with its head | Never holds `commands_` while decoding; a head is immutable once handed over; the armed rule's heads stay until the pending rule has taken over; retired two blocks after the callback lets go (`repeat_heads_test`) |
+| Host threads | `tembra_drum_sound_load` (decode, resample), `set_drums`, `set_repeat`, `drum_trigger`, `drums_read`; the heads built by `tembra_transport_play` beside its prime | The bounds of the ABI contract's table; `drum_trigger` holds its mutex for a push only; Play with a rule stays within the 50 ms target of the synchronous prime (009 research R5), measured in `evidence/head-build.md` |
 | The blocking dispatcher | `loadDrumSound` × 32, `Res.readBytes` | `DrumsEngineSyncTest` asserts the dispatcher; never the main thread |
 | The main thread | Edits, `DrumTableMapper`, `setDrums`, `triggerDrum`, `setRepeat`, the UI | `pads.stepToggle` and `pads.stepPaint` within a frame in sessions; `setDrums` is a 52 KB copy under a host mutex the callback never takes |
 | Measurement builds only | `DrumsAckWatcher`'s poll | Absent when `PerfBuild.PERF_ENABLED` is false (a test with the flag off records no call to `readDrums` from it) |
@@ -64,4 +64,5 @@ kit sample is reached through a pointer that is valid for the engine's life.
 **The draw phase.** The sounding step, the pulses, the overview's mark and the sounding bar's
 chip are computed in draw lambdas from one telemetry read per frame. They write no snapshot
 state. The only state the playhead changes is the bar on show under Follow, written by an
-effect once per bar and never while a pointer is down on the steps.
+effect once per bar and never while a pointer is down on the steps (`FollowBar`; plan,
+Complexity Tracking 5: the one telemetry reader that is not a draw or layout lambda).

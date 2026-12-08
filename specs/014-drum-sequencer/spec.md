@@ -126,7 +126,9 @@ states what Pads is (the drum sequencer of the open project) and renumbers autom
 `CLAUDE.md`'s build-order note follows it. It was amended once more on 2026-12-08 (v1.6.0),
 after the analysis of this feature's plan: Principle V now names the one kind of position that
 is stored as a count, a place inside a drum pattern as its bar and its step and a pattern
-clip's offset as whole bars (FR-062).
+clip's offset as whole bars (FR-062). A third amendment the same day (v1.6.1), after the
+second analysis, writes down the one exception to "Kotlin tests do not link the real engine":
+the engine module's device and simulator tests, which exist to drive the bridge.
 
 Earlier specifications left work to this feature and are amended by it:
 
@@ -178,7 +180,8 @@ Earlier specifications left work to this feature and are amended by it:
   wide, where sixteen steps do not fit in one row at 44 dp? → A: The focus form, as on a phone,
   with larger pads and a larger overview; the grid form appears only where a whole bar fits in
   one row. (Not chosen: a grid with the bar in two halves, one above the other; a grid showing
-  half a bar per page.) The upper figure was set at about 1 010 dp on 2026-12-08 (below).
+  half a bar per page.) The upper figure was set at about 1 010 dp of the sequencer's own
+  width on 2026-12-08 (below).
 
 ### Session 2026-12-08
 
@@ -192,21 +195,37 @@ each case):
   every pattern at each change of signature.)
 - Q: From which width is the grid form shown for a 4/4 bar, about 880 dp or about 1 010 dp? →
   A: About 1 010 dp, so that every row keeps its M, S and menu at 44 dp beside the steps
-  (FR-031). A 13-inch tablet held upright then shows the grid; smaller tablets held upright
-  show the focus form.
+  (FR-031). The figure is the width of the sequencer's own area, beside the navigation rail:
+  a window of about 1 110 dp. Tablets held sideways show the grid, and every tablet held
+  upright shows the focus form, as the answer of 2026-12-07 said. (This answer was first
+  recorded with a 13-inch tablet held upright on the grid's side; the second analysis found
+  the rail's 96 dp missing from that sum, and the owner accepted the correction the same day.)
 - Q: In which colour is a hit drawn? → A: In the design system's active pad colour, the one pad
   colour that contrasts 3:1 with an empty step (FR-040, FR-070). The look is still shown to the
   owner on the first build.
 - Q: What happens when Loop is switched on, or the pattern on show, its length or its clip's
-  length changes, just before a repetition ends? → A: The change takes effect one repetition
-  later, and what was playing goes on exactly until then (FR-057). (Not chosen: a passage in
-  which the other tracks drop out for an instant.)
+  length changes, just before a repetition ends? → A: The change may take effect one
+  repetition later, and what was playing goes on exactly until it does (FR-057). (Not chosen:
+  a passage in which the other tracks drop out for an instant.)
 - Q: What does a drum track's pads button show when the track has no pattern? → A: That track's
   empty state with "Add pattern", never another track's pattern (FR-005, FR-010).
 - Q: When are the kits loaded, and what is heard before they are? → A: When a project with a
   drum track opens, when Pads comes on show or when the first drum track is added, whichever is
-  first; ready within a second; Play waits for them and a pad touched earlier is silent
-  (FR-049).
+  first; ready within a second; Play of a project with a drum track waits while they load, and
+  a pad touched earlier is silent (FR-049).
+
+Decisions taken by the owner on the findings of the second `/speckit-analyze` the same day
+(again the recommended option in each case):
+
+- Q: A phone held sideways is wide enough for the grid of a 2/4 bar: which form does it show? →
+  A: The focus form. The grid also needs a window at least 480 dp tall, so a phone shows the
+  focus form in every signature (FR-031).
+- Q: What happens to the repeat when the clip of the pattern on show is made shorter, or moved,
+  so that the playhead is no longer inside it? → A: The repetition that is sounding ends, then
+  playback continues at the clip's start (FR-055).
+- Q: The constitution said that Kotlin tests do not link the real engine, and the tests of the
+  bridge do: which holds? → A: Both. The constitution was amended (v1.6.1) to name the engine
+  module's device and simulator tests as the one exception.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -534,21 +553,25 @@ performance journey.
   sentence with "Add pattern" (FR-006); nothing can be tapped into a pattern that is not there.
 - **The pattern on show disappears** (Undo removes its clip or its track while the sequencer is
   open): the sequencer shows the next pattern by the rule of FR-005, or the empty state, and says
-  what was undone.
+  what was undone ("Undid a change on Timeline").
 - **The time signature changes** while patterns exist: every bar of a pattern keeps its hits
   counted from that bar's start; hits that no longer fit in the shorter bar are kept, silent and
   not shown, and return when a signature with room for them is chosen. Clips keep their position
   in beats (009 FR-037), so a pattern clip may then start between bar lines, and be a broken
   number of bars long, until it is next moved or resized. For such a clip the bar lines of
   FR-020, FR-022 and FR-030 are its own: whole bars counted from its start. For every clip that
-  starts on a bar line they are the project's.
+  starts on a bar line they are the project's. Where its bars are named (the picker, the
+  placement readout, the screen reader) they are the project's bars it touches: the one it
+  starts in to the one it ends in.
 - **The tempo changes** during the repeat: the rules of 009 FR-036 hold; the span is counted in
   beats, so it stays the same bars. The other tracks' audio is read anew at the new tempo, as at
   any change of tempo while the project plays; a passage within 200 ms of it may carry that on
   (FR-056).
 - **The pattern's length, a beat of another length or the clip's length is chosen** during the
   repeat: the span follows from the new length; when the choice comes less than 200 ms before
-  the end of the span that is sounding, that span repeats once more first (FR-057).
+  the end of the span that is sounding, that span may repeat once more first (FR-057). When the
+  clip is made so short, or moved so far, that the playhead is no longer inside it, the span
+  that is sounding ends and playback continues at the clip's start (FR-055).
 - **A pattern clip shorter than its pattern**, or ending in the middle of a repetition: the
   pattern is cut off at the clip's end; the repeat of FR-054 covers only the part inside the
   clip.
@@ -573,6 +596,10 @@ performance journey.
 - **Two fingers**: each touch toggles its own step; a paint follows the finger that began it.
   Paints under way together, and a step another finger taps while one is under way, are one
   undo step together. Several sound pads pressed together sound together.
+- **A paint is interrupted**: a touch the system takes away (a call, a system gesture) ends its
+  paint as lifting the finger does, and what it changed stays. Any other change made while a
+  paint is under way (a mute by the other hand, a key) is an undo step of its own, and what is
+  painted after it begins a new one.
 - **The fastest tempo with every step filled** (240 BPM, hits every 62 ms): every hit sounds;
   sounds overlap and none is cut off except by the open hat's rule.
 - **A kit the app does not know** (a project from a newer version): the first kit plays in its
@@ -620,8 +647,11 @@ performance journey.
   the user's choice (FR-030), by (a), or when its clip ceases to exist, in which case the rule is
   applied again. Opened from the header of a drum track that has no pattern clip (FR-010), the
   sequencer MUST show that track's empty state (FR-006) and no other track's pattern, until a
-  pattern is added there or the sequencer is opened again; in a project whose drum tracks hold
-  no pattern clip at all, the empty state is the uppermost drum track's.
+  pattern is added there (also by Undo or Redo, which then show it) or the sequencer is opened
+  again; when that track itself ceases to exist the rule is applied again. In a project whose
+  drum tracks hold no pattern clip at all, the empty state is the uppermost drum track's. For
+  (b), a clip that has taken the place of the one last on show counts as it: after a split the
+  half that begins where it began, and after that split is undone the clip that is back there.
 - **FR-006**: Where there is no pattern to show, Pads MUST say why in one sentence and offer the
   one action that helps, with the transport bar still in place: with no project open, a button
   that opens Projects; in a project without a drum track, "Add drum track" (FR-008); for a drum
@@ -713,7 +743,8 @@ performance journey.
   outside the clip or no bar line lies inside it.
 - **FR-023**: "Duplicate" (and the platform's duplicate shortcut) MUST place directly after the
   clip a copy with a pattern of its own equal to the original's and the same length and offset,
-  select it, and be one undo step. When the room before the next clip is shorter, the copy MUST
+  select it, show it when the sequencer is on show (as "Add pattern" does, FR-024), and be one
+  undo step. When the room before the next clip is shorter, the copy MUST
   be shortened to it, to no less than one bar; with less than one bar free it MUST be refused
   with a message that says why.
 - **FR-024**: "Delete" MUST remove a pattern clip with its pattern (009 FR-034), undoably. "Add
@@ -759,12 +790,16 @@ performance journey.
 - **FR-031**: The sounds and steps MUST be shown in the **grid form** wherever all the steps of
   one bar fit in one row at 44 dp or more each, beside a column that holds each sound's pad, at
   least 96 dp wide, and its M, S and menu (FR-033) at 44 dp or more each (FR-065), and in the
-  **focus form** everywhere else. For a 4/4 bar the grid form therefore begins at about 1 010
-  dp: phones in both orientations, tablets up to that width held upright (an 800 dp tablet, an
-  11-inch one) and narrower windows show the focus form (Clarifications); a 13-inch tablet held
-  upright, about 1 030 dp wide, shows the grid. There is no third form: the grid is never shown
-  with a bar split over two rows or over two pages. Which form is shown follows the window and
-  the time signature alone; the user does not choose it.
+  **focus form** everywhere else. For a 4/4 bar the grid form therefore needs the sequencer's
+  own area to be about 1 010 dp wide, which is a window of about 1 110 dp with the navigation
+  rail beside it. It MUST also need a window at least 480 dp tall. For a 4/4 bar, tablets held
+  sideways and desktop windows of that size therefore show the grid, and every tablet held
+  upright (an 800 dp tablet, an 11-inch and a 13-inch one) and every narrower window show the
+  focus form (Clarifications); a signature with a shorter bar needs less width. A phone is a
+  narrow window held upright and a short one held sideways, so it shows the focus form in
+  every signature. There is no third form: the grid is never shown with a bar split over two
+  rows or over two pages. Which form is shown follows the window and the time signature alone;
+  the user does not choose it.
 - **FR-032**: The focus form MUST show: (a) the eight sounds as eight pads in the kit's order,
   each with its glyph and name, the selected one marked, a muted one shown as muted; (b) an
   overview, a small picture of all eight sounds' steps in the bar on show, with the selected
@@ -865,9 +900,10 @@ performance journey.
   no more than 3 MB to the app's download. The kits MUST cost a project without a drum track
   nothing (SC-012): they are loaded when a project with a drum track is opened, when Pads comes
   on show with a project open, or when the first drum track is added, whichever comes first, and
-  MUST then be ready within 1 second on the reference devices. Play MUST wait for them and then
-  start the drums within the time 009 FR-005 gives any sound; a pad or a step touched before
-  they are ready is silent.
+  MUST then be ready within 1 second on the reference devices. Play of a project with a drum
+  track MUST wait while they are being loaded and then start the drums within the time 009
+  FR-005 gives any sound; Play of a project without a drum track MUST NOT wait for them. A pad
+  or a step touched before they are ready is silent.
 
 **Swing**
 
@@ -902,7 +938,9 @@ performance journey.
 - **FR-055**: When Play is pressed with Loop on and the playhead outside the clip of the pattern
   on show, the playhead MUST first move to that clip's start. When the pattern on show changes
   during the repeat, playback MUST continue at the start of the new pattern's clip when the span
-  that is sounding ends (FR-057 says when that is one repetition later).
+  that is sounding ends (FR-057 says when that is one repetition later). The same MUST hold
+  when a change to the clip of the pattern on show (a shorter clip, a move) leaves the playhead
+  outside it: the span that is sounding ends, and playback continues at the clip's start.
 - **FR-056**: A passage from a span's end to its start MUST be free of any gap, click or doubled
   hit: the first step of each pass MUST begin exactly one span after the first step of the pass
   before it (within 1 ms); drum sounds and effect tails that are ringing MUST ring on across it;
@@ -955,13 +993,14 @@ performance journey.
 - **FR-062**: This feature's edits MUST be saved as every project edit is (009 FR-046). The
   project document (009 FR-049) MUST carry, for every drum track, that it is one, its kit, its
   swing and every sound's level, mute and solo, and for every pattern clip its start, length,
-  offset and name and its pattern: the length in bars and every hit with its sound, its bar, its
-  place in the bar and its level, hidden hits (FR-028) included. A clip's start and length are
-  in beats, as every clip's; a hit's bar, its step in the bar (a sixteenth note) and the clip's
-  offset in bars are whole numbers, the counts the constitution's Principle V names for a drum
-  pattern (v1.6.0), so that FR-028 holds without a pattern being rewritten.
-  The same document MUST open as the same project and sound the same on either platform. A
-  document written before this feature MUST open, play and be saved exactly as before.
+  offset and name and its pattern: the length in bars and every hit with its sound, its bar,
+  its place in the bar and its level, hidden hits (FR-028) included. A pattern clip's start and
+  length are in beats (the start as every clip's); a hit's bar, its step in the bar (a
+  sixteenth note) and the clip's offset in bars are whole numbers, the counts the
+  constitution's Principle V names for a drum pattern (v1.6.0), so that FR-028 holds without a
+  pattern being rewritten. The same document MUST open as the same project and sound the same
+  on either platform. A document written before this feature MUST open, play and be saved
+  exactly as before.
 - **FR-063**: A project that names a kit this version does not know MUST open: the first kit
   plays in its place, the picker shows the unknown kit's name as unavailable, and the document
   keeps that name until the user chooses another kit. The plan MUST establish what a version of
@@ -985,7 +1024,9 @@ performance journey.
   sounds, the steps (one stop), the bar chips and the transport bar in that order. With focus in
   the steps: Left and Right MUST move one step and stop at the bar's ends, Up and Down MUST move
   to the neighbouring sound and select it, in both forms, Home and End MUST move to the
-  bar's first and last step, Enter MUST toggle the step, "1", "2" and "3" MUST set Soft, Normal
+  bar's first and last step, Enter MUST do what a tap does in the mode (in Steps it adds a
+  Normal hit or removes the hit; in Level it moves a hit to its next level and leaves an empty
+  step empty, FR-039), "1", "2" and "3" MUST set Soft, Normal
   and Accent (adding the hit to an empty step), Delete and Backspace MUST remove the hit, and
   Page Up and Page Down MUST show the previous and the next bar. "L" MUST switch Loop, and "M"
   and "O" MUST mute and solo the selected sound. On Timeline, Enter MUST open the selected
@@ -993,7 +1034,8 @@ performance journey.
   focus is in a text field (011 FR-023).
 - **FR-067**: For screen readers every step MUST be a switch that announces its sound, its
   number among the bar's steps, its bar when the pattern has more than one, and its state: off,
-  or on with its level ("Kick, step 5 of 16, on, Accent"), with actions to set each level. A
+  or on with its level ("Kick, step 5 of 16, on, Accent"), with actions to set each level and
+  to remove the hit, in both modes; activating the switch does what a tap does in the mode. A
   sound's pad MUST announce its name, whether it is selected, muted or soloed, and that
   activating it plays it; the level MUST be an adjustable control announcing its value; the bar
   chips, the mode, Loop, the kit and the swing MUST announce their value or state. On Timeline a
@@ -1030,8 +1072,8 @@ performance journey.
   cover the levels of FR-026, the hat rule, the timing of FR-051 and the passage of FR-056.
 - **FR-072**: The feature MUST deliver screenshots, on Android and on the iOS simulator, of: the
   empty state; the focus form on a phone held upright, in Steps and in Level, and held sideways;
-  the grid form on a tablet held sideways and the focus form on a tablet held upright that is
-  narrower than the grid form needs (FR-031); a two-bar
+  the grid form on a tablet held sideways and the focus form on a tablet held upright
+  (FR-031); a two-bar
   pattern with its chips; the kit picker; Beats; a 3/4 and a 7/8 pattern; Timeline with a drum
   track and a selected pattern clip showing its handle, at compact and at expanded width; and
   the focus form at the largest font size.
@@ -1105,7 +1147,9 @@ performance journey.
   device and simulator; the report is pull-request evidence. The startup family MUST NOT regress
   by more than the gate, the step toggle, step paint and sounding-step frame sections MUST stay
   within one frame on the reference devices, and the counters MUST read zero underruns, zero
-  late hits and zero inexact passages there.
+  starvation, zero late hits and zero inexact passages there. A target the pipeline cannot
+  measure is named with the reason; simulators are measured as non-reference series, without
+  gates.
 
 ### Key Entities
 
@@ -1173,8 +1217,9 @@ performance journey.
   added in a clarification session.
 - **Build order and the constitution.** The owner's request is taken as the decision to build
   the drum sequencer before automation. The amendment described under "Where this feature sits
-  in the build order" was made through `/speckit-constitution` on 2026-12-07 (v1.5.0), and
-  the one on how a pattern's places are stored on 2026-12-08 (v1.6.0).
+  in the build order" was made through `/speckit-constitution` on 2026-12-07 (v1.5.0), the
+  one on how a pattern's places are stored on 2026-12-08 (v1.6.0), and the one that names the
+  bridge's tests as the exception to the fake engine the same day (v1.6.1).
 - **The destination keeps the name "Pads".** It is the name the constitution and the concept
   give it, the eight sound pads are playable there, and it leaves room for the live entry and
   the sound pads of later features. With it the navigation has six items, as it had until
@@ -1203,10 +1248,12 @@ performance journey.
   collections (the research names Versilian's VCSL, the samples bundled with Sonic Pi and
   Karoryfer's CC0 kits as candidates to examine) or generated is for the plan; FR-049 sets the
   licence, the size and the balance. The kit names avoid other makers' product names.
-- **The grid form needs about 1 010 dp** of width for a 4/4 bar (the steps at 44 dp beside the
-  pad, M, S and the menu of every row), so tablets held sideways, a 13-inch tablet held upright
-  and desktop windows show it, and phones in both orientations, smaller tablets held upright
-  and narrower windows show the focus form, by the owner's decisions (Clarifications). A fuller
+- **The grid form needs about 1 010 dp** of its own width for a 4/4 bar (the steps at 44 dp
+  beside the pad, M, S and the menu of every row), a window of about 1 110 dp with the
+  navigation rail, and a window at least 480 dp tall. Tablets held sideways and desktop windows
+  of that size show it; every tablet held upright and narrower windows show the focus form for
+  a 4/4 bar, and phones show it in both orientations and every signature, by the owner's
+  decisions (Clarifications). A fuller
   view for a tablet held upright can be judged once the owner has seen the focus form there.
 - **Haptics** follow the system's own setting; the app adds no setting for them.
 - **Audio clips keep feature 009's edits.** The handle and "Duplicate" are for pattern clips;

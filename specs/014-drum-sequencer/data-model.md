@@ -123,7 +123,8 @@ negative start, a length that is not positive, an offset outside the pattern),
 New `EditRejection`s: `NotADrumTrack`, `ClipKindMismatch` (audio on a drum track or a pattern
 clip on an audio track), `PatternClipLimitReached`, `PatternClipTooShort` (a length under one
 bar, or less than one bar free for a duplicate; a new clip is placed where a whole bar is free
-and is never too short), `NoBarLineInside`, `StepOutOfRange`,
+and is never too short), `PatternClipOffBarLine` (a length that is not a whole number of bars
+from the clip's start; the UI never asks for one), `NoBarLineInside`, `StepOutOfRange`,
 `PatternLengthInvalid`, `SwingOutOfRange`, `SoundGainOutOfRange`. `SpanOccupied`, `UnknownClip`,
 `UnknownTrack`, `TrackLimitReached` and `SplitOutsideClip` are reused.
 
@@ -136,7 +137,7 @@ New (one file each; all pure, all through `ProjectEditor.apply`):
 | `AddDrumTrack` | `trackId`, `clipId` (generated defaults), `atBeats` | FR-008: appended; "Drums" or "Drums N"; the Drums label; the next palette colour; the first kit; swing 0; eight default sounds; one pattern clip placed by `PatternPlacement` (FR-015) with an empty one-bar pattern |
 | `AddPatternClip` | `track`, `clipId`, `atBeats` | FR-024: a clip by FR-015 with an empty one-bar pattern, named "Pattern N" |
 | `DuplicatePatternClip` | `clipId`, `newId` | FR-023: directly after the clip, an equal pattern of its own, same length and offset; shortened to the room, to no less than one bar; refused with `PatternClipTooShort` below that |
-| `SetPatternClipLength` | `clipId`, `lengthBeats` | FR-020: a whole number of bars (the end on a bar line counted from the clip's start), at least one, not into the next clip (`SpanOccupied`) |
+| `SetPatternClipLength` | `clipId`, `lengthBeats` | FR-020: a whole number of bars (the end on a bar line counted from the clip's start; otherwise `PatternClipOffBarLine`), at least one (`PatternClipTooShort`), not into the next clip (`SpanOccupied`) |
 | `SetHit` | `clipId`, `sound`, `bar`, `step`, `level: HitLevel?` | `null` removes; a tap, a level, a key |
 | `PaintHit` | the same | The same change made during a paint; coalesces with the `PaintHit` before it on the same clip until the group is closed, which the step field does when the last pointer that painted lifts. Paints under way together, and a tap made meanwhile (sent as `PaintHit` too), are therefore one history entry (FR-038) |
 | `SetPattern` | `clipId`, `pattern` | Replaces hits and bars (a fill, a clear, "Clear pattern", a beat); `offsetBars` is reduced modulo the new `bars` |
@@ -160,9 +161,12 @@ Unchanged edits refuse the other kind: `ImportToTrack` and `RecordTake` on a dru
 `ClipKindMismatch`; `SetFollowsTempo` on a pattern clip is `UnknownClip`.
 
 Pure helpers beside the edits: `PatternPlacement.forNew(track, atBeats, projectEndBeats, grid)`
-(FR-015), `PatternClipSpan.endFor(clip, wantedEndBeats, nextStart, grid)` (FR-020, also the
-"−" and "+" of FR-030), `PatternFill.every(pattern, sound, n)`, `PatternFill.clear(pattern,
-sound)`, `Pattern.cleared()`, `Pattern.withBars(n)`, `Beat.asPattern()`.
+(FR-015), `PatternClipSpan.endFor(clip, wantedEndBeats, nextStart, grid)` (FR-020: the handle's
+drag snapped to the clip's bar lines and clamped), `PatternClipSpan.nextEnd(clip, nextStart,
+grid)` and `previousEnd(clip, grid)` (the clip's next and previous bar line, or none at a
+limit: "]" and "[", and the "+" and "−" of FR-030), `PatternFill.every(pattern, sound, n)`,
+`PatternFill.clear(pattern, sound)`, `Pattern.cleared()`, `Pattern.withBars(n)`,
+`Beat.asPattern()`.
 
 ### 1.10 `ProjectChange` and the derived views
 
@@ -205,8 +209,9 @@ interface DrumsAudio {
 | `AudioHealth` (+3) | `lateHits`, `inexactPassages`, `drumVoicesMax` |
 
 `FakeAudioEngine` records `loadDrumSound(studio,kick)`, `setDrums(tracks=1,clips=2,v=7)`,
-`setDrums(tracks=1,clips=2,v=8,paired)`, `setDrums(null)`, `triggerDrum(0,kick,normal)`, `setRepeat(8.0..24.0 period 4.0 offset 0.0)`,
-`setRepeat(null)`; keeps `lastDrums` and `lastRepeat`; scripts `drumsSnapshot` and
+`setDrums(tracks=1,clips=2,v=8,paired)`, `setDrums(null)`, `triggerDrum(0,kick,normal)`,
+`setRepeat(8.0..24.0 period 4.0 offset 0.0)`, `setRepeat(8.0..24.0 period 4.0 offset 0.0,
+atSpanEnd)`, `setRepeat(null)`; keeps `lastDrums` and `lastRepeat`; scripts `drumsSnapshot` and
 `drumSoundLoads` (to fail a load).
 
 ## 3. C++ structures (ABI revision 12)
@@ -227,7 +232,7 @@ Behind the ABI (`engine/src/drums`, `engine/src/transport`):
 | Structure | Owner and thread | Notes |
 |---|---|---|
 | `TripleBuffer<DrumTable>` | written by the host, read by the callback once a block | The newest table wins; it is applied with the arrangement it belongs to (ABI rule 1); the callback acknowledges its `version` |
-| `DrumKits` | host: `EngineCore`; read by the callback through raw pointers | 4 × 8 `DrumSample { std::vector<float> pcm; }` at the stream's rate; allocated once, never freed while the engine lives, so a pointer in a voice is always valid |
+| `DrumKits` | host: `EngineCore`; read by the callback through raw pointers | 4 × 8 `DrumSample { std::vector<float> pcm; }` at 48 kHz, and one further set for every other rate a transport has opened at (ABI contract); each allocated once, never freed while the engine lives, so a pointer in a voice is always valid |
 | `DrumVoices` (one per track, 64) | callback only | 16 `DrumVoice { const float* pcm; uint32_t length, position; float gain; Ramp release; }`, two per sound; per sound a level ramp and an audible ramp (10 ms); the track's `token` |
 | `DrumTriggers` | `SpscFifo<DrumTrigger>` of 64, host mutex on the producer side | `DrumTrigger { uint32_t track, token; uint8_t sound, level; }` |
 | `RepeatRule` and the pending rule | `TripleBuffer` host → callback | The callback derives the span from the clock; the host never reads the clock to decide |
@@ -239,7 +244,7 @@ Behind the ABI (`engine/src/drums`, `engine/src/transport`):
 
 | Member | Meaning |
 |---|---|
-| `SessionState.kitsReady: Boolean` | False until the kits are loaded. The load starts at the first of: a project with a drum track opens, `padsVisible(true)` with a project open, the first drum track is added. `play()` waits on it and `triggerSound` sends nothing before (FR-049) |
+| `SessionState.kitsReady: Boolean` | True once the kits are loaded; false before the load and while it runs. The load starts at the first of: a project with a drum track opens, `padsVisible(true)` with a project open, the first drum track is added. While a load runs and the project has a drum track, `play()` waits for it to end; in every other case Play starts at once, so a project without a drum track never waits. `triggerSound` sends nothing while it is false (FR-049) |
 | `ProjectSession.setRepeat(clipId: ClipId?)` | The pattern clip whose repetition repeats; kept in step with edits, undo, the tempo and the signature; `null` clears |
 | `ProjectSession.padsVisible(visible: Boolean)` | On entering: disarms (FR-004) and starts the kit load if it has not run. On leaving: clears the repeat (FR-057). Called by the shell's navigation alone, never by the app's lifecycle |
 | `SessionState.effectsOverloaded` | Feature 013's flag, unchanged in name: raised for a project with a drum track as for one with a sounding effect (`Project.hasDrums`), and shown once by the screen in front, Pads included |
@@ -260,7 +265,7 @@ Behind the ABI (`engine/src/drums`, `engine/src/transport`):
 | `clip` | `ClipId` | The pattern on show (`PatternOnShow.resolve`) |
 | `patternName`, `trackName: String?` | | The track's name only when the project has more than one drum track (FR-030) |
 | `trackTint` | `Int` (palette index) | |
-| `placement` | `PlacementUi(firstBar, lastBar, canShorten, canLengthen)` | FR-030 |
+| `placement` | `PlacementUi(firstBar, lastBar, canShorten, canLengthen)` | FR-030. `firstBar` is the project bar the clip starts in and `lastBar` the one its last sixteenth lies in, so a clip that a signature change left between bar lines names every bar it touches; the picker's "bars 9–16" is the same pair |
 | `kit` | `KitUi(name, known)` | FR-045, FR-063 |
 | `swing` | `Int` | |
 | `bars`, `barOnShow` | `Int` | |
@@ -275,7 +280,7 @@ Behind the ABI (`engine/src/drums`, `engine/src/transport`):
 | `canUndo`, `canRedo`, `playing` | `Boolean` | Session |
 | `patterns` | `ImmutableList<PatternGroupUi>` | The picker: per drum track its clips with "Pattern 2 · bars 9–16" |
 | `beats` | `ImmutableList<BeatUi>` | For the signature (FR-058) |
-| `message` | `PadsMessage?` | "Pattern cleared" with Undo, an undo step named, a refusal, the overload notice |
+| `message` | `PadsMessage?` | "Pattern cleared" with Undo, an undo step named, a refusal (`Refused`, with the sentence of the `EditRejection`: FR-014, FR-023), the overload notice |
 
 What changes sixty times a second is not state: the sounding step, the pulses and the sounding
 bar's chip are drawn from `TransportTelemetry` (contracts/pads-ui.md §6).
@@ -291,25 +296,30 @@ and "Duplicate" (FR-008, FR-023, FR-024).
 | Type | Change |
 |---|---|
 | `TrackUi` | + `drum: Boolean`, `patternClips: ImmutableList<PatternClipUi>`; `armed` is always false for a drum track |
-| `PatternClipUi` | `id`, `name`, `startBeats`, `lengthBeats`, `miniature: PatternMiniature`, `bars: Int` (the clip's starting bar and length in bars, for semantics) |
+| `PatternClipUi` | `id`, `name`, `startBeats`, `lengthBeats`, `miniature: PatternMiniature`, `bars: Int` (the clip's starting bar and length in bars, for semantics; the bar it starts in, and its length counted in its own bars with a last partial bar counted as one) |
 | `PatternMiniature` (`core.drums`) | Immutable: `bars`, `stepsPerBar`, `periodBeats`, `offsetBeats`, the packed levels; equal patterns give equal miniatures (a stable draw input) |
 | `TimelineViewState` | + `handleDrag: HandleDrag?` (the clip and its end while the handle is dragged; view state, as a clip drag is). `selection` is set by Timeline's own `addDrumTrack` (the new track), `addPattern` and `duplicateClip` (the new clip), and takes `PadsViewStore.timelineSelection` once when it is left there (FR-008, FR-023, FR-024) |
 | `TimelineCallbacks` | + `onAddDrumTrack`, `onOpenPads(TrackId)`, `onOpenPattern(ClipId)`, `onAddPattern(TrackId)`, `onDuplicateClip`, `onHandleDrag…` (start, move, end, cancel), `onClipLonger`, `onClipShorter` |
 
 ## 5. Layout rules
 
-`PadsLayout.from(width, height, grid)` returns the form and its sizes; it is a pure function
-with a table test over the window matrix and the six signatures (FR-071).
+`PadsLayout.from(width, height, grid, shortWindow)` returns the form and its sizes. `width` and
+`height` are those of the sequencer's own area, which is what the navigation rail (96 dp, from
+a window of 600 dp), the toolbar, the controls, the chips and the transport bar leave;
+`shortWindow` is the shell's own line for a window under 480 dp tall (`LayoutMode`'s
+`isShort`), read by `PadsScreen` from the window's size class and passed down with the
+window's `WindowWidth`, as `TunerScreen` does. It is a pure function with a table test over
+the size matrix and the six signatures (FR-071).
 
 | Rule | Value |
 |---|---|
-| Grid form when | `width ≥ 228 + stepsPerBar × 44 + (stepsPerBar − beats) × 2 + (beats − 1) × 8 + 32` dp: 1 012 (4/4), 822 (3/4), 840 (6/8), 632 (2/4), 1 202 (5/4), 938 (7/8) |
+| Grid form when | `width ≥ 228 + stepsPerBar × 44 + (stepsPerBar − beats) × 2 + (beats − 1) × 8 + 32` dp and not `shortWindow`: 1 012 (4/4), 822 (3/4), 840 (6/8), 632 (2/4), 1 202 (5/4), 938 (7/8) of the area's width, 96 dp more of window where the rail stands (about 1 108 dp for 4/4). A phone held sideways is a short window and keeps the focus form in every signature |
 | Sound column (grid) | 228 dp: pad 96, M 44, S 44, menu 44; the level joins when the width allows 96 dp more |
 | Step (grid) | Width `(width − column − gaps − 32) / stepsPerBar`, at least 44; height 44 to 64 by the room; rows scroll under the header when eight do not fit (FR-033) |
 | Steps (focus) | Rows of 4 when the step area is taller than wide, rows of 8 otherwise; each at least 44 × 44 and grown to the room (FR-032) |
 | Sound pads (focus) | 4 × 2 when the window is taller than wide, 8 × 1 or a 2 × 4 column beside the steps when wider; at least 44 × 44 |
 | Too short (FR-036) | In order: the overview is not shown; pads and steps shrink to 44 dp; the area above the transport bar scrolls |
-| Controls (FR-035) | Under 600 dp: picker, Undo, Redo, tempo, kit, mode, Loop and chips visible, the rest in the overflow; from 840 dp: all visible; between: as many as fit in the row, in FR-029's order |
+| Controls (FR-035) | By the window's width, the shell's `WindowWidth`, which `PadsScreen` passes down. Compact (under 600 dp): picker, Undo, Redo, tempo, kit, mode, Loop and chips visible, the rest in the overflow; Expanded (from 840 dp): all visible, the controls row taking a second line where one does not hold them beside the rail; Medium: as many as fit in the row, in FR-029's order |
 | Timeline's handle | 44 dp wide touch area centred on the clip's end, drawn 4 dp wide |
 
 ## 6. Tokens and icons
@@ -320,7 +330,7 @@ No colour, type, spacing or radius token is added (research R23).
 |---|---|
 | Sound pad at rest, selected, pulse | `winePad`, `winePadMid`, `winePadActive` |
 | Empty step | `surfaceLevel1`, and `canvasLevel0` in every second beat (the beats' shading), with a `surfaceLevel2Border` outline; the first step of a beat carries its number. No lighter surface level is a step's ground: a hit is 3.09:1 and 3.32:1 against these two and would be 2.80:1 on `surfaceLevel2` (FR-040) |
-| Hit | `winePadActive` fill: a third of the step (Soft), two thirds (Normal), the whole step with a top mark (Accent); the pulse moves towards `roseLight` |
+| Hit | `winePadActive` fill: a third of the step (Soft), two thirds (Normal), the whole step with a top mark (Accent); the pulse moves towards `roseLight`. The levels differ by how much of the step is filled whatever the mark is; the mark's token is one of the existing ones and is settled with the look of the hits on the first build (T166) |
 | Sounding step | An outline in `playhead` |
 | Pattern clip | Its track's tint, as every clip; marks in the clip's foreground colour |
 | Focus ring, hover | The existing `FocusRing` and `hoverArea` |
@@ -372,16 +382,23 @@ follow: Boolean = false)`; a missing object is the defaults; an unknown clip id 
 **The pattern on show** (`PatternOnShow.resolve(project, request, last, playheadBeats)`,
 FR-005): a request from Timeline (a clip; or a track, by FR-010's order: under the playhead,
 the next after it, the last before it, and `NoPattern` of that track when it has no clip) → the
-last on show if its clip exists → the clip under the playhead on the uppermost drum track that
-has one there → the earliest clip of the uppermost drum track that has any → none (`NoPattern`
-of the uppermost drum track, or `NoDrumTrack`). A requested track's `NoPattern` lasts until a
-pattern is added to that track or Pads is opened again; it is not kept as the last on show.
-Otherwise the pattern on show is resolved again only when its clip ceases to exist (a deletion,
+last on show if its clip exists, or else the pattern clip of the same track that now begins
+where it began (the left half of a split, the clip a split's undo brings back) → the clip under
+the playhead on the uppermost drum track that has one there → the earliest clip of the
+uppermost drum track that has any → none (`NoPattern` of the uppermost drum track, or
+`NoDrumTrack`). `last` is the clip's id with the track and the start it had when it was put on
+show; the two are kept in memory beside the saved id and never saved. A requested track's
+`NoPattern` lasts until a pattern clip is on that track (added there, or brought there by undo
+or redo: it is then shown) or Pads is opened again, and when the track itself ceases to exist
+the rule is applied again without the request; it is not kept as the last on show. Otherwise
+the pattern on show is resolved again only when its clip ceases to exist (a deletion, a split,
 an undo, another project).
 
 **Kits**: not loaded → loading (a project with a drum track opens, Pads comes on show with a
 project open, or the first drum track is added; 32 calls on the blocking dispatcher) → ready
-(`kitsReady`), for the engine's life. Until then `play()` waits and no tap or audition is sent.
+(`kitsReady`), for the engine's life. While the load runs, `play()` of a project with a drum
+track waits for it and no tap or audition is sent; a project without a drum track plays at once
+in every state.
 A failed load is reported once (`SessionMessage`) and the sound is silent.
 
 **A press on the step field**:
@@ -399,14 +416,15 @@ Each pointer has its own state; a paint never leaves its row and never changes t
 
 ```text
 no rule ── Pads on show, Loop on, a pattern on show ──► rule sent
-rule sent ── stopped: Play (seeks to the clip's start when outside it, FR-055) ──► armed
+rule sent ── stopped or paused: Play (seeks to the clip's start when outside it, FR-055) ──► armed before the clock starts
 rule sent ── playing: heads ready ──► armed            (a span that ends first runs straight on)
 armed ── the clock reaches the span's end ──► wrap in the block, passes + 1, stays armed
-armed ── the clip's start, length, offset or period changes ──► pending rule; once its heads are ready it is the rule, no jump
-armed ── the pattern on show changes ──► pending rule; at the first span end with its heads ready: jump to the new clip's start
+armed ── Pause or Stop ──► rule sent (a pending rule becomes the rule)
+armed ── the clip's start, length, offset or period changes, the playhead still in a span ──► pending rule; once its heads are ready it is the rule, no jump
+armed ── the pattern on show changes, or the clip no longer holds the playhead ──► pending rule; at the first span end with its heads ready: jump to the clip's start
 armed ── Loop off, leaving Pads, no pattern ──► no rule (playback runs straight on, FR-057)
-armed ── a seek, a new tempo or a moved audio clip less than 200 ms before the span's end ──► the wrap is made, sources without a head park; not counted
-armed ── a source without a head at the span's end for any other reason ──► the wrap is made, it parks, inexact passages + 1
+armed ── a wrap within 200 ms after a seek, a new tempo or a new arrangement ──► the wrap is made, the sources that action moved park; not counted
+armed ── any other wrap at which a source needed near the span's start has no matching head ──► the wrap is made, it parks, inexact passages + 1
 ```
 
 While a rule is pending the armed one keeps wrapping, exactly. The rule survives a locked

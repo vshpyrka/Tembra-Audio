@@ -22,7 +22,7 @@ SC-012; constitution, Quality Gates; research R12, R26). The pipeline's rules ar
 | `ENGINE_EDIT_TO_SOUND` | engine | `engine.editToSound` | `PerfTrace.animation` from a step's change while the project plays to the acknowledgement of its table |
 | `ENGINE_PATTERN_RENDER` | engine | `engine.patternRender` | `drum_timing_test` alone, around the blocks it renders. No scope is written in the renderer or in `src/drums`: those files are on the poison list and never trace (Principle I); in sessions the pattern's cost is part of the callback load |
 | `AUDIO_LATE_HITS` | counter | `audio.lateHits` | `tembra_audio_health.late_hits` through `AudioHealthPublisher` |
-| `AUDIO_INEXACT_PASSAGES` | counter | `audio.inexactPassages` | `inexact_passages`: the wraps at which a needed source had no head, those within 200 ms after a seek, a new tempo or a new arrangement aside (ABI rule 15) |
+| `AUDIO_INEXACT_PASSAGES` | counter | `audio.inexactPassages` | `inexact_passages`: the wraps at which a source needed within `kFifoFrames` of the span's start had no matching head, those within 200 ms after a seek, a new tempo or a new arrangement aside (ABI rule 15) |
 | `AUDIO_DRUM_VOICES` | counter | `audio.drumVoices` | `drum_voices_max` |
 
 The three intervals that end at a block are closed by `DrumsAckWatcher` (`ui.session`), which
@@ -165,9 +165,12 @@ verify`). `androidApp/baseline-profile-coverage.txt` gains lines for
 
 ## Labelled sessions after the merge
 
-`uv run tracepulse run --device pixel6 --label 014-drum-sequencer --rounds 5` and the same for
-`iphone14`, each with the device's run conditions applied, then `tracepulse sync` and `report`;
-the report is the pull request's evidence. Gates:
+`uv run tracepulse run --device pixel6 --label 014-drum-sequencer --rounds 5 --no-build --apk …
+--test-apk …` on artifacts built through `gradle-run`, the same for `iphone14` with
+`--xctestrun …`, by serial for the Pixel 7 Pro and the Pixel Tablet, and `--simulators` for the
+booted simulators (non-reference series, gates inactive), each with the device's run conditions
+applied, then `tracepulse sync` and `report`; the report is the pull request's evidence. A
+target that is not measured is named with its reason (T169). Gates, on the reference devices:
 
 | Measure | Bound |
 |---|---|

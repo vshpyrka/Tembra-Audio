@@ -49,6 +49,12 @@
   FR-005, FR-014, FR-020, FR-022, FR-031, FR-038, FR-049, FR-055 to FR-057, FR-062, FR-066,
   FR-070, FR-072, SC-007 and the edge cases): every item passes. The constitution is at v1.6.0
   since that day (a pattern's places are stored as bar and step counts).
+- Validated a third time on 2026-12-08 after the second `/speckit-analyze` (Clarifications,
+  the second list of that session; FR-005, FR-023, FR-031, FR-049, FR-055, FR-057, FR-062,
+  FR-066, FR-067, FR-072, the performance declaration and three edge cases): every item
+  passes. FR-031 now names the sequencer's own width and a window height, both user-visible
+  sizes; the constitution is at v1.6.1 (the bridge's tests are the named exception to the
+  fake engine).
 - Research limits are stated in the specification: BandLab's and Soundtrap's help pages and two
   further sources could be read in excerpts only, and what those apps show on a phone at once
   was not verified; no requirement rests on the unverified points.

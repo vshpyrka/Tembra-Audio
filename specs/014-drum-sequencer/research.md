@@ -175,15 +175,17 @@ overlap of one sound (unbounded at 240 BPM with every step filled).
 ## R8. Kits are bundled 48 kHz mono 16-bit WAV one-shots, loaded on first need
 
 **Decision**: 32 files under `shared/ui/src/commonMain/composeResources/files/kits/<kit>/
-<sound>.wav`, read with `Res.readBytes` behind a `DrumKitSource` interface (as `DemoAudioSource`
-is) and handed to the engine as bytes by `tembra_drum_sound_load` (the tuner's `loadSample`
-precedent: a resource inside an APK has no path). The engine decodes with `WavDecoder`, resamples
-with `SoundResampler` when the stream's rate is not 48 kHz, and keeps the four kits for its own
-life. They are loaded at the first of three moments: a project with a drum track opens, Pads
-comes on show with a project open, or the first drum track is added. The session holds Play
-until they are ready (`SessionState.kitsReady`) and sends no tap or audition before, so nothing
-is asked of an empty slot; the load's duration is logged and held against FR-049's one second
-on the reference devices.
+<sound>.wav`, read with `Res.readBytes` behind a `DrumKitSource` interface (as
+`DemoAudioSource` is) and handed to the engine as bytes by `tembra_drum_sound_load` (the
+tuner's `loadSample` precedent: a resource inside an APK has no path). The engine decodes with
+`WavDecoder` and keeps the four kits at 48 kHz for its own life; a transport that opens at
+another rate gets a set at that rate, resampled once with `SoundResampler` as a custom click
+sample is, and kept as well. They are loaded at the first of three moments: a project with a
+drum track opens, Pads comes on show with a project open, or the first drum track is added. The
+session holds Play of a project with a drum track while the load runs (a project without one
+never waits) and sends no tap or audition before `SessionState.kitsReady`, so nothing is asked
+of an empty slot; the load's duration is logged and held against FR-049's one second on the
+reference devices.
 
 **Rationale**: a kit change is then one index in the table (FR-045's 200 ms); startup and every
 project without drums pay nothing until Pads is opened (SC-012), and by the time a first drum
@@ -284,30 +286,44 @@ anchored only at the prologue; `readTransport` extrapolates the audible position
    are what it computes for the wrap. A change that leaves a clip where it was therefore leaves
    its head good: a pattern edit, a longer span from the same start, an edit to another clip. At
    the wrap the callback reads those sources from their heads and parks each with a request for
-   the frame after its head, which the existing prime path has 341 ms to serve; the shortest
-   span (one 2/4 bar at 240 BPM) is 500 ms.
+   what follows its head, which the existing prime path has the head's 341 ms to serve; a span
+   no longer than a head plays from heads alone, and one under 480 frames never wraps, which
+   bounds the wraps in a block. A clip that follows the tempo is stretched, and a prime
+   restarts the stretcher (`StretchReader::prime`), so what follows its head is produced by
+   priming at the head's first frame and discarding the head's length: head and continuation
+   are then one run. A source first needed later in the span (a clip that begins inside it) has
+   no head and needs none: the callback asks for it at the wrap as `requestSources` does.
 3. **The fade.** Clip audio is faded out over the last 5 ms before the wrap and in over the
    first 5 ms after it, before the rack; drum voices and rack tails are state and ring across
    (FR-056).
-4. **Arming.** A rule set while stopped is armed by `transportPlay`, which builds the heads with
-   its prime. A rule set while playing with no rule armed is armed when the heads for the span
-   the playhead is in are ready; a span that ends before that does not wrap. Once armed, every
-   span end wraps. A source without a good entry at a wrap parks as after a seek and is heard
-   when the prime path has served it. That can follow only from the playhead being moved into
-   another repetition, a new tempo, or a clip added or moved, each inside the build time. A
-   seek and a tempo change interrupt the other tracks by themselves today (`requestSources`
-   parks every source that no longer holds its frame), so a passage within 9 600 frames (200
-   ms) after the callback took a seek, a new tempo or a new arrangement is not counted; any
-   other wrap with a source that has no entry is counted in `inexact_passages`, and that count
-   is the engine's own failures alone (FR-056).
-5. **A replacing rule.** A rule sent while a rule is armed is held as pending beside it, and
-   the armed rule keeps wrapping, exactly, until the pending one's heads are ready. Without
-   `at_span_end` (the same clip with another period, length or offset: a pattern length, a
-   beat, the placement buttons) it then takes the armed rule's place in a block prologue with no
-   jump, the playhead being inside its span by construction. With `at_span_end` (another
-   pattern on show, FR-055) it takes over at the first span end at which its heads are ready,
-   by a jump to the new clip's start. A change close to a span's end therefore takes effect one
-   repetition later and never costs a passage (FR-057).
+4. **Arming.** A rule set while stopped or paused is armed by `transportPlay`, which builds
+   the heads before it starts the clock, whether or not it primes the sources (it skips that
+   prime when the position is already primed). That build stands beside the synchronous prime
+   and is held against the same 50 ms target (009 research R5); should tempo-following clips
+   take it past that on a reference device, it moves to the streamer thread and the first span
+   end wraps only when the heads were ready, which FR-057 allows. Pause and stop disarm. A rule
+   set while playing
+   with no rule armed is armed when the heads for the span the playhead is in are ready; a span
+   that ends before that does not wrap. Once armed, every span end wraps. A source needed at
+   the span's start without a good entry at a wrap parks as after a seek and is heard when the
+   prime path has served it. That can follow only from the playhead being moved into another
+   repetition, a new tempo, or a clip added or moved, each inside the build time. A seek and a
+   tempo change interrupt the other tracks by themselves today (`requestSources` parks every
+   source that no longer holds its frame), so a passage within 9 600 frames (200 ms) after the
+   callback took a seek, a new tempo or a new arrangement is not counted; any other wrap at
+   which a source needed within `kFifoFrames` of the span's start has no matching entry is
+   counted in `inexact_passages`, and that count is the engine's own failures alone (FR-056).
+5. **A replacing rule.** A rule sent while the project plays and a rule is armed is held as
+   pending beside it, and the armed rule keeps wrapping, exactly, until the pending one's heads
+   are ready. It takes over in place, in a block prologue with no jump, when it was sent
+   without `at_span_end` and has a span at the playhead (the same clip with another period,
+   length or offset: a pattern length, a beat, the placement buttons). It takes over by a jump
+   to its clip's start, at the first span end at which its heads are ready, when it was sent
+   with `at_span_end` (another pattern on show, FR-055) or has no span at the playhead (the
+   clip shortened or moved from under it). Which of the two is decided in every block from
+   where the playhead is, and a pending rule that replaces one waiting for a span end waits for
+   it too, so no pending rule is left without a way. A change close to a span's end may
+   therefore take effect one repetition later and never costs a passage (FR-057).
 6. **The readout.** `readTransport` moves the rendered position back by the latency along the
    path the playhead took, so the audible position is right across a wrap.
 
@@ -332,12 +348,20 @@ one repetition later, playback going on as it was until then. The build time is 
 milliseconds for unstretched WAV sources and has to be measured for clips that follow the tempo
 (a `StretchReader` warm-up per clip); `evidence/head-build.md` records it against the 200 ms.
 
+**Closed 2026-12-08** (second `/speckit-analyze`): a pending rule could be left waiting for
+ever when the playhead was not in a span of it, a span had no shortest length, a clip that
+begins inside the span was counted on every pass, and a tempo-following clip could not meet
+"sample for sample" because every prime restarts its stretcher. Items 2, 4 and 5 above and ABI
+rules 13, 15 and 16 now say what happens in each case.
+
 ## R12. Three counters; the health struct grows to 72 bytes
 
 **Decision**: `tembra_audio_health` gains `late_hits` in the free word at offset 60, then
 `inexact_passages` and `drum_voices_max` (72 bytes). A late hit is a hit that could not begin
 at its frame: the segment's fixed list of hits was full, or its sound had no sample loaded. An
-inexact passage is a wrap that found a source without a matching head.
+inexact passage is a wrap at which a source needed within `kFifoFrames` of the span's start
+has no matching entry, the 200 ms after a seek, a new tempo or a new arrangement aside (ABI
+rule 15).
 
 **Rationale**: both are zero by construction; the counters prove it on devices, where a test
 cannot run. The size asserts (`audio_health_test`, `mixer_abi_test`, `effects_abi_test`), the
@@ -411,9 +435,11 @@ FR-064); a DataStore key (app-wide, not per project).
 
 ## R17. The form follows the component's own size
 
-**Decision**: `PadsLayout.from(width, height, stepsPerBar, stepsPerBeat)` inside a
+**Decision**: `PadsLayout.from(width, height, grid, shortWindow)` inside a
 `BoxWithConstraints`, as `TimelineLayout`, `RackLayout` and the transport bar do. The grid form
-is chosen when `width ≥ soundColumn + stepsPerBar × 44 + gaps + 32`, with `soundColumn = 228 dp`
+is chosen when the window is at least 480 dp tall (`shortWindow` false, the shell's own line,
+as `TunerLayout` takes it) and `width ≥ soundColumn + stepsPerBar × 44 + gaps + 32`, with
+`soundColumn = 228 dp`
 (a 96 dp pad, M, S and the menu at 44 dp each), a 2 dp gap between steps, 8 dp between beats.
 That is 1 012 dp for 4/4, 822 for 3/4, 840 for 6/8, 632 for 2/4, 1 202 for 5/4 and 938 for 7/8.
 The level joins the row from 96 dp more. In the focus form the step pads stand in rows of four
@@ -426,12 +452,19 @@ hand; the rule must also hold in a `uiTest` at any size.
 **Settled 2026-12-08** (was flagged for `/speckit-analyze`): FR-031 gave "about 880 dp" for
 4/4, the width for a 96 dp column holding the pad alone, while FR-033 requires M, S and the menu
 in every row and FR-065 makes each 44 dp, which needs 228 dp. The owner kept the two MUSTs:
-FR-031 now names about 1 010 dp. The Pixel Tablet (1 280 dp), an iPad mini (1 133 dp) and
-larger tablets held sideways show the grid, and so does a 13-inch iPad held upright (1 032 dp);
-a Pixel 9 Pro Fold's inner screen (about 890 dp), the Pixel Tablet and an 11-inch iPad held
-upright (800 and 834 dp) show the focus form with larger pads. FR-072's capture of the focus
-form on an upright tablet is therefore made on the Pixel Tablet and on the 11-inch iPad
-simulator.
+FR-031 now names about 1 010 dp. The width is that of the component, so the navigation rail's
+96 dp come off the window first: the Pixel Tablet (1 280 dp, 1 184 beside the rail), an 11-inch
+iPad (1 210, 1 114), an iPad mini (1 133, 1 037) and larger tablets held sideways show the
+grid; a 13-inch iPad held upright (1 032, 936), a Pixel 9 Pro Fold's inner screen (about 890),
+the Pixel Tablet and an 11-inch iPad held upright (800 and 834) show the focus form with larger
+pads. FR-072's capture of the focus form on an upright tablet is made on the Pixel Tablet and
+on the 11-inch iPad simulator.
+
+**Corrected 2026-12-08** (second `/speckit-analyze`): the paragraph above first put a 13-inch
+iPad held upright on the grid's side, taking the window's width for the component's. The owner
+accepted that every tablet held upright shows the focus form in 4/4, and added the height
+condition: without it a phone held sideways (a 96 dp rail beside about 820 dp) would show the
+grid of a 2/4 bar, which needs 632 dp.
 
 ## R18. One draw node per step field, one semantics node per step
 

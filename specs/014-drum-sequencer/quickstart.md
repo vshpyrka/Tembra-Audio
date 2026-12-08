@@ -12,10 +12,10 @@ session goes through the `gradle-run` skill.
 
 ## 1. Prerequisites and the branch
 
-- Branch `014-drum-sequencer`, cut from `main` at `b66907f0`, with constitution v1.6.0 on it
-  (v1.5.0 of 2026-12-07 and v1.6.0 of 2026-12-08 were both made here). Merge `main` in first
-  if it has moved; if PR #52 has merged by then, its constitution change (v1.4.0) meets this
-  branch's v1.6.0 (keep 1.6.0 and carry its exception over).
+- Branch `014-drum-sequencer`, cut from `main` at `b66907f0`, with constitution v1.6.1 on it
+  (v1.5.0 of 2026-12-07, v1.6.0 and v1.6.1 of 2026-12-08 were all made here). Merge `main` in
+  first if it has moved; if PR #52 has merged by then, its constitution change (v1.4.0) meets
+  this branch's v1.6.1 (keep 1.6.1 and carry its exception over).
 - The toolchain of `app/README.md`: the Gradle wrapper, the default `Xcode.app`, the NDK and
   CMake the build pins; `cd perf && uv sync` for the pipeline; the SD card mounted for
   `tracepulse run` and `profile generate`; Python 3 for the tools; `uv` with `numpy` and
@@ -35,9 +35,9 @@ for or named as skipped.
 | Pixel 7 Pro (reference) | device lane, release build, perf session by serial |
 | Pixel Tablet (reference for the grid form) | device lane, the grid form sideways and the focus form upright, the rotation across the forms, screenshots, release build, perf session by serial with the grid-form run |
 | OPPO CPH2239, Redmi Note 5 | device lane, release build; the Redmi is the slow device for the load project (§13); no perf |
-| Pixel 9 Pro Fold emulator | device lane, the inner screen (focus form below the grid's threshold), fold postures, release build |
+| Pixel 9 Pro Fold emulator | device lane, the inner screen (the focus form: about 890 dp, under the grid's width), fold postures, release build |
 | Desktop emulators (`Tembra_Desktop_API37`, `Tembra_Desktop_API34`), one at a time | device lane, a free-form window resized across the grid's threshold while a pattern plays, the pointer and keyboard pass of §12 (API 34 has no touchscreen), release build, perf session on API 37 |
-| iPhone 18 Pro, iPad Pro 13-inch, iPhone Duo simulators | `checkIos`, the screenshot matrix, the grid form on the iPad (sideways, and upright at 1 032 dp), the keyboard pass on the iPad, release build |
+| iPhone 18 Pro, iPad Pro 13-inch, iPhone Duo simulators | `checkIos`, the screenshot matrix, the grid form on the iPad held sideways and the focus form upright (1 032 dp, 936 beside the rail), the keyboard pass on the iPad, release build |
 | iPad Pro 11-inch (M5) simulator | the focus form on a tablet held upright (834 dp) and its capture `padsFocusTablet`, the rotation across the forms |
 | iPhone 14 (reference, `iphone14`) | release build, perf session, VoiceOver, the listening and recording steps |
 
@@ -65,9 +65,11 @@ in §5, §8, §9 and §14, announced before they start.
 | Compose report | `./gradlew :shared:ui:assembleRelease -PcomposeReports=true`, the report copied from `shared/ui/build/compose_compiler/` to `specs/014-drum-sequencer/evidence/compose-report/` | every new composable skippable, or its exception explained in `evidence/skill-review.md`; `PadsUiState`, `BarSteps`, `PatternMiniature`, `PadsCallbacks`, `PatternClipUi` stable |
 | Warnings | every command with `--warning-mode all` | zero |
 
-Every Gradle command an agent starts goes through `gradle-run`. `tracepulse run` is given the
-measurement artifacts built that way (`--no-build --apk … --test-apk …`); `tracepulse profile
-generate` starts the wrapper itself and has no such switch, which makes it the one exception.
+Every Gradle command an agent starts goes through `gradle-run`. `tracepulse run` and `profile
+compare` are given the measurement artifacts built that way (`--no-build --apk … --test-apk
+…`), and `profile verify` the release artifact (`--apk …`); `tracepulse profile generate` starts
+the wrapper itself and has no such switch, which makes it the one exception (plan, Complexity
+Tracking 6).
 
 Delegation as in features 012 and 013: lanes, captures and per-device rounds to sub-agents, one
 target each, with §3 and the exact failing test names back.
@@ -113,17 +115,21 @@ Automated: `TimelinePatternClipTest`, the additions to `TimelineViewModelTest`,
 1. Pixel 6 Pro upright (360 and 411 dp wide): the eight pads, the overview, the 16 steps, the
    chips and the transport bar are visible together; nothing scrolls sideways.
 2. The same phone sideways: steps in rows of eight; the overview gives way before anything
-   else when the height is short.
-3. Pixel Tablet sideways (1 280 dp wide): the grid form, eight rows, the beats set apart;
-   upright (800 dp): the focus form with larger pads. Rotate while a pattern plays: no
-   interruption, the same sound, bar and mode. The iPad Pro 13-inch is wide enough for the grid
-   both ways in 4/4 (1 032 dp upright); set the project to 5/4 to see the focus form upright
-   there. The iPad Pro 11-inch held upright (834 dp) shows the focus form in 4/4.
-4. A desktop window dragged across the threshold of data-model §5 for 4/4, then the project set
-   to 2/4 (the grid appears from 632 dp) and to 5/4 (from 1 202 dp).
+   else when the height is short. Set the project to 2/4: still the focus form, although the
+   bar would fit in one row (the grid needs a window at least 480 dp tall).
+3. Pixel Tablet sideways (1 280 dp wide, 1 184 beside the rail): the grid form, eight rows, the
+   beats set apart; upright (800 dp): the focus form with larger pads. Rotate while a pattern
+   plays: no interruption, the same sound, bar and mode. The iPad Pro 13-inch shows the grid
+   sideways and the focus form upright in 4/4 (1 032 dp, 936 beside the rail); set the project
+   to 3/4 to see the grid upright there (it needs 822 dp). The iPad Pro 11-inch held upright
+   (834 dp) shows the focus form in 4/4.
+4. A desktop window dragged across the threshold of data-model §5 for 4/4 (a window of about
+   1 108 dp: 1 012 dp beside the 96 dp rail), then the project set to 2/4 (the grid from 632 dp
+   of the sequencer's width) and to 5/4 (from 1 202 dp); the same window made shorter than
+   480 dp: the focus form at any width.
 5. The largest system font size: nothing clipped.
 
-Automated: `PadsSizeMatrixTest` (ten sizes, six signatures), `PadsLayout`'s table test,
+Automated: `PadsSizeMatrixTest` (twelve sizes, six signatures), `PadsLayout`'s table test,
 `PadsControlsTest`.
 
 ## 8. US4 — build the beat against the song (P2)
@@ -135,16 +141,22 @@ Automated: `PadsSizeMatrixTest` (ten sizes, six signatures), `PadsLayout`'s tabl
 3. Switch Loop off: playback runs on past the repetition. Switch it on again.
 4. Press Play with the playhead outside the clip: it starts at the clip's start.
 5. Choose another pattern in the picker during the repeat: playback moves to its clip when the
-   sounding span ends (one repetition later when it is chosen in the span's last 200 ms).
+   sounding span ends (possibly one repetition later when it is chosen in the span's last
+   200 ms). Then choose another pattern and at once another length for it: the same.
 6. Lock the screen during the repeat: it goes on. Go to Timeline: playback runs straight on.
 7. During the repeat choose "2 bars", then "1 bar", then a beat of another length, each at
    several places of the repetition and once just before its end. Expect no gap and no drop of
-   the other tracks at any of them; a choice made just before the end is heard one repetition
-   later (FR-057).
+   the other tracks at any of them; a choice made just before the end may be heard one
+   repetition later, which is right, while a gap is not (FR-057).
 8. During the repeat change the tempo, and move the playhead with the transport bar's buttons.
    Expect what Timeline does at these two: the other tracks are interrupted for an instant and
    come back; the drums and the click keep their place, also when the repetition ends right
    after (FR-056).
+9. While the clip's last bar repeats, tap "−" in the placement control, so that the bar no
+   longer belongs to the clip: the bar that is sounding ends (once more at most), then playback
+   continues at the clip's start; no gap (FR-055).
+10. Pause during the repeat, choose another pattern, press Play: playback starts at that
+    pattern's clip and its first repetition already repeats.
 
 Automated: `repeat_span_test`, `repeat_wrap_test`, `repeat_heads_test`, `RepeatSpanTest`,
 `ProjectSessionRepeatTest`.
@@ -221,8 +233,8 @@ a cable is at hand); results go to `specs/014-drum-sequencer/evidence/`.
 | Swing | The same with `--swing 50` and a hat on every step | Within 1 ms |
 | The repeat (SC-005) | A 440 Hz tone clip on an audio track, a reverb on another, a two-bar pattern; 500 passes (about 33 minutes at 120 BPM, or 240 BPM and one bar for 8 minutes); `--tone 440 --passes 500` | No dip over 10 ms, no missing or doubled hit; `audio.inexactPassages` 0 |
 | A pad's latency (SC-006) | `engine.padToSound` from a session plus the output latency in the health file; once per device, a second phone's microphone at the screen and `--taps` | At least 95 of 100 within 80 ms |
-| The heads' build time (FR-057) | Loop switched on, and the pattern's length changed, at scripted distances from a span's end, with plain and with tempo-following clips; the session's log of arm times | Under 200 ms on the reference devices; recorded in `evidence/head-build.md` |
-| The kits' load (FR-049) | A cold start, the demo project opened, Pads opened; the session's log of the load. Then a tap on a pad the moment Pads shows | Within 1 s on the reference devices; recorded in `evidence/kit-load.md` |
+| The heads' build time (FR-057) | Loop switched on, and the pattern's length changed, at scripted distances from a span's end, with plain and with tempo-following clips; the session's log of arm times. Also: the time from a seek and from a tempo change to heads handed over (the 200 ms grace of ABI rule 15 must cover it), the time to serve what follows a tempo-following clip's head (inside the head's 341 ms), and the time of Play with a rule set | Under 200 ms on the reference devices, Play within 50 ms; recorded in `evidence/head-build.md` |
+| The kits' load (FR-049) | A cold start, the demo project opened, Pads opened (the load starts with Pads); a cold start into a project with a drum track (the load starts with the project); the session's log of each load. Then, in the project with the drum track, a tap on a pad the moment Pads shows | Within 1 s on the reference devices; the tap is silent or sounds, never an error; recorded in `evidence/kit-load.md` |
 | The download (SC-011) | The release APK and the iOS archive before and after | The kits add at most 3 MB |
 
 ## 15. Screenshots (FR-072)
@@ -230,21 +242,26 @@ a cable is at hand); results go to `specs/014-drum-sequencer/evidence/`.
 `ScreenshotMatrix` on Android (`-e tembra.screenshots pads`) and on the simulators
 (`TEMBRA_STATES` with the states of the UI contract's §11): the empty state; the focus form
 upright, sideways, in Level; the grid form on the tablet sideways and the focus form upright
-(the Pixel Tablet and the iPad Pro 11-inch simulator; the 13-inch iPad shows the grid both
-ways); a two-bar pattern; the kit picker; Beats; 3/4 and 7/8; Timeline with a drum track and a
-selected pattern clip at compact and expanded width; the largest font size. Tablet captures use
-a Demo copy; README images go to `docs/screenshots`.
+(the Pixel Tablet and the iPad Pro 11-inch simulator); a two-bar pattern; the kit picker;
+Beats; 3/4 and 7/8; Timeline with a drum track and a selected pattern clip at compact and
+expanded width; the largest font size. Tablet captures use a Demo copy; README images go to
+`docs/screenshots`.
 
 ## 16. Performance
 
 - Regenerate the baseline profile on the Pixel 6 Pro (`cd perf && uv run tracepulse profile
   generate --device pixel6`, which builds through the wrapper itself: §4), then `profile
-  compare` and `profile verify`; commit the profile and the coverage file.
+  compare --device pixel6 --no-build --apk … --test-apk …` and `profile verify --device pixel6
+  --apk …` on artifacts built through `gradle-run`; commit the profile and the coverage file.
+  The generator's journey comes first (T145): `generate` uninstalls the app, so the lanes and
+  the captures on that phone follow it.
 - Before the pull request: one round per reference device with `--label 014-drum-sequencer`,
   on artifacts built through `gradle-run` (`--no-build --apk … --test-apk …`).
-- After the merge: the labelled sessions of the performance contract (`--rounds 5`) on every
-  available device and simulator, `tracepulse sync`, `tracepulse report --open`; the gates of
-  that contract; the report is the pull request's evidence.
+- After the merge: the labelled sessions of the performance contract (`--rounds 5`, on
+  artifacts built through `gradle-run`) on every available device and simulator, the
+  simulators as non-reference series (`--simulators`), every target that is not measured named
+  with its reason; `tracepulse sync`, `tracepulse report --open`; the gates of that contract;
+  the report is the pull request's evidence.
 
 ## 17. Skill review
 
@@ -277,8 +294,9 @@ At the end of each phase, the procedure of the skills contract's part B; the res
   second after Pads first shows); `evidence/kit-load.md` has the figures.
 - **A step does not answer a touch after a stopped UI test**: injected pointers left down
   (`adb shell dumpsys input`, `app/perf/README.md` § After a run that was stopped).
-- **The grid form does not appear on a tablet**: the window is narrower than data-model §5's
-  threshold for the signature (1 012 dp for 4/4, FR-031's "about 1 010 dp"): an 800 dp or an
-  11-inch tablet held upright shows the focus form by the owner's decision.
+- **The grid form does not appear on a tablet**: the sequencer's area, which is the window
+  less the 96 dp navigation rail, is narrower than data-model §5's threshold for the signature
+  (1 012 dp for 4/4, FR-031's "about 1 010 dp"), or the window is under 480 dp tall. Every
+  tablet held upright shows the focus form in 4/4 by the owner's decision.
 - **A recording shows a steady drift of every hit**: the recorder's clock, not the app's; use
   `--with-click`, which compares the hits with the click of the same recording.

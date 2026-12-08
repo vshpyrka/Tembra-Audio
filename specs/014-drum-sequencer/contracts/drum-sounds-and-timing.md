@@ -52,12 +52,14 @@ nothing and exits 1 when a synthesised file differs from what it would write.
   sound; `ComposeDrumKitSource` (`:shared:ui`) reads them with `Res.readBytes`.
 - `DrumsEngineSync` loads all 32 through `loadDrumSound` once, at the first of: a project with
   a drum track opens, Pads comes on show with a project open, the first drum track is added.
-  Until the last call returns `SessionState.kitsReady` is false, `play()` waits for it and taps
+  Until the last call returns `SessionState.kitsReady` is false; `play()` of a project with a
+  drum track waits for the running load to end (a project without one never waits), and taps
   and auditions are not sent, so they are silent and nothing is counted late (FR-049). The load
   has to finish within 1 second on the reference devices; its duration is logged and recorded
   in `evidence/kit-load.md`. A project without drums loads nothing until Pads is opened
   (SC-012: its startup, its opening and its playback pay nothing).
-- The engine keeps the kits for its own life: about 4 MB of floats. A failed load is reported
+- The engine keeps the kits for its own life: about 4 MB of floats at 48 kHz, and as much
+  again for a transport that opens at another rate (ABI contract). A failed load is reported
   once and leaves the sound silent and its hits counted as late.
 
 ## 4. Levels, voices, settings
@@ -103,17 +105,21 @@ Swing at 4/4 and 120 BPM (a step is 125 ms): 0 % puts the second step at 125.0 m
 |---|---|---|
 | The span | The repetition the playhead is in, cut by the clip (FR-054) | `repeat_span_test`; `RepeatSpan` in `core.drums` holds the same cases for the UI in `commonTest` |
 | A passage | The first hit of a pass begins exactly one span after the first hit of the pass before (0 frames in the engine's output) | `repeat_wrap_test`, 500 passes |
-| Other tracks | Sample for sample the same audio on every pass, outside a fade-out and a fade-in of 5 ms each (FR-056: within 10 ms) | `repeat_wrap_test` against the unwrapped render |
+| Other tracks | The same audio on every pass, outside a fade-out and a fade-in of 5 ms each (FR-056: within 10 ms). Plain clips: sample for sample the unwrapped render. Clips that follow the tempo: every pass after the first is sample for sample the render that starts at the span's start (a stretcher's output depends on where its run began), with no discontinuity where a head ends (ABI rule 15) | `repeat_wrap_test` |
+| A clip that begins inside the span | Sounds on every pass: it is asked for at the wrap and read before it sounds; not counted | `repeat_wrap_test` |
+| A span under 480 frames (10 ms) | Never wraps, so a block's wraps are bounded (ABI rule 13) | `repeat_span_test`, `repeat_wrap_test` |
 | Ringing sounds | Drum voices and rack tails ring across the wrap | `repeat_wrap_test` with a reverb and a crash |
 | The click | Keeps to the bars: re-anchored in the block of the wrap | `repeat_wrap_test` |
 | The position | The readout and the playhead show the audible position through the wrap | `repeat_heads_test` on the record; `PlayheadOverlay` and the Pads marks in `uiTest` with a scripted wrap |
 | Loop on, off, leaving Pads | No gap: without a rule the stream is linear, and nothing has to be undone (FR-057) | `repeat_heads_test` |
 | Loop on close to a span's end | The repeat begins at the first span end at which the heads are ready: one repetition later when Loop comes less than the build time before the end. The build time is under 200 ms on the reference devices and recorded in `evidence/head-build.md` (FR-057) | `repeat_heads_test`; measured on the reference devices with plain and stretched clips |
 | The pattern on show changes | The jump to the new clip's start is made at the first span end at which its heads are ready; the armed rule wraps exactly until then (FR-055, FR-057) | `repeat_heads_test` |
+| The clip is shortened or moved from under the playhead | The same jump, to the clip's start: the span that is sounding ends first, once more when the heads are not ready (FR-055, FR-057) | `repeat_heads_test` |
+| Pause and Play | Pause disarms and keeps the rule; Play builds the heads before the clock starts, so the first span end wraps | `repeat_heads_test` |
 | The pattern's length, a beat of another length, the clip's length or start changes | The new rule is the rule once its heads are ready, without a jump: in the next block when the span's start stays, otherwise after the build time; the armed rule wraps exactly until then, so no such change costs a passage (FR-057) | `repeat_heads_test`: 100 replacements at random distances from the span's end, `inexact_passages` 0 |
 | An edit to a pattern | Nothing to prepare: the heads hold the other tracks' audio, which the edit does not touch | `repeat_wrap_test` with a table published on every pass |
-| The playhead is moved, or the tempo changes, less than 200 ms before a span's end | The wrap is made on time and the drums and the click are exact; the other tracks, which the action itself interrupted, come in when their audio is read; the passage is not counted (FR-056) | `repeat_heads_test` |
-| Every other passage | Exact; a passage that is not is counted in `inexact_passages`, whose gate is 0 | `repeat_wrap_test`, `repeat_heads_test`; the `pads` journey's counter |
+| A wrap within 200 ms after the callback took a seek, a new tempo or a new arrangement (an undo that moves another track's clip) | The wrap is made on time and the drums and the click are exact; the tracks that action itself interrupted come in when their audio is read; the passage is not counted (FR-056, ABI rule 15) | `repeat_heads_test` |
+| Every other passage | Exact; a wrap at which a source needed within `kFifoFrames` (341 ms) of the span's start has no matching entry is counted in `inexact_passages`, whose gate is 0 | `repeat_wrap_test`, `repeat_heads_test`; the `pads` journey's counter |
 
 ## 7. Measuring on a device
 

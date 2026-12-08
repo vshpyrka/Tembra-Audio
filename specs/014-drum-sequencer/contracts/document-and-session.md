@@ -104,7 +104,7 @@ All rules are pure functions of the project and the edit; a rejection changes no
 
 | Edit | Result | Refused when |
 |---|---|---|
-| `SetPatternClipLength` | The end at the given beat | Less than one bar; not a whole number of bars from the clip's start (the clip's own bar lines, which are the project's for every clip that starts on one); into the next clip (`SpanOccupied`) |
+| `SetPatternClipLength` | The end at the given beat | Less than one bar (`PatternClipTooShort`); not a whole number of bars from the clip's start (`PatternClipOffBarLine`; the clip's own bar lines, which are the project's for every clip that starts on one); into the next clip (`SpanOccupied`) |
 | `DuplicatePatternClip` | A copy with a new id directly after the clip, the same pattern content, `offsetBars` and name; its length is the original's, shortened to the next clip's start | Less than one bar free (`PatternClipTooShort`); 256 clips (`PatternClipLimitReached`) |
 | `SplitClip` on a pattern clip | Two clips that meet at the clip's bar line (whole bars from its start) nearest `atBeats` strictly inside the clip; the right half's `offsetBars = (offsetBars + leftBars) mod bars` | `atBeats` outside (`SplitOutsideClip`); no bar line inside (`NoBarLineInside`); 256 clips |
 | `MoveClip` on a pattern clip | A new start and track; pattern, length, offset unchanged | The target is not a drum track (`ClipKindMismatch`); the span is taken (`SpanOccupied`) |
@@ -148,10 +148,15 @@ its signature's count, at least one hit; `BeatPresets.forSignature` returns at l
 
 | Edit | Coalesces with the entry before it |
 |---|---|
-| `PaintHit` | A `PaintHit` on the same clip, whatever its sound. The step field calls `closeEditGroup()` when the last pointer that painted lifts, and sends a tap made by another pointer while a paint is under way as a `PaintHit` too: one drag is one step, and paints under way together are one step together (FR-038) |
+| `PaintHit` | A `PaintHit` on the same clip, whatever its sound. The step field calls `closeEditGroup()` when the last pointer that painted lifts or is taken away by the system, and sends a tap made by another pointer while a paint is under way as a `PaintHit` too: one drag is one step, and paints under way together are one step together (FR-038). Any other edit, an undo or a redo between two `PaintHit`s ends the group by the rule itself (the entry before the next `PaintHit` is then not a `PaintHit`), so it is a step of its own and the paint that goes on begins a new one |
 | `SetSwing` | A `SetSwing` on the same track (a completed drag is one step: FR-050) |
 | `SetSoundGain` | A `SetSoundGain` on the same track and sound (FR-048) |
 | Every other new edit | Never |
+
+An applied edit whose result is the project instance it was given (§2.4: a `SetHit` or a
+`PaintHit` that changes nothing) is not an entry: `ProjectSession.edit` returns before the
+history, the save and the engine. This is new in the session, which pushed every applied edit
+until this feature (`ProjectSession.edit`), and it holds for every edit, old and new.
 
 Undo and redo are the session's (`undo()`, `redo()`); the bar on show, the selected sound, the
 mode, Loop and Follow are never in the history (FR-061). When a step undone or redone changes
@@ -162,7 +167,7 @@ something that is not on show, Pads names it from `ProjectChange`, as feature 01
 | `PatternChanged` of a clip that is not on show | "Undid a change to Pattern 2" with "Show" |
 | `PatternChanged` of the pattern on show, in a bar that is not | The bar on show turns to the first changed bar; no message |
 | `DrumSettingChanged` | "Undid: kit", "…: swing", "…: Snare level" (and "Redid…") |
-| `ClipsChanged`, `TracksChanged` | "Undid a change on Timeline" |
+| `ClipsChanged`, `TracksChanged` | "Undid a change on Timeline", also when the step removes the pattern on show or its track: the pattern on show is then resolved again (FR-005) and the message says why it changed |
 
 The exhaustive `when`s over `ProjectEdit` (`ProjectEditor.apply`, `ProjectSession.coalesces`,
 `ProjectSession.applyToEngine`, `EffectsEngineSync.apply`), over `ProjectChange`
@@ -175,7 +180,7 @@ The exhaustive `when`s over `ProjectEdit` (`ProjectEditor.apply`, `ProjectSessio
 
 | Event | Calls on the engine, in order |
 |---|---|
-| A project with a drum track opens, `padsVisible(true)` with a project open, or the first drum track is added, whichever comes first | The kits, if not loaded: 32 × `loadDrumSound` on the blocking dispatcher; then `kitsReady`. The load's duration is logged (FR-049: within 1 s on the reference devices) |
+| A project with a drum track opens, `padsVisible(true)` with a project open, or the first drum track is added, whichever comes first | The kits, if not loaded: 32 × `loadDrumSound` on the blocking dispatcher; then `kitsReady`. The load's duration is logged (FR-049: within 1 s on the reference devices). While it runs, `play()` of a project with a drum track waits for it to end; a project without a drum track plays at once, loaded or not |
 | `openTransport` and every `restore` (open, undo, redo) | `setDrums(table, withNextArrangement = true)` when the project has drums or had them, then `setArrangement`, then the racks as today |
 | An edit that changes which track is at which index (`AddTrack`, `AddDrumTrack`, `MoveTrack`, `DeleteTrack`, the imports that add tracks) | `setDrums(…, withNextArrangement = true)`, then `setArrangement` |
 | An edit of a pattern, a pattern clip, a kit, the swing or a sound's setting | `setDrums(table)` alone |
@@ -191,7 +196,9 @@ once per `Pattern` instance. The table's `version` rises by one with every send.
 
 `ProjectSession.triggerSound(track, sound, level)` → `triggerDrum(index, sound, level)`: for a
 tap on a sound's pad (Normal, FR-046), and, while the transport is stopped, for a hit that was
-added or whose level changed (its level; a paint: once, for its first step; FR-041). Nothing is
+added or whose level changed (its level; a paint: once, for the first step it adds, and each
+of two paints under way together once; a tap made during a paint as any tap, although it is
+recorded as a `PaintHit`; FR-041). Nothing is
 triggered while a count-in or a take runs, and nothing while `kitsReady` is false: a pad touched
 before the kits are loaded is silent and asks nothing of the engine (FR-049).
 
@@ -205,8 +212,13 @@ before the kits are loaded is silent and asks nothing of the engine (FR-049).
   Every other re-send (the same clip with another start, length, offset or period) goes without
   it. The session never waits and never reads the clock for either: while a rule is armed the
   engine holds the new one as pending and keeps the armed one wrapping until the new one's
-  heads are ready (ABI rule 16), so a change close to a span's end takes effect one repetition
-  later and costs no passage (FR-057).
+  heads are ready (ABI rule 16), so a change close to a span's end may take effect one
+  repetition later and costs no passage (FR-057). The engine also decides the two cases the
+  session cannot see: a re-send that replaces a rule still waiting for a span end waits for it
+  too, and a rule whose clip no longer holds the playhead (the clip shortened or moved from
+  under it) takes over by the jump to the clip's start.
+- Pause and Stop keep the rule: the engine disarms it and `play()` arms it again before the
+  clock starts.
 - `play()` with a rule and the playhead outside the clip seeks to the clip's start first
   (FR-055); inside the clip it plays from where it is.
 - `padsVisible(false)` clears the rule (FR-057); `padsVisible(true)` disarms (FR-004). The rule
@@ -228,8 +240,14 @@ before the kits are loaded is silent and asks nothing of the engine (FR-049).
   with a drum track through as well (`Project.hasDrums`), so drums alone can raise it. For such
   a project `EffectsCopy.overload` reads "This device can't keep up with all the drums and
   effects. Mute a track or turn some effects off to stop the crackling."; a project without
-  drums keeps feature 013's sentence. Pads shows the notice as Timeline does
-  (`PadsMessage.Overloaded`, then `session.overloadNoticeShown()`), once per project.
+  drums keeps feature 013's sentence. `EffectsCopy.overload` is a constant today, read by
+  `TimelineViewModel` and by six assertions of feature 013's tests; it becomes
+  `overload(hasDrums)`, and those callers pass the project's `hasDrums`. Pads shows the notice
+  as Timeline does (`PadsMessage.Overloaded`, then `session.overloadNoticeShown()`), once per
+  project.
+- A refused edit made on Pads ("Add pattern" or "Duplicate" with no bar free or at 256 pattern
+  clips, FR-014, FR-023) is shown there as `PadsMessage.Refused` with the sentence Timeline
+  uses for the same `EditRejection` (`TimelineCopy`).
 
 ## 5. View state
 

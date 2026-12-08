@@ -45,11 +45,13 @@ rules: [skills-and-audit.md](skills-and-audit.md). Packages are under `audio.tem
 Built with the design system's `EmptyState`; no steps are shown; the transport bar is in place.
 `<Track>` is the track whose header or menu opened the sequencer when that track has no pattern
 clip, and the uppermost drum track when no drum track has one; "Add pattern" adds to that track
-(FR-005, FR-010).
+(FR-005, FR-010). The state ends when that track holds a pattern clip, also one that Undo or
+Redo put there, which is then shown; when the track itself is gone the rule of FR-005 is
+applied again.
 
 ## 4. Toolbar and controls (FR-029, FR-030, FR-035)
 
-| Control | Component | Under 600 dp | From 840 dp |
+| Control | Component | A window under 600 dp | A window of 840 dp or more |
 |---|---|---|---|
 | Pattern picker | `PatternPicker` (a pill that opens a `TembraMenu`: clips grouped by drum track in time order, "Pattern 2 · bars 9–16", then "Add pattern", "Duplicate") | Toolbar | Toolbar |
 | Undo, Redo | Timeline's toolbar buttons | Toolbar | Toolbar |
@@ -60,19 +62,27 @@ clip, and the uppermost drum track when no drum track has one; "Add pattern" add
 | Swing | A stepper with the readout "Swing N %" (drag, wheel, arrows; a double tap returns to 0) | Overflow | Controls row |
 | Pattern length | A menu "1 bar", "2 bars", "4 bars" | Overflow | Controls row |
 | Beats | A menu of the signature's beats | Overflow | Controls row |
-| Placement | "On Timeline: bars 9–16" with "−" ("Shorter by one bar") and "+" ("Longer by one bar"), which move the clip's end to its previous and next bar line (`PatternClipSpan.previousEnd`, `nextEnd`) | Overflow | Controls row |
+| Placement | "On Timeline: bars 9–16" with "−" ("Shorter by one bar") and "+" ("Longer by one bar"), which move the clip's end to its previous and next bar line (`PatternClipSpan.previousEnd`, `nextEnd`). The two numbers are the project bars the clip starts in and ends in, so a clip that a signature change left between bar lines names every bar it touches | Overflow | Controls row |
 | Follow | `TembraToggle` "Follow" | Overflow | Controls row |
 | Clear pattern | A button; acts at once; the snackbar "Pattern cleared" with "Undo" (FR-060) | Overflow | Controls row |
 | Bar chips | `BarChips`: "1", "2" (, "3", "4"); only for a pattern longer than one bar | Above the transport bar | The same |
 
-Between 600 and 840 dp the controls row takes as many as fit in the order above and the
-overflow holds the rest. Overflow entries that hold a value (Swing, Placement) open a small
-sheet with the same control.
+The widths are the window's, as FR-035 states them: `PadsScreen` reads the shell's
+`WindowWidth` and passes it to `PadsScreenContent` (`windowWidth`). `Compact` gives the first
+arrangement. `Expanded` shows every control, and the controls row takes a second line where
+one line does not hold them: a window of 840 dp leaves 744 dp beside the navigation rail. In
+`Medium` the controls row takes as many as fit in the order above and the overflow holds the
+rest. Overflow entries that hold a value (Swing, Placement) open a small sheet with the same
+control. A refused "Add pattern" or "Duplicate" (no room for one bar, 256 pattern clips) shows
+the refusal's sentence in the snackbar (`PadsMessage`, FR-014, FR-023).
 
 ## 5. The two forms
 
-`PadsLayout.from(width, height, grid)` inside one `BoxWithConstraints` around the area between
-the controls and the bar chips decides the form (data-model §5). Both forms are built from the
+`PadsLayout.from(width, height, grid, shortWindow)` inside one `BoxWithConstraints` around the
+area between the controls and the bar chips decides the form (data-model §5): the grid needs
+that area to be wide enough for the signature and the window to be at least 480 dp tall, which
+`PadsScreen` reads from the window's size class and passes down as `PadsScreenContent`'s
+`shortWindow`, beside `windowWidth` (§4). Both forms are built from the
 same parts and the same state, so a change of form keeps the pattern on show, the selected
 sound, the bar on show, the mode and a running playback (FR-036):
 
@@ -120,6 +130,12 @@ One `pointerInput` on the field; a step is found from the position by the layout
 | Long press on a hit, or a secondary click | The level menu at the step: Soft, Normal, Accent, Remove (FR-039) | The same |
 | A second finger | Its own state: taps and paints run side by side. While a paint is under way, a tap is sent as `PaintHit`, so everything changed until the last painting pointer lifts is one undo step (FR-038) | — |
 
+The group of a paint is open from its first `PaintHit` until the last painting pointer lifts.
+A pointer the system takes away (a cancel) counts as lifted: what it changed stays and belongs
+to the group. An edit that is not a `PaintHit` and arrives while the group is open (an M or S
+under the other hand, a key) closes it, so that edit is a step of its own and a paint that goes
+on after it begins a new one.
+
 The drawn state changes in the frame of the touch: the tap's result is applied to a local
 overlay the draw lambda reads at once, and the state that follows from the session replaces it
 (FR-037). A paint never changes another row or the bar on show, and Follow does not turn the
@@ -129,7 +145,9 @@ takes no edit.
 ### 6.3 Sound and haptics
 
 - While stopped, an added hit or a changed level calls `triggerSound` with the hit's level; a
-  paint calls it once; a removal never (FR-041). The session sends nothing until the kits are
+  paint calls it once, for the first step it adds; a removal never (FR-041). Each of two
+  paints under way together calls it once, and a tap made during a paint calls it as a tap
+  does, although it is recorded as a `PaintHit`. The session sends nothing until the kits are
   loaded (FR-049).
 - `StepHaptics.tick()` (`HapticFeedbackType.SegmentFrequentTick` through `LocalHapticFeedback`)
   once for each step a **touch** changes; never for a mouse, a stylus hover, a key or playback
@@ -154,7 +172,7 @@ step field is one focusable whose `onKeyEvent` handles, and consumes, exactly th
 | Left, Right | The cursor one step; stops at the bar's ends |
 | Up, Down | The neighbouring sound (the selected sound changes in both forms) |
 | Home, End | The bar's first and last step |
-| Enter | Toggles the step (Steps: add Normal or remove) |
+| Enter | What a tap does in the mode. Steps: adds Normal to an empty step or removes the hit. Level: the next level of a hit, nothing on an empty step (FR-039) |
 | 1, 2, 3 | Soft, Normal, Accent, adding the hit to an empty step |
 | Delete, Backspace | Removes the hit |
 | Page Up, Page Down | The previous and the next bar |
@@ -175,13 +193,13 @@ scope.
 
 | Element | Semantics |
 |---|---|
-| A step | A switch: "Kick, step 5 of 16, on, Accent"; with more than one bar: "Kick, bar 2, step 5 of 16, off"; custom actions "Soft", "Normal", "Accent", "Remove" |
+| A step | A switch: "Kick, step 5 of 16, on, Accent"; with more than one bar: "Kick, bar 2, step 5 of 16, off"; custom actions "Soft", "Normal", "Accent", "Remove", which work in both modes; activating the switch does what a tap does in the mode, so in Level it advances a hit's level and leaves an empty step as it is |
 | A sound's pad | A button: name, selected, muted, soloed, "plays the sound" |
 | A sound's level | An adjustable value with the gain's readout |
 | Bar chips, mode, Loop, Follow | Selected or on/off state; the kit and the swing announce their value |
 | The overview | One image with a description ("Overview of bar 1"); `clearAndSetSemantics`; no children |
 | The sounding step, pulses | Nothing is announced |
-| A pattern clip on Timeline | "Pattern 2, pattern, Drums, bar 9, 8 bars"; actions "Edit pattern", "Duplicate", "Longer by one bar", "Shorter by one bar", "Delete" |
+| A pattern clip on Timeline | "Pattern 2, pattern, Drums, bar 9, 8 bars" (the bar it starts in; its own bars, a last partial one counted as one); actions "Edit pattern", "Duplicate", "Longer by one bar", "Shorter by one bar", "Delete" |
 
 Every control carries a test tag from `PadsTestTags` (or `TimelineTestTags`), which alias the
 anchors of [perf-instrumentation.md](perf-instrumentation.md).
@@ -210,13 +228,13 @@ anchors of [perf-instrumentation.md](perf-instrumentation.md).
 
 | Test | Holds |
 |---|---|
-| `PadsSizeMatrixTest` | At 320 × 480, 360 × 740, 411 × 891, 740 × 360, 600 × 960, 840 × 600, 890 × 1 000, 1 012 × 700, 1 280 × 800 and 1 366 × 1 024 dp, in six signatures: the form by data-model §5; every step, every sound pad and every other node with a click action (found by the action, not from a list of tags) at least 44 × 44 dp; nothing clipped or overlapping; no sideways scroll; at 360 × 740 everything of FR-035 visible without scrolling; the same at the largest font scale without clipping (SC-003) |
-| `StepFieldGestureTest` | Tap, paint (add and remove), no change in other rows, two fingers, the vertical scroll in the grid form, the level mode, the long-press and secondary-click menus, one history entry per gesture; two paints under way together, and a tap made during a paint, close as one entry when the last painting pointer lifts |
+| `PadsSizeMatrixTest` | `PadsScreenContent` at 320 × 480, 360 × 740, 411 × 891, 740 × 360, 915 × 412, 600 × 960, 840 × 600, 890 × 1 000, 936 × 1 300, 1 012 × 700, 1 280 × 800 and 1 366 × 1 024 dp, with `shortWindow` for the sizes under 480 dp tall, in six signatures: the form by data-model §5 (the focus form at 740 × 360 and 915 × 412 in every signature, 2/4 included; the focus form at 936 dp, a 13-inch tablet upright beside the rail, in 4/4); every step, every sound pad and every other node with a click action (found by the action, not from a list of tags) at least 44 × 44 dp; nothing clipped or overlapping; no sideways scroll; at 360 × 740 everything of FR-035 visible without scrolling; the same at the largest font scale without clipping (SC-003) |
+| `StepFieldGestureTest` | Tap, paint (add and remove), no change in other rows, two fingers, the vertical scroll in the grid form, the level mode, the long-press and secondary-click menus, one history entry per gesture; two paints under way together, and a tap made during a paint, close as one entry when the last painting pointer lifts; a cancelled pointer closes as a lifted one; an edit that is not a `PaintHit` between two steps of a paint leaves three entries |
 | `PadsKeyboardTest` | The Tab order, every key of §8, focus kept across a change of form and of bar |
 | `PadsSemanticsTest` | The announcements of §9; the overview has no children |
 | `PadsMarksTest` | With `mainClock.autoAdvance = false`: the sounding step at scripted positions with swing 0 and 100, across a wrap, in both forms; no recomposition of the field between frames (a counter in the test) |
 | `PadsReduceMotionTest` | The mark stays, no pulse, instant bar and form changes |
-| `PadsEmptyStatesTest`, `PadsControlsTest` | §3 (with the track named when a track without a pattern was asked for) and §4 at 360, 599, 600, 700, 839, 840 and 900 dp: which controls are in the row and which in the overflow on each side of both limits |
+| `PadsEmptyStatesTest`, `PadsControlsTest` | §3 (with the track named when a track without a pattern was asked for) and §4 for the three `WindowWidth`s: `Compact` at 360 and 599 dp (exactly FR-035's set in the row, the rest in the overflow), `Medium` at 504 and 743 dp of content beside the rail (as many as fit, in order), `Expanded` at 744 and 1 184 dp (every control visible, on two lines at 744 dp) |
 | `PadsHapticsTest` | One tick per step a touch changes; none for a mouse or a key (a recording `HapticFeedback`) |
 | `TimelinePatternClipTest` | The miniature's marks, the handle's drag and its limits, "]" and "[", a clip that starts between bar lines (the handle and the keys go to its own bar lines), the double tap, the menus, a drag to an audio lane returning, the header's button, the "+ Track" menu, a clip the state selects drawn selected with its handle, the semantics |
 | `ShellPadsTest` | Six items, the order, no dialog between Timeline and Pads, the dialog elsewhere, Back, the modifier with 1 to 6 |
@@ -231,6 +249,6 @@ Screenshots (FR-072), by the `ScreenshotMatrix` of both platforms with new state
 `padsFocus`, `padsFocusLandscape`, `padsFocusLevel`, `padsGrid`, `padsFocusTablet`,
 `padsTwoBars`, `padsKitPicker`, `padsBeats`, `padsThreeFour`, `padsSevenEight`,
 `timelineDrumCompact`, `timelineDrumExpanded`, `padsLargestFont`. `padsFocusTablet` is taken on
-a tablet held upright that is narrower than the grid form needs: the Pixel Tablet (800 dp) and
-the iPad Pro 11-inch simulator (834 dp). The 13-inch iPad held upright (1 032 dp) shows the
-grid and is not a target for it (FR-031, FR-072).
+a tablet held upright: the Pixel Tablet (800 dp) and the iPad Pro 11-inch simulator (834 dp).
+Every tablet held upright shows the focus form for a 4/4 bar, the 13-inch iPad (1 032 dp, 936
+beside the rail) included (FR-031, FR-072).
