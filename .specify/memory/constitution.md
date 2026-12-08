@@ -95,12 +95,24 @@ only works with fingers on a 6-inch screen is half a product.
   real-time view and MUST never be the authority for what the project contains.
 - Everything musical MUST be stored in beats (clip starts, lengths, automation points, loop
   positions, markers) and converted to samples through the tempo map at render time.
+- One kind of position is stored as a count of a fixed note value in place of beats (amended
+  2026-12-08, feature 014): a place inside a drum pattern is a pair of whole numbers, the bar
+  within the pattern and the step within that bar, a step being one sixteenth note, and a
+  pattern clip's offset into its pattern is a whole number of bars. These counts are musical
+  time. They MUST be converted to beats through the time signature, and from beats to samples
+  through the tempo map, at render time, and they MUST NOT be stored in samples or seconds. A
+  pattern clip's start and length are stored in beats like every clip's. No other position
+  may be stored as such a count without an amendment.
 - Document edits MUST be pure functions from state to state; undo/redo MUST be a history of
   immutable snapshots. The project file format MUST be versioned and forward-compatible
   (unknown keys ignored, explicit migrations).
 
 Rationale: tempo changes, time-stretch and collaboration all break if positions are stored in
-samples; a pure editor makes undo, autosave and sync mechanical.
+samples; a pure editor makes undo, autosave and sync mechanical. A drum pattern's steps are
+counted because the beat follows the time signature's lower figure (a sixteenth note is a
+quarter of a beat in x/4 and half a beat in x/8) and a hit stays on the same step of its bar
+when the signature changes: a stored beat value could keep that only by rewriting every
+pattern at each change of signature.
 
 ### VI. Simplicity
 
@@ -222,10 +234,12 @@ specifications technology-free and the test-first loop of Principle III intact.
   and MUST NOT duplicate their models. It carries Timeline's transport bar, as this constitution
   requires of every DAW screen, driving the same transport, without Record: recording and arming
   belong to Timeline. Moving between Timeline and Pads MUST NOT stop playback. Drum sounds are
-  scheduled by the engine under Principle I, and a pattern's hits are stored in beats under
-  Principle V. Until this amendment Pads was named among the primary destinations and described
-  nowhere. The concept screens' "Record to Timeline", a beat made apart from the project and
-  then recorded into it, is not followed.
+  scheduled by the engine under Principle I. A pattern's hits are stored as bar and step counts,
+  and the pattern clips that hold them in beats, under Principle V (amended 2026-12-08: until
+  then this paragraph said the hits themselves were stored in beats, which the principle now
+  states otherwise). Until the amendment of 2026-12-07 Pads was named among the primary
+  destinations and described nowhere. The concept screens' "Record to Timeline", a beat made
+  apart from the project and then recorded into it, is not followed.
 - Product name is "Tembra Audio".
 
 ## Development Workflow & Quality Gates
@@ -337,4 +351,4 @@ specifications technology-free and the test-first loop of Principle III intact.
 - `CLAUDE.md` is the runtime guidance file for agents working in this repository; it MUST point
   at this constitution and MUST NOT restate rules in a way that drifts from it.
 
-**Version**: 1.5.0 | **Ratified**: 2026-09-19 | **Last Amended**: 2026-12-07
+**Version**: 1.6.0 | **Ratified**: 2026-09-19 | **Last Amended**: 2026-12-08
