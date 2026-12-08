@@ -1,0 +1,220 @@
+# Contract: Pads and the Timeline changes
+
+The Pads destination, its two forms, its gestures, keys and semantics, and what Timeline gains.
+Spec FR-001 to FR-013, FR-017 to FR-024, FR-029 to FR-043, FR-065 to FR-072; research R15 to
+R23. State and layout numbers: [data-model.md](../data-model.md) §4 to §7. The owning skills'
+rules: [skills-and-audit.md](skills-and-audit.md). Packages are under `audio.tembra.ui`.
+
+## 1. Navigation
+
+| Rule | Where |
+|---|---|
+| `Destination` order: Timeline, Tuner, Metronome, **Pads**, Projects, Profile; Pads is icon-only with the `GridView` glyph, the name and tooltip "Pads" (FR-001) | `navigation/Destination.kt`, `DestinationContent.kt` (exhaustive `when`), the bar and the rail unchanged |
+| `hostsTransport` is true for Timeline and Pads | `Destination.kt` |
+| Timeline ↔ Pads never stops playback and never asks; Pads → Tuner, Metronome, Projects, Profile while playing shows the stop-and-leave dialog; entering Pads while a count-in or a take runs asks as every destination does (FR-004) | `ShellViewModel.leaveGuarded` |
+| Entering Pads calls `session.padsVisible(true)` (disarm), leaving calls `padsVisible(false)` (the repeat ends); the transport stays attached between the two hosts | `ShellViewModel.go` |
+| Back on Pads goes to Timeline, whose entry never left the back stack: scroll and zoom are as they were | `ShellViewModel.back` |
+| `ShellViewModel.openPads()` is Timeline's way in; what to show is the request in `PadsViewStore` | `TimelineViewModel` |
+| Nested entries (track settings, master effects) stay Timeline's; `ShellUiState.nested` is unchanged | — |
+
+## 2. The screen's seams
+
+- `PadsScreen` (wiring, `internal`): obtains `PadsViewModel`, collects `uiState`, builds
+  `PadsCallbacks` once, hosts the metronome sheet (`MetronomeSheetHost`), the tempo dialog
+  (`TempoDialog`) and the snackbar; nothing below it sees a ViewModel.
+- `PadsViewModel`: one `StateFlow<PadsUiState>` combined from the session's state and
+  `PadsViewStore`; intents as functions; the mode and the keyboard cursor are its own state.
+- `PadsScreenContent(state, callbacks, telemetry, modifier)`: plain; an exhaustive `when` over
+  the four cases of `PadsUiState`; the transport bar at the bottom in every case.
+- The transport bar is `TransportBar` fed through `NestedTransport`, which gains a `record`
+  parameter so that Pads passes `RecordButtonState.Hidden` (FR-003).
+
+## 3. Without a pattern (FR-006)
+
+| State | Sentence | Action |
+|---|---|---|
+| `NoProject` | "Open a project to make a beat." | "Open Projects" |
+| `NoDrumTrack` | "This project has no drum track yet." | "Add drum track" |
+| `NoPattern` | "<Track> has no pattern yet." | "Add pattern" |
+
+Built with the design system's `EmptyState`; no steps are shown; the transport bar is in place.
+
+## 4. Toolbar and controls (FR-029, FR-030, FR-035)
+
+| Control | Component | Under 600 dp | From 840 dp |
+|---|---|---|---|
+| Pattern picker | `PatternPicker` (a pill that opens a `TembraMenu`: clips grouped by drum track in time order, "Pattern 2 · bars 9–16", then "Add pattern", "Duplicate") | Toolbar | Toolbar |
+| Undo, Redo | Timeline's toolbar buttons | Toolbar | Toolbar |
+| Tempo pill | `TempoPill` → `TempoDialog` | Toolbar | Toolbar |
+| Kit picker | `KitPicker` (a pill and a menu of four; an unknown kit's name shown disabled above them) | Controls row | Controls row |
+| Mode | A two-segment switch "Steps", "Level" | Controls row | Controls row |
+| Loop | `TembraToggle` with the `Repeat` glyph and the name "Loop" | Controls row | Controls row |
+| Swing | A stepper with the readout "Swing N %" (drag, wheel, arrows; a double tap returns to 0) | Overflow | Controls row |
+| Pattern length | A menu "1 bar", "2 bars", "4 bars" | Overflow | Controls row |
+| Beats | A menu of the signature's beats | Overflow | Controls row |
+| Placement | "On Timeline: bars 9–16" with "−" ("Shorter by one bar") and "+" ("Longer by one bar") | Overflow | Controls row |
+| Follow | `TembraToggle` "Follow" | Overflow | Controls row |
+| Clear pattern | A button; acts at once; the snackbar "Pattern cleared" with "Undo" (FR-060) | Overflow | Controls row |
+| Bar chips | `BarChips`: "1", "2" (, "3", "4"); only for a pattern longer than one bar | Above the transport bar | The same |
+
+Between 600 and 840 dp the controls row takes as many as fit in the order above and the
+overflow holds the rest. Overflow entries that hold a value (Swing, Placement) open a small
+sheet with the same control.
+
+## 5. The two forms
+
+`PadsLayout.from(width, height, grid)` inside one `BoxWithConstraints` around the area between
+the controls and the bar chips decides the form (data-model §5). Both forms are built from the
+same parts and the same state, so a change of form keeps the pattern on show, the selected
+sound, the bar on show, the mode and a running playback (FR-036):
+
+| Part | Focus form | Grid form |
+|---|---|---|
+| `SoundPad` (glyph, name, selected, muted) | Eight pads, 4 × 2 or by §5's rule | One per row, 96 dp wide |
+| `SoundControls` (M, S, level, menu) | One set, for the selected sound, in a row above the steps | One set per row; the level in the row when it fits, else in the menu |
+| `PatternOverview` | Shown; a picture, not a control | Not shown (the grid is the overview) |
+| `StepField` | `columns` 4 or 8, one sound's steps | `columns` = the bar's steps, eight rows, a header row numbering the beats, rows scrolling under it when they do not fit |
+
+The change of form and the change of the bar on show run through `AnimatedContent` keyed by the
+target its lambda receives; with reduce motion both are instant (FR-068).
+
+## 6. The step field
+
+### 6.1 Drawing
+
+One `drawBehind` draws every step of the field from `BarSteps`: the step's ground, the beat's
+shading and number, the hit by its level (a third, two thirds, the whole step with a top mark;
+FR-040), the keyboard cursor's ring, and, read in that lambda from `TransportTelemetry` through
+`rememberFrameTick(active = playing || a pulse is running)`:
+
+- the **sounding step**: `PatternClock.stepAt(audibleBeats, clip, grid, swing)` gives the bar
+  and the step, or none outside the clip; it is outlined when its bar is the bar on show;
+- a **hit's pulse**: a function of the time since that step began (120 ms, towards
+  `roseLight`);
+- in `SoundPad`, a **pad's pulse**: the same for the last step on which that sound had an
+  audible hit, and for a tap, the time since the tap (kept in a plain holder the draw lambda
+  reads, not in snapshot state that composition reads).
+
+`PatternOverview` and the sounding bar's chip draw the same way. Nothing here recomposes or goes
+through a `StateFlow` while the project plays; the draw lambda's work is wrapped in
+`PerfTrace.section(PADS_STEP_FRAME)`.
+
+### 6.2 Pointer input
+
+One `pointerInput` on the field; a step is found from the position by the layout's geometry.
+
+| Gesture | Steps mode | Level mode |
+|---|---|---|
+| Tap or click on an empty step | `SetHit` Normal | Nothing |
+| Tap or click on a hit | `SetHit` null | The next level: Normal → Accent → Soft → Normal |
+| Press and move along the row (touch slop passed horizontally; a mouse: at once) | Paint: adds Normal to empty steps if the first step was empty, removes hits if it held one; `PaintHit` for each step reached; the group closes on release | Nothing |
+| Press and move across the rows first (grid form) | Not consumed: the rows scroll | The same |
+| Long press on a hit, or a secondary click | The level menu at the step: Soft, Normal, Accent, Remove (FR-039) | The same |
+| A second finger | Its own state: taps and paints run side by side | — |
+
+The drawn state changes in the frame of the touch: the tap's result is applied to a local
+overlay the draw lambda reads at once, and the state that follows from the session replaces it
+(FR-037). A paint never changes another row or the bar on show, and Follow does not turn the
+bar while a pointer is down on the field (FR-034, FR-038). While `editable` is false the field
+takes no edit.
+
+### 6.3 Sound and haptics
+
+- While stopped, an added hit or a changed level calls `triggerSound` with the hit's level; a
+  paint calls it once; a removal never (FR-041).
+- `StepHaptics.tick()` (`HapticFeedbackType.SegmentFrequentTick` through `LocalHapticFeedback`)
+  once for each step a **touch** changes; never for a mouse, a stylus hover, a key or playback
+  (FR-042).
+
+## 7. Sounds
+
+| Control | Behaviour |
+|---|---|
+| `SoundPad` | Press: selects the sound and calls `triggerSound(Normal)` at the press, not the release; several pads pressed together all sound (FR-046). Semantics: a button "Kick, selected, muted; plays the sound" |
+| M, S | `TembraToggle`s as on a track's header; "M" and "O" on the keyboard act on the selected sound |
+| Level | The design system's `Fader` in its compact form with a track gain's scale and readout; a double tap returns it to 0 dB; one undo step per completed drag (FR-048) |
+| Menu | "Fill" → "Every step", "Every 2nd step", "Every 4th step"; "Clear"; and "Level…" where the row has no room for the level (FR-059, FR-033) |
+
+## 8. Keyboard and focus (FR-066, FR-069)
+
+Tab order: toolbar, controls, sounds, the step field (one stop), bar chips, transport bar. The
+step field is one focusable whose `onKeyEvent` handles, and consumes, exactly these keys:
+
+| Key | Action |
+|---|---|
+| Left, Right | The cursor one step; stops at the bar's ends |
+| Up, Down | The neighbouring sound (the selected sound changes in both forms) |
+| Home, End | The bar's first and last step |
+| Enter | Toggles the step (Steps: add Normal or remove) |
+| 1, 2, 3 | Soft, Normal, Accent, adding the hit to an empty step |
+| Delete, Backspace | Removes the hit |
+| Page Up, Page Down | The previous and the next bar |
+
+At the screen's root (`Modifier.padsKeyHandling`, a `KeyInputModifierNode`): "L" switches Loop,
+"M" and "O" mute and solo the selected sound; Space, undo and redo come through
+`NestedTimelineShortcuts`. No key except Escape acts while a text field has focus.
+
+`ShortcutScope` gains `Pads`; `ShortcutAction` gains `OpenPads` (the primary modifier with 4;
+`OpenProjects` moves to 5 and `OpenProfile` to 6) and the Pads keys above; Timeline's group
+gains Enter ("Edit pattern"), "]" ("Longer by one bar"), "[" ("Shorter by one bar") and the
+primary modifier with D ("Duplicate"). `ShortcutCatalogue`, `ShortcutDispatcher`,
+`ShortcutCopy.scopeTitle`, `ShortcutTargets`, the iPad menu (`IosShortcutBridge`) and Android's
+`SystemShortcutList` follow; the catalogue's tests assert that no chord is used twice in a
+scope.
+
+## 9. Semantics and test tags (FR-067)
+
+| Element | Semantics |
+|---|---|
+| A step | A switch: "Kick, step 5 of 16, on, Accent"; with more than one bar: "Kick, bar 2, step 5 of 16, off"; custom actions "Soft", "Normal", "Accent", "Remove" |
+| A sound's pad | A button: name, selected, muted, soloed, "plays the sound" |
+| A sound's level | An adjustable value with the gain's readout |
+| Bar chips, mode, Loop, Follow | Selected or on/off state; the kit and the swing announce their value |
+| The overview | One image with a description ("Overview of bar 1"); `clearAndSetSemantics`; no children |
+| The sounding step, pulses | Nothing is announced |
+| A pattern clip on Timeline | "Pattern 2, pattern, Drums, bar 9, 8 bars"; actions "Edit pattern", "Duplicate", "Longer by one bar", "Shorter by one bar", "Delete" |
+
+Every control carries a test tag from `PadsTestTags` (or `TimelineTestTags`), which alias the
+anchors of [perf-instrumentation.md](perf-instrumentation.md).
+
+## 10. Timeline
+
+| Change | Rule |
+|---|---|
+| "+ Track" | Opens `AddTrackMenu`: "Audio track" (what the button did), "Drum track" (`AddDrumTrack` at the playhead, then Pads opens on the new pattern); the empty project's invitation offers the same two (FR-007, FR-008) |
+| A drum track's header | `PadsButton` ("Open drum sequencer") in `ArmButton`'s place and size in `TrackHeader` (36 dp in a 44 dp target) and `TrackHeaderCompact` (44 dp); no arm toggle; "A" does nothing on it (FR-010, FR-013) |
+| A drum track's menu | Track settings, Effects, Drum sequencer, Add pattern, Move up, Move down, Delete track; no "Add audio…" (FR-011). The mixer's strip uses the same menu |
+| Track settings | One more row for a drum track: "Kit: Studio", which opens the sequencer |
+| A pattern clip | Drawn by `DrawScope.drawPatternClip` in the lane's `Canvas`: the block and name as a clip's, a `GridView` glyph before the name, the miniature (a mark per hit in eight rows; Accent taller and opaque, Soft at 40 %; a divider at every repetition; columns merged below 3 px a step), inside `PerfTrace.section(TIMELINE_PATTERN_CLIP_DRAW)` (FR-017) |
+| Tap, drag, selection, the overview strip | As for a clip; a move snaps to bar lines whatever Snap says and lands only on a drum track, otherwise the clip returns (FR-021, FR-012) |
+| Opening | A second tap on the selected pattern clip within the double-tap time, a double click, Enter, "Edit pattern" (FR-018) |
+| Context menu (secondary click; long press by touch is the lift, so touch uses the toolbar's overflow) | Edit pattern, Duplicate, Split, Delete; the toolbar's overflow offers Edit pattern and Duplicate while a pattern clip is selected, in "Follow tempo"'s place (FR-019) |
+| The handle | `PatternClipHandle` at the selected clip's end: a 44 dp touch area, `PointerShapes.resizeHorizontal`; the drag is view state, snapped by `PatternClipSpan.endFor`, applied as one `SetPatternClipLength` on release; the timeline scrolls only to follow the drag past an edge; "]" and "[" do one bar (FR-020) |
+| Scissors | Available for a selected pattern clip when the playhead is inside it and a bar line lies inside; `SplitClip` with the playhead (FR-022) |
+| "Add audio…", drops | With a drum track selected, "Add audio…" adds as a new track; files dropped on a drum lane are treated as dropped on empty space (FR-012) |
+| While a count-in or a take runs | The ways into the sequencer, "Drum track", "Add pattern" and every pattern clip edit are disabled (FR-013) |
+
+## 11. Tests and screenshots
+
+`uiTest` (simulator and device), with `PadsScreenContent` and scripted telemetry:
+
+| Test | Holds |
+|---|---|
+| `PadsSizeMatrixTest` | At 320 × 480, 360 × 740, 411 × 891, 740 × 360, 600 × 960, 840 × 600, 890 × 1 000, 1 012 × 700, 1 280 × 800 and 1 366 × 1 024 dp, in six signatures: the form by data-model §5; every step and sound pad at least 44 × 44 dp; nothing clipped or overlapping; no sideways scroll; at 360 × 740 everything of FR-035 visible without scrolling; the same at the largest font scale without clipping (SC-003) |
+| `StepFieldGestureTest` | Tap, paint (add and remove), no change in other rows, two fingers, the vertical scroll in the grid form, the level mode, the long-press and secondary-click menus, one history entry per gesture |
+| `PadsKeyboardTest` | The Tab order, every key of §8, focus kept across a change of form and of bar |
+| `PadsSemanticsTest` | The announcements of §9; the overview has no children |
+| `PadsMarksTest` | With `mainClock.autoAdvance = false`: the sounding step at scripted positions with swing 0 and 100, across a wrap, in both forms; no recomposition of the field between frames (a counter in the test) |
+| `PadsReduceMotionTest` | The mark stays, no pulse, instant bar and form changes |
+| `PadsEmptyStatesTest`, `PadsControlsTest` | §3 and §4 at 360, 700 and 900 dp |
+| `PadsHapticsTest` | One tick per step a touch changes; none for a mouse or a key (a recording `HapticFeedback`) |
+| `TimelinePatternClipTest` | The miniature's marks, the handle's drag and its limits, "]" and "[", the double tap, the menus, a drag to an audio lane returning, the header's button, the "+ Track" menu, the semantics |
+| `ShellPadsTest` | Six items, the order, no dialog between Timeline and Pads, the dialog elsewhere, Back, the modifier with 1 to 6 |
+
+ViewModel tests (`commonTest`, Turbine, `FakeAudioEngine`): `PadsViewModelTest` (every intent,
+the state for each case, Follow, the messages) and the additions to `TimelineViewModelTest`.
+
+Screenshots (FR-072), by the `ScreenshotMatrix` of both platforms with new states: `padsEmpty`,
+`padsFocus`, `padsFocusLandscape`, `padsFocusLevel`, `padsGrid`, `padsFocusTablet`,
+`padsTwoBars`, `padsKitPicker`, `padsBeats`, `padsThreeFour`, `padsSevenEight`,
+`timelineDrumCompact`, `timelineDrumExpanded`, `padsLargestFont`.

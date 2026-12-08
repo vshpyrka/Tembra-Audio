@@ -1,0 +1,224 @@
+# Contract: engine C ABI revision 12 — drums, pad taps and the repeat
+
+Revision 12 of `engine/include/tembra_engine.h` (`TEMBRA_ENGINE_ABI_VERSION 12u`; the header
+stands at 11). Nothing of revision 11 changes its signature or its behaviour: with no drum table
+and no repeat rule the engine renders bit for bit as it did. Spec FR-016, FR-026, FR-041,
+FR-045 to FR-057; research R1, R6 to R8, R10 to R13. What the drums sound like and how exact
+they are: [drum-sounds-and-timing.md](drum-sounds-and-timing.md).
+
+## Constants and functions added
+
+```c
+#define TEMBRA_DRUM_SOUNDS      8u    /* kick, snare, clap, closed hat, open hat, low tom, high tom, crash */
+#define TEMBRA_DRUM_KITS        4u    /* studio, vintage, electro, lo-fi */
+#define TEMBRA_DRUM_MAX_CLIPS 256u
+#define TEMBRA_DRUM_MAX_BARS    4u
+#define TEMBRA_DRUM_MAX_STEPS  20u
+#define TEMBRA_DRUM_SOFT 1u           /* NORMAL 2u, ACCENT 3u; 0 is an empty step */
+
+int32_t tembra_drum_sound_load(uint32_t kit, uint32_t sound, const uint8_t* wav, uint32_t length);
+int32_t tembra_transport_set_drums(const tembra_drum_table* table, uint32_t with_next_arrangement);  /* NULL removes the drums */
+int32_t tembra_drum_trigger(uint32_t track, uint32_t sound, uint32_t level);
+int32_t tembra_transport_set_repeat(const tembra_repeat_rule* rule, uint32_t at_span_end);  /* NULL clears */
+void    tembra_drums_read(tembra_drum_state* out);
+```
+
+| Function | Thread and bound | Rules |
+|---|---|---|
+| `tembra_drum_sound_load` | any host thread, never the callback; takes the engine's `samples_` mutex; decodes with `WavDecoder`, resamples to 48 kHz with `SoundResampler` when the file is at another rate, allocates once | `kit < 4`, `sound < 8` (`TEMBRA_ERR_ARGUMENT`); a file that is not PCM WAV, is empty or is longer than 6 s is `TEMBRA_ERR_DECODE`. Allowed in every state. A slot is filled once: a second load of a filled slot is `TEMBRA_OK` and changes nothing, so a pointer the callback holds stays valid for the engine's life |
+| `tembra_transport_set_drums` | any host thread; takes `commands_`; copies 52 504 bytes into the table's triple buffer and publishes; no allocation | `TEMBRA_ERR_STATE` outside the transport state. `TEMBRA_ERR_ARGUMENT`, with nothing published, when `clip_count > 256`, a clip's `track ≥ 64` or names a track that is not `is_drum`, `bars` is not 1, 2 or 4, `steps_per_bar` is 0 or above 20, `beats_per_step ≤ 0`, a `kit ≥ 4`, a `swing > 100`, or a gain is not a number or outside 0…2. Without `with_next_arrangement` the callback applies the table at its next block; with it, in the block in which it takes the arrangement published by the next `tembra_transport_set_arrangement`, never earlier (rule 1) |
+| `tembra_drum_trigger` | any host thread; a host mutex of a few instructions on the producer side, then one push into an SPSC fifo of 64; never blocks the callback | `track < 64`, `sound < 8`, `level` 1…3 (`TEMBRA_ERR_ARGUMENT`); `TEMBRA_ERR_STATE` outside the transport state; a full fifo is `TEMBRA_ERR_STATE` and the tap is dropped. The voice starts at the first frame of the next block, playing or stopped |
+| `tembra_transport_set_repeat` | any host thread; takes `commands_`; publishes 40 bytes through a triple buffer and wakes the streamer | `TEMBRA_ERR_STATE` outside the transport state and while a take or a count-in runs; `TEMBRA_ERR_ARGUMENT` when `clip_end_beats ≤ clip_start_beats`, `period_beats < 1` or `offset_beats` is outside `[0, period_beats)`. With `at_span_end` and a span sounding, the rule replaces the current one at that span's end (rule 16); otherwise at once |
+| `tembra_drums_read` | any thread; a seqlock copy of 32 bytes; never blocks the callback | zeros while the transport is closed |
+
+Closing the transport clears the table, the rule and every voice; the kits stay. A new
+transport starts without drums (the session pushes them again).
+
+## Structs added
+
+```c
+typedef struct tembra_drum_track {      /* 52 bytes */
+    uint32_t is_drum;        /* 1: the track at this index plays the kit */
+    uint32_t token;          /* the track's identity; a change at an index releases its voices */
+    uint32_t kit;            /* 0…3 */
+    uint32_t swing;          /* 0…100 */
+    uint32_t audible_mask;   /* bit n: sound n is neither muted nor silenced by a solo */
+    float    gains[8];       /* linear, 0…2 (silence … +6 dB) */
+} tembra_drum_track;
+
+typedef struct tembra_pattern_clip {    /* 192 bytes */
+    double   start_beats;
+    double   length_beats;
+    double   offset_beats;   /* into the pattern: whole bars, sent in beats */
+    uint32_t track;          /* 0…63 */
+    uint32_t bars;           /* 1, 2 or 4 */
+    uint16_t steps[4][20];   /* [bar][step]; bits 2n, 2n+1: the level of sound n */
+} tembra_pattern_clip;
+
+typedef struct tembra_drum_table {      /* 52 504 bytes */
+    uint32_t version;        /* the host's counter; acknowledged in tembra_drum_state */
+    uint32_t clip_count;     /* 0…256 */
+    uint32_t steps_per_bar;  /* 8…20 */
+    uint32_t _reserved;      /* 0 */
+    double   beats_per_step; /* 0.25 or 0.5 */
+    tembra_drum_track   tracks[64];
+    tembra_pattern_clip clips[256];
+} tembra_drum_table;
+
+typedef struct tembra_repeat_rule {     /* 32 bytes */
+    double clip_start_beats;
+    double clip_end_beats;
+    double period_beats;     /* the pattern's length */
+    double offset_beats;     /* the clip's offset into the pattern */
+} tembra_repeat_rule;
+
+typedef struct tembra_drum_state {      /* 32 bytes */
+    uint32_t table_version;    /* the version of the table the last block rendered with */
+    uint32_t triggers_served;  /* taps started since the transport opened */
+    uint32_t repeat_armed;     /* 1 while the next span end will wrap */
+    uint32_t passes;           /* wraps made since the rule was set */
+    double   span_start_beats; /* the span the playhead is in; 0, 0 when it is in none */
+    double   span_end_beats;
+} tembra_drum_state;
+```
+
+`tembra_audio_health` grows from 64 to 72 bytes: `late_hits` takes the free word at offset 60,
+`inexact_passages` (offset 64) and `drum_voices_max` (offset 68) follow. The first 60 bytes are
+unchanged.
+
+## Engine structures behind the ABI
+
+| Structure | Where | Rule |
+|---|---|---|
+| `DrumTable` | `src/drums/drum_table.h` | The ABI struct with the arrangement serial in its reserved word; the renderer keeps the applied copy |
+| `DrumKits` | `src/drums/drum_kits.{h,cpp}`, host | 32 slots of mono float PCM at 48 kHz; filled once; read by the callback through `const float*` and a length |
+| `DrumScheduler` | `src/drums/drum_scheduler.{h,cpp}`, callback | From a table, a tempo map and a segment `[a, b)`: at most 32 `DrumEvent { uint32_t offset; uint8_t sound, level; }` per track, ordered by offset. Its translation unit is compiled with `-ffp-contract=off` |
+| `DrumVoices` | `src/drums/drum_voices.{h,cpp}`, callback; one per track, preallocated for 64 | 16 voices: per sound one sounding and one releasing; per sound a gain ramp and an audible ramp of 10 ms |
+| `DrumTriggers` | `src/drums/drum_triggers.h` | `SpscFifo` of 64 commands of 12 bytes |
+| `RepeatSpan` | `src/transport/repeat_span.h`, pure | The span for a rule and a beat; used by the callback and by the heads' builder, so both agree |
+| `RepeatHeads` | `src/transport/repeat_heads.{h,cpp}` | Built on the streamer thread; immutable; retired two rendered blocks after the callback last held it |
+
+The real-time files (`drum_scheduler.cpp`, `drum_voices.cpp`, the headers they include and
+`repeat_span.h`) join `TEMBRA_RT_SOURCES`; `drums_abi.cpp` and `drum_kits.cpp` do not.
+
+## Renderer rules
+
+1. **The table.** The callback takes the newest table in the block prologue, after the
+   arrangement and the tempo, and writes its `version` into the drum state when the block is
+   done. The engine stamps every table with the serial of the arrangement it belongs to (the
+   current one, or the next for `with_next_arrangement`); the callback applies a table only when
+   the arrangement it renders has that serial or a later one, and renders with its own copy of
+   the last applied table until then (one copy of 52 504 bytes in a block that applies a table).
+   So an added, moved or deleted track never meets, even for one block, a table that names the
+   old indices. A track index whose `token` differs from the one its voices hold releases those
+   voices (3 ms) and takes the new token.
+2. **A drum track's source.** In `renderSegment` a track with `is_drum` takes its frames from
+   its voices instead of a clip: one mono channel in `clipScratch_`, then the path of a mono
+   clip (rack when it sounds, strip with the pan law, meter, bus). A drum track with no sounding
+   voice and no event in the segment takes the idle path, as a track without a clip does.
+3. **Hits.** While the transport plays, for every segment `[a, b)` that `renderPlaying` cuts
+   and every pattern clip that overlaps it, the scheduler yields the hits whose frame
+   `f = tempo.beatsToFrame(beat)` satisfies `a ≤ f < b`, with
+   `beat = origin + r × period + bar × beatsPerBar + step × beats_per_step + swingDelay(step)`,
+   `origin = start_beats − offset_beats`, `period = bars × steps_per_bar × beats_per_step`, and
+   only for `step < steps_per_bar` and `start_beats ≤ beat < start_beats + length_beats`. Every
+   beat is computed from `origin` with whole-number factors, never by adding to the beat before
+   it. `swingDelay(step) = swing / 100 × beats_per_step / 3` for an odd step, 0 for an even one.
+4. **Bounds.** A segment is at most 4 096 frames and the shortest step is 3 000 frames (a
+   sixteenth at 240 BPM), 2 000 from a fully swung step to the next: at most three step times
+   and 24 hits per track fall in a segment. The list holds 32; a hit that does not fit is
+   dropped and counted as late.
+5. **A voice.** A hit starts its sound's voice at its offset with `gain = level × ramped sound
+   gain × ramped audible`, the level being 0.251 (Soft), 0.631 (Normal) or 1.0 (Accent). If that
+   sound's voice is sounding, it moves to the releasing slot with a 3 ms raised-cosine release
+   (whatever was releasing there ends) and the new one starts at position 0. A voice ends at its
+   sample's end. No voice of one sound ever ends a voice of another, except by rule 6.
+6. **The hats.** A Closed Hat that starts, from a pattern or a tap, releases the Open Hat
+   voices of its track in 3 ms.
+7. **Sound settings.** `gains[n]` and bit `n` of `audible_mask` are targets; each ramps over
+   10 ms. A sound that is not audible still runs its voices (at gain 0), so unmuting is heard at
+   once without a jump.
+8. **A kit change.** New hits take their sample from the track's current `kit`; a sounding
+   voice keeps the sample it started with to its end.
+9. **Taps.** In the block prologue the callback drains the fifo and starts each tap's voice at
+   frame 0 of the block, by rule 5 with `audible` taken as 1 (a muted sound is heard when
+   tapped, FR-046), and adds to `triggers_served`. A tap whose track is not a drum track in the
+   current table is dropped.
+10. **Stopped.** While the transport is stopped, a track with a sounding voice is rendered
+    through `renderSegment` with no clip and no hits, as the monitored input is today; when no
+    voice sounds the stopped path is exactly today's.
+11. **Pause, seek, close.** Pause applies the existing 5 ms release to the bus and then ends
+    every voice; a seek releases every voice in 3 ms; neither returns when playback resumes
+    (FR-052). A hit whose frame is the frame playback starts at sounds (rule 3's `a ≤ f`).
+12. **Edits and late hits.** A table that arrives with a new hit inside a block that is
+    already rendered does not sound that hit in this pass: an edit reaches the sound from the
+    next block on (FR-041). `late_hits` counts the hits that could not begin at their frame:
+    those dropped by rule 4 and those whose sound has no sample loaded. It is zero by
+    construction once the kits are ready, and the counter proves it on devices.
+    `drum_voices_max` is the largest number of voices sounding in one block since the transport
+    opened.
+13. **The rule and the span.** With a rule and the playhead at beat `p` in
+    `[clip_start, clip_end)`: `k = floor((p − origin) / period)` with
+    `origin = clip_start − offset`, and the span is
+    `[max(clip_start, origin + k × period), min(clip_end, origin + (k + 1) × period))`. Its
+    frames are `S` and `E` by `beatsToFrame`. Outside the clip there is no span and nothing
+    wraps. No span exists while a count-in or a take runs.
+14. **The wrap.** While armed (rule 15), `renderPlaying` cuts the block at `E`; there the clock
+    is set to `S`, the click is re-anchored to the beat of `S` in the same block, `passes` is
+    incremented and the rest of the block is rendered from `S`. Drum voices and racks are state
+    and are not touched. Clip audio is faded out over the 240 frames before `E` and in over the
+    240 frames after `S`, before the rack. A hit at `S` sounds on every pass; a hit at or after
+    `E` in the span's own repetition does not.
+15. **Arming and the heads.** For every source that `planPrime` needs within `kFifoFrames` of
+    `S`, the streamer thread decodes `min(kFifoFrames, E − S)` frames from `S`, at the clip's
+    speed, through a decoder of its own, into one `RepeatHeads` object keyed by the span, the
+    arrangement's version and the tempo. The rule is armed for a span once the heads with its
+    key have been handed over. At the wrap each such source is read from its head, and parked
+    with a request for the frame after it, which the existing prime path serves; a span no
+    longer than a head is played from heads alone. If at `E` the armed rule's heads no longer
+    match (the tempo, the arrangement or the rule changed inside the build time), the wrap is
+    made, the sources park as after a seek, and `inexact_passages` is incremented. A rule that
+    is set while the transport is stopped is armed by `tembra_transport_play`, which builds the
+    heads with its prime.
+16. **A pending rule.** A rule set with `at_span_end` while a span sounds is held beside the
+    current one. At the first span end at which its heads are ready, the clock is set to the
+    frame of its `clip_start_beats`, it becomes the rule, and `passes` starts at 0. Until then
+    the current rule keeps wrapping.
+17. **The position.** `TransportRecord` carries the last wrap (`from`, `to` and the frames
+    rendered since), and `tembra_transport_read` moves the rendered position back by the
+    latency along that path: the audible position is right in the span's last milliseconds and
+    its first ones.
+
+## Build, bindings, Kotlin seam
+
+- `engine/CMakeLists.txt` gains the glob for `src/drums`; `engine/tests/CMakeLists.txt` lists
+  the new tests and the real-time sources. `engine/README.md` documents revision 12 and gains
+  "Drums" and "The repeat" sections.
+- JNI (`engine/android/src/main/cpp/tembra_jni.cpp`): `nativeLoadDrumSound(kit, sound,
+  byte[])`, `nativeSetDrums(ByteBuffer, boolean)` (a direct buffer of 52 504 bytes laid out as
+  the struct, filled by `DrumTableBuffer`), `nativeTriggerDrum(track, sound, level)`,
+  `nativeSetRepeat(double, double, double, double, boolean, boolean)` (the last flag: clear),
+  `nativeReadDrums(long[] ints, double[] beats)`; the health array grows from 14 to 17.
+- cinterop (iOS): one `tembra_drum_table` and one `tembra_drum_state` from `nativeHeap`,
+  allocated once; `loadDrumSound` pins the byte array for the call.
+- Kotlin: `DrumsAudio` and `TimelineAudio.setRepeat` (data-model §2); `loadDrumSound` runs on
+  the blocking dispatcher; the other calls return without suspending.
+
+## Catch2 tests
+
+| Test | Holds |
+|---|---|
+| `drum_table_test` | The three struct sizes and offsets (`static_assert`), the argument checks, a NULL table; a paired table is not applied before its arrangement at any interleaving of the two publishes and the block |
+| `drum_scheduler_test` | Hit frames equal `beatsToFrame` for six signatures, tempos 40, 97.3, 120 and 240, swings 0, 33, 50 and 100, at block sizes 96, 256 and 1 024; the offset; the cut end; a hidden step is silent; the hit at the start frame sounds; no hit is yielded twice across segments; ten minutes at 120 BPM: the last hit's frame equals the closed form |
+| `drum_voices_test` | The three levels within 0.5 dB; a re-hit without a discontinuity above the release's own slope; the hat rule; no other sound cut; the 10 ms ramps; 16 voices at most; a kit change mid-voice; a token change |
+| `drum_trigger_test` | A tap while stopped and while playing starts at the next block's first frame; a muted sound is heard; 65 taps without a block between: 64 served, one refused; the stopped path without voices is bit for bit today's |
+| `drum_kits_test` | Load, a second load, a bad file, a 44.1 kHz file |
+| `repeat_span_test` | Every case of FR-054 and FR-055: inside, before and after the clip, a cut last repetition, an offset, a span shorter than a head |
+| `repeat_wrap_test` | 500 passes with two audio tracks, a stretched clip, a rack and the click: each pass is sample for sample the first (after the fades' windows); the first hit of each pass is exactly `E − S` frames after the one before; `inexact_passages` is 0; block sizes 96, 256, 1 024 |
+| `repeat_heads_test` | Arming while stopped and while playing; stale heads counted; a pending rule; Loop off near the end leaves a linear stream |
+| `drums_abi_test` | State errors, the health struct at 72 bytes, `tembra_drums_read` |
+| `drum_alloc_test` | With the allocation hook on: a full table of four drum tracks, taps and 100 wraps allocate nothing on the render path |
+| `drum_timing_test` | `engine.patternRender`: one block of a drum track with every step filled at 240 BPM, traced for the engine family |
+
+The existing size asserts for `tembra_audio_health` (`audio_health_test`, `mixer_abi_test`,
+`effects_abi_test`) and `engine_info_test`'s revision move to 72 and 12.
