@@ -288,6 +288,21 @@ def test_the_pads_sections_resolve_in_their_family():
             "audio.lateHits", "audio.inexactPassages", "audio.drumVoices"} <= names
 
 
+def test_the_automation_sections_resolve_in_their_family():
+    # Feature 015 adds the family `automation` (seven sections) and one section to the engine's family; the journey that
+    # measures them joins the tables with its own task (T136).
+    assert "automation" in SECTION_FAMILIES
+    for platform in ("android", "ios"):
+        for name in ("automation.laneOpen", "automation.pointAdd", "automation.pointDrag", "automation.laneFrame",
+                     "automation.writeFrame", "automation.passEnd", "automation.editToSound", "engine.automationRender"):
+            section = lookup(platform, f"section.{name}.sum_ms")
+            assert section.family == "section" and section.unit == "ms" and section.comparable is True, name
+    names = {line.split()[2] for line in ENGINE_CATALOGUE.read_text().splitlines() if line.strip() and not line.startswith("#")}
+    assert {"automation.laneOpen", "automation.pointAdd", "automation.pointDrag", "automation.laneFrame",
+            "automation.writeFrame", "automation.passEnd", "automation.editToSound", "engine.automationRender",
+            "audio.automationLate", "audio.automationCurvesMax"} <= names
+
+
 def test_every_table_names_the_pads_journey():
     """Feature 014 ("Adding a journey", app/perf/README.md): the journey in every registration, its phase where a
     registration is per recorded journey, and nowhere else."""

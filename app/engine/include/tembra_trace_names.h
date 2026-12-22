@@ -81,6 +81,16 @@
 #define TEMBRA_TRACE_AUDIO_LATE_HITS "audio.lateHits"
 #define TEMBRA_TRACE_AUDIO_INEXACT_PASSAGES "audio.inexactPassages"
 #define TEMBRA_TRACE_AUDIO_DRUM_VOICES "audio.drumVoices"
+#define TEMBRA_TRACE_AUTOMATION_LANE_OPEN "automation.laneOpen"
+#define TEMBRA_TRACE_AUTOMATION_POINT_ADD "automation.pointAdd"
+#define TEMBRA_TRACE_AUTOMATION_POINT_DRAG "automation.pointDrag"
+#define TEMBRA_TRACE_AUTOMATION_LANE_FRAME "automation.laneFrame"
+#define TEMBRA_TRACE_AUTOMATION_WRITE_FRAME "automation.writeFrame"
+#define TEMBRA_TRACE_AUTOMATION_PASS_END "automation.passEnd"
+#define TEMBRA_TRACE_AUTOMATION_EDIT_TO_SOUND "automation.editToSound"
+#define TEMBRA_TRACE_ENGINE_AUTOMATION_RENDER "engine.automationRender"
+#define TEMBRA_TRACE_AUDIO_AUTOMATION_LATE "audio.automationLate"
+#define TEMBRA_TRACE_AUDIO_AUTOMATION_CURVES_MAX "audio.automationCurvesMax"
 
 /* X-macro over every entry: os_signpost needs its name as a literal, so the shim dispatches through this. */
 #define TEMBRA_TRACE_FOR_EACH(X) \
@@ -160,8 +170,18 @@
     X(ENGINE_PATTERN_RENDER, "engine.patternRender") \
     X(AUDIO_LATE_HITS, "audio.lateHits") \
     X(AUDIO_INEXACT_PASSAGES, "audio.inexactPassages") \
-    X(AUDIO_DRUM_VOICES, "audio.drumVoices")
+    X(AUDIO_DRUM_VOICES, "audio.drumVoices") \
+    X(AUTOMATION_LANE_OPEN, "automation.laneOpen") \
+    X(AUTOMATION_POINT_ADD, "automation.pointAdd") \
+    X(AUTOMATION_POINT_DRAG, "automation.pointDrag") \
+    X(AUTOMATION_LANE_FRAME, "automation.laneFrame") \
+    X(AUTOMATION_WRITE_FRAME, "automation.writeFrame") \
+    X(AUTOMATION_PASS_END, "automation.passEnd") \
+    X(AUTOMATION_EDIT_TO_SOUND, "automation.editToSound") \
+    X(ENGINE_AUTOMATION_RENDER, "engine.automationRender") \
+    X(AUDIO_AUTOMATION_LATE, "audio.automationLate") \
+    X(AUDIO_AUTOMATION_CURVES_MAX, "audio.automationCurvesMax")
 
-#define TEMBRA_TRACE_NAME_COUNT 77
+#define TEMBRA_TRACE_NAME_COUNT 87
 
 #endif /* TEMBRA_TRACE_NAMES_H */

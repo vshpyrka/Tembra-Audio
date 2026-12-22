@@ -92,3 +92,15 @@ ENGINE_PATTERN_RENDER engine engine.patternRender
 AUDIO_LATE_HITS counter audio.lateHits
 AUDIO_INEXACT_PASSAGES counter audio.inexactPassages
 AUDIO_DRUM_VOICES counter audio.drumVoices
+# Feature 015: automation (specs/015-automation/contracts/perf-instrumentation.md): a lane's open, a point's add and drag, the lane's and a live control's frame while the project plays, the frame of a pass that records moves and its end, an edit's way to the sound, the curves' render time in the host timing test.
+AUTOMATION_LANE_OPEN automation automation.laneOpen
+AUTOMATION_POINT_ADD automation automation.pointAdd
+AUTOMATION_POINT_DRAG automation automation.pointDrag
+AUTOMATION_LANE_FRAME automation automation.laneFrame
+AUTOMATION_WRITE_FRAME automation automation.writeFrame
+AUTOMATION_PASS_END automation automation.passEnd
+AUTOMATION_EDIT_TO_SOUND automation automation.editToSound
+ENGINE_AUTOMATION_RENDER engine engine.automationRender
+# Feature 015: the sudden changes written more than a millisecond after their place and the largest count of curves in an applied table (ABI revision 13's health fields).
+AUDIO_AUTOMATION_LATE counter audio.automationLate
+AUDIO_AUTOMATION_CURVES_MAX counter audio.automationCurvesMax

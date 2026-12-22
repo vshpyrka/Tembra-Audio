@@ -42,6 +42,8 @@ class IconAssetsTest {
     )
     /** Feature 014 (the drum sequencer): the glyph of the Pads destination, the header's button and a pattern clip. */
     private val drumSequencerGlyphs = listOf("ic_grid_view_24.xml")
+    /** Feature 015 (automation): the glyph of "Automation" (Material Symbols' "timeline") and the point bar's Delete. */
+    private val automationGlyphs = listOf("ic_timeline_24.xml", "ic_delete_24.xml")
 
     /** The filled variants (FILL 1) the play button uses, fetched with `--fill`. */
     private val filledGlyphs = listOf("ic_play_arrow_fill_24.xml", "ic_pause_fill_24.xml")
@@ -52,7 +54,7 @@ class IconAssetsTest {
             "ic_mic_24.xml", "ic_mic_off_24.xml", "ic_hearing_24.xml", "ic_play_arrow_24.xml", "ic_pause_24.xml",
             "ic_volume_up_24.xml", "ic_expand_more_24.xml", "ic_arrow_left_24.xml", "ic_arrow_right_24.xml", "ic_settings_24.xml",
         ) + metronomeGlyphs + timelineGlyphs + recordingGlyphs + desktopGlyphs + mixerGlyphs + effectsGlyphs +
-            drumSequencerGlyphs
+            drumSequencerGlyphs + automationGlyphs
         ).distinct()
 
     /** Feature 004 D1: the subdivision note figures, hand-authored by `tools/make-note-glyphs.py`. */

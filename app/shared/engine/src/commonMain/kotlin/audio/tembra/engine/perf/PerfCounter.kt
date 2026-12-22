@@ -30,4 +30,8 @@ enum class PerfCounter {
     AUDIO_LATE_HITS,
     AUDIO_INEXACT_PASSAGES,
     AUDIO_DRUM_VOICES,
+    // Feature 015: the sudden changes of sounding settings written more than a millisecond after their place and the
+    // largest count of curves in a table the callback applied (ABI revision 13's health fields).
+    AUDIO_AUTOMATION_LATE,
+    AUDIO_AUTOMATION_CURVES_MAX,
 }

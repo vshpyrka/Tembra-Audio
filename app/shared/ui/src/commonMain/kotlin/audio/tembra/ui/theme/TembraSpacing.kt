@@ -133,4 +133,20 @@ data class TembraSpacing(
     // 96 dp expanded lane leaves only its 4 dp bottom padding free beneath the two 44 dp rows).
     val meterHeightCompact: Dp = 4.dp,
     val meterHeightExpanded: Dp = 4.dp,
+    // Automation metrics (feature 015, data-model.md §6, contracts/automation-ui.md).
+    /** An automation lane under its track's row, and in a window too short for it. */
+    val automationLane: Dp = 168.dp,
+    val automationLaneShort: Dp = 112.dp,
+    /** The lane's header as a strip above the plot, where the layout has no header column. */
+    val automationLaneStrip: Dp = 48.dp,
+    /** The room above the highest and under the lowest value of the plot. */
+    val automationLaneInset: Dp = 12.dp,
+    /** A point at rest. */
+    val automationPoint: Dp = 8.dp,
+    /** How near a touch counts as on a point or on the line. */
+    val automationReach: Dp = 22.dp,
+    /** The least distance between two points that are each named to a screen reader. */
+    val automationNodeGap: Dp = 12.dp,
+    /** The shortest stretch that shows a bend handle. */
+    val automationBendMin: Dp = 44.dp,
 )

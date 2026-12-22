@@ -6,12 +6,12 @@ import audio.tembra.engine.perf.AudioHealth
 /**
  * The `engine-health.json` the iOS collector pulls at the end of the stress journey
  * (contracts/engine-audio-health.md; the transport's three counters appended by feature 009, the capture's four by
- * feature 010, the mixer's two by feature 012, the effects' two by feature 013, the drums' three by feature 014): schema 1,
- * the journey, whether a stream was open, twenty counters (zeros with no stream). The alignment and the monitoring delay come from
- * [capture], the latencies in use, as `AudioHealthPublisher` derives them; both read 0 while nothing is armed. The
+ * feature 010, the mixer's two by feature 012, the effects' two by feature 013, the drums' three by feature 014,
+ * automation's two by feature 015): schema 1, the journey, whether a stream was open, twenty-two counters (zeros with no
+ * stream). The alignment and the monitoring delay come from [capture], the latencies in use, as `AudioHealthPublisher` derives them; both read 0 while nothing is armed. The
  * meter frames the sheet missed come from [meterFramesDropped] (`MeterFrameCounter`); the blocks the output guard
  * replaced come from the engine's health, and the overload notices a screen showed from [overloadNotices] (the
- * project session's count, spec FR-056 of feature 013). Written by hand: the file is twenty integers and the module
+ * project session's count, spec FR-056 of feature 013). Written by hand: the file is twenty-two integers and the module
  * has no JSON dependency of its own.
  */
 internal fun engineHealthJson(health: AudioHealth?, capture: CaptureSnapshot? = null, meterFramesDropped: Long = 0L, overloadNotices: Long = 0L): String {
@@ -40,6 +40,8 @@ internal fun engineHealthJson(health: AudioHealth?, capture: CaptureSnapshot? = 
         append(",\"late_hits\":").append(h.lateHits)
         append(",\"inexact_passages\":").append(h.inexactPassages)
         append(",\"drum_voices\":").append(h.drumVoicesMax)
+        append(",\"automation_late\":").append(h.automationLate)
+        append(",\"automation_curves_max\":").append(h.automationCurvesMax)
         append("}}")
     }
 }

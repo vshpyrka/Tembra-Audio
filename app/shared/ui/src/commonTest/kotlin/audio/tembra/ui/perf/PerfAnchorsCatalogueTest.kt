@@ -22,8 +22,59 @@ class PerfAnchorsCatalogueTest {
         // contract counts "67 → 90": it was written before the grid's anchor made the base 68. The presets list of a card's
         // menu (T137, contracts/effects-ui.md "EffectCardMenu", amended 2026-11-16) is the twenty-fourth of feature 013.
         // The metronome sheet's switch (2026-12-03) is the ninety-third. Feature 014 (the drum sequencer) adds 34 fixed
-        // names and 16 families.
-        assertEquals(143, PerfAnchors.all.size)
+        // names and 16 families, feature 015 (automation) 11 fixed names and 12 families.
+        assertEquals(166, PerfAnchors.all.size)
+    }
+
+    @Test
+    fun theAutomationControlsAreAnchors() {
+        // Feature 015 (contracts/automation-ui.md §13): 11 fixed names and 12 families, the families listed in `all` by
+        // their first instance.
+        val fixed = listOf(
+            PerfAnchors.TIMELINE_TRACK_MENU_AUTOMATION to "timeline.track.menu.automation",
+            PerfAnchors.TIMELINE_OVERFLOW_MASTER_AUTOMATION to "timeline.toolbar.overflow.masterAutomation",
+            PerfAnchors.AUTOMATION_LANE_MASTER to "automation.lane.master",
+            PerfAnchors.AUTOMATION_BAR_LOWER to "automation.bar.lower",
+            PerfAnchors.AUTOMATION_BAR_RAISE to "automation.bar.raise",
+            PerfAnchors.AUTOMATION_BAR_EARLIER to "automation.bar.earlier",
+            PerfAnchors.AUTOMATION_BAR_LATER to "automation.bar.later",
+            PerfAnchors.AUTOMATION_BAR_DELETE to "automation.bar.delete",
+            PerfAnchors.AUTOMATION_NOTICE_SHOW to "automation.notice.show",
+            PerfAnchors.AUTOMATION_NOTICE_TURN_ON to "automation.notice.turnOn",
+            PerfAnchors.AUTOMATION_NOTICE_UNDO to "automation.notice.undo",
+        )
+        val indexed = listOf(
+            PerfAnchors.automationLane(0) to "automation.lane.0",
+            PerfAnchors.automationSetting(0) to "automation.lane.0.setting",
+            PerfAnchors.automationSwitch(0) to "automation.lane.0.switch",
+            PerfAnchors.automationRecord(0) to "automation.lane.0.record",
+            PerfAnchors.automationMenu(0) to "automation.lane.0.menu",
+            PerfAnchors.automationClose(0) to "automation.lane.0.close",
+            PerfAnchors.automationLaneMenuEntry("selectAll") to "automation.lane.menu.selectAll",
+            PerfAnchors.automationListEntry("volume") to "automation.list.volume",
+            PerfAnchors.automationListEffect(0) to "automation.list.effect.0",
+            PerfAnchors.automationPoint(0, 0) to "automation.lane.0.point.0",
+            PerfAnchors.automationBend(0, 0) to "automation.lane.0.bend.0",
+            PerfAnchors.automationControlMenuEntry("show") to "automation.control.menu.show",
+        )
+        assertEquals(11, fixed.size)
+        assertEquals(12, indexed.size)
+        for ((anchor, name) in fixed + indexed) {
+            assertEquals(name, anchor)
+            assertTrue(anchor in PerfAnchors.all, "$name is missing from PerfAnchors.all")
+        }
+        // The row, the place and the names reach the tag as they are given.
+        assertEquals("automation.lane.3", PerfAnchors.automationLane(3))
+        assertEquals("automation.lane.3.close", PerfAnchors.automationClose(3))
+        assertEquals("automation.lane.menu.clear", PerfAnchors.automationLaneMenuEntry("clear"))
+        assertEquals("automation.lane.menu.addPoint", PerfAnchors.automationLaneMenuEntry("addPoint"))
+        assertEquals("automation.list.effect.0.mix", PerfAnchors.automationListEntry("effect.0.mix"))
+        assertEquals("automation.list.effect.2", PerfAnchors.automationListEffect(2))
+        assertEquals("automation.lane.0.point.2", PerfAnchors.automationPoint(0, 2))
+        assertEquals("automation.lane.0.bend.1", PerfAnchors.automationBend(0, 1))
+        assertEquals("automation.control.menu.record", PerfAnchors.automationControlMenuEntry("record"))
+        assertEquals("automation.control.menu.switch", PerfAnchors.automationControlMenuEntry("switch"))
+        assertEquals("automation.control.menu.clear", PerfAnchors.automationControlMenuEntry("clear"))
     }
 
     @Test

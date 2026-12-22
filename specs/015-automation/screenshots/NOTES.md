@@ -42,6 +42,56 @@ was skipped with its reason (the owner's rule: name any target skipped).
   Firebase files are absent here, so every build of this worktree runs with crash reporting
   off.
 
+## Setup (T002 to T007, 2026-12-22)
+
+- **T002** The catalogue has its ten lines (65 sections, 22 counters, 87 lines); `PerfFamily.AUTOMATION`;
+  `AudioHealth.automationLate` and `automationCurvesMax` reach the publisher and
+  `engine-health.json` (`automation_late`, `automation_curves_max`); `tembra_trace_names.h`
+  regenerated (87 names). The pipeline's `SECTION_FAMILIES` has `automation`, with a test that
+  the eight sections resolve; the journey and the two audio keys join the pipeline with T136.
+- **T003** 11 constants and 12 builders in `PerfAnchors` (166 anchors), mirrored in
+  `perf-benchmarks/…/journeys/Anchors.kt` and `iosApp/TembraPerfTests/Anchors.swift`. The two
+  mirrors are not compiled by a host lane; they are first built with the journey (T133, T134).
+- **T004** Eight sizes in `TembraSpacing`, pinned by `AutomationTokensTest`. No colour is added.
+  Glyphs of contracts/automation-ui.md §14, **for the owner's look** (the rule on visual
+  changes; shown on the first build, T061, and again at T159):
+
+  | Use | Glyph | Source |
+  |---|---|---|
+  | "Automation" in the track menu and the lane's leading mark | `TembraIcon.Automation`, Material Symbols "timeline" (three points joined by a line) | **fetched** (`ic_timeline_24.xml`) |
+  | The point bar's "Delete point" | `TembraIcon.Delete`, Material Symbols "delete" | **fetched** (`ic_delete_24.xml`); the menus' Delete entries keep `Remove` ("−") as they are, but the point bar already uses "−" for "Lower" |
+  | The point bar's "Lower" and "Raise" | `Remove` ("−"), `Add` ("+") | reused |
+  | The point bar's "Earlier" and "Later" | `ArrowLeft`, `ArrowRight` | reused |
+  | The lane's Close | `Close` | reused |
+  | The lane's menu | `MoreVert` | reused |
+  | The ring of "Record moves" | drawn, as `ArmButton` and `RecordButton` draw theirs, in the record colour | no glyph |
+
+  Both fetched files come from the pinned commit through `tools/fetch-material-symbols.sh`
+  and are in `IconAssetsTest`'s list.
+- **T005** `src/automation/*.cpp` is globbed into the engine and built at `-O2`;
+  `strip_automation.cpp` (empty until T036) is in the trace poison's real-time list; the eight
+  test files are in the test list. Seven of them hold one hidden case (`[.][pending]`), which
+  no run counts, until their tasks fill them.
+- **T007** `automation_timing_test.cpp`: "a project without automation is bit-exact to
+  revision 12". Two renders of two seconds, each at block sizes 96, 256, 1 024 and 4 096: 014's
+  guard arrangement with a drum track (a swung two-bar pattern of five sounds at three levels,
+  one sound muted), and the same with the stretched clip and the engine's five effects on the
+  master. A second case shows that the drum track is in the render (the same arrangement
+  without its table gives other bits). The eight checksums are in
+  `engine/tests/fixtures/revision12_checksums.h`, recorded from the engine's sources of
+  `889cd74b` with Apple clang 21.0.0 (clang-2100.5.3.3) on macOS 27.3. Seen failing first with
+  the checksums unrecorded (row 5 below), then green (row 6).
+- The red states of T002 to T004 were compile failures (an enum entry, a constant or a size
+  that did not exist yet) and were not run as such; their tests were written before the code.
+- Lanes after the setup: `engineHostTest` 613 of 613; `checkAndroidHost` green, no warning
+  shown; `python3 -m unittest discover -s app/tools/tests` 80 tests OK.
+- **A failure that comes with the base, not with this feature**: `cd app/perf && uv run pytest`
+  gives 473 passed, 1 skipped, 1 failed: `test_inject.py::test_shipped_patches_apply_to_this_repository`.
+  `regressions/r1-startup.patch` adds an `init()` to `iOSApp.swift`, which has had one of its
+  own since the crash-reporting change (`b008d337`, in `main`), so the patch no longer
+  applies. Nothing of 015 touches either file. It is repaired where the pipeline's suite
+  becomes this feature's gate (T136, T139), or earlier if the owner wants it on `main`.
+
 ## Targets on 2026-12-22 (quickstart §2)
 
 | Target | State at the start | Note |
@@ -87,3 +137,7 @@ the wrapper is given `./app/gradlew -p app …`.
 | 1 | 0001 | broad | Does engineHostTest (Catch2, host) pass on the merged 014 base before any 015 change? | `engineHostTest --warning-mode all` | BUILD FAILED in 9 s while configuring: "Android SDK not found: set sdk.dir in app/local.properties or ANDROID_HOME". No test ran. Fixed by creating the git-ignored `app/local.properties` |
 | 2 | 0002 | broad | the same | `engineHostTest --warning-mode all` | BUILD SUCCESSFUL in 1 m 25 s; 611 tests, 0 failed; no warning shown |
 | 3 | 0003 | broad | Does checkAndroidHost (JVM lane) pass with zero warnings on the merged 014 base before any 015 change? | `checkAndroidHost --warning-mode all` | BUILD SUCCESSFUL in 29 s; no failed task; no warning shown (71 executed, 41 from cache, 9 up to date) |
+| 4 | 0004 | targeted | Does generateTraceNames rewrite tembra_trace_names.h for the 87 catalogue lines? | `:shared:engine:generateTraceNames -Ptembra.updateTraceNames=true --warning-mode all` | BUILD SUCCESSFUL in 1 s; the header holds 87 names |
+| 5 | 0005 | targeted | With the automation sources and test files in the list, does engineHostTest build, and is the only failing test T007's bit-exact case whose checksums are not recorded yet? | `engineHostTest --warning-mode all` | Built; FAILED as expected: eight failed checks, all at `automation_timing_test.cpp:190` (the checksum of each block size of both renders), nothing else |
+| 6 | 0006 | targeted | With T007's checksums recorded, does engineHostTest pass in full (the 611 earlier tests, the guard's two cases, trace_poison with strip_automation.cpp, the trace name count of 87)? | `engineHostTest --warning-mode all` | BUILD SUCCESSFUL in 1 m 15 s; 613 tests, 0 failed; no warning shown |
+| 7 | 0007 | targeted | Does checkAndroidHost pass with zero warnings after T002 to T004 (65 sections, 22 counters, 87 lines; 166 anchors; the eight automation sizes; the two new glyphs)? | `checkAndroidHost --warning-mode all` | BUILD SUCCESSFUL in 20 s over the five modules; no warning shown (27 executed, 84 up to date) |

@@ -46,10 +46,13 @@ file(GLOB TEMBRA_EFFECTS_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/s
 # Feature 014: the drums (the kits, the table, the scheduler, the voices, the taps and the revision-12 ABI;
 # contracts/engine-c-abi-v12.md "Build").
 file(GLOB TEMBRA_DRUMS_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/drums/*.cpp)
+# Feature 015: automation (the curves' evaluation, the strips' and the effects' followers, the host's table and the
+# revision-13 ABI; specs/015-automation/contracts/engine-c-abi-v13.md "Build").
+file(GLOB TEMBRA_AUTOMATION_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/automation/*.cpp)
 target_sources(tembra_engine_core PRIVATE
     ${TEMBRA_CORE_SOURCES} ${TEMBRA_METRONOME_SOURCES}
     ${TEMBRA_TRANSPORT_SOURCES} ${TEMBRA_TIMELINE_SOURCES} ${TEMBRA_MIXER_SOURCES} ${TEMBRA_CAPTURE_SOURCES}
-    ${TEMBRA_EFFECTS_SOURCES} ${TEMBRA_DRUMS_SOURCES}
+    ${TEMBRA_EFFECTS_SOURCES} ${TEMBRA_DRUMS_SOURCES} ${TEMBRA_AUTOMATION_SOURCES}
 )
 # A hit's frame is a closed form in doubles that the Kotlin side and the tests evaluate too (ABI rule 3): the scheduler's
 # unit is compiled without contraction, so a fused multiply-add never moves a frame by one against them.
@@ -58,6 +61,9 @@ set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/src/drums/drum_scheduler
 # would make the device lanes crackle and the timing test meaningless, so these sources are built at -O2 in every
 # configuration (research R19; plan, Complexity #3). A later -O flag of a release configuration still wins.
 set_source_files_properties(${TEMBRA_EFFECTS_SOURCES} PROPERTIES COMPILE_OPTIONS "-O2")
+# The same for automation: a moving curve is evaluated every 32 frames for every setting that follows one (a power and
+# a root a step), on the callback beside the effects.
+set_source_files_properties(${TEMBRA_AUTOMATION_SOURCES} PROPERTIES COMPILE_OPTIONS "-O2")
 # The same for the time-stretching of clips (specs/009-timeline-arranger/contracts/clip-tempo.md): unoptimised it is
 # slower than real time on a phone, and a debug app would play silence at any tempo but a clip's own.
 set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/src/timeline/stretch_reader.cpp PROPERTIES COMPILE_OPTIONS "-O2")

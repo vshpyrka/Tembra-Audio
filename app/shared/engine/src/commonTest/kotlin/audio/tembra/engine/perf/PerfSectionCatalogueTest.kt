@@ -77,10 +77,11 @@ class PerfSectionCatalogueTest {
         }
         // 20 sections before feature 010, its 7, feature 011's 3, feature 012's 7, feature 013's 9 and the clip tempo's
         // 1 (ENGINE_STRETCH); 9 counters before feature 010, its 4, feature 012's 2 and feature 013's 2.
-        // Feature 014 adds 10 sections and 3 counters (the test below).
-        assertEquals(57, PerfSection.entries.size)
-        assertEquals(20, PerfCounter.entries.size)
-        assertEquals(77, lines.size)
+        // Feature 014 adds 10 sections and 3 counters, feature 015 (automation) 8 sections and 2 counters (the tests
+        // below).
+        assertEquals(65, PerfSection.entries.size)
+        assertEquals(22, PerfCounter.entries.size)
+        assertEquals(87, lines.size)
     }
 
     /** Feature 013 (contracts/perf-instrumentation.md "Catalogue"): the nine sections and two counters of the effects. */
@@ -119,6 +120,25 @@ class PerfSectionCatalogueTest {
         assertEquals(6, PerfSection.entries.count { it.family == PerfFamily.PADS })
     }
 
+    /** Feature 015 (contracts/perf-instrumentation.md "Catalogue"): the eight sections and two counters of automation. */
+    @Test
+    fun theAutomationSectionsAndCountersAreCatalogued() {
+        val expected = mapOf(
+            "AUTOMATION_LANE_OPEN" to "automation.laneOpen", "AUTOMATION_POINT_ADD" to "automation.pointAdd",
+            "AUTOMATION_POINT_DRAG" to "automation.pointDrag", "AUTOMATION_LANE_FRAME" to "automation.laneFrame",
+            "AUTOMATION_WRITE_FRAME" to "automation.writeFrame", "AUTOMATION_PASS_END" to "automation.passEnd",
+            "AUTOMATION_EDIT_TO_SOUND" to "automation.editToSound", "ENGINE_AUTOMATION_RENDER" to "engine.automationRender",
+            "AUDIO_AUTOMATION_LATE" to "audio.automationLate", "AUDIO_AUTOMATION_CURVES_MAX" to "audio.automationCurvesMax",
+        )
+        for ((entry, name) in expected) {
+            assertEquals(name, lines.single { it.first == entry }.third, entry)
+        }
+        val entries = PerfSection.entries.map { it.name } + PerfCounter.entries.map { it.name }
+        assertTrue(entries.containsAll(expected.keys), "every automation line names an enum entry")
+        assertEquals(7, PerfSection.entries.count { it.family == PerfFamily.AUTOMATION })
+        assertEquals(PerfFamily.ENGINE, PerfSection.ENGINE_AUTOMATION_RENDER.family)
+    }
+
     /** Exhaustive by construction: a new family must choose its catalogue keyword here. */
     private fun familyKeyword(family: PerfFamily): String = when (family) {
         PerfFamily.TUNER -> "tuner"
@@ -128,5 +148,6 @@ class PerfSectionCatalogueTest {
         PerfFamily.ENGINE -> "engine"
         PerfFamily.SHELL -> "shell"
         PerfFamily.PADS -> "pads"
+        PerfFamily.AUTOMATION -> "automation"
     }
 }

@@ -24,8 +24,9 @@ JOURNEY_PHASES: Dict[str, Tuple[str, ...]] = {"effects": ("effects-load",), "pad
 AUDIO_JOURNEYS = ("stress", "effects", "effects-load", "pads", "pads-load")
 # The section families of app/shared/engine/perf-catalogue.txt (its second column, counters aside): a section key is
 # `section.<family>.<name>.<suffix>`. SHELL is feature 011's (window relayout, shortcut navigation), PADS feature 014's
-# (the drum sequencer's opening, steps, frames, form and kit changes).
-SECTION_FAMILIES = ("tuner", "metronome", "timeline", "transport", "engine", "shell", "pads")
+# (the drum sequencer's opening, steps, frames, form and kit changes), AUTOMATION feature 015's (a lane's open, its
+# points, its frames and the passes that record moves).
+SECTION_FAMILIES = ("tuner", "metronome", "timeline", "transport", "engine", "shell", "pads", "automation")
 
 
 class CatalogueError(Exception):

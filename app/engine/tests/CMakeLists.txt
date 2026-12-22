@@ -90,6 +90,18 @@ add_executable(tembra_engine_tests
     repeat_wrap_test.cpp
     repeat_heads_test.cpp
     drum_timing_test.cpp
+    # Feature 015 (automation, contracts/engine-c-abi-v13.md "Catch2 tests"): the renderer without automation stays
+    # bit-exact to revision 12 (the first case of automation_timing_test), the curves' evaluation against the oracle's
+    # fixtures, the ABI, the table and its retiring, the strips' and the effects' followers, the places and the
+    # counters, the allocation-free render path, and the curves' render time.
+    automation_eval_test.cpp
+    automation_abi_test.cpp
+    automation_table_test.cpp
+    automation_strip_test.cpp
+    automation_effect_test.cpp
+    automation_timing_test.cpp
+    automation_realtime_test.cpp
+    automation_render_timing_test.cpp
     # The one replacement of operator new and operator delete in this binary (alloc_hook.h): counts while a test arms
     # it on its own thread, around the calls that belong to the audio callback.
     alloc_hook.cpp
@@ -152,6 +164,12 @@ list(APPEND TEMBRA_RT_SOURCES ${TEMBRA_EFFECTS_RT_SOURCES})
 list(APPEND TEMBRA_RT_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/drums/drum_scheduler.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/drums/drum_voices.cpp
+)
+# Feature 015: the strips' follower runs on the callback. The header-only real-time files (curve_eval.h, travel_laws.h,
+# correction.h, effect_feed.h) are poisoned through the real-time sources that include them: this unit, the renderer and
+# the effects. The host's table and the ABI forwarders (automation_host.cpp, automation_abi.cpp) stay off the list.
+list(APPEND TEMBRA_RT_SOURCES
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/automation/strip_automation.cpp
 )
 add_library(tembra_rt_poison OBJECT ${TEMBRA_RT_SOURCES})
 target_include_directories(tembra_rt_poison PRIVATE

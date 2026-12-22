@@ -234,6 +234,36 @@ object Anchors {
     fun timelinePatternClip(index: Int): String = "timeline.patternClip.$index"
     fun timelinePatternMenuEntry(entry: String): String = "timeline.patternClip.menu.$entry"
 
+    // Feature 015 (automation, contracts/automation-ui.md §13, journey `automation`): the track menu's entry and the
+    // overflow's entry for the master, the Master row's lane, the point bar's buttons and the notices' actions.
+    const val TIMELINE_TRACK_MENU_AUTOMATION = "timeline.track.menu.automation"
+    const val TIMELINE_OVERFLOW_MASTER_AUTOMATION = "timeline.toolbar.overflow.masterAutomation"
+    const val AUTOMATION_LANE_MASTER = "automation.lane.master"
+    const val AUTOMATION_BAR_LOWER = "automation.bar.lower"
+    const val AUTOMATION_BAR_RAISE = "automation.bar.raise"
+    const val AUTOMATION_BAR_EARLIER = "automation.bar.earlier"
+    const val AUTOMATION_BAR_LATER = "automation.bar.later"
+    const val AUTOMATION_BAR_DELETE = "automation.bar.delete"
+    const val AUTOMATION_NOTICE_SHOW = "automation.notice.show"
+    const val AUTOMATION_NOTICE_TURN_ON = "automation.notice.turnOn"
+    const val AUTOMATION_NOTICE_UNDO = "automation.notice.undo"
+
+    // Feature 015: the families by row, place or name (rows and places count from 0; a list's row is `volume`, `pan`
+    // or `effect.<n>.<setting>`; the menus' rows are `selectAll`, `clear`, `addPoint` and `show`, `record`, `switch`,
+    // `clear`).
+    fun automationLane(row: Int): String = "automation.lane.$row"
+    fun automationSetting(row: Int): String = "automation.lane.$row.setting"
+    fun automationSwitch(row: Int): String = "automation.lane.$row.switch"
+    fun automationRecord(row: Int): String = "automation.lane.$row.record"
+    fun automationMenu(row: Int): String = "automation.lane.$row.menu"
+    fun automationClose(row: Int): String = "automation.lane.$row.close"
+    fun automationLaneMenuEntry(entry: String): String = "automation.lane.menu.$entry"
+    fun automationListEntry(key: String): String = "automation.list.$key"
+    fun automationListEffect(index: Int): String = "automation.list.effect.$index"
+    fun automationPoint(row: Int, index: Int): String = "automation.lane.$row.point.$index"
+    fun automationBend(row: Int, index: Int): String = "automation.lane.$row.bend.$index"
+    fun automationControlMenuEntry(entry: String): String = "automation.control.menu.$entry"
+
     /**
      * A 1 dp marker node the Timeline shows once every visible overview is built (the `stateDescription` "ready" the
      * contract names is not reachable through UiAutomator's selectors; XCUITest reads it as the root's `value`).

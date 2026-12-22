@@ -12,6 +12,7 @@ import audio.tembra.ui.resources.ic_close_24
 import audio.tembra.ui.resources.ic_compress_24
 import audio.tembra.ui.resources.ic_content_copy_24
 import audio.tembra.ui.resources.ic_content_cut_24
+import audio.tembra.ui.resources.ic_delete_24
 import audio.tembra.ui.resources.ic_drum_clap_24
 import audio.tembra.ui.resources.ic_drum_closed_hat_24
 import audio.tembra.ui.resources.ic_drum_crash_24
@@ -69,6 +70,7 @@ import audio.tembra.ui.resources.ic_skip_next_24
 import audio.tembra.ui.resources.ic_skip_previous_24
 import audio.tembra.ui.resources.ic_sort_24
 import audio.tembra.ui.resources.ic_swap_horiz_24
+import audio.tembra.ui.resources.ic_timeline_24
 import audio.tembra.ui.resources.ic_touch_app_24
 import audio.tembra.ui.resources.ic_tune_24
 import audio.tembra.ui.resources.ic_tuning_fork_24
@@ -181,4 +183,8 @@ enum class TembraIcon(internal val resource: DrawableResource) {
     DrumLowTom(Res.drawable.ic_drum_low_tom_24),
     DrumHighTom(Res.drawable.ic_drum_high_tom_24),
     DrumCrash(Res.drawable.ic_drum_crash_24),
+    // Feature 015 (automation, contracts/automation-ui.md §14): the track menu's "Automation" and the lane's leading
+    // mark (Material Symbols' "timeline": points joined by a line), and the point bar's "Delete point".
+    Automation(Res.drawable.ic_timeline_24),
+    Delete(Res.drawable.ic_delete_24),
 }

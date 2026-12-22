@@ -42,4 +42,12 @@ data class AudioHealth(
      * transport opened.
      */
     val drumVoicesMax: Int = 0,
+    // ABI revision 13 (feature 015): automation's counters; zero from a revision-12 reader.
+    /**
+     * Sudden changes of sounding settings whose first written value came more than a millisecond after their place;
+     * 0 is the only healthy value.
+     */
+    val automationLate: Int = 0,
+    /** The largest count of curves in a table the callback applied since the transport opened. */
+    val automationCurvesMax: Int = 0,
 )

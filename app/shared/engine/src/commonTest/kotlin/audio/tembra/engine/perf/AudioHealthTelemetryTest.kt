@@ -34,13 +34,13 @@ class AudioHealthTelemetryTest {
     }
 
     @Test
-    fun thePublisherEmitsTwentyCountersWithTheScriptedValues() {
+    fun thePublisherEmitsTwentyTwoCountersWithTheScriptedValues() {
         val engine = FakeAudioEngine()
         engine.scriptAudioHealth(
             AudioHealth(
                 callbacks = 1200, lastMicros = 850, maxMicros = 1900, overBudget = 2, xruns = 3, realtime = true, avgMicros = 410, starvation = 1, clipsActive = 5,
                 inputOverruns = 1, recordBacklog = 4096, inputXruns = 2, masterClips = 7, brokenOutput = 2,
-                lateHits = 4, inexactPassages = 1, drumVoicesMax = 9,
+                lateHits = 4, inexactPassages = 1, drumVoicesMax = 9, automationLate = 6, automationCurvesMax = 33,
             ),
         )
         // Armed and monitoring: the alignment (960 frames at 48 kHz = 20 ms) and the monitoring delay (7 + 13 ms) come from the snapshot.
@@ -53,6 +53,7 @@ class AudioHealthTelemetryTest {
         // Feature 012: the master clamp count rides in the health struct; the dropped meter frames are the UI's count.
         // Feature 013: the guard's count rides in the health struct too; the overload notices are the session's count.
         // Feature 014: the drums' three counters ride in the health struct.
+        // Feature 015: automation's two counters ride in the health struct.
         val published = AudioHealthPublisher.publish(engine, PerfTrace, meterFramesDropped = 3, overloadNotices = 1)
         assertEquals(true, published)
         if (PerfBuild.PERF_ENABLED) {
@@ -63,6 +64,7 @@ class AudioHealthTelemetryTest {
                     "audio.inputOverruns=1", "audio.recordBacklog=4096", "audio.takeAlignmentMs=20", "audio.monitorDelayMs=20",
                     "audio.masterClips=7", "audio.meterFramesDropped=3", "audio.brokenOutput=2", "audio.overloadNotices=1",
                     "audio.lateHits=4", "audio.inexactPassages=1", "audio.drumVoices=9",
+                    "audio.automationLate=6", "audio.automationCurvesMax=33",
                 ),
                 sink.counters,
             )
@@ -72,7 +74,7 @@ class AudioHealthTelemetryTest {
     }
 
     @Test
-    fun theCaptureMixerEffectAndDrumCountersReadZeroWhileNothingIsArmedOpenOrCounted() {
+    fun theCaptureMixerEffectDrumAndAutomationCountersReadZeroWhileNothingIsArmedOpenOrCounted() {
         val engine = FakeAudioEngine()
         val health = AudioHealth(callbacks = 1, lastMicros = 1, maxMicros = 1, overBudget = 0, xruns = 0, realtime = true)
         assertEquals(0L, health.brokenOutput)
@@ -83,8 +85,9 @@ class AudioHealthTelemetryTest {
                 listOf(
                     "audio.inputOverruns=0", "audio.recordBacklog=0", "audio.takeAlignmentMs=0", "audio.monitorDelayMs=0", "audio.masterClips=0", "audio.meterFramesDropped=0",
                     "audio.brokenOutput=0", "audio.overloadNotices=0", "audio.lateHits=0", "audio.inexactPassages=0", "audio.drumVoices=0",
+                    "audio.automationLate=0", "audio.automationCurvesMax=0",
                 ),
-                sink.counters.takeLast(11),
+                sink.counters.takeLast(13),
             )
         }
     }

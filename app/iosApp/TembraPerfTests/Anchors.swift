@@ -213,6 +213,36 @@ enum Anchors {
     static func timelinePatternClip(_ index: Int) -> String { "timeline.patternClip.\(index)" }
     static func timelinePatternMenuEntry(_ entry: String) -> String { "timeline.patternClip.menu.\(entry)" }
 
+    // Feature 015 (automation, contracts/automation-ui.md §13, journey `automation`): the track menu's entry and the
+    // overflow's entry for the master, the Master row's lane, the point bar's buttons and the notices' actions.
+    static let timelineTrackMenuAutomation = "timeline.track.menu.automation"
+    static let timelineOverflowMasterAutomation = "timeline.toolbar.overflow.masterAutomation"
+    static let automationLaneMaster = "automation.lane.master"
+    static let automationBarLower = "automation.bar.lower"
+    static let automationBarRaise = "automation.bar.raise"
+    static let automationBarEarlier = "automation.bar.earlier"
+    static let automationBarLater = "automation.bar.later"
+    static let automationBarDelete = "automation.bar.delete"
+    static let automationNoticeShow = "automation.notice.show"
+    static let automationNoticeTurnOn = "automation.notice.turnOn"
+    static let automationNoticeUndo = "automation.notice.undo"
+
+    // Feature 015: the families by row, place or name (rows and places count from 0; a list's row is `volume`, `pan`
+    // or `effect.<n>.<setting>`; the menus' rows are `selectAll`, `clear`, `addPoint` and `show`, `record`, `switch`,
+    // `clear`).
+    static func automationLane(_ row: Int) -> String { "automation.lane.\(row)" }
+    static func automationSetting(_ row: Int) -> String { "automation.lane.\(row).setting" }
+    static func automationSwitch(_ row: Int) -> String { "automation.lane.\(row).switch" }
+    static func automationRecord(_ row: Int) -> String { "automation.lane.\(row).record" }
+    static func automationMenu(_ row: Int) -> String { "automation.lane.\(row).menu" }
+    static func automationClose(_ row: Int) -> String { "automation.lane.\(row).close" }
+    static func automationLaneMenuEntry(_ entry: String) -> String { "automation.lane.menu.\(entry)" }
+    static func automationListEntry(_ key: String) -> String { "automation.list.\(key)" }
+    static func automationListEffect(_ index: Int) -> String { "automation.list.effect.\(index)" }
+    static func automationPoint(_ row: Int, _ index: Int) -> String { "automation.lane.\(row).point.\(index)" }
+    static func automationBend(_ row: Int, _ index: Int) -> String { "automation.lane.\(row).bend.\(index)" }
+    static func automationControlMenuEntry(_ entry: String) -> String { "automation.control.menu.\(entry)" }
+
     /// The `screen.timeline` value once every visible overview is built; "loading" before (not an anchor of its own).
     static let timelineReadyState = "ready"
 

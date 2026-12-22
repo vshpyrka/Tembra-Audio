@@ -232,6 +232,47 @@ object PerfAnchors {
     /** A row of a pattern clip's menu: `edit`, `duplicate`, `split`, `delete`. */
     fun timelinePatternMenuEntry(entry: String): String = "timeline.patternClip.menu.$entry"
 
+    // Feature 015 (automation, contracts/automation-ui.md §13, journey `automation`): the track menu's entry and the
+    // overflow's entry for the master, the Master row's lane, the point bar's five buttons and the three actions of
+    // the notices.
+    const val TIMELINE_TRACK_MENU_AUTOMATION = "timeline.track.menu.automation"
+    const val TIMELINE_OVERFLOW_MASTER_AUTOMATION = "timeline.toolbar.overflow.masterAutomation"
+    const val AUTOMATION_LANE_MASTER = "automation.lane.master"
+    const val AUTOMATION_BAR_LOWER = "automation.bar.lower"
+    const val AUTOMATION_BAR_RAISE = "automation.bar.raise"
+    const val AUTOMATION_BAR_EARLIER = "automation.bar.earlier"
+    const val AUTOMATION_BAR_LATER = "automation.bar.later"
+    const val AUTOMATION_BAR_DELETE = "automation.bar.delete"
+    const val AUTOMATION_NOTICE_SHOW = "automation.notice.show"
+    const val AUTOMATION_NOTICE_TURN_ON = "automation.notice.turnOn"
+    const val AUTOMATION_NOTICE_UNDO = "automation.notice.undo"
+
+    // Feature 015: a lane is addressed by its track's row, a point and a bend by their place on the curve, a list's
+    // row by its setting, so these anchors are functions. Rows and places count from 0.
+
+    /** The automation lane of the track in row [row]: the plot that takes the taps and the drags. */
+    fun automationLane(row: Int): String = "automation.lane.$row"
+    /** The lane header's button that names the shown setting and opens the list of settings. */
+    fun automationSetting(row: Int): String = "automation.lane.$row.setting"
+    /** The lane header's switch of the shown setting's curve. */
+    fun automationSwitch(row: Int): String = "automation.lane.$row.switch"
+    /** The lane header's "Record moves". */
+    fun automationRecord(row: Int): String = "automation.lane.$row.record"
+    /** The button that opens the lane's menu; a row of the open menu is [automationLaneMenuEntry] (`selectAll`, `clear`, `addPoint`). */
+    fun automationMenu(row: Int): String = "automation.lane.$row.menu"
+    fun automationClose(row: Int): String = "automation.lane.$row.close"
+    fun automationLaneMenuEntry(entry: String): String = "automation.lane.menu.$entry"
+    /** A setting's row in the list: `volume`, `pan`, or an effect's setting as `effect.<n>.<setting>`. */
+    fun automationListEntry(key: String): String = "automation.list.$key"
+    /** An effect's group in the list, by its place in the rack. */
+    fun automationListEffect(index: Int): String = "automation.list.effect.$index"
+    /** A point of the shown curve, in the order of the places. */
+    fun automationPoint(row: Int, index: Int): String = "automation.lane.$row.point.$index"
+    /** The bend handle of the stretch after point [index]. */
+    fun automationBend(row: Int, index: Int): String = "automation.lane.$row.bend.$index"
+    /** A row of the menu a control opens: `show`, `record`, `switch`, `clear`. */
+    fun automationControlMenuEntry(entry: String): String = "automation.control.menu.$entry"
+
     /** Every anchor, for the parity test and the journey drivers' documentation; an indexed family by its first instance. */
     val all: List<String> = listOf(
         NAV_TUNER, NAV_METRONOME,
@@ -269,5 +310,11 @@ object PerfAnchors {
         padsSoundMenu("kick"), padsSoundMenuEntry("kick", "clear"), padsStep("kick", 0), padsStepMenuEntry("remove"),
         padsBar(0), padsKitEntry("studio"), padsLengthEntry(1), padsBeat(0),
         padsPickerEntry(0), timelinePadsButton(0), timelinePatternClip(0), timelinePatternMenuEntry("edit"),
+        TIMELINE_TRACK_MENU_AUTOMATION, TIMELINE_OVERFLOW_MASTER_AUTOMATION, AUTOMATION_LANE_MASTER,
+        AUTOMATION_BAR_LOWER, AUTOMATION_BAR_RAISE, AUTOMATION_BAR_EARLIER, AUTOMATION_BAR_LATER, AUTOMATION_BAR_DELETE,
+        AUTOMATION_NOTICE_SHOW, AUTOMATION_NOTICE_TURN_ON, AUTOMATION_NOTICE_UNDO,
+        automationLane(0), automationSetting(0), automationSwitch(0), automationRecord(0),
+        automationMenu(0), automationClose(0), automationLaneMenuEntry("selectAll"), automationListEntry("volume"),
+        automationListEffect(0), automationPoint(0, 0), automationBend(0, 0), automationControlMenuEntry("show"),
     )
 }

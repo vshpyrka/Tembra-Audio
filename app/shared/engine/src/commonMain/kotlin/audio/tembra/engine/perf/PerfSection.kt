@@ -79,4 +79,16 @@ enum class PerfSection(val family: PerfFamily) {
     ENGINE_PAD_TO_SOUND(PerfFamily.ENGINE),
     ENGINE_EDIT_TO_SOUND(PerfFamily.ENGINE),
     ENGINE_PATTERN_RENDER(PerfFamily.ENGINE),
+    // Feature 015 (automation, contracts/perf-instrumentation.md): a lane's open and a point's add (the handler and the
+    // lane's next draw), a drag's frame, the lane's and a live control's frame while the project plays, the frame of a
+    // pass that records moves and its end, the interval from a published curve to the block that applied it, and the
+    // curves' render time, which only the host timing test emits.
+    AUTOMATION_LANE_OPEN(PerfFamily.AUTOMATION),
+    AUTOMATION_POINT_ADD(PerfFamily.AUTOMATION),
+    AUTOMATION_POINT_DRAG(PerfFamily.AUTOMATION),
+    AUTOMATION_LANE_FRAME(PerfFamily.AUTOMATION),
+    AUTOMATION_WRITE_FRAME(PerfFamily.AUTOMATION),
+    AUTOMATION_PASS_END(PerfFamily.AUTOMATION),
+    AUTOMATION_EDIT_TO_SOUND(PerfFamily.AUTOMATION),
+    ENGINE_AUTOMATION_RENDER(PerfFamily.ENGINE),
 }
