@@ -1,5 +1,7 @@
 package audio.tembra.core.effects
 
+import audio.tembra.core.automation.EffectAutomation
+import audio.tembra.core.automation.EffectAutomationSerializer
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.descriptors.SerialDescriptor
@@ -31,6 +33,10 @@ import kotlinx.serialization.json.put
  * the one exception to "unknown content is not preserved" in the document contract. Values out of range are read as
  * they are: the validator reports them. Only an effect without a text `id` or `type`, or whose `on` is given and is
  * neither true nor false, is refused, whatever its type.
+ *
+ * Since feature 015 (contracts/document-and-session.md §1) a known effect's `automation`, the curves of its knobs,
+ * follows `settings` when it holds something and is absent otherwise. An effect kept whole keeps its `automation`
+ * inside the object. An `automation` that is no array, or a known curve in it that cannot be read, is refused.
  */
 object EffectSerializer : KSerializer<Effect> {
 
@@ -39,6 +45,7 @@ object EffectSerializer : KSerializer<Effect> {
         element<String>(TYPE)
         element<Boolean>(ON)
         element<JsonObject>(SETTINGS)
+        element<JsonArray>(AUTOMATION, isOptional = true)
     }
 
     override fun serialize(encoder: Encoder, value: Effect) {
@@ -56,8 +63,13 @@ object EffectSerializer : KSerializer<Effect> {
             is JsonPrimitive -> element.booleanOrNull ?: throw SerializationException("An effect's \"$ON\" must be true or false")
             is JsonObject, is JsonArray -> throw SerializationException("An effect's \"$ON\" must be true or false")
         }
-        val settings = EffectType.fromWire(wireType)?.let { readSettings(it, raw[SETTINGS]) } ?: UnknownEffectSettings(wireType, raw)
-        return Effect(EffectId(id), on, settings)
+        val type = EffectType.fromWire(wireType)
+        val settings = type?.let { readSettings(it, raw[SETTINGS]) } ?: return Effect(EffectId(id), on, UnknownEffectSettings(wireType, raw))
+        val automation = when (val element = raw[AUTOMATION]) {
+            null, JsonNull -> EffectAutomation.None
+            else -> EffectAutomationSerializer.of(type).fromJson(element)
+        }
+        return Effect(EffectId(id), on, settings, automation)
     }
 
     private fun text(element: JsonElement?): String? = (element as? JsonPrimitive)?.takeIf { it.isString }?.content
@@ -96,12 +108,14 @@ object EffectSerializer : KSerializer<Effect> {
         put(TYPE, type.wire)
         put(ON, effect.on)
         put(SETTINGS, settings)
+        if (!effect.automation.isEmpty) put(AUTOMATION, EffectAutomationSerializer.of(type).toJson(effect.automation))
     }
 
     private const val ID = "id"
     private const val TYPE = "type"
     private const val ON = "on"
     private const val SETTINGS = "settings"
+    private const val AUTOMATION = "automation"
 
     /**
      * The settings' own JSON, the same whoever reads or writes the document: unknown keys ignored, defaults written,

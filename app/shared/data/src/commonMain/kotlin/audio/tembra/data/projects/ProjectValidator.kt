@@ -26,6 +26,11 @@ import audio.tembra.core.project.rackTargets
  * pattern clips that begin at or after zero, last and start inside their pattern, at most 256 of them, and their ids
  * in the one set of ids. Tempo and signature are typed, so their range is checked on the raw JSON by the codec through
  * [validateTempo] and [validateTimeSignature]. Returns every failure, empty for a valid project.
+ *
+ * Automation (feature 015) has no rule here: a curve is read forgivingly (contracts/document-and-session.md §3). The
+ * holders' serializers hold a value and a bend to their ranges and drop a point that goes back, a third point at one
+ * place, the points after the 4 000th and a curve left without a point, so a decoded project's curves keep the rules
+ * of data-model.md §1.3 and there is nothing left to report; a curve that cannot be read at all is `Malformed`.
  */
 object ProjectValidator {
 

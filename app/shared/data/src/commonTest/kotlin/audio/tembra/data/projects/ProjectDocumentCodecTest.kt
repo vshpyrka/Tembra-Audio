@@ -1,5 +1,8 @@
 package audio.tembra.data.projects
 
+import audio.tembra.core.automation.AutomationCurve
+import audio.tembra.core.automation.AutomationPoint
+import audio.tembra.core.curve.Bend
 import audio.tembra.core.drums.DrumKit
 import audio.tembra.core.drums.Drums
 import audio.tembra.core.drums.KitRef
@@ -92,8 +95,9 @@ class ProjectDocumentCodecTest {
 
     @Test
     fun aNewerDocumentIsRefusedAsTooNew() {
-        val text = codec.encode(ProjectDocument(project = demo)).replace("\"formatVersion\": 1", "\"formatVersion\": 3")
-        assertEquals(DocumentTooNew(3), codec.decode(text))
+        val newer = ProjectDocument.CURRENT_VERSION + 1
+        val text = codec.encode(ProjectDocument(project = demo)).replace("\"formatVersion\": 1", "\"formatVersion\": $newer")
+        assertEquals(DocumentTooNew(newer), codec.decode(text))
     }
 
     @Test
@@ -120,10 +124,10 @@ class ProjectDocumentCodecTest {
     fun fieldOrderIsTheContractsWireOrder() {
         assertEquals(listOf("formatVersion", "project"), ProjectDocument.serializer().descriptor.names())
         assertEquals(
-            listOf("id", "name", "description", "key", "tempo", "timeSignature", "masterVolume", "metronomeOn", "assets", "tracks", "countIn", "masterEffects"),
+            listOf("id", "name", "description", "key", "tempo", "timeSignature", "masterVolume", "metronomeOn", "assets", "tracks", "countIn", "masterEffects", "masterAutomation"),
             Project.serializer().descriptor.names(),
         )
-        assertEquals(listOf("id", "name", "label", "colorIndex", "gainDb", "muted", "soloed", "clips", "pan", "effects", "drums"), Track.serializer().descriptor.names())
+        assertEquals(listOf("id", "name", "label", "colorIndex", "gainDb", "muted", "soloed", "clips", "pan", "effects", "drums", "automation"), Track.serializer().descriptor.names())
         // Feature 014: a drum track's drums, a sound's settings, a pattern clip and its pattern (contracts/document-and-session.md §1.1).
         assertEquals(listOf("kit", "swing", "sounds", "patternClips"), Drums.serializer().descriptor.names())
         assertEquals(listOf("gainDb", "muted", "soloed"), SoundSetting.serializer().descriptor.names())
@@ -131,7 +135,11 @@ class ProjectDocumentCodecTest {
         assertEquals(listOf("bars", "rows"), Pattern.serializer().descriptor.names())
         // Feature 013: the rack, an effect and each type's settings, in the wire order of contracts/effects-session.md.
         assertEquals(listOf("on", "chain"), EffectRack.serializer().descriptor.names())
-        assertEquals(listOf("id", "type", "on", "settings"), Effect.serializer().descriptor.names())
+        assertEquals(listOf("id", "type", "on", "settings", "automation"), Effect.serializer().descriptor.names())
+        // Feature 015: a curve and a point (contracts/document-and-session.md §1); "setting" and "band" come before them.
+        assertEquals(listOf("on", "points"), AutomationCurve.serializer().descriptor.names())
+        assertEquals(listOf("beats", "value", "bend"), AutomationPoint.serializer().descriptor.names())
+        assertEquals(listOf("x", "y"), Bend.serializer().descriptor.names())
         assertEquals(listOf("character", "drive", "tone", "mix", "output"), DistortionSettings.serializer().descriptor.names())
         assertEquals(listOf("bands"), EqSettings.serializer().descriptor.names())
         assertEquals(listOf("on", "type", "frequency", "gain", "width", "slope"), EqBand.serializer().descriptor.names())
@@ -375,7 +383,7 @@ class ProjectDocumentCodecTest {
         val text = codec.encode(ProjectDocument(project = drumProject))
         assertTrue(text.startsWith("{\n  \"formatVersion\": 2,\n"), text.take(40))
         val back = decoded(text)
-        assertEquals(2, back.formatVersion)
+        assertEquals(ProjectDocument.CURRENT_VERSION, back.formatVersion)
         assertEquals(drumProject, back.project)
         assertEquals(text, codec.encode(back))
         assertEquals(text, codec.encode(ProjectDocument(formatVersion = 1, project = drumProject)))

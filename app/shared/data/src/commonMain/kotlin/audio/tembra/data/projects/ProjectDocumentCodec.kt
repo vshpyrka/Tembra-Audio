@@ -17,9 +17,10 @@ import kotlinx.serialization.json.intOrNull
  * name before the typed decode, then validates. The same [json] serialises the library index and the view state.
  *
  * Since feature 014 [encode] writes the lowest version that can hold the project (`ProjectDocument.versionOf`): 1
- * without a drum track, byte for byte as before, and 2 with one (contracts/document-and-session.md §1.2). [decode]
- * answers the document at [currentVersion], the newest this reader opens; it is a parameter so a test can stand in for
- * the version from before the drum sequencer.
+ * without a drum track, byte for byte as before, 2 with one (014's contracts/document-and-session.md §1.2) and, since
+ * feature 015, 3 with a curve (015's contracts/document-and-session.md §2). [decode] answers the document at
+ * [currentVersion], the newest this reader opens; it is a parameter so a test can stand in for the version from before
+ * the drum sequencer or from before automation.
  */
 class ProjectDocumentCodec(
     private val migrations: ProjectDocumentMigrations = ProjectDocumentMigrations(),

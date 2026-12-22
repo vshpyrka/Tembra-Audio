@@ -1,5 +1,7 @@
 package audio.tembra.core.project
 
+import audio.tembra.core.automation.MasterAutomation
+import audio.tembra.core.automation.MasterAutomationSerializer
 import audio.tembra.core.effects.EffectRack
 import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.metronome.TimeSignature
@@ -17,7 +19,8 @@ import kotlinx.serialization.Serializable
  * `ProjectViewState`. Field order is the contract's wire order (and the future `@ProtoNumber` order); a field added
  * by a later feature is appended with a default, so an older document still reads ([countIn] came with feature 010
  * and a feature 009 document reads as one bar; [masterEffects], the master's rack, came with feature 013 and an older
- * document reads as an empty one). Name and description length and the racks' rules are rules of `ProjectEditor` and
+ * document reads as an empty one; [masterAutomation], the master volume's curve, came with feature 015 and is absent
+ * for a project without one). Name and description length and the racks' rules are rules of `ProjectEditor` and
  * `ProjectValidator`, not of the constructor.
  */
 @Serializable
@@ -34,6 +37,7 @@ data class Project(
     @SerialName("tracks") @Serializable(with = PersistentListSerializer::class) val tracks: PersistentList<Track>,
     @SerialName("countIn") @Serializable(with = CountInSerializer::class) val countIn: CountIn = CountIn.ONE_BAR,
     @SerialName("masterEffects") val masterEffects: EffectRack = EffectRack.Empty,
+    @SerialName("masterAutomation") @Serializable(with = MasterAutomationSerializer::class) val masterAutomation: MasterAutomation? = null,
 ) {
     companion object {
         const val DEFAULT_MASTER_VOLUME = 80

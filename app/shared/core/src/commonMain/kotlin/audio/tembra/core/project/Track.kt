@@ -1,5 +1,7 @@
 package audio.tembra.core.project
 
+import audio.tembra.core.automation.TrackAutomation
+import audio.tembra.core.automation.TrackAutomationSerializer
 import audio.tembra.core.drums.Drums
 import audio.tembra.core.effects.EffectRack
 import kotlinx.collections.immutable.PersistentList
@@ -16,7 +18,8 @@ import kotlinx.serialization.Serializable
  * after `pan`, each with a default, so a document from before feature 012 reads as centred and one from before
  * feature 013 with an empty rack. Since feature 014 (spec FR-007) a track with [drums] is a drum track: it holds pattern
  * clips there and no audio clip; `drums` is appended last and is absent for an audio track, whose document is byte for
- * byte what it was.
+ * byte what it was. Since feature 015 (spec FR-001) [automation] holds the curves of its fader and its pan; it is
+ * appended after `drums` and is absent for a track without a curve.
  */
 @Serializable
 data class Track(
@@ -31,6 +34,7 @@ data class Track(
     @SerialName("pan") val pan: Pan = Pan.Centre,
     @SerialName("effects") val effects: EffectRack = EffectRack.Empty,
     @SerialName("drums") val drums: Drums? = null,
+    @SerialName("automation") @Serializable(with = TrackAutomationSerializer::class) val automation: TrackAutomation? = null,
 ) {
     init {
         require(colorIndex in 0 until PALETTE_SIZE) { "colorIndex must be 0..${PALETTE_SIZE - 1}, was $colorIndex" }
