@@ -44,7 +44,8 @@ a track for a drag, a drop or the selection (FR-006).
 opens `SettingList`), the automation switch, "Record moves", the menu ("Select all", "Clear
 automation"), Close. While points are selected `PointBar` takes the place of everything after the
 setting button. Every control has a touch area of 44 dp; where the strip is narrower than its
-content the setting button's name is cut with an ellipsis, never a control.
+content the setting button's name is shortened with its beginning and its end kept, never a
+control.
 
 ## 3. Drawing the lane
 
@@ -60,7 +61,7 @@ test is made beside it. One static check, a test over the sources of `ui.automat
 | Tint | The curve closed to the default's line for a setting that settles, else to the foot; the track's colour at the plot's tint alpha |
 | Curve | 2 dp, the track's colour, flat before the first point and after the last (FR-014); grey (`onSurfaceVariant`) when automation is off or the setting is unused |
 | Points | 8 dp discs in one draw call; the selected, the hovered and the keyboard's point by `drawCurveHandle` (the toolkit) at its selected size |
-| Bend handle | On every stretch that is at least 44 dp long between points of different values: a smaller ring at the stretch's middle |
+| Bend handle | Beside a selected point and beside the point the keys are on (FR-027): on each stretch that is at least 44 dp long between points of different values, a smaller ring at the stretch's middle |
 | Marked stretch | A band over the selected points' span |
 | Readout | For a touched or hovered point: the value in its unit and the place ("9.1", "9.1.3" between beats), placed clear of the finger by `ReadoutPlace`, with a guide line up to the ruler (FR-023) |
 | Writing | The stretch being written in the record colour, growing at display rate; the part of the old curve it replaces in grey (FR-035) |
@@ -104,7 +105,7 @@ slop, and what it leaves scrolls or zooms the timeline (FR-021).
 | Control | Does | Name for a screen reader |
 |---|---|---|
 | "−", "+" | The selected points' value one step down or up (the scale's `step`) | "Lower", "Raise" |
-| "Earlier", "Later" | One grid step earlier or later (with Snap off: the beats of 4 dp) | The same words |
+| "Earlier", "Later" | One grid step earlier or later (with Snap off: a sixteenth note, FR-024) | The same words |
 | Delete | Removes the selected points | "Delete point", "Delete 4 points" |
 | The readout between them | One point: its value and place. Several: "4 points" | Read as text |
 
@@ -143,7 +144,7 @@ not listed.
 |---|---|---|
 | The lane | A group: "Track 1, Volume automation, 4 points, on" ("off", "not in use", "no points") | "Add point at playhead" |
 | A point (one node each, see below) | Adjustable: "Track 1, Volume, point 2 of 4, −6.0 dB, bar 9 beat 1" (SC-013: track, setting, number, value, place); its range and value are the scale's travel | Adjust (one step); "Move earlier", "Move later", "Add point after", "Delete" |
-| A bend handle | Adjustable: "Bend, 30 %" | Adjust; "Make straight" |
+| A bend handle | Adjustable, named with its two points (FR-058): "Bend between point 2 and point 3, 30 %" | Adjust; "Make straight" |
 | The header's setting button | "Volume, −6.0 dB, choose a setting" | Click |
 | The switch, "Record moves", the menu, Close | Their words with their state ("Automation, on", "Record moves, armed") | Click |
 
@@ -154,8 +155,8 @@ the keys (§8). The live value is in a node's description only when the screen r
 announces a change by itself (FR-040), because the composed value comes from the session's 10 Hz
 position and the nodes carry no live region.
 
-A mark is part of its control's name: "Volume, −6.0 dB, automated", "automation off", "armed for
-recording". Notices are announced by the snackbar host as today.
+A mark is part of its control's name: "Volume, −6.0 dB, automated", "automation off", "armed"
+(FR-058). Notices are announced by the snackbar host as today.
 
 ## 8. Keys and focus (FR-055)
 
@@ -170,7 +171,7 @@ focus target; the point the keys are on is `AutomationViewStore.cursor`, drawn w
 |---|---|
 | Left, Right | The cursor to the point before or after; from a point to the bend handle after it and on, when the stretch shows one |
 | Up, Down; Page Up, Page Down | The point's value one step or one page; on a bend handle, the bend |
-| Shift + Left, Right | The point one grid step earlier or later |
+| Shift + Left, Right | The point one grid step earlier or later (a sixteenth note with Snap off) |
 | Enter, Space | Selects the cursor's point; on a bend handle, makes it straight |
 | Delete, Backspace | Removes the selected points, else the cursor's point |
 | The platform's select-all | Selects every point |
