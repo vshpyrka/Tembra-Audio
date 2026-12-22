@@ -18,7 +18,7 @@ kotlinx-collections-immutable = "0.5.2"
 # Local date-time for the Projects library's relative times (feature 009, FR-051).
 kotlinx-datetime = "0.8.0"
 metro = "1.6.1"
-androidx-activity = "1.13.0"
+androidx-activity = "1.13.1"
 androidx-compose = "1.13.1"
 androidx-test-runner = "1.7.0"
 # ServiceTestRule for the metronome foreground service test (feature 004, T042): released with runner 1.7.0.
