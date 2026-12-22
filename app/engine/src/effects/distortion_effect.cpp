@@ -184,9 +184,12 @@ void DistortionEffect::startTone() {
 void DistortionEffect::stepControls() {
     const bool atOnce = atOnce_;
     atOnce_ = false;
-    mix_.step();
+    // Feature 015 (rule 10): a setting a curve moves takes the curve's value for the end of this period in place of
+    // its step; what is made of the settings below is made as before. The ring follows the settings where they are.
+    const bool fed = feedMoving();
+    stepSetting(distortion::kMix, mix_);
     mixRamp_.aim(mix_.value());
-    outputDb_.step();
+    stepSetting(distortion::kOutputDb, outputDb_);
     if (outputDb_.value() != gainDb_) {
         gainDb_ = outputDb_.value();
         gainRamp_.aim(std::exp(kNepersPerDb * gainDb_));
@@ -199,8 +202,9 @@ void DistortionEffect::stepControls() {
         wet_ = false;
         shaperOn_ = false;
         toneOn_ = false;
-        drive_.finish();
-        toneHz_.finish();
+        landSetting(distortion::kDrive, drive_);
+        landSetting(distortion::kToneHz, toneHz_);
+        if (fed) findRing();
         return;
     }
     if (!wet_) {
@@ -221,7 +225,7 @@ void DistortionEffect::stepControls() {
     // it is simply there.
 
     // The shaper: out at Drive 0.
-    drive_.step();
+    stepSetting(distortion::kDrive, drive_);
     const bool shaperWanted = drive_.value() > 0.0f || drive_.target() > 0.0f;
     bool shaperWarming = false;
     if (!shaperOn_ && shaperWanted) {
@@ -246,7 +250,10 @@ void DistortionEffect::stepControls() {
         if (character_.value < 1.0f) oldCurve_.aim(Curve::of(oldCharacter_, static_cast<double>(drive_.value())));
     }
 
-    // Tone: out at 20 kHz; its corner walks with the smoothed setting.
+    // Tone: out at 20 kHz; its corner walks with the smoothed setting. A curve moves the setting whether the filter is
+    // in or out, and what it says decides which.
+    const bool toneFed = feedMoves(distortion::kToneHz);
+    bool toneMoved = toneFed && stepSetting(distortion::kToneHz, toneHz_);
     const bool toneWanted = toneHz_.target() < kToneOpenHz;
     bool toneWarming = false;
     if (!toneOn_ && toneWanted) {
@@ -258,10 +265,12 @@ void DistortionEffect::stepControls() {
     }
     if (!toneWarming) tone_.target = toneWanted ? 1.0f : 0.0f;
     if (toneOn_) {
-        if (toneHz_.step()) toneFilter_.interpolateTo(toneCoefficients(), ControlClock::kStride);
-    } else {
+        if (!toneFed) toneMoved = toneHz_.step();
+        if (toneMoved) toneFilter_.interpolateTo(toneCoefficients(), ControlClock::kStride);
+    } else if (!toneFed) {
         toneHz_.finish();
     }
+    if (fed) findRing();
 }
 
 // --- The sound -------------------------------------------------------------------------------------------------------
@@ -281,6 +290,7 @@ void DistortionEffect::process(float* stereo, uint32_t frames) {
             renderDry(stereo, n);
         }
         clock_.advance(n);
+        rendered(n);
         stereo += 2 * static_cast<size_t>(n);
         frames -= n;
     }

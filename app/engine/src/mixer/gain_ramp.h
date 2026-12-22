@@ -1,5 +1,6 @@
 // A linear gain ramp over 10 ms (feature 009, research R6: "5-20 ms", click-free within the spec's 20 ms, FR-024).
-// Per-sample so a 1024-frame block never carries a jump; callback-only state, no allocation.
+// Per-sample so a 1024-frame block never carries a jump; callback-only state, no allocation. Since feature 015 a strip
+// that follows a curve aims the same ramp at each step's end (rampTo).
 #ifndef TEMBRA_MIXER_GAIN_RAMP_H
 #define TEMBRA_MIXER_GAIN_RAMP_H
 
@@ -28,6 +29,28 @@ public:
         }
         remaining_ = rampFrames_;
         step_ = (target_ - current_) / static_cast<float>(rampFrames_);
+    }
+
+    /**
+     * Goes from the current value to [target] in a straight line over [frames] samples and lands on it exactly
+     * (feature 015; contracts/engine-c-abi-v13.md, renderer rule 7: one step of a strip that follows a curve). The
+     * target is reached with the last of those samples.
+     */
+    void rampTo(float target, uint32_t frames) {
+        target_ = target;
+        if (frames == 0) {
+            current_ = target;
+            remaining_ = 0;
+            step_ = 0.0f;
+            return;
+        }
+        if (target_ == current_) {
+            remaining_ = 0;
+            step_ = 0.0f;
+            return;
+        }
+        remaining_ = frames;
+        step_ = (target_ - current_) / static_cast<float>(frames);
     }
 
     /** Sets the gain at once, without a ramp (the first value a strip ever receives). */

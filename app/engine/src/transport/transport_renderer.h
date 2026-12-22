@@ -26,8 +26,13 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
+#include "automation/automation_host.h"
+#include "automation/automation_table.h"
+#include "automation/span.h"
+#include "automation/strip_automation.h"
 #include "capture/capture_source.h"
 #include "drums/drum_kits.h"
 #include "drums/drum_scheduler.h"
@@ -114,6 +119,27 @@ public:
      * track takes revision 8's path and no block is checked.
      */
     void setEffects(fx::EffectPool* pool);
+
+    // --- Automation (feature 015, contracts/engine-c-abi-v13.md) -------------------------------------------------------
+
+    /**
+     * The host whose tables this renderer takes. Host thread, before the callback can see the renderer (or while no
+     * callback can run). Null, the default, is a renderer without automation: every setting is its plain parameter.
+     */
+    void setAutomation(automation::AutomationHost* host) { automation_ = host; }
+    /** The arrangements published so far: what an automation table is stamped with (rule 1). Any host thread. */
+    const std::atomic<uint32_t>& arrangementSerial() const { return arrangementSerial_; }
+    /** Sudden changes of sounding settings first written more than 48 frames after their place (health counter automation_late). */
+    uint32_t automationLate() const { return automationLate_.load(std::memory_order_relaxed); }
+    /** The most entries in a table the callback applied since the session started (health counter automation_curves_max). */
+    uint32_t automationCurvesMax() const { return automationCurvesMax_.load(std::memory_order_relaxed); }
+#ifdef TEMBRA_BUILD_TESTS
+    /** Test seam, while no callback runs: the follower of track [target]'s strip, or the master's at TEMBRA_MIXER_MASTER_INDEX. */
+    const automation::StripAutomation& followerForTest(uint32_t target) const { return target < TEMBRA_MAX_TRACKS ? followers_[target] : masterFollower_; }
+    /** Test seams, while no callback runs: the gain the strip of [track] holds on one side after the last block, and the master's. */
+    float stripGainForTest(uint32_t track, bool right = false) const { return right ? strips_[track].currentRightGain() : strips_[track].currentGain(); }
+    float masterGainForTest() const { return bus_.currentMaster(); }
+#endif
 
     /** The click voice the transport drives (research R4); set before the callback can see this renderer. */
     void setMetronome(MetronomeRenderer* metronome) { metronome_.store(metronome, std::memory_order_release); }
@@ -260,6 +286,13 @@ private:
 
     void renderBlock(float* out, uint32_t frames, const InputBlock& input);
     void applyMix(uint32_t trackCount);
+    void takeAutomation(const automation::AutomationTable& table);
+    void followEntry(const automation::AutomationEntry& entry, const automation::AutomationCurve* curve, const automation::AutomationCurve* old);
+    /** Feature 015, rules 3 and 12: the stretch about to be rendered, [still] while the transport stands at [frame]. */
+    void beginStretch(int64_t frame, bool still) { stretch_ = automation::Span{frame, tempo_.framesPerBeat(), mixClock_, still}; }
+    void stripMono(uint32_t track, uint32_t channels, uint32_t frames);
+    void stripStereo(uint32_t track, bool balance, uint32_t frames);
+    void runRack(uint32_t target, float* stereo, uint32_t frames);
     void finishBus(float* out, uint32_t frames);
     void recomputeClipFrames();
     void requestSources(int64_t position);
@@ -387,7 +420,9 @@ private:
     TripleBuffer<DrumSlot> drumSlots_;
     DrumTriggers drumTriggers_;
     std::atomic<const DrumSampleSet*> drumSet_{nullptr};
-    uint32_t arrangementSerial_ = 0;  // host-owned: the arrangements published so far (ArrangementSnapshot::serial)
+    // Host-owned: the arrangements published so far (ArrangementSnapshot::serial). Atomic since feature 015: the
+    // automation host reads it under its own mutex, beside the command mutex that writes it.
+    std::atomic<uint32_t> arrangementSerial_{0};
     uint32_t drumSequence_ = 0;       // host-owned: the tables published so far
     std::array<std::atomic<uint32_t>, TEMBRA_MAX_TRACKS> hostDrumToken_{};  // the newest table's tokens, for the taps
     // Callback -> host.
@@ -447,6 +482,18 @@ private:
     int64_t lastWrapOffset_ = 0;             // in this block; valid with wrappedThisBlock_
     bool wrappedThisBlock_ = false;
     int64_t sinceWrap_ = -1;                 // frames rendered since it at this block's first frame; -1: none to tell
+
+    // Automation (feature 015, contracts/engine-c-abi-v13.md "Renderer rules").
+    automation::AutomationHost* automation_ = nullptr;  // set while the callback cannot see the renderer
+    // Callback -> host.
+    std::atomic<uint32_t> automationLate_{0};
+    std::atomic<uint32_t> automationCurvesMax_{0};
+    // Callback-owned.
+    std::unique_ptr<automation::AutomationTable> automationTable_;  // rule 1: the last applied table, the callback's own copy
+    std::array<automation::StripAutomation, TEMBRA_MAX_TRACKS> followers_;  // rule 2: each strip's volume and pan entries
+    automation::StripAutomation masterFollower_;                            // the master's volume entry: a strip with one side
+    automation::Span stretch_;   // the stretch being rendered (rules 3 and 12)
+    uint64_t mixClock_ = 0;      // the frames put out before it: a follower that was heard up to here is awake (rule 11)
 };
 
 }  // namespace tembra

@@ -4,12 +4,16 @@
 // both outputs and shaped by the constant-power law (1/1 at the centre: a centred track renders as revision 7 did);
 // stereo sources pass through with balance (the opposite side attenuates, nothing is boosted). Since feature 013 a
 // track whose rack is in the sound hands the strip a stereo block and names the law of its source (processStereo).
+// Since feature 015 a strip with an automation entry is rendered through its follower (automation/strip_automation.h):
+// at rest the follower gives it values as a setter does and the strip runs as above; moving, the follower aims the two
+// ramps step by step and the strip renders the samples of each step. Without an entry nothing here changed.
 // Callback-only; no allocation, every loop bounded by the block.
 #ifndef TEMBRA_MIXER_TRACK_STRIP_H
 #define TEMBRA_MIXER_TRACK_STRIP_H
 
 #include <cstdint>
 
+#include "automation/strip_automation.h"
 #include "mixer/gain_ramp.h"
 
 namespace tembra {
@@ -52,6 +56,18 @@ public:
      */
     void processStereo(const float* inStereo, bool balanceLaw, float* outStereo, uint32_t frames);
 
+    /**
+     * process and processStereo for a strip that follows automation (feature 015; contracts/engine-c-abi-v13.md,
+     * renderer rules 6 and 7): [span] is the stretch these frames are, and [follower] says what the strip's gains do
+     * in it. At rest that is a setter's target at most; moving, the ramps go from step to step.
+     */
+    void process(const float* in, uint32_t channels, float* outStereo, uint32_t frames, automation::StripAutomation& follower, const automation::Span& span) {
+        follow(in, channels, channels > 1, outStereo, frames, follower, span);
+    }
+    void processStereo(const float* inStereo, bool balanceLaw, float* outStereo, uint32_t frames, automation::StripAutomation& follower, const automation::Span& span) {
+        follow(inStereo, 2, balanceLaw, outStereo, frames, follower, span);
+    }
+
     /** The ramps keep moving while nothing plays on the track, so the next clip starts at the settled gains. */
     void advance(uint32_t frames) {
         left_.advance(frames);
@@ -66,6 +82,8 @@ public:
 
 private:
     void targets(float& left, float& right) const;
+    void render(const float* in, uint32_t channels, float* outStereo, uint32_t frames);
+    void follow(const float* in, uint32_t channels, bool law, float* outStereo, uint32_t frames, automation::StripAutomation& follower, const automation::Span& span);
 
     GainRamp left_;
     GainRamp right_;

@@ -27,6 +27,8 @@ void AudioHealth::streamOpened(bool realtime) {
     lateHits_.store(0, std::memory_order_relaxed);
     inexactPassages_.store(0, std::memory_order_relaxed);
     drumVoicesMax_.store(0, std::memory_order_relaxed);
+    automationLate_.store(0, std::memory_order_relaxed);
+    automationCurvesMax_.store(0, std::memory_order_relaxed);
     realtime_.store(realtime, std::memory_order_relaxed);
     open_.store(true, std::memory_order_release);
 }
@@ -72,6 +74,11 @@ void AudioHealth::setDrumCounters(uint32_t lateHits, uint32_t inexactPassages, u
     drumVoicesMax_.store(drumVoicesMax, std::memory_order_relaxed);
 }
 
+void AudioHealth::setAutomationCounters(uint32_t late, uint32_t curvesMax) {
+    automationLate_.store(late, std::memory_order_relaxed);
+    automationCurvesMax_.store(curvesMax, std::memory_order_relaxed);
+}
+
 bool AudioHealth::read(tembra_audio_health& out) const {
     if (!open_.load(std::memory_order_acquire)) return false;
     const uint64_t callbacks = callbacks_.load(std::memory_order_relaxed);
@@ -94,6 +101,8 @@ bool AudioHealth::read(tembra_audio_health& out) const {
     out.late_hits = lateHits_.load(std::memory_order_relaxed);
     out.inexact_passages = inexactPassages_.load(std::memory_order_relaxed);
     out.drum_voices_max = drumVoicesMax_.load(std::memory_order_relaxed);
+    out.automation_late = automationLate_.load(std::memory_order_relaxed);
+    out.automation_curves_max = automationCurvesMax_.load(std::memory_order_relaxed);
     return true;
 }
 

@@ -15,9 +15,10 @@ The shared real-time audio engine. One CMake project built three ways:
   header carries `TEMBRA_ENGINE_ABI_VERSION`; every added, removed or changed function bumps it (revision 1:
   descriptor functions, feature 001; revision 2: the tuner's capture, tone and sample functions, feature 003;
   revision 3: the metronome's `tembra_metronome_*` functions, feature 004; revisions 6 to 9 in the sections
-  below). It stands at revision 12, engine version `0.9.0` (feature 013: effects and racks, revision 9; the
+  below). It stands at revision 13, engine version `0.9.0` (feature 013: effects and racks, revision 9; the
   live spectrum of a watched equaliser's input, `tembra_effects_read_spectrum`, revision 10; clips that follow the
-  tempo, revision 11; feature 014: the drums, revision 12, with `tembra_audio_health` at 72 bytes).
+  tempo, revision 11; feature 014: the drums, revision 12; feature 015: automation, revision 13, with
+  `tembra_audio_health` at 80 bytes).
 - Nothing Kotlin runs on the audio thread; Kotlin pushes commands and reads telemetry from ordinary
   threads (Constitution I). The audio callbacks in `src/platform/` only copy frames; no allocation, lock,
   logging or blocking call is allowed there, in `TunerAnalyzer::push`, `ToneGenerator::render`,
@@ -194,7 +195,7 @@ tembra_effects_read (UI thread, every frame) ◀─Seqlock<tembra_effect_levels>
   input alone); the master's rack is before the master gain; no rack is processed while stopped (but those working on
   the monitored input), a seek while stopped resets them at the next play, a seek while playing resets none; a block
   holding a value that is not a number leaves as silence, every rack is reset and `broken_output` is counted
-  (`tembra_audio_health`, 64 bytes since revision 9, 72 since revision 12).
+  (`tembra_audio_health`, 64 bytes since revision 9, 72 since revision 12, 80 since revision 13).
 - `FlushDenormals` (`flush_denormals.h`) sets flush-to-zero and denormals-are-zero around the whole render in
   `EngineCore::onRender` and restores what it found.
 - Build: the sources under `src/effects` are compiled at `-O2` in every configuration (a source property), since debug
@@ -349,6 +350,95 @@ the pattern's repetition it is in goes back to that repetition's start inside th
   `repeat_heads_test` (the entries, the builder, arming on play and while playing, the replacing rule and a hundred
   replacements at random distances from a span's end, the grace, Loop off inside the fade, the audible position) and
   `drum_alloc_test` (a hundred wraps with replacements allocate nothing on the callback).
+
+## Automation (feature 015, ABI revision 13)
+
+```
+host, under AutomationHost's own mutex: tembra_automation_set / tembra_automation_replace ─validate─▶ an immutable AutomationCurve per setting (header and points, copied)
+                                           └─ the table by value (6 400 entries of 16 bytes, sorted by target, kind, effect, parameter; stamped with an arrangement serial) ─TripleBuffer<AutomationTable>─▶
+TransportRenderer::renderBlock, prologue, after the arrangement and the mix parameters: takeAutomation (the old and the new entries walked together, one copy)
+   ├─ a strip's volume and pan entries ─▶ StripAutomation, one per strip and one for the master
+   └─ an effect's entries ─▶ EffectFeed, one in every slot of the effect pool
+per stretch (renderSegment, the stopped paths): Span{frame, frames per beat, clock, still} ─▶ TrackStrip::process / MasterBus::finish with the follower, EffectRack::process with the span
+tembra_automation_read (any thread): the tables published (the host's count) and ◀─Seqlock─ the table the callback applied last and its entries
+host, on its next call: the retire list ─▶ a curve is freed once the callback applied a table without it and two blocks ended
+```
+
+The contract is `specs/015-automation/contracts/engine-c-abi-v13.md` ("Renderer rules" 1 to 15) and
+`contracts/automation-sound-and-timing.md` (§1 the value at a place, §4 what is heard). A curve's formula exists three
+times, here, in Kotlin's `core.automation` and in the oracle `tools/automation_oracle.py`; the generated
+`tests/fixtures/automation_fixtures.h` holds this one to the oracle (`python3 tools/make-automation-fixtures.py`, never
+edited by hand).
+
+- **The value** (`curve_eval.h`, `travel_laws.h`): between two points the travel moves along the stretch's bend
+  (`t = p / (x + √(x² + (1 − 2x)p))`, `s = 2(1 − t)t·y + t²`) and the law turns travel into the setting's value
+  (linear, logarithmic, the compressor ratio's cubic, the fader's knots). At rest (before the first point, after the
+  last, between equal values) the value is the point's stored number, bit for bit. Each follower has a `CurveCursor`:
+  it walks forward with the place and is found again by a binary search (at most 12 halvings for 4 000 points) after
+  a jump or a new entry. `movesIn` and `nextJump` look at most four points ahead; a denser stretch simply counts as
+  moving.
+- **The table** (`automation_host.*`, `automation_table.h`): `set` replaces one setting's curve, `replace` all of
+  them; every call builds new objects and publishes a new table, and the callback applies a table only when the
+  arrangement it renders has the table's serial or a later one (the drums' rule). Taking it compares the old and the
+  new entries' pointers and never follows an old one: a setting whose curve is another object is marked changed. The
+  plain parameters (`MixParams`, the master's gain, `EffectParams`) go on being stored behind the curves, and a
+  setting returns to its plain value in 10 ms when its entry goes. An entry whose effect handle is 0, unknown or stale
+  is passed over.
+- **A strip that follows** (`strip_automation.*`, `TrackStrip::follow`, `MasterBus::finish`): at rest it is given its
+  values as a setter gives them, and only when they differ, so a flat curve is the plain setting at that value, bit
+  for bit and at the same cost. Moving, it is rendered in steps on the transport's grid: a step ends at the next frame
+  that is a multiple of 32, at a sudden change inside it, or where a running correction reaches zero; both ramps go
+  in a straight line to the side gains of the step's end (`GainRamp::rampTo`), which the step's last sample holds.
+  Rest or move is asked over the stretch widened to the grid steps it touches, and a step runs on across the ends of
+  the stretches the renderer cuts, so a strip's output is the same sample for sample at every block size
+  (`automation_timing_test`). The pan law's sine and cosine run only where the pan's value changed. The master is a
+  strip with one side.
+- **The correction** (`correction.h`): whatever is not continuous with what was written last (another curve object, a
+  sudden change, a place that jumped while the follower sounds, a plain value or the audibility changed beside a
+  moving curve) becomes an offset, the value written minus the exact one, that falls to zero in a straight line over
+  480 frames at 48 kHz. A sudden change therefore begins on its own sample on a strip and is complete 10 ms later.
+- **An effect that follows** (`effect_feed.h`, `Effect::stepSetting`, `EffectRack::follow`): the rack tells the feed
+  the place of the first frame of each call of `process()`; at rest the feed has the effect's settings applied again
+  with the resting values laid over the plain ones, only when one differs. At each control tick (every 32 frames) a
+  setting a curve moves takes the exact value of the period's end plus the correction as its smoother's value
+  (`SettingSmoother::snap`) in place of a step; what an effect does inside a period is feature 013's. A delay's time
+  and a reverb's pre-delay take the exact value as the target of their 60 ms glide, a compressor's attack and release
+  as a setter's value. The feed does not ask how a setting came to hold what it holds: at the first tick of a moving
+  curve it compares the smoother's value with the curve and starts a correction only when they differ, so an effect
+  that sounded before its entry came is taken up without a step and one that starts from `reset()` is on the curve
+  from its first sample. An equaliser band whose gain a curve is moving stays in the sound where the curve passes
+  0 dB; at rest on 0 dB its stage is out as under a hand. Choices and switches take a curve's value only at rest.
+- **Asleep, stopped, jumped**: a strip whose track renders nothing in a stretch and an effect its rack passes over
+  are given nothing and start from the exact value (the renderer's clock of frames put out tells who was heard up to
+  here). While the transport stands every follower rests at the stopped playhead's place, so the monitored input and
+  a pad tap sound with the values the controls show; a pause's 5 ms tail is rendered with the values of its own
+  frames; frames before zero (a count-in) lie before every point; a seek while playing, the repeat's wrap and a tempo
+  change (the playhead keeps its beat, so every point keeps its beat) are jumps of the place.
+- **The counters** join `tembra_audio_health` (80 bytes): `automation_late`, zero by construction since a strip's
+  sudden change is written on its frame and an effect's within one control period, and `automation_curves_max`, the
+  most entries in a table the callback applied since the transport opened. Closing the transport frees every curve
+  and empties the table, the followers and the feeds.
+- A project without automation takes none of these branches: a strip, a rack and the master without an entry get the
+  call they always got, and the render is bit for bit revision 12's (`automation_timing_test`'s first case; its
+  checksums in `tests/fixtures/revision12_checksums.h` were recorded before any automation code existed and are never
+  re-recorded).
+- Build: `src/automation/*.cpp` is globbed into the core and compiled at `-O2` in every configuration, as the
+  effects are. `strip_automation.cpp` is in `TEMBRA_RT_SOURCES`; the header-only real-time files (`curve_eval.h`,
+  `travel_laws.h`, `correction.h`, `span.h`, `effect_feed.h`) are poisoned through the units that include them (that
+  one, the renderer, the effects); `automation_host.cpp` and `automation_abi.cpp` are host code.
+- Tests: `automation_eval_test` (the 57 fixture curves through three cursors, the laws, the cursor's search),
+  `automation_abi_test` (revision 13, the sizes 32, 24, 16 and 80, every refusal, the state), `automation_table_test`
+  (a table and its arrangement, changed entries, plain values behind curves, a stale handle, the retire rule),
+  `automation_strip_test` (the follower alone: the fixtures at every step's end, segmentation, a sudden change on its
+  frame, the 480-frame line, pan with volume, audibility, sleep, the master, the click after the bus),
+  `automation_effect_test` (the feed alone with an effect that writes down its ticks, then one setting of each of the
+  five effects, flat curves and block sizes), `automation_timing_test` (revision 12's bits without automation; with
+  curves the four block sizes, a start inside a ramp, a seek, the repeat's wrap, stopped, a pause's tail, a count-in,
+  a tempo change, the late counter) and `automation_realtime_test` (the allocation hook around every render call with
+  a full table of 6 400 entries, and a flat curve's cost). `tests/automation_harness.h` builds curves in a line and
+  holds the two stages, the renderer alone with a pool and a host of its own (`AutomationRig`) and the engine behind
+  the ABI on the fake device (`AutomationSession`). `automation_render_timing_test` (the `engine.automationRender`
+  section) arrives with the feature's performance instrumentation.
 
 ## Host build and tests
 

@@ -2,7 +2,8 @@
 // pipeline (analyzer + analysis thread), the tone renderer, the sample player, the metronome (feature 004,
 // research R1: the owner moved here from tuner/tuner_engine so the tuner does not own the metronome) and, since
 // feature 009 (research R2), the project transport: the transport renderer, the disk streamer and the clip sources.
-// Since feature 013 it also owns the effect pool, behind a mutex of its own.
+// Since feature 013 it also owns the effect pool, behind a mutex of its own, and since feature 015 the automation
+// host, which has its own.
 #ifndef TEMBRA_CORE_ENGINE_CORE_H
 #define TEMBRA_CORE_ENGINE_CORE_H
 
@@ -15,6 +16,7 @@
 #include <thread>
 #include <vector>
 
+#include "automation/automation_host.h"
 #include "capture/capture_source.h"
 #include "capture/peak_ring.h"
 #include "capture/take_recorder.h"
@@ -53,7 +55,9 @@ namespace tembra {
  * nine touches anything `commands_` guards: the pool itself knows whether a transport is open (its rate), so a rack
  * edit or a knob never waits behind play or record-stop. `commands_` is taken before `effects_` (open and close).
  * The spectrum's read (revision 10) takes `spectrum_`, which nothing else takes: it holds neither of the other two
- * and neither is ever taken under it.
+ * and neither is ever taken under it. The automation (feature 015, contracts/engine-c-abi-v13.md) lives in an
+ * AutomationHost with a mutex of its own: set and replace never take `commands_`, so a point dragged on the main thread
+ * never waits behind play or record-stop; the host is opened and closed with the transport, under `commands_`.
  */
 class EngineCore {
 public:
@@ -152,6 +156,18 @@ public:
     /** Lock-free seqlock copy; zeros unless TRANSPORT. */
     void readDrums(tembra_drum_state& out);
 
+    // --- Automation (feature 015, contracts/engine-c-abi-v13.md): never under commands_ ------------------------------
+
+    /**
+     * The host's table of curves (AutomationHost): set and replace validate, allocate and publish under the host's own
+     * mutex, which the callback never takes; ERR_STATE unless a transport is open. The read is wait-free.
+     */
+    int32_t setAutomation(const tembra_automation_curve* curve, const tembra_automation_point* points) { return automationHost_.set(curve, points); }
+    int32_t replaceAutomation(const tembra_automation_curve* curves, uint32_t count, const tembra_automation_point* points, bool withNextArrangement) {
+        return automationHost_.replace(curves, count, points, withNextArrangement);
+    }
+    void readAutomation(tembra_automation_state& out) const { automationHost_.read(out); }
+
     // --- Effects (feature 013, contracts/engine-c-abi-v9.md): never under commands_ ----------------------------------
 
     /** The three structural calls take effects_ (create allocates and prepares on the calling thread); ERR_STATE unless a transport is open. */
@@ -195,6 +211,8 @@ public:
     int32_t adoptEffectForTest(std::unique_ptr<fx::Effect> effect, const float* params, uint32_t count, uint32_t& outHandle);
     /** Test seam (feature 013): the pool, to inspect what the lock-free calls stored. */
     fx::EffectPool& effectPoolForTest() { return effectPool_; }
+    /** Test seam (feature 015): the automation host, to count the curves it holds and those that wait to be freed. */
+    automation::AutomationHost& automationHostForTest() { return automationHost_; }
     /** Test seam (feature 014): the kits, to inspect the sets; setDevice() starts every test with empty ones. */
     DrumKits& drumKitsForTest() { return *drumKits_; }
 #endif
@@ -347,6 +365,12 @@ private:
     // set of work arrays. Held for one analysis (tens of microseconds); taken by readEffectSpectrum only, never by the
     // callback, a command or a rack edit, and nothing is taken under it.
     std::mutex spectrum_;
+
+    // Automation (feature 015, research R9). The host lives for the engine's life, as the pool does: the read copies
+    // its state whatever the transport does meanwhile. It is open exactly while a transport is; its mutex is taken by
+    // set, replace, open and close alone, after commands_ where both are held (open and close), and never by the
+    // callback.
+    automation::AutomationHost automationHost_;
 };
 
 }  // namespace tembra

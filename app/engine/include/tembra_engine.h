@@ -1,5 +1,5 @@
 /*
- * Tembra Audio engine C ABI, revision 12.
+ * Tembra Audio engine C ABI, revision 13.
  *
  * This header is the only interface the Kotlin side ever sees (JNI shim on Android, cinterop on
  * iOS). Rules: plain C, no C++ types, no callbacks into the host, every returned pointer has static
@@ -37,7 +37,12 @@
  * tembra_drums_read telemetry, and the late_hits, inexact_passages and drum_voices_max fields of tembra_audio_health,
  * which grows from 64 to 72 bytes; every revision 11 function unchanged, and with no drum table and no repeat rule the
  * engine renders bit for bit as it did) is
- * specs/014-drum-sequencer/contracts/engine-c-abi-v12.md.
+ * specs/014-drum-sequencer/contracts/engine-c-abi-v12.md; revision 13 (automation: the curves of
+ * tembra_automation_set and tembra_automation_replace, which a track's volume and pan, the master's volume and the
+ * settings of effects follow by the place of the playhead, the tembra_automation_read telemetry, and the
+ * automation_late and automation_curves_max fields of tembra_audio_health, which grows from 72 to 80 bytes; every
+ * revision 12 function unchanged, and with no curve the engine renders bit for bit as it did) is
+ * specs/015-automation/contracts/engine-c-abi-v13.md.
  */
 #ifndef TEMBRA_ENGINE_H
 #define TEMBRA_ENGINE_H
@@ -49,7 +54,7 @@ extern "C" {
 #endif
 
 /* ABI revision of this header. Incremented whenever a function is added, removed or changed. */
-#define TEMBRA_ENGINE_ABI_VERSION 12u
+#define TEMBRA_ENGINE_ABI_VERSION 13u
 uint32_t tembra_engine_abi_version(void);
 
 /* Human-readable engine name, e.g. "Tembra Engine". Static storage. */
@@ -216,7 +221,9 @@ typedef struct tembra_audio_health {
     uint32_t broken_output;  /* revision 9: blocks whose output held a value that was not a number and was replaced by silence (expected 0) */
     uint32_t late_hits;      /* revision 12: drum hits that could not begin at their frame since the transport opened (more than 32 in one stretch of a block, or a sound without a sample; expected 0); in the word revision 9 kept free */
     uint32_t inexact_passages; /* revision 12: wraps of the repeat at which a source had no prepared audio since the transport opened (expected 0) */
-    uint32_t drum_voices_max;  /* revision 12: the largest number of drum voices sounding in one block since the transport opened; sizeof == 72 */
+    uint32_t drum_voices_max;  /* revision 12: the largest number of drum voices sounding in one block since the transport opened */
+    uint32_t automation_late;  /* revision 13: sudden changes of sounding settings first written more than 48 frames after their place since the transport opened (expected 0) */
+    uint32_t automation_curves_max; /* revision 13: the most entries in an automation table the callback applied since the transport opened; sizeof == 80 */
 } tembra_audio_health;
 /* Non-real-time. Copies the counters into *out (the callback writes them with atomic stores; the xrun count is
    sampled from the platform stream on the calling thread). Returns 0, -1 when no stream is open, or
@@ -588,6 +595,79 @@ int32_t tembra_transport_set_repeat(const tembra_repeat_rule* rule, uint32_t at_
            inexact_passages of tembra_audio_health counts the wraps at which a clip's audio was not prepared. A
            repetition shorter than 480 frames never wraps. Closing the transport clears the rule. */
 void    tembra_drums_read(tembra_drum_state* out);  /* lock-free seqlock read, safe every frame; zeros while the transport is closed */
+
+/* --- Automation (revision 13, specs/015-automation/contracts/engine-c-abi-v13.md; research R9-R13) --- */
+
+/* A curve is the points of one setting in order of place: a track's volume or pan, the master's volume, or one
+   setting of an effect. While a curve stands in the table its setting follows it by the place of the playhead, playing
+   or stopped, and the plain parameter (tembra_mixer_set_track, tembra_mixer_set_pan, tembra_mixer_set_master,
+   tembra_effect_set_param) keeps being stored behind it and is the setting again when the curve goes. The table is the
+   derived real-time view of the project's automation: every place is in beats (Constitution V). What a curve's value
+   is at a place: specs/015-automation/contracts/automation-sound-and-timing.md, section 1. */
+#define TEMBRA_AUTOMATION_MAX_CURVES 6400u  /* curves in the table: 64 x 98 + 97 = 6 369 is the most a project can hold */
+#define TEMBRA_AUTOMATION_MAX_POINTS 4000u  /* points in one curve */
+
+#define TEMBRA_AUTOMATION_VOLUME 0u   /* a track's fader or the master's volume */
+#define TEMBRA_AUTOMATION_PAN    1u   /* a track's pan */
+#define TEMBRA_AUTOMATION_EFFECT 2u   /* one setting of an effect */
+
+#define TEMBRA_LAW_LINEAR      0u     /* low + u * (high - low) */
+#define TEMBRA_LAW_LOGARITHMIC 1u     /* low * (high / low)^u */
+#define TEMBRA_LAW_RATIO_CUBIC 2u     /* low + u^3 * (high - low) */
+#define TEMBRA_LAW_FADER       3u     /* the fader's taper as a linear gain: +6 dB at travel 1, 0 dB at 0.7, -12 at 0.5,
+                                         -40 at 0.2, -60 at 0.02, straight lines in dB between them, 0 below 0.02 */
+
+typedef struct tembra_automation_curve {   /* 32 bytes */
+    uint32_t target;       /* a track's index 0..63, or 64 for the master */
+    uint32_t kind;         /* TEMBRA_AUTOMATION_VOLUME, PAN or EFFECT */
+    uint32_t effect;       /* the effect's handle; 0 unless kind is EFFECT */
+    uint32_t param;        /* the parameter's index in the effect; 0 unless kind is EFFECT */
+    uint32_t law;          /* how a travel becomes a value: TEMBRA_LAW_* */
+    float    low;          /* the range the travel spans, in the value's unit; unused by FADER */
+    float    high;
+    uint32_t point_count;  /* 0 removes the curve (tembra_automation_set only) */
+} tembra_automation_curve;
+
+typedef struct tembra_automation_point {   /* 24 bytes */
+    double beats;          /* the place */
+    float  value;          /* what the setting is here, in the unit of the setter the curve replaces: the linear gain
+                              of tembra_mixer_set_track (0..2), a pan of -1..1, the master's 0..1, an effect
+                              parameter's own unit */
+    float  travel;         /* the same as the control's travel, 0..1 */
+    float  bend_x;         /* the bend of the stretch that follows; 0.5, 0.5 is straight */
+    float  bend_y;
+} tembra_automation_point;
+
+typedef struct tembra_automation_state {   /* 16 bytes */
+    uint32_t published;    /* tables published since the transport opened */
+    uint32_t applied;      /* the newest one the callback has taken */
+    uint32_t curves;       /* entries in the applied table */
+    uint32_t reserved;     /* 0 */
+} tembra_automation_state;
+
+int32_t tembra_automation_set(const tembra_automation_curve* curve, const tembra_automation_point* points);
+        /* sets, replaces or (with point_count 0, and then points may be NULL) removes the curve of one setting. Any
+           host thread, never the callback: allocates one curve object, copies its points and one table (about 102 KB)
+           under a mutex of its own, which the callback never takes, and never waits for the callback. TEMBRA_ERR_STATE
+           unless the transport is open. TEMBRA_ERR_ARGUMENT, with the previous curve left standing, for a null
+           pointer, a target above 64, an unknown kind or law, PAN on target 64, EFFECT with a parameter index of 24
+           or more, more than 4 000 points, a place that is not a number or lies before the one before it, more than
+           two points at one place (two are a sudden change), a value or a travel that is not finite, a travel or a
+           bend outside 0..1, a range that is not finite or, for LOGARITHMIC, does not lie above zero, or a table that
+           already holds 6 400 other curves. The effect and the parameter of a VOLUME or PAN curve are not read. An
+           EFFECT curve whose handle names no living effect is kept and passed over by the callback. */
+int32_t tembra_automation_replace(const tembra_automation_curve* curves, uint32_t count,
+                                  const tembra_automation_point* points, uint32_t with_next_arrangement);
+        /* replaces every curve: points holds the curves' points one after another in the order of curves. The same
+           thread rule, state error and refusals, for the whole call (also for more than 6 400 curves): nothing is
+           published then. A curve with point_count 0 is left out; of two curves for one setting the later one
+           stands. count 0 removes all automation (both pointers may then be NULL). Without with_next_arrangement the
+           callback applies the table at its next block; with it, in the block in which it takes the arrangement
+           published by the next tembra_transport_set_arrangement, never earlier, so a moved or deleted track never
+           meets a curve at its old index. The table is empty when the transport opens, and closing it frees every
+           curve. */
+void    tembra_automation_read(tembra_automation_state* out);
+        /* wait-free (a seqlock read), safe every frame from any thread; zeros while the transport is closed */
 
 #ifdef __cplusplus
 }

@@ -125,7 +125,43 @@ void EffectRack::sync(uint32_t poolSlot, double framesPerBeat) {
         // landed in the block of the effect that reuses the slot, and apply() is promised values inside its ranges.
         const uint32_t kind = pool_->kindOf(poolSlot);
         for (uint32_t i = 0; i < kMaxParams; ++i) values[i] = EffectPool::clampFor(kind, i, values[i]);
+        // Feature 015, rule 2: the plain settings go on being stored behind the curves. The feed keeps them, and an
+        // effect that follows curves is given them with its curves' values laid over.
+        slot.feed.keepPlain(values, kind);
+        if (slot.feed.attached() && feeds(poolSlot, slot)) slot.feed.overlay(values);
         slot.effect->apply(values);
+    }
+}
+
+bool EffectRack::feeds(uint32_t poolSlot, const EffectSlot& slot) const {
+    // The feed's entries are this effect's while the handle they came with is the slot's own (rule 2: a stale handle
+    // is passed over).
+    return slot.feed.fed() && pool_->resolve(slot.feed.handle()) == static_cast<int32_t>(poolSlot);
+}
+
+void EffectRack::follow(uint32_t poolSlot, EffectSlot& slot, uint32_t frames) {
+    automation::EffectFeed& feed = slot.feed;
+    Effect& effect = *slot.effect;
+    if (span_ == nullptr || !feeds(poolSlot, slot)) {
+        if (feed.attached()) {
+            // Rule 2: its entries went. The effect is its plain settings again, reached as a setter's values are.
+            feed.detach();
+            effect.feedFrom(nullptr);
+            effect.apply(feed.plain());
+        }
+        return;
+    }
+    feed.attach();
+    effect.feedFrom(&feed);
+    // Rule 10: the place of the call's first frame. Rule 6: the settings again when a resting value differs from the
+    // last one given, a setting began or stopped moving, or the effect slept (rule 11).
+    automation::Span span = *span_;
+    span.clock += spanOffset_;
+    if (!span.still) span.frame += static_cast<int64_t>(spanOffset_);
+    if (feed.begin(span, frames)) {
+        float values[kMaxParams];
+        feed.overlay(values);
+        effect.apply(values);
     }
 }
 
@@ -259,6 +295,7 @@ void EffectRack::process(float* stereo, uint32_t frames) {
         } else {
             renderChunk(stereo, n);
         }
+        spanOffset_ += n;
         stereo += static_cast<size_t>(n) * 2;
         frames -= n;
     }
@@ -285,6 +322,7 @@ void EffectRack::renderChunk(float* stereo, uint32_t frames) {
         const bool comingIn = (slot.reached < 1.0f || reached_ < 1.0f) && effect.holdsSound();
         if (comingIn) fadeSend(stereo, frames, slot.presence, slot.reached, presence_, reached_, false);
         if (slot.gate.admit(stereo, frames, effect.ringSeconds())) {
+            follow(current_.slot[i], slot, frames);  // feature 015: the effect's curves, for the frames it is about to process
             effect.process(stereo, frames);
             slot.sounded.store(true, std::memory_order_relaxed);
             if (comingIn) fadeSend(stereo, frames, slot.presence, slot.reached, presence_, reached_, true);

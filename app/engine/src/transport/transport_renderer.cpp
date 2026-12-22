@@ -52,11 +52,14 @@ TransportRenderer::TransportRenderer(uint32_t rate)
       clipSpeed_(TEMBRA_MAX_CLIPS, 1.0),
       activeClip_(TEMBRA_MAX_TRACKS, -1),
       monitor_(rate),
-      preFader_(kMaxBlockFrames * 2, 0.0f) {
+      preFader_(kMaxBlockFrames * 2, 0.0f),
+      automationTable_(std::make_unique<automation::AutomationTable>()) {
     tempo_.rate = rate;
     for (TrackStrip& strip : strips_) strip.setRate(rate);
     meter_.setRate(rate);
     for (DrumVoices& voices : drumVoices_) voices.setRate(rate);
+    for (automation::StripAutomation& follower : followers_) follower.setRate(rate);
+    masterFollower_.setRate(rate);
 }
 
 void TransportRenderer::requestRecordStart(int64_t startFrame, int64_t preRollFrames) {
@@ -72,7 +75,8 @@ void TransportRenderer::requestRecordStart(int64_t startFrame, int64_t preRollFr
 
 void TransportRenderer::setArrangement(const ArrangementSnapshot& snapshot) {
     // Every arrangement is numbered as it is published: a drum table names the one it belongs to (feature 014, rule 1).
-    const uint32_t serial = ++arrangementSerial_;
+    const uint32_t serial = arrangementSerial_.load(std::memory_order_relaxed) + 1;
+    arrangementSerial_.store(serial, std::memory_order_release);
     arrangementSlots_.writeInPlace([&snapshot, serial](ArrangementSnapshot& slot) {
         slot = snapshot;
         slot.serial = serial;
@@ -80,7 +84,7 @@ void TransportRenderer::setArrangement(const ArrangementSnapshot& snapshot) {
 }
 
 void TransportRenderer::setDrums(const tembra_drum_table* table, bool withNextArrangement) {
-    const uint32_t serial = arrangementSerial_ + (withNextArrangement ? 1u : 0u);
+    const uint32_t serial = arrangementSerial_.load(std::memory_order_relaxed) + (withNextArrangement ? 1u : 0u);
     const uint32_t sequence = ++drumSequence_;
     drumSlots_.writeInPlace([table, serial, sequence](DrumSlot& slot) {
         if (table != nullptr) {
@@ -133,6 +137,12 @@ void TransportRenderer::silence() {
     // Feature 013: every rack is reset and holds nothing; the next block takes the pool's table again (rule 7).
     for (fx::EffectRack& rack : racks_) rack.clear();
     appliedTable_ = UINT64_MAX;
+    // Feature 015: a session starts without automation. No entry, no follower, no effect that follows a curve.
+    if (effects_ != nullptr) effects_->releaseFeeds();
+    for (automation::StripAutomation& follower : followers_) follower.reset();
+    masterFollower_.reset();
+    mixClock_ = 0;
+    stretch_ = automation::Span{};
     balanceLaw_.fill(false);
     resetOnPlay_ = false;
     inputWorking_ = false;
@@ -158,7 +168,7 @@ void TransportRenderer::silence() {
     recordCommand_.store(kRecordNone, std::memory_order_release);
     // Feature 014: a session starts without drums. No table (published and applied, so the next block finds nothing
     // new), no voice, no tap, the state and the counters at zero; the kits stay.
-    const uint32_t serial = arrangementSerial_;
+    const uint32_t serial = arrangementSerial_.load(std::memory_order_relaxed);
     const uint32_t sequence = ++drumSequence_;
     drumSlots_.writeInPlace([serial, sequence](DrumSlot& slot) {
         slot.table.clear(serial);
@@ -213,6 +223,11 @@ void TransportRenderer::silence() {
     clickWrapCount_ = 0;
     wrappedThisBlock_ = false;
     sinceWrap_ = -1;
+    // Feature 015: a session starts without automation. The host opens with an empty table numbered 0, which is the
+    // one this renderer holds from here on; the counters start at zero.
+    automationTable_->clear();
+    automationLate_.store(0, std::memory_order_relaxed);
+    automationCurvesMax_.store(0, std::memory_order_relaxed);
 }
 
 // --- Audio thread -----------------------------------------------------------------------------------------------
@@ -247,15 +262,136 @@ void TransportRenderer::applyMix(uint32_t trackCount) {
         const float gain = mixParams_.gain(t);
         const float pan = mixParams_.pan(t);
         const bool audible = mixParams_.audible(t);
-        if (stripSet_[t]) {
+        if (stripSet_[t] && followers_[t].follows()) {
+            // Feature 015, rule 2: the plain parameters go on being stored behind the strip's curves. Its follower
+            // gives the strip what is heard of them (the fader or the pan without an entry, the audibility).
+            followers_[t].setPlain(gain, pan, audible);
+        } else if (stripSet_[t]) {
             strips_[t].setTarget(gain, pan, audible);
         } else {
             strips_[t].snap(gain, pan, audible);
             stripSet_[t] = true;
+            if (followers_[t].follows()) followers_[t].setPlain(gain, pan, audible);
         }
     }
     // The monitored input has no strip of its own since feature 013: it joins the armed track before that track's rack
     // and follows the track's fader, pan and audibility through the track's own strip (rule 3).
+}
+
+// --- Automation (feature 015, contracts/engine-c-abi-v13.md "Renderer rules") ---------------------------------------
+
+void TransportRenderer::takeAutomation(const automation::AutomationTable& table) {
+    // Rule 1: the old and the new entries walked together. Both are sorted by setting, so one pass finds every
+    // setting whose entry is new, gone or another object; an old entry's pointer is compared and never followed. The
+    // walk is as long as the two tables, not as a curve, and runs once per table.
+    const automation::AutomationTable& old = *automationTable_;
+    const bool masterFollowed = masterFollower_.follows();
+    uint64_t followed = 0;
+    for (uint32_t t = 0; t < TEMBRA_MAX_TRACKS; ++t) {
+        if (followers_[t].follows()) followed |= uint64_t{1} << t;
+    }
+    uint32_t i = 0;
+    uint32_t j = 0;
+    while (i < old.count || j < table.count) {
+        const uint64_t was = i < old.count ? old.entries[i].key() : UINT64_MAX;
+        const uint64_t is = j < table.count ? table.entries[j].key() : UINT64_MAX;
+        if (was < is) {
+            followEntry(old.entries[i], nullptr, old.entries[i].curve);  // gone
+            ++i;
+        } else if (is < was) {
+            followEntry(table.entries[j], table.entries[j].curve, nullptr);  // new
+            ++j;
+        } else {
+            followEntry(table.entries[j], table.entries[j].curve, old.entries[i].curve);  // the same object, or another
+            ++i;
+            ++j;
+        }
+    }
+    // Rule 2: a strip that begins to follow is told the plain parameters that stay behind its curves; one whose last
+    // entry went returns to them as a setter's change does, in 10 ms from wherever its curves left it.
+    for (uint32_t t = 0; t < TEMBRA_MAX_TRACKS; ++t) {
+        const bool before = ((followed >> t) & 1u) != 0;
+        const bool now = followers_[t].follows();
+        if (!before && !now) continue;
+        const float gain = mixParams_.gain(t);
+        const float pan = mixParams_.pan(t);
+        const bool audible = mixParams_.audible(t);
+        if (now) {
+            followers_[t].setPlain(gain, pan, audible);
+        } else if (stripSet_[t]) {
+            strips_[t].setTarget(gain, pan, audible);
+        }
+    }
+    if (masterFollower_.follows()) {
+        masterFollower_.setPlain(masterApplied_, 0.0f, true);
+    } else if (masterFollowed) {
+        bus_.setMaster(masterApplied_);
+    }
+    // The callback's own copy, then the word to the host that it follows this table and holds no pointer of an older
+    // one, and the most entries a table had.
+    automationTable_->copyFrom(table);
+    if (table.count > automationCurvesMax_.load(std::memory_order_relaxed)) automationCurvesMax_.store(table.count, std::memory_order_relaxed);
+    automation_->applied(table.sequence, table.count);
+}
+
+void TransportRenderer::followEntry(const automation::AutomationEntry& entry, const automation::AutomationCurve* curve, const automation::AutomationCurve* old) {
+    // [curve] is the setting's entry in the table being taken (null: it has none any more), [old] the one it had.
+    if (entry.kind == TEMBRA_AUTOMATION_EFFECT) {
+        if (effects_ == nullptr) return;
+        const uint32_t index = fx::EffectPool::slotOf(entry.effect);
+        if (index >= fx::EffectPool::kSlots) return;
+        automation::EffectFeed& feed = effects_->slot(index).feed;
+        if (curve == nullptr) {
+            feed.clear(entry.param, old);  // only if the slot's feed still holds that entry
+        } else if (effects_->resolve(entry.effect) == static_cast<int32_t>(index)) {
+            // Rule 2: a handle that is unknown or stale is passed over. One that lives is given its entry, also when
+            // the entry is the same object as before: its effect may have been made since.
+            feed.setRate(rate_);
+            feed.set(entry.effect, entry.param, curve);
+        }
+        return;
+    }
+    if (curve == old) return;  // the same object: nothing changed for a strip
+    automation::StripAutomation& follower = entry.target < TEMBRA_MAX_TRACKS ? followers_[entry.target] : masterFollower_;
+    if (entry.kind == TEMBRA_AUTOMATION_VOLUME) {
+        follower.setVolume(curve);
+    } else if (entry.kind == TEMBRA_AUTOMATION_PAN && entry.target < TEMBRA_MAX_TRACKS) {
+        follower.setPan(curve);
+    }
+}
+
+// --- The strips and the racks beside automation (feature 015, rules 2, 10, 11 and 15) ------------------------------------
+// A strip, a rack or the master without an entry takes the call it always took: the paths below differ from revision
+// 12's only behind "this target has an entry".
+
+void TransportRenderer::stripMono(uint32_t track, uint32_t channels, uint32_t frames) {
+    automation::StripAutomation& follower = followers_[track];
+    if (follower.follows()) {
+        strips_[track].process(clipScratch_.data(), channels, stripScratch_.data(), frames, follower, stretch_);
+    } else {
+        strips_[track].process(clipScratch_.data(), channels, stripScratch_.data(), frames);
+        follower.passed(stretch_.clock + frames);  // heard: an entry that arrives now finds a strip that is awake (rule 11)
+    }
+}
+
+void TransportRenderer::stripStereo(uint32_t track, bool balance, uint32_t frames) {
+    automation::StripAutomation& follower = followers_[track];
+    if (follower.follows()) {
+        strips_[track].processStereo(preFader_.data(), balance, stripScratch_.data(), frames, follower, stretch_);
+    } else {
+        strips_[track].processStereo(preFader_.data(), balance, stripScratch_.data(), frames);
+        follower.passed(stretch_.clock + frames);
+    }
+}
+
+void TransportRenderer::runRack(uint32_t target, float* stereo, uint32_t frames) {
+    // Rule 10: a rack whose target has entries is told which stretch its frames are; its effects' feeds take the place
+    // of each call's first frame from it.
+    if (automationTable_->counts[target] != 0) {
+        racks_[target].process(stereo, frames, stretch_);
+    } else {
+        racks_[target].process(stereo, frames);
+    }
 }
 
 // --- The racks (feature 013, contracts/engine-c-abi-v9.md "Renderer rules") ----------------------------------------
@@ -415,6 +551,7 @@ bool TransportRenderer::renderStoppedDrums(float* out, uint32_t frames, const fl
     const uint32_t trackCount = std::min<uint32_t>(arrangement_->trackCount, TEMBRA_MAX_TRACKS);
     const int32_t monitored = monitoredTrack(trackCount, inputSlice, inputChannels);
     const bool masterWorked = inputWorking_ || drumMasterWorking_;
+    beginStretch(clock_.frame, true);  // feature 015, rule 12: every follower rests at the stopped playhead's place
     if (monitored >= 0 && (!inputWorking_ || inputTrack_ != monitored)) {
         if (inputWorking_ && inputTrack_ >= 0 && ((drumWorking_ >> inputTrack_) & 1u) == 0) racks_[inputTrack_].reset();
         if (((drumWorking_ >> monitored) & 1u) == 0) racks_[monitored].reset();
@@ -447,7 +584,7 @@ bool TransportRenderer::renderStoppedDrums(float* out, uint32_t frames, const fl
         const bool rackSounds = rack.sounds();
         if (voices) sounding += renderDrumTrack(t, nullptr, 0, frames);
         if (voices && !rackSounds && !input) {
-            strips_[t].process(clipScratch_.data(), 1, stripScratch_.data(), frames);  // the path of a mono clip
+            stripMono(t, 1, frames);  // the path of a mono clip
             balanceLaw_[t] = false;
             rack.advance(frames);
         } else {
@@ -462,16 +599,17 @@ bool TransportRenderer::renderStoppedDrums(float* out, uint32_t frames, const fl
             if (input) monitor_.mix(inputSlice, inputChannels, preFader_.data(), frames);
             balanceLaw_[t] = balance;
             if (rackSounds) {
-                rack.process(preFader_.data(), frames);
+                runRack(t, preFader_.data(), frames);
             } else {
                 rack.advance(frames);
             }
-            strips_[t].processStereo(preFader_.data(), balance, stripScratch_.data(), frames);
+            stripStereo(t, balance, frames);
         }
         if (meteringOn_) meter_.measureStrip(t, stripScratch_.data(), frames);
         bus_.add(stripScratch_.data(), frames);
     }
     finishBus(out, frames);
+    mixClock_ += frames;
     if (sounding > drumVoicesBlock_) drumVoicesBlock_ = sounding;
 
     // Who is done: a drum track when its last voice ended and its rack rang out, the input's track as in renderInput,
@@ -500,7 +638,7 @@ void TransportRenderer::finishBus(float* out, uint32_t frames) {
         // Rule 4: the master's rack on the summed block, before the master gain and the clamp.
         fx::EffectRack& master = racks_[fx::kMasterRack];
         if (master.sounds()) {
-            master.process(bus_.mix(), frames);
+            runRack(fx::kMasterRack, bus_.mix(), frames);
         } else {
             master.advance(frames);
         }
@@ -513,7 +651,13 @@ void TransportRenderer::finishBus(float* out, uint32_t frames) {
             brokenThisBlock_ = true;
         }
     }
-    bus_.finish(out, frames);
+    if (masterFollower_.follows()) {
+        // Feature 015, rule 7: the master is a strip with one side, and its volume entry moves its gain.
+        bus_.finish(out, frames, masterFollower_, stretch_);
+    } else {
+        bus_.finish(out, frames);
+        masterFollower_.passed(stretch_.clock + frames);
+    }
     if (bus_.clampEngaged()) clampThisBlock_ = true;
 }
 
@@ -522,6 +666,7 @@ bool TransportRenderer::renderInput(float* out, uint32_t frames, const float* in
     // False when nothing works on the input: the caller writes the silence of revision 8.
     // Feature 014, rule 10: with a drum voice in the air, or a rack still ringing from one, the drums' stopped path.
     if (drumSounding_ != 0 || drumWorking_ != 0 || drumMasterWorking_) return renderStoppedDrums(out, frames, inputSlice, inputChannels);
+    beginStretch(clock_.frame, true);  // feature 015, rule 12: every follower rests at the stopped playhead's place
     const uint32_t trackCount = std::min<uint32_t>(arrangement_->trackCount, TEMBRA_MAX_TRACKS);
     const int32_t monitored = monitoredTrack(trackCount, inputSlice, inputChannels);
     if (monitored >= 0 && (!inputWorking_ || inputTrack_ != monitored)) {
@@ -536,6 +681,7 @@ bool TransportRenderer::renderInput(float* out, uint32_t frames, const float* in
     if (!inputWorking_) {
         monitor_.advance(frames);
         advanceRacks(frames);
+        mixClock_ += frames;  // feature 015: nothing was heard in these frames, and every follower is asleep after them
         return false;
     }
     const uint32_t t = static_cast<uint32_t>(inputTrack_);
@@ -551,11 +697,11 @@ bool TransportRenderer::renderInput(float* out, uint32_t frames, const float* in
         }
         balanceLaw_[t] = balance;
         if (racks_[t].sounds()) {
-            racks_[t].process(preFader_.data(), frames);
+            runRack(t, preFader_.data(), frames);
         } else {
             racks_[t].advance(frames);
         }
-        strips_[t].processStereo(preFader_.data(), balance, stripScratch_.data(), frames);
+        stripStereo(t, balance, frames);
         if (meteringOn_) meter_.measureStrip(t, stripScratch_.data(), frames);
         bus_.add(stripScratch_.data(), frames);
     } else {
@@ -565,6 +711,7 @@ bool TransportRenderer::renderInput(float* out, uint32_t frames, const float* in
         if (other != t) racks_[other].advance(frames);
     }
     finishBus(out, frames);
+    mixClock_ += frames;
     if (monitored < 0 && (t >= trackCount || racks_[t].idle()) && racks_[fx::kMasterRack].idle()) {
         inputWorking_ = false;  // rung out: from here they stand still
         inputTrack_ = -1;
@@ -609,6 +756,7 @@ uint32_t TransportRenderer::renderSegment(int64_t position, uint32_t frames, flo
     const ArrangementSnapshot& arrangement = *arrangement_;
     const uint32_t trackCount = std::min<uint32_t>(arrangement.trackCount, TEMBRA_MAX_TRACKS);
     const uint32_t clipCount = std::min<uint32_t>(arrangement.clipCount, TEMBRA_MAX_CLIPS);
+    beginStretch(position, false);  // feature 015, rule 3: the place of a frame of this stretch is the frame over the frames per beat
     bus_.begin(frames);
     for (uint32_t t = 0; t < trackCount; ++t) activeClip_[t] = -1;
     if (clips) {
@@ -671,7 +819,7 @@ uint32_t TransportRenderer::renderSegment(int64_t position, uint32_t frames, flo
         }
         if (!rackSounds && !input) {
             // Rule 1: a rack that is empty, or off with its ramp at zero, leaves the track on revision 8's path.
-            strips_[t].process(clipScratch_.data(), channels, stripScratch_.data(), frames);
+            stripMono(t, channels, frames);
             balanceLaw_[t] = channels > 1;
             rack.advance(frames);
         } else {
@@ -689,17 +837,18 @@ uint32_t TransportRenderer::renderSegment(int64_t position, uint32_t frames, flo
             if (input) monitor_.mix(inputSlice, inputChannels, preFader_.data(), frames);
             balanceLaw_[t] = balance;
             if (rackSounds) {
-                rack.process(preFader_.data(), frames);
+                runRack(t, preFader_.data(), frames);
             } else {
                 rack.advance(frames);
             }
-            strips_[t].processStereo(preFader_.data(), balance, stripScratch_.data(), frames);
+            stripStereo(t, balance, frames);
         }
         if (meteringOn_) meter_.measureStrip(t, stripScratch_.data(), frames);  // post-rack, post-fader, post-pan
         bus_.add(stripScratch_.data(), frames);
     }
     for (uint32_t t = trackCount; t < TEMBRA_MAX_TRACKS; ++t) racks_[t].advance(frames);
     finishBus(out, frames);
+    mixClock_ += frames;
     if (drumVoices > drumVoicesBlock_) drumVoicesBlock_ = drumVoices;
     return active;
 }
@@ -803,7 +952,17 @@ void TransportRenderer::renderBlock(float* out, uint32_t frames, const InputBloc
     const float master = masterTarget_.load(std::memory_order_acquire);
     if (master != masterApplied_) {
         masterApplied_ = master;
-        bus_.setMaster(master);
+        if (masterFollower_.follows()) {
+            masterFollower_.setPlain(master, 0.0f, true);  // feature 015, rule 2: stored behind the master's curve
+        } else {
+            bus_.setMaster(master);
+        }
+    }
+    // Feature 015, rule 1: the newest automation table, after the arrangement and the mix parameters, once the
+    // arrangement it belongs to is the one this block renders; until then the block follows the curves it has.
+    if (automation_ != nullptr) {
+        const automation::AutomationTable& newest = automation_->latest();
+        if (newest.sequence != automationTable_->sequence && static_cast<int32_t>(arrangement.serial - newest.serial) >= 0) takeAutomation(newest);
     }
 
     // 2. A pending seek: the clock moves, a release tail is cut, and the sources are asked for the new position.
@@ -1119,6 +1278,8 @@ void TransportRenderer::renderBlock(float* out, uint32_t frames, const InputBloc
     if (effects_ != nullptr) effects_->endBlock(blocks);
     // Feature 014, rules 1 and 12: the table this block rendered with, the taps served, the most voices at once.
     publishDrumState();
+    // Feature 015: the clock of the rule that frees a curve two rendered blocks after its table went.
+    if (automation_ != nullptr) automation_->endBlock();
     clipsActive_.store(active, std::memory_order_relaxed);
     blocks_.fetch_add(1, std::memory_order_acq_rel);
 }

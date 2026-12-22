@@ -2,6 +2,7 @@
 // clamps to ±1.0 before the device. The accumulator is allocated once for the largest block the engine renders.
 // Since feature 012 the bus reports whether the clamp engaged in the block it finished, so the renderer counts clamped
 // blocks (master_clips) and the meter lights the master's latch; peak metering itself is the meter's (mix_meter.h).
+// Since feature 015 the master's gain can follow a curve: the master is a strip with one side (renderer rule 7).
 #ifndef TEMBRA_MIXER_MASTER_BUS_H
 #define TEMBRA_MIXER_MASTER_BUS_H
 
@@ -9,6 +10,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "automation/strip_automation.h"
 #include "mixer/gain_ramp.h"
 
 namespace tembra {
@@ -40,12 +42,21 @@ public:
     /** Writes the summed block times the master gain, clamped to ±1.0, into [outStereo]; notes whether the clamp engaged. */
     void finish(float* outStereo, uint32_t frames);
 
+    /**
+     * finish() for a master whose gain follows automation (feature 015; contracts/engine-c-abi-v13.md, renderer rules
+     * 6 and 7): [span] is the stretch these frames are. At rest [follower] gives the gain as setMaster would; moving,
+     * it aims the ramp from step to step. The clamp and its note are finish()'s.
+     */
+    void finish(float* outStereo, uint32_t frames, automation::StripAutomation& follower, const automation::Span& span);
+
     /** True when the last finish() clamped at least one sample (a value beyond ±1.0); cleared by begin(). */
     bool clampEngaged() const { return clampEngaged_; }
 
     float currentMaster() const { return master_.current(); }
 
 private:
+    bool apply(float* outStereo, size_t from, size_t count);
+
     GainRamp master_;
     std::vector<float> accumulator_;
     bool clampEngaged_ = false;

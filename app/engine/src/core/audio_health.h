@@ -45,6 +45,11 @@ public:
      * frame, wraps of the repeat without prepared audio, and the largest number of voices that sounded in one block.
      */
     void setDrumCounters(uint32_t lateHits, uint32_t inexactPassages, uint32_t drumVoicesMax);
+    /**
+     * Automation's counters (feature 015, revision 13), sampled from the renderer: sudden changes of sounding settings
+     * that were first written more than 48 frames after their place, and the most entries in a table the callback applied.
+     */
+    void setAutomationCounters(uint32_t late, uint32_t curvesMax);
 
     /** Copies the counters into [out]; false (and [out] untouched) while no stream is open. avg_us is the running mean. */
     bool read(tembra_audio_health& out) const;
@@ -67,6 +72,8 @@ private:
     std::atomic<uint32_t> lateHits_{0};
     std::atomic<uint32_t> inexactPassages_{0};
     std::atomic<uint32_t> drumVoicesMax_{0};
+    std::atomic<uint32_t> automationLate_{0};
+    std::atomic<uint32_t> automationCurvesMax_{0};
     std::atomic<bool> realtime_{false};
 };
 

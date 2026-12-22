@@ -32,11 +32,19 @@
 // the rack offers the pool what is about to enter each of its effects, whatever that effect's switch or presence; the
 // pool keeps the mono sum for the watched equalisers (effect_spectrum.h). advance() offers nothing: a rack that is not
 // in the sound shows none.
+//
+// Automation (feature 015; contracts/engine-c-abi-v13.md, renderer rules 6, 10 and 11): a rack whose target has entries
+// is given the stretch with process(). An effect whose slot's feed holds entries for it then follows them: before each
+// call of its process() the feed learns the place of the call's first frame and says whether the effect must be given
+// its settings again (the resting values laid over the plain ones); the effect asks the feed at its control ticks. An
+// effect the rack passes over is given nothing. Without a stretch, or for a slot without entries, nothing here differs
+// from feature 013.
 #ifndef TEMBRA_EFFECTS_EFFECT_RACK_H
 #define TEMBRA_EFFECTS_EFFECT_RACK_H
 
 #include <cstdint>
 
+#include "automation/span.h"
 #include "effects/effect_pool.h"
 #include "effects/presence.h"
 #include "effects/rack_table.h"
@@ -72,6 +80,17 @@ public:
 
     /** Runs the effects over [frames] interleaved stereo frames (1..kMaxBlockFrames) in place. */
     void process(float* stereo, uint32_t frames);
+    /**
+     * The same for a rack whose target has automation entries (feature 015; contracts/engine-c-abi-v13.md, renderer
+     * rules 6, 10 and 11): [span] is the stretch these frames are. Before each call of an effect's process() its feed
+     * is given the place of the call's first frame; an effect whose entries went is given its plain settings again.
+     */
+    void process(float* stereo, uint32_t frames, const automation::Span& span) {
+        span_ = &span;
+        spanOffset_ = 0;
+        process(stereo, frames);
+        span_ = nullptr;
+    }
 
     /** [frames] pass without the rack in the sound: ramps settle, an effect that reaches zero is reset, a change of order completes. */
     void advance(uint32_t frames);
@@ -110,6 +129,8 @@ private:
     uint32_t framesUntilOut() const;
     void sync(uint32_t poolSlot, double framesPerBeat);
     void renderChunk(float* stereo, uint32_t frames);
+    void follow(uint32_t poolSlot, EffectSlot& slot, uint32_t frames);
+    bool feeds(uint32_t poolSlot, const EffectSlot& slot) const;
     void advanceChunk(uint32_t frames);
     void resetSound();
     void refresh();
@@ -124,6 +145,8 @@ private:
     float reached_ = 1.0f;              // the highest presence_ since the rack last came on: EffectSlot::reached for the whole rack
     bool moving_ = false;
     bool present_ = false;              // some effect of current_ is in the sound or on its way in
+    const automation::Span* span_ = nullptr;  // feature 015: the stretch process() is given, while it runs
+    uint32_t spanOffset_ = 0;                 // the frames of it that are done
 };
 
 }  // namespace tembra::fx

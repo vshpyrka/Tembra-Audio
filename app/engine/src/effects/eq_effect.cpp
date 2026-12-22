@@ -62,7 +62,10 @@ void EqEffect::apply(const float* values) {
         const float* at = values + eq::kPerBand * b;
         const uint32_t type = choiceOf(at[eq::kType], eq::kHighCut);
         Shape wanted;
-        wanted.sounds = at[eq::kOn] >= 0.5f && !(hasGain(type) && at[eq::kGainDb] == 0.0f);
+        // Feature 015: a band whose gain a curve is moving stays in the sound where the curve passes 0 dB; at rest on
+        // 0 dB its stage is out as under a hand (the feed has the settings applied again when the moving ends).
+        const bool gainMoves = feedMoves(eq::kPerBand * b + eq::kGainDb);
+        wanted.sounds = at[eq::kOn] >= 0.5f && !(hasGain(type) && at[eq::kGainDb] == 0.0f && !gainMoves);
         if (wanted.sounds) {
             wanted.type = type;
             if (isCut(type)) wanted.slope = choiceOf(at[eq::kSlope], eq::kDb24);
@@ -126,25 +129,34 @@ void EqEffect::tune(Band& band, uint32_t frames) {
 }
 
 void EqEffect::stepControls() {
-    for (Band& band : bands_) {
+    for (uint32_t b = 0; b < eq::kBands; ++b) {
+        Band& band = bands_[b];
+        const uint32_t base = eq::kPerBand * b;
         if (band.fade >= 1.0f) {
             band.voice[band.live ^ 1u].count = 0;  // the voice that went out is done
             if (band.wanted != band.shape) {
+                // Feature 015: a setting a curve moves is asked for at every tick, this one too; the voice coming in
+                // starts where the curve is.
+                landSetting(base + eq::kFrequencyHz, band.hz);
+                landSetting(base + eq::kGainDb, band.gainDb);
+                landSetting(base + eq::kWidth, band.width);
                 beginFade(band);
                 continue;
             }
         }
         if (!band.shape.sounds) {
-            // Nothing of these settings is in the sound: there is nothing to smooth.
-            band.hz.finish();
-            band.gainDb.finish();
-            band.width.finish();
+            // Nothing of these settings is in the sound: there is nothing to smooth. One a curve moves is kept where
+            // the curve is (feature 015).
+            landSetting(base + eq::kFrequencyHz, band.hz);
+            landSetting(base + eq::kGainDb, band.gainDb);
+            landSetting(base + eq::kWidth, band.width);
             continue;
         }
-        // Each of the three steps, whether or not another moved.
-        bool moved = band.hz.step();
-        moved = band.gainDb.step() || moved;
-        moved = band.width.step() || moved;
+        // Each of the three steps, whether or not another moved; one a curve moves takes the curve's value for the
+        // end of this period (feature 015, rule 10), and the stages walk there as they walk to a step's value.
+        bool moved = stepSetting(base + eq::kFrequencyHz, band.hz);
+        moved = stepSetting(base + eq::kGainDb, band.gainDb) || moved;
+        moved = stepSetting(base + eq::kWidth, band.width) || moved;
         if (moved) tune(band, ControlClock::kStride);
     }
     summarise();
@@ -168,6 +180,7 @@ void EqEffect::process(float* stereo, uint32_t frames) {
         const uint32_t n = std::min(frames, clock_.untilTick());
         if (sounding_) renderChunk(stereo, n);  // else the input is the output, untouched
         clock_.advance(n);
+        rendered(n);
         stereo += 2 * static_cast<size_t>(n);
         frames -= n;
     }

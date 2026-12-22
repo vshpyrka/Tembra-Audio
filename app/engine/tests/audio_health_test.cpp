@@ -28,8 +28,9 @@ TEST_CASE("the health struct has the documented layout", "[health][abi]") {
     // input_overruns, record_backlog, input_xruns) = 52 bytes, then revision 8's master_clips (feature 012) fills the
     // four bytes revision 7 left as padding (56 bytes), then revision 9's broken_output and a reserved word (feature
     // 013): 64 bytes; revision 12 (feature 014) names that word late_hits and appends inexact_passages and
-    // drum_voices_max: 72 bytes. The readers go through JNI arrays and cinterop fields, never through the raw layout.
-    static_assert(sizeof(tembra_audio_health) == 72, "revision 9's 64 bytes + inexact_passages + drum_voices_max");
+    // drum_voices_max: 72 bytes; revision 13 (feature 015) appends automation_late and automation_curves_max: 80
+    // bytes. The readers go through JNI arrays and cinterop fields, never through the raw layout.
+    static_assert(sizeof(tembra_audio_health) == 80, "revision 12's 72 bytes + automation_late + automation_curves_max");
     static_assert(offsetof(tembra_audio_health, callbacks) == 0, "callbacks first");
     static_assert(offsetof(tembra_audio_health, last_us) == 8, "last_us after callbacks");
     static_assert(offsetof(tembra_audio_health, xruns) == 20, "xruns is the fourth uint32");
@@ -45,9 +46,11 @@ TEST_CASE("the health struct has the documented layout", "[health][abi]") {
     static_assert(offsetof(tembra_audio_health, broken_output) == 56, "broken_output is revision 9's field");
     static_assert(offsetof(tembra_audio_health, late_hits) == 60, "late_hits takes the word revision 9 kept free");
     static_assert(offsetof(tembra_audio_health, inexact_passages) == 64, "inexact_passages is revision 12's second field");
-    static_assert(offsetof(tembra_audio_health, drum_voices_max) == 68, "drum_voices_max closes the struct");
-    REQUIRE(TEMBRA_ENGINE_ABI_VERSION == 12u);
-    REQUIRE(tembra_engine_abi_version() == 12u);
+    static_assert(offsetof(tembra_audio_health, drum_voices_max) == 68, "drum_voices_max is revision 12's last field");
+    static_assert(offsetof(tembra_audio_health, automation_late) == 72, "automation_late is revision 13's first field");
+    static_assert(offsetof(tembra_audio_health, automation_curves_max) == 76, "automation_curves_max closes the struct");
+    REQUIRE(TEMBRA_ENGINE_ABI_VERSION == 13u);
+    REQUIRE(tembra_engine_abi_version() == 13u);
 }
 
 TEST_CASE("the revision-8 field carries the master clamp count and starts at zero with every stream", "[health]") {

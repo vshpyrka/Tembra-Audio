@@ -94,10 +94,28 @@ void CompressorEffect::snapControls() {
 }
 
 void CompressorEffect::stepControls() {
-    threshold_.step();
-    slope_.step();
-    knee_.step();
-    makeup_.step();
+    // Feature 015 (rule 10): a setting a curve moves takes the curve's value for the end of this period in place of
+    // its step. The ratio's smoother runs along the slope 1/R - 1: the curve's ratio is turned into it.
+    stepSetting(compressor::kThresholdDb, threshold_);
+    float fed = 0.0f;
+    if (fedValue(compressor::kRatio, 1.0f / (slope_.value() + 1.0f), fed)) {
+        slope_.snap(slopeOf(fed));
+    } else {
+        slope_.step();
+    }
+    stepSetting(compressor::kKneeDb, knee_);
+    stepSetting(compressor::kMakeupDb, makeup_);
+    // Attack and release have no way of their own: a curve's value is taken as a setter's is.
+    bool times = false;
+    if (fedTarget(compressor::kAttackMs, fed) && fed != attackMs_) {
+        attackMs_ = fed;
+        times = true;
+    }
+    if (fedTarget(compressor::kReleaseMs, fed) && fed != releaseMs_) {
+        releaseMs_ = fed;
+        times = true;
+    }
+    if (times) findBallistics();
     thresholdRamp_.aim(threshold_.value());
     slopeRamp_.aim(slope_.value());
     kneeRamp_.aim(knee_.value());
@@ -121,6 +139,7 @@ void CompressorEffect::process(float* stereo, uint32_t frames) {
         const uint32_t n = std::min(frames, clock_.untilTick());
         renderChunk(stereo, n);
         clock_.advance(n);
+        rendered(n);
         stereo += 2 * static_cast<size_t>(n);
         frames -= n;
     }

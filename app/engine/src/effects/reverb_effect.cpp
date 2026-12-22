@@ -230,8 +230,19 @@ void ReverbEffect::stepControls() {
     preNow_ = preEnd_;
     mixNow_ = mixEnd_;
 
-    const bool fallMoved = fall_.step();
-    const bool dampingMoved = damping_.step();
+    // Feature 015 (rule 10): a setting a curve moves takes the curve's value for the end of this period in place of
+    // its step. Decay's smoother runs along 1 / decay: the curve's seconds are turned into it.
+    bool fallMoved = false;
+    float fed = 0.0f;
+    if (fedValue(reverb::kDecaySeconds, 1.0f / fall_.value(), fed)) {
+        const float before = fall_.value();
+        decaySeconds_ = fed;
+        fall_.snap(1.0f / fed);
+        fallMoved = fall_.value() != before;
+    } else {
+        fallMoved = fall_.step();
+    }
+    const bool dampingMoved = stepSetting(reverb::kDamping, damping_);
     if (fallMoved || dampingMoved) {
         // The absorption for where the two smoothers stand now, and a straight walk to it over this period.
         end_ = designFor(static_cast<double>(fall_.value()), static_cast<double>(damping_.value()));
@@ -251,8 +262,10 @@ void ReverbEffect::stepControls() {
     } else {
         gliding_ = false;  // at rest on end_: nothing is added to the numbers
     }
+    // The pre-delay has a way of its own to a new value, 60 ms long: a curve's value is the target of that glide.
+    if (fedTarget(reverb::kPreDelayMs, fed)) preDelayMs_.setTarget(fed);
     if (preDelayMs_.step()) preEnd_ = static_cast<double>(preDelayMs_.value()) * 0.001 * rate_;
-    if (mix_.step()) mixEnd_ = mix_.value();
+    if (stepSetting(reverb::kMix, mix_)) mixEnd_ = mix_.value();
 
     preStep_ = (preEnd_ - preNow_) * static_cast<double>(kStepPerFrame);
     mixStep_ = (mixEnd_ - mixNow_) * kStepPerFrame;
@@ -265,6 +278,7 @@ void ReverbEffect::process(float* stereo, uint32_t frames) {
         const uint32_t n = std::min(frames, clock_.untilTick());
         renderChunk(stereo, n);
         clock_.advance(n);
+        rendered(n);
         stereo += 2 * static_cast<size_t>(n);
         frames -= n;
     }

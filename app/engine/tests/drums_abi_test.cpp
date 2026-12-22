@@ -100,8 +100,9 @@ TEST_CASE("tembra_drums_read acknowledges the table a block rendered with and co
     CHECK(allZero(session.state()));
 }
 
-TEST_CASE("tembra_audio_health is 72 bytes: the first 60 as they were, then the drums' three counters", "[drums][abi][health]") {
-    static_assert(sizeof(tembra_audio_health) == 72, "revision 12: three words after revision 9's 60 bytes, padded to 8");
+TEST_CASE("tembra_audio_health keeps the drums' three counters after its first 60 bytes", "[drums][abi][health]") {
+    // Revision 12 made the struct 72 bytes; revision 13 (feature 015) appends automation's two counters: 80.
+    static_assert(sizeof(tembra_audio_health) == 80, "revision 12's three words after revision 9's 60 bytes, then revision 13's two");
     static_assert(offsetof(tembra_audio_health, callbacks) == 0, "callbacks");
     static_assert(offsetof(tembra_audio_health, last_us) == 8, "last_us");
     static_assert(offsetof(tembra_audio_health, max_us) == 12, "max_us");

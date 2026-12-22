@@ -127,9 +127,22 @@ void DelayEffect::stepControls() {
     feedbackNow_ = feedbackEnd_;
     poleNow_ = poleEnd_;
     mixNow_ = mixEnd_;
-    if (feedback_.step()) feedbackEnd_ = feedback_.value();
-    if (damping_.step()) poleEnd_ = poleFor(damping_.value());
-    if (mix_.step()) mixEnd_ = mix_.value();
+    // Feature 015 (rule 10): a setting a curve moves takes the curve's value for the end of this period in place of
+    // its step. The time has a way of its own to a new value, 60 ms long: a curve's value is the target of that glide.
+    if (stepSetting(delay::kFeedback, feedback_)) feedbackEnd_ = feedback_.value();
+    if (stepSetting(delay::kDamping, damping_)) poleEnd_ = poleFor(damping_.value());
+    if (stepSetting(delay::kMix, mix_)) mixEnd_ = mix_.value();
+    float fed = 0.0f;
+    bool timed = false;
+    if (fedTarget(delay::kTimeMs, fed)) {
+        timeMs_ = fed;
+        timed = true;
+    }
+    if (fedTarget(delay::kTimeBeats, fed)) {
+        timeBeats_ = fed;
+        timed = true;
+    }
+    if (timed) timeTarget_ = wantedFrames();
     feedbackStep_ = (feedbackEnd_ - feedbackNow_) * kStepPerFrame;
     poleStep_ = (poleEnd_ - poleNow_) * kStepPerFrame;
     mixStep_ = (mixEnd_ - mixNow_) * kStepPerFrame;
@@ -146,6 +159,7 @@ void DelayEffect::process(float* stereo, uint32_t frames) {
         const uint32_t n = std::min(frames, clock_.untilTick());
         renderChunk(stereo, n);
         clock_.advance(n);
+        rendered(n);
         stereo += 2 * static_cast<size_t>(n);
         frames -= n;
     }

@@ -18,11 +18,19 @@
 //    settings; the smoothers land on their targets. The delay's lines are cleared by a watermark, not a fill.
 //  - With silence coming in, the output falls to nothing within ringSeconds(); the rack's IdleGate then fades to exact
 //    zeros, calls reset() and skips the effect until sound returns.
+//  - Since feature 015 (contracts/engine-c-abi-v13.md, renderer rule 10) a setting can follow an automation curve. The
+//    rack gives the effect a feed (feedFrom) while one of its settings has an entry. At each control tick a setting the
+//    feed moves takes the feed's answer as its smoother's value in place of a step toward its target (stepSetting); a
+//    setting with a way of its own to a new value takes the answer as that way's target (fedTarget). What the effect
+//    does inside a control period does not change, and without a feed nothing here does: the helpers then are the
+//    smoother's own step. process() tells the feed how far it has come (rendered()).
 #ifndef TEMBRA_EFFECTS_EFFECT_H
 #define TEMBRA_EFFECTS_EFFECT_H
 
 #include <cstddef>
 #include <cstdint>
+
+#include "automation/effect_feed.h"
 
 namespace tembra::fx {
 
@@ -94,6 +102,70 @@ public:
         inputDb = -120.0f;
         return false;
     }
+
+    /**
+     * Callback, before apply() and process(): the feed of the curves that move this effect's settings, or null for
+     * none (feature 015, rule 10). The rack that runs the effect sets it and takes it away.
+     */
+    void feedFrom(automation::EffectFeed* feed) { feed_ = feed; }
+
+protected:
+    /** True while a curve moves setting [index] in the stretch being processed. */
+    bool feedMoves(uint32_t index) const { return feed_ != nullptr && feed_->moves(index); }
+    /** True while a curve moves any setting. */
+    bool feedMoving() const { return feed_ != nullptr && feed_->moving(); }
+
+    /**
+     * A control tick of a setting whose smoother holds [current] in the setting's own unit: true and the feed's answer
+     * (the exact value of the period's end plus the correction) when a curve moves it, false when it steps as before.
+     */
+    bool fedValue(uint32_t index, float current, float& value) {
+        if (feed_ == nullptr || !feed_->moves(index)) return false;
+        value = feed_->valueAt(index, current);
+        return true;
+    }
+
+    /** The same for a setting that glides to a target or is taken as it comes: the exact value, with no correction. */
+    bool fedTarget(uint32_t index, float& value) {
+        if (feed_ == nullptr || !feed_->moves(index)) return false;
+        value = feed_->targetAt(index);
+        return true;
+    }
+
+    /**
+     * One control period of setting [index]: the feed's answer taken as the smoother's value when a curve moves the
+     * setting (rule 10), a step toward the target otherwise. True when the value moved.
+     */
+    template <typename Smoother>
+    bool stepSetting(uint32_t index, Smoother& smoother) {
+        float value = 0.0f;
+        const float before = smoother.value();
+        if (!fedValue(index, before, value)) return smoother.step();
+        smoother.snap(value);
+        return value != before;
+    }
+
+    /**
+     * The same where the setting is not in the sound and its smoother would land on its target at once: the feed's
+     * answer when a curve moves it, so that the setting is where the curve is when it comes into the sound.
+     */
+    template <typename Smoother>
+    void landSetting(uint32_t index, Smoother& smoother) {
+        float value = 0.0f;
+        if (fedValue(index, smoother.value(), value)) {
+            smoother.snap(value);
+        } else {
+            smoother.finish();
+        }
+    }
+
+    /** process() rendered [frames] since it began or since the last call: the feed's next tick is that much later. */
+    void rendered(uint32_t frames) {
+        if (feed_ != nullptr) feed_->advance(frames);
+    }
+
+private:
+    automation::EffectFeed* feed_ = nullptr;
 };
 
 }  // namespace tembra::fx

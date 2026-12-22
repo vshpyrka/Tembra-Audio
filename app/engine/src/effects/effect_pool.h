@@ -85,6 +85,12 @@ struct EffectSlot {
 
     /** Callback to host: the last block in which a rack still held the slot although the newest table no longer named it. */
     std::atomic<uint64_t> lastHeld{0};
+
+    /**
+     * Feature 015 (contracts/engine-c-abi-v13.md, renderer rule 10): the automation entries of the effect's settings.
+     * The callback's alone; it belongs to the effect whose handle it was last given, which the rack checks.
+     */
+    automation::EffectFeed feed;
 };
 
 class EffectPool {
@@ -248,6 +254,10 @@ public:
     uint64_t block() const { return blocks_.load(std::memory_order_relaxed); }
 
     EffectSlot& slot(uint32_t index) { return slots_[index]; }
+    /** Feature 015: a transport session ends and no effect follows a curve any more. While no callback runs. */
+    void releaseFeeds() {
+        for (EffectSlot& slot : slots_) slot.feed.release();
+    }
     const EffectParams& params(uint32_t index) const { return params_[index]; }
     uint32_t kindOf(uint32_t index) const { return kinds_[index].load(std::memory_order_relaxed); }
     bool rackEnabled(uint32_t target) const { return rackOn_[target].load(std::memory_order_acquire) != 0; }

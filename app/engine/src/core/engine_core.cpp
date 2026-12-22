@@ -367,10 +367,12 @@ bool EngineCore::readAudioHealth(tembra_audio_health& out) {
         health_.setTransportCounters(transport->starvation(), transport->clipsActive());
         health_.setMixCounters(transport->masterClips(), transport->brokenOutput());  // features 012 and 013, revisions 8 and 9
         health_.setDrumCounters(transport->lateHits(), transport->inexactPassages(), transport->drumVoicesMax());  // feature 014, revision 12
+        health_.setAutomationCounters(transport->automationLate(), transport->automationCurvesMax());  // feature 015, revision 13
     } else {
         health_.setTransportCounters(0, 0);
         health_.setMixCounters(0);
         health_.setDrumCounters(0, 0, 0);
+        health_.setAutomationCounters(0, 0);
     }
     // Feature 010: the capture counters, off the callback; the source outlives the arm so a stopped take still reports.
     // The command mutex guards the source, and it is tried, never waited for (feature 013): the app reads the health
@@ -632,6 +634,7 @@ void EngineCore::ensureTransportLocked(uint32_t rate) {
     }
     transport_->setMetronome(metronome_.get());
     transport_->setEffects(&effectPool_);  // the callback cannot see the renderer yet (feature 013)
+    transport_->setAutomation(&automationHost_);  // nor here (feature 015)
     telemetryTransport_.store(transport_.get(), std::memory_order_release);
 }
 
@@ -671,6 +674,8 @@ int32_t EngineCore::openTransport(const tembra_transport_config& config) {
         std::lock_guard<std::mutex> effectsLock(effects_);
         effectPool_.open(rate);
     }
+    // Automation's transport opens: no curve, an empty table; from here set and replace work (feature 015).
+    automationHost_.open(&transport_->arrangementSerial());
     transport_->setTempo(hostTempo_);
     transport_->setArrangement(*hostArrangement_);
     transport_->setTracks(hostTracks_);
@@ -714,6 +719,8 @@ void EngineCore::closeTransportLocked() {
         std::lock_guard<std::mutex> effectsLock(effects_);
         effectPool_.close();
     }
+    // Every curve is freed: no callback can run and the renderer has dropped its followers (feature 015).
+    automationHost_.close();
     mixTrackCount_.store(0, std::memory_order_release);
     streamer_.reset();
     hostArrangement_.reset();  // the arrangement went with the stream: its sources may be closed now

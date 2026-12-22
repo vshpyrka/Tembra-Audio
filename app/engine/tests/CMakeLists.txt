@@ -166,7 +166,7 @@ list(APPEND TEMBRA_RT_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/drums/drum_voices.cpp
 )
 # Feature 015: the strips' follower runs on the callback. The header-only real-time files (curve_eval.h, travel_laws.h,
-# correction.h, effect_feed.h) are poisoned through the real-time sources that include them: this unit, the renderer and
+# correction.h, span.h, effect_feed.h) are poisoned through the real-time sources that include them: this unit, the renderer and
 # the effects. The host's table and the ABI forwarders (automation_host.cpp, automation_abi.cpp) stay off the list.
 list(APPEND TEMBRA_RT_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/automation/strip_automation.cpp
