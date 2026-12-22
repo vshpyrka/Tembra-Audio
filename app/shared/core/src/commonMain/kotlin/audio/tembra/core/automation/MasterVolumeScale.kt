@@ -26,7 +26,8 @@ data object MasterVolumeScale : SettingScale {
 
     override fun words(value: Float): String = "${held(value).roundToInt()} percent"
 
-    private fun held(value: Float): Float = if (value.isNaN()) default else value.coerceIn(range.start, range.endInclusive)
+    /** [value] inside the range; the default for a value that is not a number. */
+    internal fun held(value: Float): Float = if (value.isNaN()) default else value.coerceIn(range.start, range.endInclusive)
 
     private const val FULL = 100f
     private const val STEP = 1f

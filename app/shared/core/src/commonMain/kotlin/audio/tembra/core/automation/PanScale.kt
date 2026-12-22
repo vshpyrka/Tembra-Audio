@@ -33,7 +33,8 @@ data object PanScale : SettingScale {
         }
     }
 
-    private fun held(value: Float): Float = if (value.isNaN()) default else value.coerceIn(range.start, range.endInclusive)
+    /** [value] inside the range; the default for a value that is not a number. */
+    internal fun held(value: Float): Float = if (value.isNaN()) default else value.coerceIn(range.start, range.endInclusive)
 
     private const val SPAN = 2f * Pan.MAX
     private const val STEP = 1f
