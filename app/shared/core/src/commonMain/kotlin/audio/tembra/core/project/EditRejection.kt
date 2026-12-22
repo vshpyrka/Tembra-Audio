@@ -96,4 +96,24 @@ sealed interface EditRejection {
 
     /** A sound's level above +6 dB or not a number (feature 014, spec FR-048); the control clamps before it edits. */
     data object SoundGainOutOfRange : EditRejection
+
+    /** The curve already holds its 4 000 points, or a pass would leave it with more (feature 015, spec FR-020). */
+    data object AutomationPointLimit : EditRejection
+
+    /**
+     * An automation edit named a setting that cannot follow a curve: a key the effect's type does not have, or an
+     * effect of a type this version does not know (feature 015, spec FR-003). An unknown track or effect is refused
+     * as [UnknownTrack] and [UnknownEffect].
+     */
+    data object UnknownAutomationSetting : EditRejection
+
+    /** An edit of a curve named a setting that has none (feature 015). */
+    data object NoAutomation : EditRejection
+
+    /**
+     * An automation edit that would break a curve's rules (feature 015; data-model.md §1.7): places out of order, a
+     * third point at one place, a value outside the setting's range, or points the curve does not have. The lane asks
+     * `PointPlacement` and the scale before it edits, so only a bad caller sees it.
+     */
+    data object AutomationOutOfRange : EditRejection
 }

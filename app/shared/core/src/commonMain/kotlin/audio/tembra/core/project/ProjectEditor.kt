@@ -1,5 +1,7 @@
 package audio.tembra.core.project
 
+import audio.tembra.core.automation.AutomationTarget
+import audio.tembra.core.automation.SettingKey
 import audio.tembra.core.drums.DrumSound
 import audio.tembra.core.drums.Drums
 import audio.tembra.core.drums.HitLevel
@@ -38,7 +40,9 @@ import kotlin.math.roundToInt
  * clip: the three clip edits both kinds share (move, split, delete) decide the kind once ([locate]) and follow that
  * kind's rule, audio never lands on a drum track nor a pattern clip on an audio track, a pattern clip is whole bars
  * long from its own start and at least one, a project holds at most 256 of them, and an edit that changes nothing
- * answers with the project it was given, which the session takes as "no step".
+ * answers with the project it was given, which the session takes as "no step". Since feature 015 a setting may have
+ * a curve: the seven edits of a curve are applied by [AutomationEdits], and a curve that the document holds always
+ * keeps the rules of `AutomationCurve.holds`.
  */
 object ProjectEditor {
 
@@ -46,8 +50,8 @@ object ProjectEditor {
         is AddTrack -> addTrack(project, edit)
         is RenameTrack -> renameTrack(project, edit)
         is SetLabel -> updateTrack(project, edit.id) { it.copy(label = edit.label) }
-        is SetGain -> updateTrack(project, edit.id) { it.copy(gainDb = edit.gainDb) }
-        is SetPan -> setPan(project, edit)
+        is SetGain -> handedOver(updateTrack(project, edit.id) { it.copy(gainDb = edit.gainDb) }, AutomationTarget.TrackVolume(edit.id))
+        is SetPan -> handedOver(setPan(project, edit), AutomationTarget.TrackPan(edit.id))
         is SetMuted -> updateTrack(project, edit.id) { it.copy(muted = edit.muted) }
         is SetSoloed -> updateTrack(project, edit.id) { it.copy(soloed = edit.soloed) }
         is MoveTrack -> moveTrack(project, edit)
@@ -60,7 +64,7 @@ object ProjectEditor {
         is DeleteClip -> deleteClip(project, edit)
         is SetTempo -> EditResult.Applied(project.copy(tempo = edit.tempo))
         is SetTimeSignature -> EditResult.Applied(project.copy(timeSignature = edit.timeSignature))
-        is SetMasterVolume -> EditResult.Applied(project.copy(masterVolume = edit.volume))
+        is SetMasterVolume -> handedOver(EditResult.Applied(project.copy(masterVolume = edit.volume)), AutomationTarget.MasterVolume)
         is RenameProject -> renameProject(project, edit)
         is SetDescription -> setDescription(project, edit)
         is SetKey -> EditResult.Applied(project.copy(key = edit.key))
@@ -71,8 +75,8 @@ object ProjectEditor {
         is MoveEffect -> moveEffect(project, edit)
         is SetEffectOn -> setEffectOn(project, edit)
         is SetRackOn -> updateRack(project, edit.target) { it.copy(on = edit.on) }
-        is SetEffectSettings -> setEffectSettings(project, edit.target, edit.id, edit.settings)
-        is AdjustEffect -> setEffectSettings(project, edit.target, edit.id, edit.settings)
+        is SetEffectSettings -> handedOver(setEffectSettings(project, edit.target, edit.id, edit.settings), edit.target, edit.id, edit.moved)
+        is AdjustEffect -> handedOver(setEffectSettings(project, edit.target, edit.id, edit.settings), edit.target, edit.id, edit.moved)
         is AddDrumTrack -> addDrumTrack(project, edit)
         is AddPatternClip -> addPatternClip(project, edit)
         is DuplicatePatternClip -> duplicatePatternClip(project, edit)
@@ -86,6 +90,30 @@ object ProjectEditor {
         is SetSoundGain -> setSoundGain(project, edit)
         is SetSoundMuted -> updateSound(project, edit.track, edit.sound) { it.copy(muted = edit.muted) }
         is SetSoundSoloed -> updateSound(project, edit.track, edit.sound) { it.copy(soloed = edit.soloed) }
+        is AddAutomationPoint -> AutomationEdits.addPoint(project, edit)
+        is MoveAutomationPoints -> AutomationEdits.movePoints(project, edit)
+        is RemoveAutomationPoints -> AutomationEdits.removePoints(project, edit)
+        is SetAutomationBend -> AutomationEdits.setBend(project, edit)
+        is SetAutomationOn -> AutomationEdits.setOn(project, edit)
+        is ClearAutomation -> AutomationEdits.clear(project, edit)
+        is RecordAutomation -> AutomationEdits.record(project, edit)
+    }
+
+    // --- A setting by hand (feature 015) -----------------------------------------------------------------------------
+
+    /**
+     * [result] with the curve of [target] switched off when it is on (spec FR-041): the setting was changed by hand,
+     * and its value and its switch change in one result, so one undo restores both. A rejected edit stays rejected.
+     */
+    private fun handedOver(result: EditResult, target: AutomationTarget): EditResult = when (result) {
+        is EditResult.Applied -> EditResult.Applied(AutomationEdits.handedOver(result.project, listOf(target)))
+        is EditResult.Rejected -> result
+    }
+
+    /** As above for the knobs [moved] names on the effect [id] of [rack]; a key the effect does not have names nothing. */
+    private fun handedOver(result: EditResult, rack: RackTarget, id: EffectId, moved: Set<SettingKey>): EditResult = when (result) {
+        is EditResult.Applied -> if (moved.isEmpty()) result else EditResult.Applied(AutomationEdits.handedOver(result.project, moved.map { AutomationTarget.EffectKnob(rack, id, it) }))
+        is EditResult.Rejected -> result
     }
 
     // --- Tracks ------------------------------------------------------------------------------------------------------

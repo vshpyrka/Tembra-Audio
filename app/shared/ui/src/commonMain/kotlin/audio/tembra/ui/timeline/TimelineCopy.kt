@@ -2,6 +2,7 @@ package audio.tembra.ui.timeline
 
 import audio.tembra.core.project.EditRejection
 import audio.tembra.core.recording.TakeStopReason
+import audio.tembra.ui.automation.AutomationCopy
 import audio.tembra.ui.effects.EffectsCopy
 
 /** The timeline's user-facing strings (contracts/timeline-screen.md "Copy"), kept as data so tests assert the exact text. */
@@ -170,6 +171,10 @@ object TimelineCopy {
         EditRejection.NoBarLineInside -> noBarLineInside
         EditRejection.PatternClipOffBarLine, EditRejection.StepOutOfRange, EditRejection.PatternLengthInvalid -> ""
         EditRejection.SwingOutOfRange, EditRejection.SoundGainOutOfRange -> ""
+        // Feature 015: a full curve says why (spec FR-020); the other three never reach a user, because the lane asks
+        // `PointPlacement` and the project before it edits.
+        EditRejection.AutomationPointLimit -> AutomationCopy.curveFull
+        EditRejection.UnknownAutomationSetting, EditRejection.NoAutomation, EditRejection.AutomationOutOfRange -> ""
     }
 
     /** "<n> file(s) could not be added: <name> (<reason>), …" */
