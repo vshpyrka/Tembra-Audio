@@ -81,6 +81,11 @@ was skipped with its reason (the owner's rule: name any target skipped).
   `engine/tests/fixtures/revision12_checksums.h`, recorded from the engine's sources of
   `889cd74b` with Apple clang 21.0.0 (clang-2100.5.3.3) on macOS 27.3. Seen failing first with
   the checksums unrecorded (row 5 below), then green (row 6).
+- **T006** `AutomationCopyTest` holds every string of contracts/automation-ui.md §12, §5 and
+  §7, the notices, the steps, the shortcut group and the four rejections' texts, and with them
+  the shape of `AutomationCopy`. It names types that arrive with T024 to T031, so the shared
+  UI's tests do not compile from this commit until T031, as the task list plans; the core's,
+  the data's and the engine's lanes are not affected.
 - The red states of T002 to T004 were compile failures (an enum entry, a constant or a size
   that did not exist yet) and were not run as such; their tests were written before the code.
 - Lanes after the setup: `engineHostTest` 613 of 613; `checkAndroidHost` green, no warning
@@ -122,6 +127,16 @@ or reversed by the owner:
 4. **A pass onto a full curve is left unwritten** (the spec's Edge Cases): when the points
    outside the written stretch already fill the curve's 4,000, the setting is not written and
    the limit's message is shown.
+
+Two wordings the copy's test (T006) had to settle where the documents give a format and no case,
+also for the owner to confirm or change:
+
+5. **Two settings of two rows are counted.** "Automation off: Volume and Pan, Track 1" names
+   one row, so two settings that do not share theirs (a pass over two tracks' faders) read
+   "Recorded: 2 settings", as more than two do.
+6. **The master volume is named with its row like every other setting**: "Automation off:
+   Master volume, Master", "Undone: Master volume automation, Master" (the formats of
+   contracts/automation-ui.md §12 with the row's name "Master").
 
 What else stays the owner's: the look of the lane, the points, the marks and the point bar on
 the first build (T061, T159) and the Stitch upload (T160).
