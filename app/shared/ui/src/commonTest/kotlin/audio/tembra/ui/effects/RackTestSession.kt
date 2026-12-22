@@ -49,6 +49,7 @@ internal class RackTestSession(
         metronome = engine,
         effects = engine,
         drums = engine,
+        automation = engine,
         kits = FakeDrumKitSource(),
         preferences = FakeMetronomePreferences(),
         host = FakeBackgroundPlaybackHost(),

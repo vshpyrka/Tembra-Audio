@@ -19,6 +19,7 @@ import audio.tembra.data.tuner.DataStoreTunerPreferences
 import audio.tembra.data.tuner.TembraDataStore
 import audio.tembra.data.tuner.TunerPreferences
 import audio.tembra.engine.AudioEngine
+import audio.tembra.engine.AutomationAudio
 import audio.tembra.engine.DrumsAudio
 import audio.tembra.engine.EffectsAudio
 import audio.tembra.engine.MetronomeAudio
@@ -112,6 +113,10 @@ object AppBindings {
     /** The drum tracks are kept in step through the [DrumsAudio] seam (feature 014, contracts/engine-c-abi-v12.md "Kotlin seam"); the engine is that seam. */
     @Provides
     fun provideDrumsAudio(engine: AudioEngine): DrumsAudio = engine
+
+    /** The curves are kept in step through the [AutomationAudio] seam (feature 015, contracts/engine-c-abi-v13.md "Kotlin seam"); the engine is that seam. */
+    @Provides
+    fun provideAutomationAudio(engine: AudioEngine): AutomationAudio = engine
 
     /** The four kits' sounds come from the bundled Compose resources (feature 014). */
     @Provides

@@ -163,6 +163,15 @@ class EffectsEngineSync(
     }
 
     /**
+     * The stored values of the effect [id] in the rack of [target] that differ from the ones the engine was last
+     * given (feature 015): a knob takes the value its curve had when the curve left, and that value goes first.
+     */
+    fun settings(project: Project, target: RackTarget, id: EffectId) {
+        if (!bound) return
+        effect(project, target, id)?.let { pushValues(it, project.timeSignature) }
+    }
+
+    /**
      * After the engine took [project]'s arrangement: every target whose index or chain changed gets its rack and its
      * switch again, and the effects that left with a deleted track are destroyed.
      */

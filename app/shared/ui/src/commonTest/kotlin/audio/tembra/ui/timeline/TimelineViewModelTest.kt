@@ -130,6 +130,7 @@ class TimelineViewModelTest {
         metronome = engine,
         effects = engine,
         drums = engine,
+        automation = engine,
         kits = FakeDrumKitSource(),
         preferences = preferences,
         host = FakeBackgroundPlaybackHost(),

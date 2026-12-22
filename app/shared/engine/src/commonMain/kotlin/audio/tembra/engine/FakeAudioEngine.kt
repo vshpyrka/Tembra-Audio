@@ -1,5 +1,6 @@
 package audio.tembra.engine
 
+import audio.tembra.core.automation.TravelLaw
 import audio.tembra.core.drums.DrumKit
 import audio.tembra.core.drums.DrumSound
 import audio.tembra.core.drums.HitLevel
@@ -25,7 +26,9 @@ import kotlin.math.round
  * behind, applies a call only when the engine's argument rules would accept it and scripts the readings and, since
  * ABI revision 10, the spectrum of a watched equaliser's input ([scriptedSpectrum]). The drums half (feature 014,
  * contracts/engine-c-abi-v12.md "Kotlin seam") records its calls, keeps the last table and the sounds loaded, and
- * scripts the loads' answers and the drums' snapshot.
+ * scripts the loads' answers and the drums' snapshot. The automation half (feature 015,
+ * contracts/engine-c-abi-v13.md "Kotlin seam") records its calls, keeps the table those calls leave behind, applying
+ * a call only when the engine would accept it, and scripts the table's snapshot.
  */
 class FakeAudioEngine(
     private val descriptor: EngineDescriptor = EngineDescriptor(
@@ -305,6 +308,7 @@ class FakeAudioEngine(
         clearEffects()
         lastDrums = null
         lastRepeat = null
+        playing.clear()
     }
 
     override suspend fun openClipSource(path: String): ClipSourceResult {
@@ -773,6 +777,89 @@ class FakeAudioEngine(
     override fun readDrums(into: DrumsSnapshot) {
         readDrumsCount++
         into.copyFrom(drumsSnapshot)
+    }
+
+    // --- Automation (feature 015, contracts/engine-c-abi-v13.md "Kotlin seam") ---------------------------------------
+    // Every call but the per-frame read is recorded: `setAutomation(0,volume,0,0,n=3)` (target, kind, effect, parameter
+    // and the count of points; `n=0` removes), `setAutomationTable(n=2)`, `setAutomationTable(n=2,paired)`. The table is
+    // the transport's and goes with it.
+
+    /** One setting of the table: a volume's and a pan's effect and parameter are not read, as in the engine. */
+    private data class Setting(val target: Int, val kind: EngineCurveKind, val effect: Int, val param: Int)
+
+    private val playing = LinkedHashMap<Setting, EngineCurve>()
+
+    /** The curves the engine plays, in the order their settings first came: what the accepted calls left standing. */
+    val automation: List<EngineCurve> get() = playing.values.toList()
+
+    /** The curve the engine plays for one setting, or null when it follows none. */
+    fun automationOf(target: Int, kind: EngineCurveKind, effect: Int = 0, param: Int = 0): EngineCurve? = playing[settingOf(target, kind, effect, param)]
+
+    private val _refusedAutomationCalls = mutableListOf<String>()
+
+    /** The automation calls the engine would refuse, as recorded in [calls]: by state while no transport is open, or by a value outside its bounds. */
+    val refusedAutomationCalls: List<String> get() = _refusedAutomationCalls
+
+    /** What [readAutomation] copies; tests script its fields. */
+    val automationSnapshot: AutomationSnapshot = AutomationSnapshot()
+
+    /** How many times [readAutomation] was called. */
+    var readAutomationCount: Int = 0
+        private set
+
+    override fun setAutomation(curve: EngineCurve) {
+        val call = "setAutomation(${curve.target},${curve.kind.name.lowercase()},${curve.effect},${curve.param},n=${curve.points.count})"
+        val setting = settingOf(curve)
+        val accepted = audioState == AudioState.Transport && holds(curve) && (setting in playing || curve.points.count == 0 || playing.size < AutomationAudio.MAX_CURVES)
+        if (!automationCall(call, accepted)) return
+        if (curve.points.count == 0) playing.remove(setting) else playing[setting] = curve
+    }
+
+    override fun setAutomationTable(curves: List<EngineCurve>, withNextArrangement: Boolean) {
+        val call = "setAutomationTable(n=${curves.size}${if (withNextArrangement) ",paired" else ""})"
+        val accepted = audioState == AudioState.Transport && curves.size <= AutomationAudio.MAX_CURVES && curves.all(::holds)
+        if (!automationCall(call, accepted)) return
+        playing.clear()
+        for (curve in curves) {
+            // Of two curves for one setting the later stands, in the later one's place.
+            playing.remove(settingOf(curve))
+            if (curve.points.count > 0) playing[settingOf(curve)] = curve
+        }
+    }
+
+    override fun readAutomation(into: AutomationSnapshot) {
+        readAutomationCount++
+        into.copyFrom(automationSnapshot)
+    }
+
+    private fun automationCall(call: String, accepted: Boolean): Boolean {
+        _calls += call
+        if (!accepted) _refusedAutomationCalls += call
+        return accepted
+    }
+
+    private fun settingOf(curve: EngineCurve): Setting = settingOf(curve.target, curve.kind, curve.effect, curve.param)
+
+    private fun settingOf(target: Int, kind: EngineCurveKind, effect: Int, param: Int): Setting =
+        if (kind == EngineCurveKind.Effect) Setting(target, kind, effect, param) else Setting(target, kind, 0, 0)
+
+    /** The engine's argument rules for one curve (`tembra_automation_set`). */
+    private fun holds(curve: EngineCurve): Boolean {
+        val points = curve.points
+        if (curve.target !in 0..AutomationAudio.MASTER_TARGET) return false
+        if (curve.kind == EngineCurveKind.Pan && curve.target == AutomationAudio.MASTER_TARGET) return false
+        if (curve.kind == EngineCurveKind.Effect && curve.param !in 0 until EffectsAudio.MAX_PARAMS) return false
+        if (points.count > AutomationAudio.MAX_POINTS) return false
+        if (!curve.low.isFinite() || !curve.high.isFinite()) return false
+        if (curve.law == TravelLaw.Logarithmic && (curve.low <= 0f || curve.high <= 0f)) return false
+        for (index in 0 until points.count) {
+            val place = points.beats[index]
+            if (place.isNaN() || (index > 0 && place < points.beats[index - 1])) return false
+            if (index > 1 && place == points.beats[index - 2]) return false
+            if (!points.values[index].isFinite() || points.travels[index] !in 0f..1f) return false
+            if (points.bendX[index] !in 0f..1f || points.bendY[index] !in 0f..1f) return false
+        }
+        return true
     }
 
     /** What closing the transport does to the engine's effects: all destroyed, every rack empty and on, every slot empty. */

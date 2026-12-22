@@ -10,6 +10,12 @@ import audio.tembra.core.project.AudioFormat
 import audio.tembra.core.project.Beats
 import audio.tembra.core.recording.TakeStopReason
 import audio.tembra.engine.cinterop.tembra_arrangement
+import audio.tembra.engine.cinterop.tembra_automation_curve
+import audio.tembra.engine.cinterop.tembra_automation_point
+import audio.tembra.engine.cinterop.tembra_automation_read
+import audio.tembra.engine.cinterop.tembra_automation_replace
+import audio.tembra.engine.cinterop.tembra_automation_set
+import audio.tembra.engine.cinterop.tembra_automation_state
 import audio.tembra.engine.cinterop.tembra_capture_config
 import audio.tembra.engine.cinterop.tembra_capture_read
 import audio.tembra.engine.cinterop.tembra_capture_read_peaks
@@ -108,6 +114,7 @@ import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.allocArray
 import kotlinx.cinterop.cstr
+import kotlinx.cinterop.free
 import kotlinx.cinterop.get
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.nativeHeap
@@ -179,6 +186,14 @@ actual class NativeAudioEngine internal constructor(
     // Feature 014: one table and one state for the engine's life, as the arrangement above (52 KB, allocated once).
     private val drumTable = nativeHeap.alloc<tembra_drum_table>()
     private val drumState = nativeHeap.alloc<tembra_drum_state>()
+
+    // Feature 015: one state for the engine's life (it may be read every frame), and the curves and the points of a
+    // call as the engine's structs, kept and replaced by larger ones when a call needs more room.
+    private val automationState = nativeHeap.alloc<tembra_automation_state>()
+    private var automationCurves = nativeHeap.allocArray<tembra_automation_curve>(AUTOMATION_CURVES)
+    private var automationCurveRoom = AUTOMATION_CURVES
+    private var automationPoints = nativeHeap.allocArray<tembra_automation_point>(AUTOMATION_POINTS)
+    private var automationPointRoom = AUTOMATION_POINTS
 
     /** Reused by every [setRepeat]: the rule as the engine's struct. */
     private val repeatRule = nativeHeap.alloc<tembra_repeat_rule>()
@@ -450,6 +465,8 @@ actual class NativeAudioEngine internal constructor(
             lateHits = health.late_hits.toInt(),
             inexactPassages = health.inexact_passages.toInt(),
             drumVoicesMax = health.drum_voices_max.toInt(),
+            automationLate = health.automation_late.toInt(),
+            automationCurvesMax = health.automation_curves_max.toInt(),
         )
     }
 
@@ -914,6 +931,85 @@ actual class NativeAudioEngine internal constructor(
         into.spanEndBeats = drumState.span_end_beats
     }
 
+    // --- Automation (feature 015, contracts/engine-c-abi-v13.md "Kotlin seam") ---------------------------------------
+    // Nothing suspends: the engine copies what it is given under a mutex the callback never takes. One thread at a
+    // time, as the arrangement: a call fills the structs this engine keeps.
+
+    override fun setAutomation(curve: EngineCurve) {
+        setAutomationResult(curve)
+    }
+
+    /** The engine's own answer to a curve (0, or a negative `tembra_error`); internal so simulator tests can see a refusal. */
+    internal fun setAutomationResult(curve: EngineCurve): Int {
+        reserveAutomation(1, curve.points.count)
+        putCurve(0, curve)
+        putPoints(0, curve.points)
+        return tembra_automation_set(automationCurves, automationPoints)
+    }
+
+    override fun setAutomationTable(curves: List<EngineCurve>, withNextArrangement: Boolean) {
+        setAutomationTableResult(curves, withNextArrangement)
+    }
+
+    /** The engine's own answer to a table; internal so simulator tests can see a refusal. */
+    internal fun setAutomationTableResult(curves: List<EngineCurve>, withNextArrangement: Boolean): Int {
+        var total = 0
+        for (curve in curves) total += curve.points.count
+        reserveAutomation(curves.size, total)
+        var written = 0
+        curves.forEachIndexed { index, curve ->
+            putCurve(index, curve)
+            putPoints(written, curve.points)
+            written += curve.points.count
+        }
+        return tembra_automation_replace(automationCurves, curves.size.toUInt(), automationPoints, if (withNextArrangement) 1u else 0u)
+    }
+
+    override fun readAutomation(into: AutomationSnapshot) {
+        tembra_automation_read(automationState.ptr)
+        into.published = automationState.published.toInt()
+        into.applied = automationState.applied.toInt()
+        into.curves = automationState.curves.toInt()
+    }
+
+    private fun putCurve(index: Int, curve: EngineCurve) {
+        val record = automationCurves[index]
+        record.target = curve.target.toUInt()
+        record.kind = curve.kind.ordinal.toUInt()
+        record.effect = curve.effect.toUInt()
+        record.param = curve.param.toUInt()
+        record.law = curve.law.ordinal.toUInt()
+        record.low = curve.low
+        record.high = curve.high
+        record.point_count = curve.points.count.toUInt()
+    }
+
+    /** The points of one curve from record [first] on: a table's follow one another in the order of its curves. */
+    private fun putPoints(first: Int, from: EnginePoints) {
+        for (index in 0 until from.count) {
+            val record = automationPoints[first + index]
+            record.beats = from.beats[index]
+            record.value = from.values[index]
+            record.travel = from.travels[index]
+            record.bend_x = from.bendX[index]
+            record.bend_y = from.bendY[index]
+        }
+    }
+
+    /** Room for [curves] curves and [points] points: an array that is too small is replaced by one at least twice its size. */
+    private fun reserveAutomation(curves: Int, points: Int) {
+        if (curves > automationCurveRoom) {
+            nativeHeap.free(automationCurves)
+            automationCurveRoom = maxOf(curves, automationCurveRoom * 2)
+            automationCurves = nativeHeap.allocArray(automationCurveRoom)
+        }
+        if (points > automationPointRoom) {
+            nativeHeap.free(automationPoints)
+            automationPointRoom = maxOf(points, automationPointRoom * 2)
+            automationPoints = nativeHeap.allocArray(automationPointRoom)
+        }
+    }
+
     override suspend fun inspect(path: String): AudioInfo? = withContext(Dispatchers.IO) {
         memScoped {
             val info = alloc<tembra_audio_info>()
@@ -942,6 +1038,10 @@ actual class NativeAudioEngine internal constructor(
 
         /** 3 s: a custom sound is kept up to 2 s (research R4), so a 1 s bound would leave its session active. */
         const val PREVIEW_CHECKS = 30
+
+        /** Room for automation that a project with a few curves never outgrows; a larger one grows the arrays once. */
+        const val AUTOMATION_CURVES = 64
+        const val AUTOMATION_POINTS = 1024
     }
 }
 

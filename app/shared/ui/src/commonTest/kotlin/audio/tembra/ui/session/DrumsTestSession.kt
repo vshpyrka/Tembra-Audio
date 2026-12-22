@@ -51,6 +51,7 @@ internal class DrumsTestSession(
         metronome = engine,
         effects = engine,
         drums = engine,
+        automation = engine,
         kits = kits,
         preferences = FakeMetronomePreferences(),
         host = host,

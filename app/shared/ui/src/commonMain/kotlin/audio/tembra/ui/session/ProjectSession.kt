@@ -1,5 +1,6 @@
 package audio.tembra.ui.session
 
+import audio.tembra.core.automation.AutomationTarget
 import audio.tembra.core.drums.DrumSound
 import audio.tembra.core.drums.HitLevel
 import audio.tembra.core.effects.EffectId
@@ -99,6 +100,7 @@ import audio.tembra.data.projects.ProjectViewState
 import audio.tembra.data.projects.WaveformOverview
 import audio.tembra.engine.ArrangementSnapshot
 import audio.tembra.engine.AudioEvent
+import audio.tembra.engine.AutomationAudio
 import audio.tembra.engine.DrumsAudio
 import audio.tembra.engine.EffectLevels
 import audio.tembra.engine.EffectsAudio
@@ -189,6 +191,7 @@ class ProjectSession(
     metronome: MetronomeAudio,
     private val effects: EffectsAudio,
     drums: DrumsAudio,
+    automation: AutomationAudio,
     kits: DrumKitSource,
     private val preferences: MetronomePreferences,
     private val host: BackgroundPlaybackHost,
@@ -244,6 +247,13 @@ class ProjectSession(
      * shared by every card; entry `n` is the effect watched in slot `n` ([watchEffect]).
      */
     val effectTelemetry: EffectTelemetry = EffectTelemetry(::readEffectsFrame)
+
+    /**
+     * Draw-phase handle for the settings that follow a curve (feature 015, research R19): the curve's value at the
+     * audible place, for a control (`valueOf`) and for an effect's plot (`settingsOf`). Nothing is read back from the
+     * engine but the place, once a frame for every reader.
+     */
+    val automationValues: AutomationTelemetry = AutomationTelemetry(project = { history?.present }, place = { frameNanos -> audiblePlace(frameNanos) })
 
     /**
      * Draw-phase handle for the live spectrum of what enters a watched equaliser (feature 013, spec FR-073, FR-076):
@@ -332,6 +342,16 @@ class ProjectSession(
         acks = if (PerfBuild.PERF_ENABLED) DrumsAckWatcher(drums, scope, ioDispatcher, playing = { isPlaying }) else null,
     )
     private var kitsJob: Job? = null
+
+    // The automation (feature 015, contracts/document-and-session.md §5). The sync remembers the curve the open
+    // transport holds for each setting and sends what differs. An effect's curve needs the effect's handle: while a
+    // bind's creates run on the engine's dispatcher this thread does not read them, and the bind ends with the table.
+    private val automationSync = AutomationEngineSync(
+        audio = automation,
+        handles = { if (effectsBinding) emptyMap() else effectsSync.handles },
+        plain = ::pushPlain,
+    )
+    private val automationFrame = TransportSnapshot()
 
     // The repeat (feature 014, contracts/document-and-session.md §4.3): which pattern clip Pads holds on repeat, and
     // the rule the open transport was given for it.
@@ -598,6 +618,23 @@ class ProjectSession(
         dispatch(PlaybackEvent.StepBar(delta, currentPosition(), project.timeSignature.beats))
     }
 
+    /**
+     * The place an automation edit is made at (feature 015, contracts/document-and-session.md §5 rule 8 and §8): where
+     * the listener is while the project plays, the stopped playhead otherwise. What `SetAutomationOn`,
+     * `ClearAutomation` and `RemoveAutomationPoints` take as `at`, and where "Add point at playhead" puts its point.
+     */
+    fun audiblePosition(): Beats {
+        val project = history?.present ?: return Beats.Zero
+        return when (val playback = _state.value.playback) {
+            is PlaybackState.Stopped -> playback.positionBeats
+            is PlaybackState.Starting -> playback.positionBeats
+            PlaybackState.Playing, PlaybackState.Pausing -> {
+                audio.readTransport(positionSnapshot)
+                Beats((positionSnapshot.audiblePositionSeconds * project.tempo.bpm / SECONDS_PER_MINUTE).coerceAtLeast(0.0))
+            }
+        }
+    }
+
     /** The transport position now: the stopped position, or the engine's while it runs. */
     fun currentPosition(): Beats = when (val playback = _state.value.playback) {
         is PlaybackState.Stopped -> playback.positionBeats
@@ -845,6 +882,7 @@ class ProjectSession(
             transportOpen = false
             unbindEffects()
             drumsSync.unbind()
+            automationSync.unbind()
             repeatSync.unbind()
             // The close runs on the engine's serial dispatcher (T102), under the mutex so a re-attach waits for it; the
             // next screen's start queues behind it on the same dispatcher, which keeps the hand-over ordered.
@@ -918,7 +956,11 @@ class ProjectSession(
         audio.setTempo(project.tempo, project.timeSignature)
         audio.setMaster(project.masterVolume.toLinear())
         drumsSync.bind() // a new transport holds no drum table: it comes with the arrangement
-        pushArrangement(project) { drumsSync.restore(project) }
+        automationSync.bind() // nor a curve: the strips' come with the arrangement, the effects' once the racks are bound
+        pushArrangement(project) {
+            drumsSync.restore(project)
+            automationSync.table(project, paired = true)
+        }
         bridge.apply(settings, project.tempo, project.timeSignature)
         bridge.setEnabled(metronomeOn)
         if (meterHolders > 0) audio.setMetering(true)  // a mixer open across the rebind keeps its meters (feature 012)
@@ -937,6 +979,14 @@ class ProjectSession(
             effectsSync.bind(project) // nothing to create: no reason to leave the thread
             return
         }
+        bindEffectsElsewhere(project)
+        // The effects have their handles now: the curves of their knobs join the strips' (feature 015). A project that
+        // is being opened is not the history's yet; one that was edited while the racks were created is.
+        if (transportOpen) automationSync.table(history?.present ?: project, paired = false)
+    }
+
+    /** The creates of [bindEffects], off this thread, and what the project became while they ran. */
+    private suspend fun bindEffectsElsewhere(project: Project) {
         effectsBinding = true
         try {
             withContext(engineDispatcher) { effectsSync.bind(project) }
@@ -1058,6 +1108,8 @@ class ProjectSession(
         }
         unbindEffects()
         drumsSync.unbind()
+        automationSync.unbind()
+        automationSync.forget()
         repeatSync.unbind()
         repeatSync.forget()
         lastUnderRuns = UNDER_RUNS_UNKNOWN
@@ -1124,7 +1176,11 @@ class ProjectSession(
             is SetMasterVolume -> audio.setMaster(project.masterVolume.toLinear())
             is RenameProject, is SetDescription, is SetKey, is RenameTrack, is SetLabel, is SetCountIn -> Unit
             // Which track is at which index changes: the drum table goes first, paired with the arrangement (feature 014).
-            is AddTrack, is AddDrumTrack, is MoveTrack, is DeleteTrack, is ImportAsNewTracks -> pushArrangement(project) { drumsSync.apply(before, project, edit) }
+            // The automation table goes with them, so no curve meets another track at its old index (feature 015).
+            is AddTrack, is AddDrumTrack, is MoveTrack, is DeleteTrack, is ImportAsNewTracks -> pushArrangement(project) {
+                drumsSync.apply(before, project, edit)
+                automationSync.table(project, paired = true)
+            }
             is ImportToTrack, is RecordTake, is SetFollowsTempo -> pushArrangement(project)
             is SplitClip -> pushClipEdit(before, project, edit, edit.clipId)
             is MoveClip -> pushClipEdit(before, project, edit, edit.clipId)
@@ -1133,9 +1189,22 @@ class ProjectSession(
             // A pattern, a pattern clip, a kit, the swing, a sound's setting: the drum table alone (feature 014).
             is AddPatternClip, is DuplicatePatternClip, is SetPatternClipLength, is SetHit, is PaintHit, is SetPattern, is SetPatternLength,
             is SetKit, is SetSwing, is SetSoundGain, is SetSoundMuted, is SetSoundSoloed -> drumsSync.apply(before, project, edit)
-            // A curve's points, its switch or its end (feature 015): the automation table alone.
+            // A curve's points, its switch or its end (feature 015): the automation alone, below.
             is AddAutomationPoint, is MoveAutomationPoints, is RemoveAutomationPoints, is SetAutomationBend, is SetAutomationOn,
             is ClearAutomation, is RecordAutomation -> Unit
+        }
+        // After the edit's own calls (feature 015, contracts/document-and-session.md §5): a curve that changed, one a
+        // hand switched off, whose value has just been sent, and the table when a rack lost an effect.
+        automationSync.apply(before, project, edit)
+    }
+
+    /** The stored value of the setting at [target] by its own setter: what goes before a curve leaves the engine (rule 2). */
+    private fun pushPlain(project: Project, target: AutomationTarget) {
+        when (target) {
+            is AutomationTarget.TrackVolume -> pushTrack(project, target.track)
+            is AutomationTarget.TrackPan -> pushPan(project, target.track)
+            AutomationTarget.MasterVolume -> audio.setMaster(project.masterVolume.toLinear())
+            is AutomationTarget.EffectKnob -> inStep { settings(project, target.rack, target.effect) }
         }
     }
 
@@ -1244,12 +1313,23 @@ class ProjectSession(
             bridge.apply(settings, project.tempo, project.timeSignature)
         }
         if (project.masterVolume != before.masterVolume) audio.setMaster(project.masterVolume.toLinear())
-        pushArrangement(project) { drumsSync.restore(project) } // a step may have changed the drums, the tracks' order or both
+        // A step may have changed the drums, the tracks' order or both. Only a new order needs the automation table in
+        // the arrangement's own block; otherwise it goes last, after every stored value the step restored (rule 2).
+        val reordered = !sameTrackOrder(before, project)
+        pushArrangement(project) {
+            drumsSync.restore(project)
+            if (reordered) automationSync.table(project, paired = true)
+        }
         inStep { restore(before, project) }
+        automationSync.table(project, paired = false) // also the curves of an effect that came back with another handle
         topUpSources(project)
         settle(restored)
         return ProjectChange.between(before, project)
     }
+
+    /** True when [after] holds the tracks of [before] at the same indices: no setting of a strip or a rack changed its address. */
+    private fun sameTrackOrder(before: Project, after: Project): Boolean =
+        before.tracks.size == after.tracks.size && after.tracks.indices.all { before.tracks[it].id == after.tracks[it].id }
 
     /** After the history changed, by an edit, an undo or a redo: retire what no snapshot references, schedule the save, publish one step more. */
     private fun settle(next: EditHistory) {
@@ -1421,6 +1501,22 @@ class ProjectSession(
         return Beats(positionSnapshot.positionBeats)
     }
 
+    /**
+     * The audible place in beats as of [frameNanos], for the controls that follow a curve (feature 015, contracts/
+     * document-and-session.md §8): where the listener is while the project plays, the stopped playhead otherwise.
+     */
+    private fun audiblePlace(frameNanos: Long): Double {
+        val project = history?.present ?: return 0.0
+        return when (val playback = _state.value.playback) {
+            is PlaybackState.Stopped -> playback.positionBeats.value
+            is PlaybackState.Starting -> playback.positionBeats.value
+            PlaybackState.Playing, PlaybackState.Pausing -> {
+                readFrame(frameNanos, automationFrame)
+                (automationFrame.audiblePositionSeconds * project.tempo.bpm / SECONDS_PER_MINUTE).coerceAtLeast(0.0)
+            }
+        }
+    }
+
     private fun readFrame(frameNanos: Long, into: TransportSnapshot) {
         if (frameNanos != lastFrameNanos) {
             lastFrameNanos = frameNanos
@@ -1570,6 +1666,7 @@ class ProjectSession(
 
         /** The dial rests when no further tempo came for this long. */
         const val TEMPO_REST_MS = 150L
+        const val SECONDS_PER_MINUTE = 60.0
 
         /** Before a stream's first health reading its under-run count is not known. */
         const val UNDER_RUNS_UNKNOWN = -1

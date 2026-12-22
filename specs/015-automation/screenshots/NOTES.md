@@ -138,8 +138,50 @@ also for the owner to confirm or change:
    Master volume, Master", "Undone: Master volume automation, Master" (the formats of
    contracts/automation-ui.md §12 with the row's name "Master").
 
+A reading the model had to settle (T026):
+
+7. **Which settings an effect "is not using"** (FR-050). The spec names two: a band's gain
+   while the band is a cut, and a delay's free time while "Sync" is on. `EffectSetting.usedBy`
+   holds exactly those two. A notch's gain and a shelf's or a cut's width are not read by their
+   band either, but the spec does not name them and the copy has only "this band is a cut", so
+   their curves keep playing into a parameter the band does not read (no sound changes) and
+   their lanes show no notice. To be confirmed, or widened with a wording for each.
+
 What else stays the owner's: the look of the lane, the points, the marks and the point bar on
 the first build (T061, T159) and the Stitch upload (T160).
+
+## Phase 2, the model and the session (T008 to T042, 2026-12-22)
+
+What was built as written is in the tasks. What differs from a document's wording, or was
+decided where the documents leave room:
+
+| Where | What was done | Why |
+|---|---|---|
+| The forgiving read (data-model §1.7) | The holders' serialisers in `:shared:core` mend a curve as it is read (`AutomationCurve.clamped`); `ProjectValidator` only describes the rules | A document's curve is then valid before anything else sees it, and `:shared:data` needs no second pass |
+| `AutomationCurve` | Its constructor accepts anything and never throws; `holds(scale)` and `clamped(scale)` say and make what a document may hold | The reader and the editor both need a curve that is not valid yet |
+| A read curve | A point whose place or value is no number is dropped; of two curve objects for one known setting the first is read; a curve without `on` is malformed | data-model §1.7 names the mending and leaves these three cases open |
+| An unknown effect's `automation` | Kept as it was read, and it does not raise the document's version by itself | Nothing of this version is in it |
+| Pan and master volume from a curve | The value taken when a curve is switched off or cleared is rounded to the nearest whole number | Both are whole numbers in the document |
+| `AutomationSplice`, `PointPlacement` | The splice compares places exactly; a placement's neighbours are given as (place, full), and a tie between a grid line and a neighbour follows `Snap` | The documents give the rules and no representation |
+| A bend outside 0…1 | Cannot be constructed (`Bend` holds both inside), so `AutomationOutOfRange` is never answered for a bend | The refusal is unreachable rather than tested |
+| `AddAutomationPoint` | Beside a point at the same place the new one is the later of the two and takes that point's bend; a place that is negative or no number is refused with `AutomationOutOfRange` | data-model §1.8 gives the common case |
+| `AutomationMark`, `AutomationNotice` | Created with T031, because T006's copy test names both; T052 and T069 find them present | A test that does not compile holds nothing |
+| The copy | An unknown knob's key reads "Setting"; an empty notice counts "0 settings"; `points(1)` is "1 point" | Not reachable through the screens, but the functions are total |
+| The seam's answers | `setAutomation` and `setAutomationTable` return nothing, as the drums' calls do; the two native facades keep `internal setAutomationResult` and `setAutomationTableResult` for the device tests; `FakeAudioEngine` applies the engine's argument rules and lists what it refused | The session never branches on a refusal, the crossing's tests must see each code |
+| iOS (T040) | The curves and points are written as typed fields into native-heap arrays the facade keeps and replaces by larger ones, not into pinned Kotlin arrays | cinterop gives the structs as types; a pinned byte array would need the offsets by hand |
+| A host test beyond the list | `AutomationBufferTest` holds the Android buffers' layout (32 and 24 bytes, every offset, the order of a table's points, growth) on the JVM | The layout is otherwise seen only on a device |
+| **A paired table goes before its arrangement** (contracts/document-and-session.md §5) | For an edit that moves the tracks, the session sends `setAutomationTable(all, withNextArrangement = true)` just before `setArrangement`, as it sends the drum table. The contract's table says "as today, then" | The engine stamps a paired table with the serial of the next arrangement published (ABI 13, renderer rule 1): sent after its arrangement it would wait for one that does not come |
+| **Undo, redo** (the same table's last row) | The table goes last and unpaired, after every value the step restored (rule 2), unless the step changed the tracks' order: then it is paired before the arrangement, and sent once more afterwards when an effect that came back has a curve (its handle exists only then) | "restore, then a paired table" cannot be met for the same reason, and an effect's curve needs the handle `restore` creates |
+| **A transport that opens** | The strips' curves go paired with the first arrangement; the knobs' curves follow in a second table once the racks are bound, which happens off the caller's thread | An effect's handle does not exist before |
+| **A table equal to what the engine holds is not sent** | `AddTrack` at the end, `AddEffect`, `MoveEffect` and an undo that touched no curve send no table; a project without a curve never makes an automation call | Rule 3 and research R13 ("the smallest update"); the engine's entries are by index and handle, which these leave as they are |
+| The plain value (rule 2) | Sent whenever a playing curve leaves by one of automation's own edits, and also when such an edit changed the stored value of a curve that was not playing (off, or of a setting its effect does not use) | The second case is not in the table; without it the engine would keep the old value behind |
+| The audible place (§8) | `audiblePositionSeconds` through the project's tempo while the project plays, the stopped playhead otherwise; `ProjectSession.audiblePosition()` gives it to the callers that make `at` | The edits are built by the screens' controllers, so the session offers the place instead of filling it in |
+| `AutomationTelemetry` | A reader keeps its curve until the project is another object, so a read allocates nothing; `AutomationTelemetryAllocationTest` (JVM) holds that, beside `AutomationTelemetryTest` | T023 asks that neither read allocates; `commonTest` cannot measure it |
+| `held` | `AutomationMapper.playing` takes the settings a hand is writing; the sync passes none until the recorder exists (US2) | The recorder's task wires it |
+
+Not seen red first: the tests of T009 to T015 and T023 were written together with their code
+(some after it), so their red state is by construction and was not observed. The exceptions are
+T006 and T007, which were red before their code, and the failures in the table below.
 
 ## Gradle runs (through `gradle-run`, workflow `3af576824835b5133fe157745afb3d81`)
 
@@ -156,3 +198,48 @@ the wrapper is given `./app/gradlew -p app …`.
 | 5 | 0005 | targeted | With the automation sources and test files in the list, does engineHostTest build, and is the only failing test T007's bit-exact case whose checksums are not recorded yet? | `engineHostTest --warning-mode all` | Built; FAILED as expected: eight failed checks, all at `automation_timing_test.cpp:190` (the checksum of each block size of both renders), nothing else |
 | 6 | 0006 | targeted | With T007's checksums recorded, does engineHostTest pass in full (the 611 earlier tests, the guard's two cases, trace_poison with strip_automation.cpp, the trace name count of 87)? | `engineHostTest --warning-mode all` | BUILD SUCCESSFUL in 1 m 15 s; 613 tests, 0 failed; no warning shown |
 | 7 | 0007 | targeted | Does checkAndroidHost pass with zero warnings after T002 to T004 (65 sections, 22 counters, 87 lines; 166 anchors; the eight automation sizes; the two new glyphs)? | `checkAndroidHost --warning-mode all` | BUILD SUCCESSFUL in 20 s over the five modules; no warning shown (27 executed, 84 up to date) |
+| 8, 9 | 0008, 0009 | targeted | Does `:shared:core`'s host lane pass with the bend, the curve and the scales (T009, T010, T025, T026)? | `:shared:core:checkAndroidHost --warning-mode all` | BUILD SUCCESSFUL both times, no warning shown; the second after the fixtures' cases were added |
+| 10 | 0010 | targeted | What does the encoder write for the version-3 golden document? | one test of `:shared:data` that printed it, removed afterwards | The golden file of T012 |
+| 11, 12 | 0011, 0012 | targeted | Do `:shared:core` and `:shared:data` pass with the holders and format version 3 (T012, T027)? | `:shared:core:checkAndroidHost :shared:data:checkAndroidHost --warning-mode all` | FAILED twice on expectations of existing tests that the new fields changed (`CountInSerializerTest`, `ProjectDocumentCodecTest`'s field order) |
+| 13 | 0013 | targeted | the same, with those expectations brought up to the new fields | the same | BUILD SUCCESSFUL, no warning shown |
+| 14, 15 | 0014, 0015 | targeted | Does `:shared:core` pass with the lookups, the splice and the placement (T011, T028)? | `:shared:core:checkAndroidHost --warning-mode all` | FAILED twice on the new tests' own expectations (hand-computed values) |
+| 16 | 0016 | targeted | the same | the same | BUILD SUCCESSFUL, no warning shown: `ProjectAutomationTest` 13, `AutomationSpliceTest` 15, `PointPlacementTest` 8 |
+| 17 | 0017 | targeted | Does `:shared:core` pass with the seven edits and the hand-over (T013, T014, T029, T030)? | `:shared:core:checkAndroidHost --warning-mode all` | BUILD SUCCESSFUL, no warning shown: `AutomationEditorTest` 25, `AutomationHandOverTest` 8, `AutomationClipIndependenceTest` 2 |
+| 18 | 0018 | targeted | Do 200 random automation edits and their undos return the first document (SC-008)? | `:shared:data:checkAndroidHost --warning-mode all` | BUILD SUCCESSFUL, no warning shown: `AutomationRandomEditsTest` 1 |
+| 19 | 0019 | targeted | Do `:shared:core` and `:shared:ui` pass with the named change and automation's words (T015, T031)? | `:shared:core:checkAndroidHost :shared:ui:checkAndroidHost --warning-mode all` | FAILED: `NO_ELSE_IN_WHEN` at `DrumsEngineSync.kt:123`, whose `when` over the edits lacked the seven new ones (so did `EffectsEngineSync`'s) |
+| 20 | 0020 | targeted | the same | the same | BUILD SUCCESSFUL in 15 s, no warning shown: `AutomationCopyTest` 26 (red since T006), `ProjectChangeAutomationTest` 8; the UI lane 1 159 tests, 0 failed |
+| 21 | 0021 | targeted | Does a bend read and cut without allocating (`CurveAllocationTest`'s new case)? | `:shared:ui:testAndroidHostTest --tests audio.tembra.ui.curve.CurveAllocationTest --warning-mode all` | BUILD SUCCESSFUL: 8 of 8 |
+| 22 | 0022 | targeted | Do the host lanes of `:shared:engine` and `:shared:ui` pass with the automation seam, the fake's automation half and the Android buffer (T022's fake half, T038, T039's Kotlin)? | `:shared:engine:checkAndroidHost :shared:ui:checkAndroidHost --warning-mode all` | BUILD SUCCESSFUL in 16 s, no warning shown: `FakeAudioEngineAutomationTest` 11, `AutomationBufferTest` 5 |
+| 23 | 0023 | targeted | Does the UI lane pass with the mapper, the engine sync and the telemetry in the session (T023, T041, T042)? | `:shared:ui:checkAndroidHost --warning-mode all` | FAILED to compile the tests: an import of `replacingAt`, which is a member of the list |
+| 24 | 0024 | targeted | the same | the same | FAILED: nine cases of `AutomationEngineSyncTest`. One cause for eight: a project that is being opened is not the history's yet, so the knobs' table after the racks were bound was not sent. The ninth expected the master at 100 %, the project's default is 80 % |
+| 25 | 0025 | targeted | the same, with both corrected | the same | FAILED: `AutomationTelemetryAllocationTest` read −16 bytes, the meter's own slack; the test now allows the slack `CurveAllocationTest` allows and has a case that shows the meter sees a reader made for every read |
+| 26 | 0026 | targeted | Do the host lanes of the four shared modules pass with the session's automation and no warning? | `:shared:core:checkAndroidHost :shared:data:checkAndroidHost :shared:engine:checkAndroidHost :shared:ui:checkAndroidHost --warning-mode all` | BUILD SUCCESSFUL, no warning shown: `AutomationMapperTest` 15, `AutomationEngineSyncTest` 21, `AutomationTelemetryTest` 8, `AutomationTelemetryAllocationTest` 3 |
+| 27 | 0027 | targeted | Would compiling `:shared:engine`'s iOS Kotlin build the C++ engine (dry run)? | `:shared:engine:compileKotlinIosSimulatorArm64 :shared:engine:compileTestKotlinIosSimulatorArm64 --dry-run --warning-mode all` | Yes (`buildEngineIosSimulatorArm64` comes first), so the iOS half of T040 is compiled once the engine's C++ is complete |
+| 28 | 0028 | targeted | Does compiling `:shared:ui`'s device-test Kotlin (the `uiTest` sources) build the C++ engine (dry run)? | `:shared:ui:compileAndroidDeviceTest --dry-run` | No native task in the list |
+| 29, 30 | 0029, 0030 | targeted | Do the lane's state types (T052), the UI mapper and the strip model compile? | `:shared:ui:compileAndroidHostTest :shared:ui:compileAndroidDeviceTest --warning-mode all` | FAILED once (a missing import), then BUILD SUCCESSFUL, no warning shown |
+| 31 | 0031 | broad | Does engineHostTest pass in full with the engine's automation under ABI 13 (T016 to T021, T032 to T037)? | `engineHostTest --warning-mode all` | BUILD SUCCESSFUL in 1 m 19 s; 673 tests, 0 failed; no compiler warning in the log |
+| 32, 33 | 0032, 0033 | targeted | Do the seam's iOS actual, its iOS tests and its Android device tests compile against the ABI 13 header, and does the JNI library build (T039, T040)? | `:shared:engine:compileKotlinIosSimulatorArm64 :shared:engine:compileTestKotlinIosSimulatorArm64 :shared:engine:compileAndroidDeviceTest :engine:android:assembleDebug`, then `:engine:android:externalNativeBuildDebug` | BUILD SUCCESSFUL both; the built library carries the three automation functions |
+| 34 | 0034 | targeted | Do `:shared:engine`'s tests pass on the iPhone 18 Pro simulator? | `:shared:engine:checkIos -Ptembra.iosSimulator="iPhone 18 Pro" --warning-mode all` | FAILED: `NativeAudioEngineTest.reportsNameAndVersion` expected ABI 12; both platforms' tests now expect 13 |
+| 35, 36 | 0035, 0036 | targeted | the same (35 was piped by mistake, 36 is its standalone repeat with `--rerun-tasks`) | the same | BUILD SUCCESSFUL: `NativeAudioEngineAutomationTest` 5, `FakeAudioEngineAutomationTest` 11 on the simulator. The linker prints "warning: could not open ~/.konan/…/cache/…" lines for the test binary's debug symbols: the machine's Kotlin/Native cache, not this feature's code |
+
+## Where the work stood when the session's usage limit was reached (2026-12-22, late)
+
+- Committed: Phases 1 and 2 except what is named next. The engine half (T016 to T021, T032 to T037) is `a3dce8a9`.
+- Not marked: T022 and T039 wait for `NativeAudioEngineAutomationTest` on an Android target (written and compiled,
+  never run; the Fold emulator was started for it and shut down again unused). T043, T044 (the phase's gates on
+  every lane) and T045 (the skill review) are not done.
+- The engine's `automation_late` is reported but never counted (rule 13 says it "proves it on devices"): the
+  measurement is still to be written in `transport_renderer` with a test.
+- The engine agent's note for the owner: a flat curve equals the plain setting bit for bit on strips and effects
+  from the first sample, but not for the master's first 480 frames, where the plain master gain ramps from 1
+  (feature 012) and a curve starts on its value (rule 11). The test asserts exactly that.
+- Phase 3, uncommitted and unfinished in the working tree: the state types of T052 (compiled), `LaneLayout`,
+  `RowKind`, `RowGeometry` with `RowGeometryTest` (never compiled or run), `AutomationViewStore` and
+  `AutomationController` (never compiled, no tests yet), the automation fields of `StripUi`. Two agents had just
+  begun T056/T057/T048/T049 (the lane) and T058/T059/T050 (the header and the live controls) and were stopped
+  before they reported; whatever they left in their files is unreviewed.
+- Decision taken for Phase 3, to be confirmed at T061: in a window with the pinned header column a row with an open
+  lane already takes the Column layout's height (272 dp) with `LaneStrip` under the track's header in the column,
+  instead of "the strip layout at every width"; `LaneColumn` replaces the strip there in US8.
+- Both started targets were shut down (the iPhone 18 Pro simulator, the Fold emulator). The gradle-run workflow
+  `3af576824835b5133fe157745afb3d81` is still open.

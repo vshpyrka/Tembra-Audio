@@ -263,7 +263,7 @@ actual class NativeAudioEngine(
     /**
      * Reused by every [audioHealth]: [callbacks, lastUs, maxUs, overBudget, xruns, realtime, avgUs, starvation,
      * clipsActive, inputOverruns, recordBacklog, inputXruns, masterClips, brokenOutput, lateHits, inexactPassages,
-     * drumVoicesMax].
+     * drumVoicesMax, automationLate, automationCurvesMax].
      */
     private val healthFields = LongArray(HEALTH_FIELDS)
 
@@ -287,6 +287,8 @@ actual class NativeAudioEngine(
             lateHits = healthFields[14].toInt(),
             inexactPassages = healthFields[15].toInt(),
             drumVoicesMax = healthFields[16].toInt(),
+            automationLate = healthFields[17].toInt(),
+            automationCurvesMax = healthFields[18].toInt(),
         )
     }
 
@@ -645,6 +647,42 @@ actual class NativeAudioEngine(
         into.spanEndBeats = drumDoubles[1]
     }
 
+    // --- Automation (feature 015, contracts/engine-c-abi-v13.md "Kotlin seam") ---------------------------------------
+    // Nothing suspends: the engine copies what it is given under a mutex the callback never takes.
+
+    /** Reused by every [setAutomation] and [setAutomationTable]: the curves and their points as the engine's structs. */
+    private val automation = AutomationBuffer()
+
+    /** Reused by every [readAutomation]: [published, applied, curves]. */
+    private val automationInts = IntArray(AUTOMATION_INTS)
+
+    override fun setAutomation(curve: EngineCurve) {
+        setAutomationResult(curve)
+    }
+
+    /** The engine's own answer to a curve (0, or a negative `tembra_error`); internal so device tests can see a refusal. */
+    internal fun setAutomationResult(curve: EngineCurve): Int {
+        automation.fill(curve)
+        return nativeSetAutomation(automation.curves, automation.points)
+    }
+
+    override fun setAutomationTable(curves: List<EngineCurve>, withNextArrangement: Boolean) {
+        setAutomationTableResult(curves, withNextArrangement)
+    }
+
+    /** The engine's own answer to a table; internal so device tests can see a refusal. */
+    internal fun setAutomationTableResult(curves: List<EngineCurve>, withNextArrangement: Boolean): Int {
+        automation.fill(curves)
+        return nativeSetAutomationTable(automation.curves, curves.size, automation.points, withNextArrangement)
+    }
+
+    override fun readAutomation(into: AutomationSnapshot) {
+        nativeReadAutomation(automationInts)
+        into.published = automationInts[0]
+        into.applied = automationInts[1]
+        into.curves = automationInts[2]
+    }
+
     override suspend fun inspect(path: String): AudioInfo? = withContext(Dispatchers.IO) {
         val ints = IntArray(CLIP_INFO_INTS)
         val longs = LongArray(CLIP_INFO_LONGS)
@@ -739,15 +777,19 @@ actual class NativeAudioEngine(
     private external fun nativeSetRepeat(clipStartBeats: Double, clipEndBeats: Double, periodBeats: Double, offsetBeats: Double, atSpanEnd: Boolean, clear: Boolean): Int
     private external fun nativeTriggerDrum(track: Int, sound: Int, level: Int): Int
     private external fun nativeReadDrums(longs: LongArray, doubles: DoubleArray)
+    private external fun nativeSetAutomation(curve: java.nio.ByteBuffer, points: java.nio.ByteBuffer): Int
+    private external fun nativeSetAutomationTable(curves: java.nio.ByteBuffer, count: Int, points: java.nio.ByteBuffer, withNextArrangement: Boolean): Int
+    private external fun nativeReadAutomation(out: IntArray)
 
     private companion object {
         const val READING_FIELDS = 9
         const val TICK_FIELDS = 7
         const val CUSTOM_INFO_FIELDS = 4
         const val CUSTOM_MS_FIELDS = 2
-        const val HEALTH_FIELDS = 17
+        const val HEALTH_FIELDS = 19
         const val DRUM_LONGS = 4
         const val DRUM_DOUBLES = 2
+        const val AUTOMATION_INTS = 3
         const val MIX_INTS = 3
         const val MIX_MASTER = 4
         const val MIX_LONGS = 2

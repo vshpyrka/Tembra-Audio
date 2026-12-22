@@ -134,23 +134,25 @@ Java_audio_tembra_engine_NativeAudioEngine_nativeToneStop(JNIEnv*, jobject) {
 JNIEXPORT jint JNICALL
 Java_audio_tembra_engine_NativeAudioEngine_nativeAudioHealth(JNIEnv* env, jobject, jlongArray out) {
     // Feature 007: fills [callbacks, lastUs, maxUs, overBudget, xruns, realtime, avgUs, starvation, clipsActive,
-    // inputOverruns, recordBacklog, inputXruns, masterClips, brokenOutput, lateHits, inexactPassages, drumVoicesMax]
+    // inputOverruns, recordBacklog, inputXruns, masterClips, brokenOutput, lateHits, inexactPassages, drumVoicesMax,
+    // automationLate, automationCurvesMax]
     // (avgUs..clipsActive since ABI revision 6, feature 009; the capture three since revision 7, feature 010;
     // masterClips since revision 8, feature 012; brokenOutput since revision 9, feature 013; the drums' three since
-    // revision 12, feature 014); -1 while no stream is open.
-    if (out == nullptr || env->GetArrayLength(out) < 17) return TEMBRA_ERR_ARGUMENT;
+    // revision 12, feature 014; automation's two since revision 13, feature 015); -1 while no stream is open.
+    if (out == nullptr || env->GetArrayLength(out) < 19) return TEMBRA_ERR_ARGUMENT;
     tembra_audio_health health{};
     const int32_t result = tembra_engine_audio_health(&health);
     if (result != 0) return result;
-    const jlong fields[17] = {
+    const jlong fields[19] = {
         static_cast<jlong>(health.callbacks), static_cast<jlong>(health.last_us), static_cast<jlong>(health.max_us),
         static_cast<jlong>(health.over_budget), static_cast<jlong>(health.xruns), static_cast<jlong>(health.realtime),
         static_cast<jlong>(health.avg_us), static_cast<jlong>(health.starvation), static_cast<jlong>(health.clips_active),
         static_cast<jlong>(health.input_overruns), static_cast<jlong>(health.record_backlog), static_cast<jlong>(health.input_xruns),
         static_cast<jlong>(health.master_clips), static_cast<jlong>(health.broken_output),
         static_cast<jlong>(health.late_hits), static_cast<jlong>(health.inexact_passages), static_cast<jlong>(health.drum_voices_max),
+        static_cast<jlong>(health.automation_late), static_cast<jlong>(health.automation_curves_max),
     };
-    env->SetLongArrayRegion(out, 0, 17, fields);
+    env->SetLongArrayRegion(out, 0, 19, fields);
     return 0;
 }
 
@@ -712,6 +714,53 @@ Java_audio_tembra_engine_NativeAudioEngine_nativeReadDrums(JNIEnv* env, jobject,
     const jdouble d[2] = {state.span_start_beats, state.span_end_beats};
     env->SetLongArrayRegion(longs, 0, 4, l);
     env->SetDoubleArrayRegion(doubles, 0, 2, d);
+}
+
+// --- Automation (ABI revision 13, specs/015-automation/contracts/engine-c-abi-v13.md) ---
+// A curve and its points cross JNI as two direct ByteBuffers laid out as the C structs (AutomationBuffer), as the
+// arrangement and the drum table do. The shim only checks that the buffers hold what the counts say; every other rule
+// is the engine's, and its answer is returned as it is.
+
+JNIEXPORT jint JNICALL
+Java_audio_tembra_engine_NativeAudioEngine_nativeSetAutomation(JNIEnv* env, jobject, jobject curve, jobject points) {
+    if (curve == nullptr || points == nullptr) return TEMBRA_ERR_ARGUMENT;
+    void* curveAddress = env->GetDirectBufferAddress(curve);
+    void* pointsAddress = env->GetDirectBufferAddress(points);
+    if (curveAddress == nullptr || pointsAddress == nullptr) return TEMBRA_ERR_ARGUMENT;
+    if (env->GetDirectBufferCapacity(curve) < static_cast<jlong>(sizeof(tembra_automation_curve))) return TEMBRA_ERR_ARGUMENT;
+    const auto* header = static_cast<const tembra_automation_curve*>(curveAddress);
+    const jlong needed = static_cast<jlong>(header->point_count) * static_cast<jlong>(sizeof(tembra_automation_point));
+    if (env->GetDirectBufferCapacity(points) < needed) return TEMBRA_ERR_ARGUMENT;
+    return static_cast<jint>(tembra_automation_set(header, static_cast<const tembra_automation_point*>(pointsAddress)));
+}
+
+JNIEXPORT jint JNICALL
+Java_audio_tembra_engine_NativeAudioEngine_nativeSetAutomationTable(JNIEnv* env, jobject, jobject curves, jint count, jobject points,
+                                                                    jboolean withNextArrangement) {
+    const uint32_t paired = withNextArrangement == JNI_TRUE ? 1u : 0u;
+    if (count < 0) return TEMBRA_ERR_ARGUMENT;
+    if (count == 0) return static_cast<jint>(tembra_automation_replace(nullptr, 0u, nullptr, paired));
+    if (curves == nullptr || points == nullptr) return TEMBRA_ERR_ARGUMENT;
+    void* curvesAddress = env->GetDirectBufferAddress(curves);
+    void* pointsAddress = env->GetDirectBufferAddress(points);
+    if (curvesAddress == nullptr || pointsAddress == nullptr) return TEMBRA_ERR_ARGUMENT;
+    if (env->GetDirectBufferCapacity(curves) < static_cast<jlong>(count) * static_cast<jlong>(sizeof(tembra_automation_curve))) return TEMBRA_ERR_ARGUMENT;
+    const auto* headers = static_cast<const tembra_automation_curve*>(curvesAddress);
+    jlong needed = 0;
+    for (jint index = 0; index < count; ++index) needed += static_cast<jlong>(headers[index].point_count) * static_cast<jlong>(sizeof(tembra_automation_point));
+    if (env->GetDirectBufferCapacity(points) < needed) return TEMBRA_ERR_ARGUMENT;
+    return static_cast<jint>(
+        tembra_automation_replace(headers, static_cast<uint32_t>(count), static_cast<const tembra_automation_point*>(pointsAddress), paired));
+}
+
+JNIEXPORT void JNICALL
+Java_audio_tembra_engine_NativeAudioEngine_nativeReadAutomation(JNIEnv* env, jobject, jintArray out) {
+    // Fills [published, applied, curves] from one seqlock read; allocates nothing (a draw-phase caller may read it).
+    if (out == nullptr || env->GetArrayLength(out) < 3) return;
+    tembra_automation_state state{};
+    tembra_automation_read(&state);
+    const jint fields[3] = {static_cast<jint>(state.published), static_cast<jint>(state.applied), static_cast<jint>(state.curves)};
+    env->SetIntArrayRegion(out, 0, 3, fields);
 }
 
 }  // extern "C"
