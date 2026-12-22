@@ -28,6 +28,7 @@ def test_journey_of_benchmark_class():
     assert journey_of("audio.tembra.perf.MixerJourneyBenchmark") == "mixer"
     assert journey_of("audio.tembra.perf.WindowingJourneyBenchmark") == "windowing"
     assert journey_of("audio.tembra.perf.EffectsJourneyBenchmark") == "effects"
+    assert journey_of("audio.tembra.perf.PadsJourneyBenchmark") == "pads"
     with pytest.raises(CollectError):
         journey_of("audio.tembra.perf.ScrollBenchmark")
 
@@ -91,6 +92,64 @@ def test_an_effects_round_needs_its_eight_sections_and_its_load_phase_three(cfg,
     # The first phase alone is a round of its own: a release baseline builds no load project and skips the phase.
     alone = _effects_file(tmp_path, [_effects_benchmark("effectsJourney", "journey.effects", EFFECTS_SECTIONS)], name="alone-benchmarkData.json")
     assert [j.journey for j in collect_round([alone], cfg).journeys] == ["effects"]
+
+
+PADS_FIXTURE = os.path.join(os.path.dirname(__file__), "fixtures", "pads-benchmarkData.json")
+PADS_SECTIONS = ("pads.open", "pads.stepToggle", "pads.stepPaint", "pads.stepFrame", "pads.kitChange",
+                 "timeline.patternClipDraw", "engine.padToSound", "engine.editToSound")
+PADS_LOAD_SECTIONS = ("pads.stepPaint", "pads.stepFrame")
+
+
+def _pads_file(tmp_path, keep):
+    """The pads fixture with only the benchmarks `keep` names, each stripped of what `keep` maps it to drop."""
+    with open(PADS_FIXTURE) as fh:
+        raw = json.load(fh)
+    benchmarks = []
+    for benchmark in raw["benchmarks"]:
+        if benchmark["name"] not in keep:
+            continue
+        drop = keep[benchmark["name"]]
+        benchmark["metrics"] = {k: v for k, v in benchmark["metrics"].items() if not any(k.startswith(d) for d in drop)}
+        benchmarks.append(benchmark)
+    raw["benchmarks"] = benchmarks
+    path = tmp_path / "pads-benchmarkData.json"
+    path.write_text(json.dumps(raw))
+    return str(path)
+
+
+def test_the_pads_class_yields_the_journey_and_its_load_phase(cfg, tmp_path, caplog):
+    # Feature 014 (contracts/perf-instrumentation.md "Journey `pads`"): one class, a test per phase; the load phase is
+    # recorded as `pads-load`. The fixture is a phone's round: the focus form alone, so no form change, which is
+    # reported and does not fail the round.
+    with caplog.at_level("WARNING", logger="tracepulse.collect_android"):
+        journeys = {j.journey: j for j in collect_round([PADS_FIXTURE], cfg).journeys}
+    assert list(journeys) == ["pads", "pads-load"]
+    for name, sections in (("pads", PADS_SECTIONS), ("pads-load", PADS_LOAD_SECTIONS)):
+        metrics = journeys[name].metrics
+        assert journeys[name].iterations == 20
+        assert {"frames.p50_ms", "frames.p99_ms", "memory.peak_kb", "journey.duration_ms"} <= set(metrics), name
+        assert {f"section.{s}.sum_ms" for s in sections} <= set(metrics), name
+        assert not any(key.startswith("section.journey.") for key in metrics), "the journey's own section is its duration"
+    assert "section.pads.formChange.sum_ms" not in journeys["pads"].metrics
+    warnings = [r.getMessage() for r in caplog.records]
+    assert any("pads:" in w and "pads.formChange" in w for w in warnings)
+    assert not any("pads-load:" in w for w in warnings), "the load phase expects no form change"
+
+
+def test_a_pads_round_needs_its_eight_sections_and_its_load_phase_two(cfg, tmp_path):
+    from tracepulse.collect_android import _EXPECTED, _REQUIRED
+    assert {f"section.{s}.sum_ms" for s in PADS_SECTIONS} <= set(_REQUIRED["pads"])
+    assert {f"section.{s}.sum_ms" for s in PADS_LOAD_SECTIONS} <= set(_REQUIRED["pads-load"])
+    assert "section.pads.open.sum_ms" not in _REQUIRED["pads-load"]
+    assert _EXPECTED == {"pads": ("section.pads.formChange.sum_ms",)}
+    assert not set(_EXPECTED["pads"]) & set(_REQUIRED["pads"])
+    # A journey whose pad tap never reached the engine fails the collection; so does a load phase that painted nothing.
+    with pytest.raises(CollectError, match="section.engine.padToSound.sum_ms"):
+        collect_round([_pads_file(tmp_path, {"padsJourney": ("engine.padToSound",)})], cfg)
+    with pytest.raises(CollectError, match="pads-load.*section.pads.stepPaint.sum_ms"):
+        collect_round([_pads_file(tmp_path, {"padsJourney": (), "padsLoadJourney": ("pads.stepPaint",)})], cfg)
+    # The first phase alone is a round of its own.
+    assert [j.journey for j in collect_round([_pads_file(tmp_path, {"padsJourney": ()})], cfg).journeys] == ["pads"]
 
 
 def test_a_windowing_round_needs_its_three_sections():

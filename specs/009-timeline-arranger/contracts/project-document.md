@@ -38,7 +38,12 @@ FR-046, FR-049; data model §1.
    never reused; enums only grow and readers map unknown enum values to a documented fallback
    (`InstrumentLabel` → `Other`, `MusicalKey` → `null`, `AudioFormat` → refuse the asset as
    unavailable, `CountIn` → `ONE_BAR`, an effect's `type` or one of its choices → keep the
-   effect as it was read and show it as unavailable, rule 3).
+   effect as it was read and show it as unavailable, rule 3). Amended by feature 014
+   (`specs/014-drum-sequencer/contracts/document-and-session.md` §1.2): the version a writer
+   stamps is the lowest that can hold the content, not always its own. A project without a
+   drum track is written as version 1, byte for byte as before; one with a drum track as
+   version 2, which a reader from before the drum sequencer refuses with `DocumentTooNew`
+   instead of opening it without its drums. Migration 1 → 2 changes nothing.
 8. **Wire readiness**: the same classes serialise to ProtoBuf or CBOR through
    `kotlinx.serialization` when a server arrives; the field order in this contract is the
    future `@ProtoNumber` order (1-based, declaration order), recorded here so it never shifts.

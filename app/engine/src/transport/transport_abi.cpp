@@ -5,6 +5,7 @@
 
 #include "core/engine_core.h"
 #include "tembra_engine.h"
+#include "transport/repeat_rule.h"
 
 extern "C" {
 
@@ -52,6 +53,15 @@ int32_t tembra_transport_pause(void) {
 int32_t tembra_transport_seek_beats(double beats) {
     if (!std::isfinite(beats) || beats < 0.0) return TEMBRA_ERR_ARGUMENT;
     return tembra::EngineCore::instance().transportSeekBeats(beats);
+}
+
+int32_t tembra_transport_set_repeat(const tembra_repeat_rule* rule, uint32_t at_span_end) {
+    // Revision 12 (specs/014-drum-sequencer/contracts/engine-c-abi-v12.md): the arguments before the state.
+    if (rule != nullptr) {
+        const int32_t valid = tembra::validateRepeatRule(*rule);
+        if (valid != TEMBRA_OK) return valid;
+    }
+    return tembra::EngineCore::instance().setTransportRepeat(rule, at_span_end != 0);
 }
 
 void tembra_transport_read(tembra_transport_snapshot* out) {

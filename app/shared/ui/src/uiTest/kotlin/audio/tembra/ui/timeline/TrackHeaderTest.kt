@@ -1,11 +1,13 @@
 package audio.tembra.ui.timeline
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertContentDescriptionEquals
@@ -42,12 +44,17 @@ import audio.tembra.core.project.InstrumentLabel
 import audio.tembra.core.project.Pan
 import audio.tembra.core.project.TrackId
 import audio.tembra.ui.effects.EffectsTestTags
+import audio.tembra.ui.perf.PerfAnchors
 import audio.tembra.ui.session.InputTelemetry
 import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.components.MENU_ADD_AUDIO
+import audio.tembra.ui.timeline.components.MENU_ADD_PATTERN
+import audio.tembra.ui.timeline.components.MENU_DELETE
+import audio.tembra.ui.timeline.components.MENU_EFFECTS
 import audio.tembra.ui.timeline.components.MENU_MOVE_DOWN
 import audio.tembra.ui.timeline.components.MENU_MOVE_UP
+import audio.tembra.ui.timeline.components.MENU_PADS
 import audio.tembra.ui.timeline.components.MENU_SETTINGS
 import audio.tembra.ui.timeline.components.TrackHeader
 import audio.tembra.ui.timeline.components.TrackHeaderCompact
@@ -71,7 +78,15 @@ class TrackHeaderTest {
     /** The open menu as the row that owns it holds it (feature 011: hoisted above the two header forms). */
     private var menuOpen by mutableStateOf(false)
 
-    private fun ComposeUiTest.setCompact(isFirst: Boolean = true, isLast: Boolean = false, item: TrackUi = track, narrow: Boolean = false, nameStart: Dp = 0.dp, width: Dp? = null) {
+    private fun ComposeUiTest.setCompact(
+        isFirst: Boolean = true,
+        isLast: Boolean = false,
+        item: TrackUi = track,
+        narrow: Boolean = false,
+        nameStart: Dp = 0.dp,
+        width: Dp? = null,
+        canOpenPads: Boolean = true,
+    ) {
         setContent {
             TembraTheme {
                 TrackHeaderCompact(
@@ -87,6 +102,7 @@ class TrackHeaderTest {
                     onMoveDown = { calls += "down" }, onDelete = { calls += "delete" },
                     menuOpen = menuOpen, onMenuOpen = { menuOpen = it },
                     nameStart = nameStart,
+                    onPads = { calls += "pads" }, onAddPattern = { calls += "addPattern" }, canOpenPads = canOpenPads,
                 )
             }
         }
@@ -105,6 +121,7 @@ class TrackHeaderTest {
                     onMoveDown = { calls += "down" }, onDelete = { calls += "delete" },
                     menuOpen = menuOpen, onMenuOpen = { menuOpen = it },
                     modifier = Modifier.height(96.dp),
+                    onPads = { calls += "pads" }, onAddPattern = { calls += "addPattern" },
                 )
             }
         }
@@ -274,6 +291,98 @@ class TrackHeaderTest {
         setExpanded()
         onNodeWithTag(TimelineTestTags.arm(1)).assertWidthIsEqualTo(36.dp).assertHeightIsEqualTo(36.dp).assertIsOff().performClick()
         assertEquals(listOf("arm(true)"), calls)
+    }
+
+    // --- A drum track's header (feature 014, spec FR-010, FR-011, FR-013; T063) ----------------------------------------
+
+    private val drumTrack = track.copy(name = "Drums", label = InstrumentLabel.Drums, muted = false, audible = true, drum = true)
+
+    @Test
+    fun aDrumTracksCompactHeaderCarriesThePadsButtonInTheArmTogglesPlaceAndSize() = runComposeUiTest {
+        setContent {
+            TembraTheme {
+                Column {
+                    TrackHeaderCompact(
+                        track = track, index = 0, selected = false, isFirst = true, isLast = false, onSelect = {}, onMute = {}, onSolo = {},
+                        onSettings = {}, onAddAudio = {}, onMoveUp = {}, onMoveDown = {}, onDelete = {}, menuOpen = false, onMenuOpen = {},
+                    )
+                    TrackHeaderCompact(
+                        track = drumTrack, index = 1, selected = false, isFirst = false, isLast = true, onSelect = {}, onMute = {}, onSolo = {},
+                        onSettings = {}, onAddAudio = {}, onMoveUp = {}, onMoveDown = {}, onDelete = {}, menuOpen = false, onMenuOpen = {},
+                        onPads = { calls += "pads" },
+                    )
+                }
+            }
+        }
+        val arm = onNodeWithTag(TimelineTestTags.arm(0)).getUnclippedBoundsInRoot()
+        onNodeWithTag(TimelineTestTags.arm(1)).assertDoesNotExist()
+        onNodeWithTag(TimelineTestTags.pads(0)).assertDoesNotExist()
+        val pads = onNodeWithTag(TimelineTestTags.pads(1)).assertContentDescriptionEquals("Open drum sequencer")
+            .assertWidthIsEqualTo(44.dp).assertHeightIsEqualTo(44.dp).assertHasClickAction().assertIsEnabled().getUnclippedBoundsInRoot()
+        assertEquals(arm.left, pads.left, "the button stands where the arm toggle stands")
+        assertEquals(arm.right, pads.right)
+        onNodeWithTag(TimelineTestTags.pads(1)).performClick()
+        assertEquals(listOf("pads"), calls)
+    }
+
+    @Test
+    fun aDrumTracksExpandedHeaderCarriesA36dpPadsButtonInTheArmTogglesPlace() = runComposeUiTest {
+        setContent {
+            TembraTheme {
+                Column {
+                    TrackHeader(
+                        track = track, index = 0, selected = false, expanded = false, isFirst = true, isLast = false, onSelect = {}, onMute = {}, onSolo = {},
+                        onGain = {}, onExpand = {}, onSettings = {}, onAddAudio = {}, onMoveUp = {}, onMoveDown = {}, onDelete = {},
+                        menuOpen = false, onMenuOpen = {}, modifier = Modifier.height(96.dp),
+                    )
+                    TrackHeader(
+                        track = drumTrack, index = 1, selected = false, expanded = false, isFirst = false, isLast = true, onSelect = {}, onMute = {}, onSolo = {},
+                        onGain = {}, onExpand = {}, onSettings = {}, onAddAudio = {}, onMoveUp = {}, onMoveDown = {}, onDelete = {},
+                        menuOpen = false, onMenuOpen = {}, modifier = Modifier.height(96.dp), onPads = { calls += "pads" },
+                    )
+                }
+            }
+        }
+        val arm = onNodeWithTag(TimelineTestTags.arm(0)).getUnclippedBoundsInRoot()
+        onNodeWithTag(TimelineTestTags.arm(1)).assertDoesNotExist()
+        val pads = onNodeWithTag(TimelineTestTags.pads(1)).assertContentDescriptionEquals("Open drum sequencer")
+            .assertWidthIsEqualTo(36.dp).assertHeightIsEqualTo(36.dp).assertHasClickAction().getUnclippedBoundsInRoot()
+        assertEquals(arm.left, pads.left, "the button stands where the arm toggle stands")
+        onNodeWithTag(TimelineTestTags.pads(1)).performClick()
+        assertEquals(listOf("pads"), calls)
+    }
+
+    @Test
+    fun aDrumTracksMenuHoldsTheSequencerAndAddPatternAndNoAddAudio() = runComposeUiTest {
+        setCompact(isFirst = false, item = drumTrack)
+        onNodeWithTag(TimelineTestTags.trackMenu(1)).performClick()
+        val ids = listOf(MENU_SETTINGS, MENU_EFFECTS, MENU_PADS, MENU_ADD_PATTERN, MENU_MOVE_UP, MENU_MOVE_DOWN, MENU_DELETE)
+        val tops = ids.map { onNodeWithTag("${TimelineTestTags.TRACK_MENU}.$it").assertIsEnabled().getUnclippedBoundsInRoot().top }
+        assertEquals(tops.sorted(), tops, "Track settings, Effects, Drum sequencer, Add pattern, Move up, Move down, Delete track")
+        onNodeWithTag("${TimelineTestTags.TRACK_MENU}.$MENU_ADD_AUDIO").assertDoesNotExist()
+        onNodeWithTag(PerfAnchors.TIMELINE_TRACK_MENU_PADS).assertTextEquals("Drum sequencer").performClick()
+        assertEquals(listOf("pads"), calls)
+        onNodeWithTag(TimelineTestTags.trackMenu(1)).performClick()
+        onNodeWithTag(PerfAnchors.TIMELINE_TRACK_MENU_ADD_PATTERN).assertTextEquals("Add pattern").performClick()
+        assertEquals(listOf("pads", "addPattern"), calls)
+    }
+
+    @Test
+    fun anAudioTracksMenuKeepsAddAudioAndHasNoWayIntoTheSequencer() = runComposeUiTest {
+        setCompact(isFirst = false)
+        onNodeWithTag(TimelineTestTags.trackMenu(1)).performClick()
+        onNodeWithTag("${TimelineTestTags.TRACK_MENU}.$MENU_ADD_AUDIO").assertExists()
+        onNodeWithTag(PerfAnchors.TIMELINE_TRACK_MENU_PADS).assertDoesNotExist()
+        onNodeWithTag(PerfAnchors.TIMELINE_TRACK_MENU_ADD_PATTERN).assertDoesNotExist()
+    }
+
+    @Test
+    fun whileATakeRunsADrumTracksWaysIntoTheSequencerAreUnavailable() = runComposeUiTest {
+        setCompact(isFirst = false, item = drumTrack, canOpenPads = false)
+        onNodeWithTag(TimelineTestTags.pads(1)).assertIsNotEnabled()
+        onNodeWithTag(TimelineTestTags.trackMenu(1)).performClick()
+        onNodeWithTag(PerfAnchors.TIMELINE_TRACK_MENU_PADS).assertIsNotEnabled()
+        onNodeWithTag(PerfAnchors.TIMELINE_TRACK_MENU_ADD_PATTERN).assertIsNotEnabled()
     }
 
     private companion object {

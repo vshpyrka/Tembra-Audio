@@ -134,21 +134,23 @@ Java_audio_tembra_engine_NativeAudioEngine_nativeToneStop(JNIEnv*, jobject) {
 JNIEXPORT jint JNICALL
 Java_audio_tembra_engine_NativeAudioEngine_nativeAudioHealth(JNIEnv* env, jobject, jlongArray out) {
     // Feature 007: fills [callbacks, lastUs, maxUs, overBudget, xruns, realtime, avgUs, starvation, clipsActive,
-    // inputOverruns, recordBacklog, inputXruns, masterClips, brokenOutput] (avgUs..clipsActive since ABI revision 6,
-    // feature 009; the capture three since revision 7, feature 010; masterClips since revision 8, feature 012;
-    // brokenOutput since revision 9, feature 013); -1 while no stream is open.
-    if (out == nullptr || env->GetArrayLength(out) < 14) return TEMBRA_ERR_ARGUMENT;
+    // inputOverruns, recordBacklog, inputXruns, masterClips, brokenOutput, lateHits, inexactPassages, drumVoicesMax]
+    // (avgUs..clipsActive since ABI revision 6, feature 009; the capture three since revision 7, feature 010;
+    // masterClips since revision 8, feature 012; brokenOutput since revision 9, feature 013; the drums' three since
+    // revision 12, feature 014); -1 while no stream is open.
+    if (out == nullptr || env->GetArrayLength(out) < 17) return TEMBRA_ERR_ARGUMENT;
     tembra_audio_health health{};
     const int32_t result = tembra_engine_audio_health(&health);
     if (result != 0) return result;
-    const jlong fields[14] = {
+    const jlong fields[17] = {
         static_cast<jlong>(health.callbacks), static_cast<jlong>(health.last_us), static_cast<jlong>(health.max_us),
         static_cast<jlong>(health.over_budget), static_cast<jlong>(health.xruns), static_cast<jlong>(health.realtime),
         static_cast<jlong>(health.avg_us), static_cast<jlong>(health.starvation), static_cast<jlong>(health.clips_active),
         static_cast<jlong>(health.input_overruns), static_cast<jlong>(health.record_backlog), static_cast<jlong>(health.input_xruns),
         static_cast<jlong>(health.master_clips), static_cast<jlong>(health.broken_output),
+        static_cast<jlong>(health.late_hits), static_cast<jlong>(health.inexact_passages), static_cast<jlong>(health.drum_voices_max),
     };
-    env->SetLongArrayRegion(out, 0, 14, fields);
+    env->SetLongArrayRegion(out, 0, 17, fields);
     return 0;
 }
 
@@ -651,6 +653,65 @@ Java_audio_tembra_engine_NativeAudioEngine_nativeEffectsReadSpectrum(JNIEnv* env
     const int32_t result = tembra_effects_read_spectrum(static_cast<uint32_t>(slot), levels, static_cast<uint32_t>(count));
     if (result == TEMBRA_OK) env->SetFloatArrayRegion(bands, 0, count, levels);
     return static_cast<jint>(result);
+}
+
+// --- Drums (feature 014, contracts/engine-c-abi-v12.md "Build, bindings, Kotlin seam") ------------------------------
+
+JNIEXPORT jint JNICALL
+Java_audio_tembra_engine_NativeAudioEngine_nativeLoadDrumSound(JNIEnv* env, jobject, jint kit, jint sound, jbyteArray wav) {
+    // One sound of one kit from the bytes of a WAV file; the engine copies what it keeps, so the array is released
+    // without a copy back. Runs on the facade's blocking dispatcher, never on the main thread.
+    if (wav == nullptr || kit < 0 || sound < 0) return TEMBRA_ERR_ARGUMENT;
+    const jsize length = env->GetArrayLength(wav);
+    jbyte* data = env->GetByteArrayElements(wav, nullptr);
+    if (data == nullptr) return TEMBRA_ERR_ARGUMENT;
+    const int32_t result = tembra_drum_sound_load(static_cast<uint32_t>(kit), static_cast<uint32_t>(sound),
+                                                  reinterpret_cast<const uint8_t*>(data), static_cast<uint32_t>(length));
+    env->ReleaseByteArrayElements(wav, data, JNI_ABORT);
+    return static_cast<jint>(result);
+}
+
+JNIEXPORT jint JNICALL
+Java_audio_tembra_engine_NativeAudioEngine_nativeSetDrums(JNIEnv* env, jobject, jobject buffer, jboolean withNextArrangement) {
+    // The table crosses JNI as one direct ByteBuffer laid out as the C struct (DrumTableBuffer), as the arrangement
+    // does; a null buffer removes the drums.
+    const uint32_t paired = withNextArrangement == JNI_TRUE ? 1u : 0u;
+    if (buffer == nullptr) return static_cast<jint>(tembra_transport_set_drums(nullptr, paired));
+    void* address = env->GetDirectBufferAddress(buffer);
+    const jlong capacity = env->GetDirectBufferCapacity(buffer);
+    if (address == nullptr || capacity < static_cast<jlong>(sizeof(tembra_drum_table))) return TEMBRA_ERR_ARGUMENT;
+    return static_cast<jint>(tembra_transport_set_drums(static_cast<const tembra_drum_table*>(address), paired));
+}
+
+JNIEXPORT jint JNICALL
+Java_audio_tembra_engine_NativeAudioEngine_nativeSetRepeat(
+    JNIEnv*, jobject, jdouble clipStartBeats, jdouble clipEndBeats, jdouble periodBeats, jdouble offsetBeats, jboolean atSpanEnd, jboolean clear) {
+    // The rule crosses JNI as its four doubles; the last flag stands for a null rule, which clears it.
+    if (clear == JNI_TRUE) return static_cast<jint>(tembra_transport_set_repeat(nullptr, 0u));
+    const tembra_repeat_rule rule{clipStartBeats, clipEndBeats, periodBeats, offsetBeats};
+    return static_cast<jint>(tembra_transport_set_repeat(&rule, atSpanEnd == JNI_TRUE ? 1u : 0u));
+}
+
+JNIEXPORT jint JNICALL
+Java_audio_tembra_engine_NativeAudioEngine_nativeTriggerDrum(JNIEnv*, jobject, jint track, jint sound, jint level) {
+    if (track < 0 || sound < 0 || level < 0) return TEMBRA_ERR_ARGUMENT;
+    return static_cast<jint>(tembra_drum_trigger(static_cast<uint32_t>(track), static_cast<uint32_t>(sound), static_cast<uint32_t>(level)));
+}
+
+JNIEXPORT void JNICALL
+Java_audio_tembra_engine_NativeAudioEngine_nativeReadDrums(JNIEnv* env, jobject, jlongArray longs, jdoubleArray doubles) {
+    // Fills longs [tableVersion, triggersServed, repeatArmed, passes] and doubles [spanStartBeats, spanEndBeats] from one
+    // seqlock read; allocates nothing (draw-phase caller, the nativeTransportRead pattern).
+    if (longs == nullptr || doubles == nullptr || env->GetArrayLength(longs) < 4 || env->GetArrayLength(doubles) < 2) return;
+    tembra_drum_state state{};
+    tembra_drums_read(&state);
+    const jlong l[4] = {
+        static_cast<jlong>(state.table_version), static_cast<jlong>(state.triggers_served), static_cast<jlong>(state.repeat_armed),
+        static_cast<jlong>(state.passes),
+    };
+    const jdouble d[2] = {state.span_start_beats, state.span_end_beats};
+    env->SetLongArrayRegion(longs, 0, 4, l);
+    env->SetDoubleArrayRegion(doubles, 0, 2, d);
 }
 
 }  // extern "C"

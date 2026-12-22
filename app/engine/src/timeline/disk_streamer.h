@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "timeline/clip_source.h"
+#include "transport/repeat_heads.h"
 
 namespace tembra {
 
@@ -21,6 +22,7 @@ struct PrimeTarget {
     int64_t sourceFrame = -1;  // -1: nothing needs this source from the position on
     int64_t neededAt = 0;
     double speed = 1.0;
+    int64_t discard = 0;  // frames to drop after the seek at sourceFrame: a stretched stream going on after a head (feature 014)
 };
 
 /**
@@ -29,6 +31,11 @@ struct PrimeTarget {
  * readers are inactive) and the loop itself, which serves the callback's park requests nearest-first, refills free
  * space and sleeps 10 ms when nothing needed doing. stop() joins. Sources are borrowed: EngineCore owns them and
  * removes one with setSources() before it retires it.
+ *
+ * The repeat's heads (feature 014; contracts/engine-c-abi-v12.md "Renderer rules" 15) are built here too, under the
+ * same mutex and after the fifos were served: the loop reads the callback's orders from the renderer's exchange and
+ * builds a few sources a pass, and tembra_transport_play has one built before it starts the clock. The builder decodes
+ * through decoders of its own, so it never touches a fifo, and the objects it made are freed with the streamer.
  */
 class DiskStreamer {
 public:
@@ -67,6 +74,28 @@ public:
     /** One pass of the loop's work on the calling thread (tests); true when it did anything. */
     bool serviceOnce();
 
+    // --- The repeat's heads (feature 014) -----------------------------------------------------------------------------
+
+    /** The channels to the renderer the heads are built for; null (the default) builds none. Host thread, before start(). */
+    void setRepeatExchange(RepeatExchange* exchange);
+
+    /** Builds the heads of [order] now and hands them over (tembra_transport_play). False when they could not be handed over. */
+    bool buildRepeatHeads(const RepeatOrder& order);
+
+    /**
+     * Wakes the loop: the host set a rule, and the callback's order for it follows within a block. Never waits for a
+     * pass: the caller is the main thread inside tembra_transport_set_repeat, holding the command mutex. A pass in
+     * progress sees the request when it ends; one that slips between the loop's check and its wait costs that wait,
+     * kIdleSleepMillis at most.
+     */
+    void wake();
+
+    /** Tests: while held back the loop builds no heads (it serves the fifos and frees what the callback gave back). */
+    void setRepeatHold(bool hold);
+
+    /** Tests: heads built and not yet freed, after what the callback gave back was freed. */
+    size_t repeatHeadsAlive();
+
 private:
     void stream();
     void primeLocked(int64_t positionFrame, std::vector<PrimeTarget>& targets, double windowSeconds);
@@ -77,10 +106,12 @@ private:
     std::mutex work_;
     std::condition_variable wake_;
     std::vector<ClipSource*> sources_;
+    RepeatExchange* repeat_ = nullptr;
+    RepeatHeadBuilder repeatBuilder_;
     bool reprimePending_ = false;
     int64_t reprimePosition_ = 0;
     std::vector<PrimeTarget> reprimeTargets_;
-    bool wakeRequested_ = false;
+    std::atomic<bool> wakeRequested_{false};  // set without work_ by wake(); read by the loop under it
     std::atomic<int64_t> primedPosition_{-1};
     std::thread thread_;
     std::atomic<bool> running_{false};

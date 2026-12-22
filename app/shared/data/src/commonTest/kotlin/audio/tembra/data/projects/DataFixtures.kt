@@ -1,5 +1,11 @@
 package audio.tembra.data.projects
 
+import audio.tembra.core.drums.Drums
+import audio.tembra.core.drums.KitRef
+import audio.tembra.core.drums.Pattern
+import audio.tembra.core.drums.PatternClip
+import audio.tembra.core.drums.SoundSettings
+import audio.tembra.core.drums.Swing
 import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.metronome.TimeSignature
 import audio.tembra.core.project.AudioAsset
@@ -9,6 +15,7 @@ import audio.tembra.core.project.Beats
 import audio.tembra.core.project.Clip
 import audio.tembra.core.project.ClipId
 import audio.tembra.core.project.GainDb
+import audio.tembra.core.project.InstrumentLabel
 import audio.tembra.core.project.Project
 import audio.tembra.core.project.ProjectId
 import audio.tembra.core.project.Track
@@ -42,6 +49,24 @@ internal object DataFixtures {
             id = ProjectId(id), name = name, tempo = tempo, timeSignature = TimeSignature.FourFour,
             assets = assets.toPersistentMap(), tracks = tracks.toPersistentList(),
         )
+
+    /** A pattern clip of feature 014 under the id `pattern-n`: four bars of 4/4 from [start] unless told otherwise. */
+    fun patternClip(n: Int, start: Double = 0.0, length: Double = 16.0, offsetBars: Int = 0, name: String = "Pattern $n", pattern: Pattern = Pattern.empty()): PatternClip =
+        PatternClip(ClipId("pattern-$n"), Beats(start), Beats(length), offsetBars, name, pattern)
+
+    /** A drum track under the id `drums-n` at the defaults of spec FR-008. */
+    fun drumTrack(
+        n: Int,
+        vararg clips: PatternClip,
+        name: String = if (n == 1) "Drums" else "Drums $n",
+        colorIndex: Int = (n - 1) % 6,
+        kit: KitRef = KitRef.Default,
+        swing: Swing = Swing.None,
+        sounds: SoundSettings = SoundSettings.Default,
+    ): Track = Track(
+        id = TrackId("drums-$n"), name = name, label = InstrumentLabel.Drums, colorIndex = colorIndex,
+        drums = Drums(kit, swing, sounds, clips.toList().toPersistentList()),
+    )
 
     /** A project with [count] tracks, each holding one clip of one shared asset, for the round-trip tests. */
     fun manyTracks(count: Int): Project {

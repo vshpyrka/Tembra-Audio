@@ -11,19 +11,21 @@ from typing import Dict, Iterable, List, Mapping, Optional, Tuple
 
 PLATFORMS = ("android", "ios")
 FAMILIES = ("startup", "frames", "memory", "cpu", "journey", "section", "app", "audio")
-JOURNEYS_MEASURED = ("tuner", "metronome", "timeline", "recording", "mixer", "effects", "effects-load", "stress", "windowing")
+JOURNEYS_MEASURED = ("tuner", "metronome", "timeline", "recording", "mixer", "effects", "effects-load", "pads", "pads-load",
+                     "stress", "windowing")
 # Feature 013: a journey may be measured in phases. A further phase is a test of its own in the journey's test class,
 # launched its own way (`effects-load` with the load project's argument), and is recorded as a journey of its own, so
 # every series of it keeps its catalogue key. `tracepulse.yml` and `--journeys` name the journey only: its phases run,
-# are collected and are reported with it.
-JOURNEY_PHASES: Dict[str, Tuple[str, ...]] = {"effects": ("effects-load",)}
+# are collected and are reported with it. Feature 014's `pads` has its `pads-load` (the load project's four drum tracks).
+JOURNEY_PHASES: Dict[str, Tuple[str, ...]] = {"effects": ("effects-load",), "pads": ("pads-load",)}
 # The journeys whose rounds read the engine's audio-health counters: `stress` since feature 007, both phases of
 # `effects` since feature 013 (under-runs, starvation, master clips, broken output, overload notices, and the peak and
-# average callback load).
-AUDIO_JOURNEYS = ("stress", "effects", "effects-load")
+# average callback load), and both phases of `pads` since feature 014 (with late hits, inexact passages and voices).
+AUDIO_JOURNEYS = ("stress", "effects", "effects-load", "pads", "pads-load")
 # The section families of app/shared/engine/perf-catalogue.txt (its second column, counters aside): a section key is
-# `section.<family>.<name>.<suffix>`. SHELL is feature 011's (window relayout, shortcut navigation).
-SECTION_FAMILIES = ("tuner", "metronome", "timeline", "transport", "engine", "shell")
+# `section.<family>.<name>.<suffix>`. SHELL is feature 011's (window relayout, shortcut navigation), PADS feature 014's
+# (the drum sequencer's opening, steps, frames, form and kit changes).
+SECTION_FAMILIES = ("tuner", "metronome", "timeline", "transport", "engine", "shell", "pads")
 
 
 class CatalogueError(Exception):
@@ -161,6 +163,12 @@ _AUDIO = (
     # overload notices a screen showed are informational and flagged on any increase, as master clips are.
     ("audio.broken_output", "count", dict(gate_limit_abs=0.0, screening_abs=1.0)),
     ("audio.overload_notices", "count", dict(gate_limit_abs=1.0, screening_abs=1.0)),
+    # Feature 014 (ABI revision 12): the drum counters. Late hits and inexact passages must read 0 (SC-005, SC-008)
+    # and are flagged on any value above the baseline's zero, as broken output is; the most voices sounding at once
+    # are informational, as the active clips are.
+    ("audio.late_hits", "count", dict(gate_limit_abs=0.0, screening_abs=1.0)),
+    ("audio.inexact_passages", "count", dict(gate_limit_abs=0.0, screening_abs=1.0)),
+    ("audio.drum_voices", "count", dict(gate_limit_pct=50, screening_pct=10)),
 )
 for _key, _unit, _gates in _AUDIO:
     _ANDROID.append(_m("android", _key, "audio", "perfetto counter track (last value)", _unit, AUDIO_JOURNEYS,

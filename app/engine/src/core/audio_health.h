@@ -40,6 +40,11 @@ public:
      * and blocks the guard replaced by silence because they held a value that was not a number (feature 013, revision 9).
      */
     void setMixCounters(uint32_t masterClips, uint32_t brokenOutput = 0);
+    /**
+     * The drums' counters (feature 014, revision 12), sampled from the renderer: hits that could not begin at their
+     * frame, wraps of the repeat without prepared audio, and the largest number of voices that sounded in one block.
+     */
+    void setDrumCounters(uint32_t lateHits, uint32_t inexactPassages, uint32_t drumVoicesMax);
 
     /** Copies the counters into [out]; false (and [out] untouched) while no stream is open. avg_us is the running mean. */
     bool read(tembra_audio_health& out) const;
@@ -59,6 +64,9 @@ private:
     std::atomic<uint32_t> inputXruns_{0};
     std::atomic<uint32_t> masterClips_{0};
     std::atomic<uint32_t> brokenOutput_{0};
+    std::atomic<uint32_t> lateHits_{0};
+    std::atomic<uint32_t> inexactPassages_{0};
+    std::atomic<uint32_t> drumVoicesMax_{0};
     std::atomic<bool> realtime_{false};
 };
 

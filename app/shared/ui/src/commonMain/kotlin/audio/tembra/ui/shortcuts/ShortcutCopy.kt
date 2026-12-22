@@ -17,12 +17,14 @@ internal object ShortcutCopy {
         ShortcutScope.Effects -> EffectsCopy.effects
         ShortcutScope.Tuner -> "Tuner"
         ShortcutScope.Metronome -> "Metronome"
+        ShortcutScope.Pads -> "Pads"
         ShortcutScope.Projects -> "Projects"
     }
 
     const val openTimeline = "Open Timeline"
     const val openTuner = "Open Tuner"
     const val openMetronome = "Open Metronome"
+    const val openPads = "Open Pads"
     const val openProjects = "Open Projects"
     const val openProfile = "Open Profile"
     const val showShortcuts = "Show keyboard shortcuts"
@@ -58,6 +60,11 @@ internal object ShortcutCopy {
     // Feature 013 (FR-057, FR-065): the door to the selected track's rack, and the keys of an effect's focused knob or
     // curve handle. A knob has one setting, which every arrow steps; a handle has one along each direction.
     const val trackEffects = EffectsCopy.openEffects
+    // Feature 014 (FR-018, FR-020, FR-023): the selected pattern clip's keys, named as its menu and its actions are.
+    const val editPattern = "Edit pattern"
+    const val patternLonger = "Longer by one bar"
+    const val patternShorter = "Shorter by one bar"
+    const val duplicate = "Duplicate"
     const val effectStepUp = "One step up on the focused knob or curve handle"
     const val effectStepDown = "One step down on the focused knob or curve handle"
     const val effectStepLeft = "One step left on a focused curve handle, or down on a knob"
@@ -76,6 +83,23 @@ internal object ShortcutCopy {
     fun playString(number: Int): String = "Play string $number (By Ear)"
     const val stopTone = "Stop the tone"
     const val toggleLoop = "Loop the tone on or off"
+    // Feature 014 (FR-066): the step field's keys act on the cursor's step of the selected sound in the bar on show.
+    const val padsCursorLeft = "Move the cursor one step left"
+    const val padsCursorRight = "Move the cursor one step right"
+    const val padsSoundUp = "Select the sound above"
+    const val padsSoundDown = "Select the sound below"
+    const val padsCursorFirst = "Move the cursor to the bar's first step"
+    const val padsCursorLast = "Move the cursor to the bar's last step"
+    const val padsTapStep = "Add or remove the hit; in Level, its next level"
+    const val padsSoft = "Make the hit Soft"
+    const val padsNormal = "Make the hit Normal"
+    const val padsAccent = "Make the hit Accent"
+    const val padsRemoveHit = "Remove the hit"
+    const val padsBarBack = "Show the previous bar"
+    const val padsBarForward = "Show the next bar"
+    const val padsLoop = "Loop on or off"
+    const val padsMute = "Mute or unmute the selected sound"
+    const val padsSolo = "Solo the selected sound"
     const val focusSearch = "Find a project"
     const val newProject = "New project"
 
@@ -95,6 +119,11 @@ internal object ShortcutCopy {
         Key.Spacebar -> "Space"
         Key.Escape -> "Esc"
         Key.MoveHome -> "Home"
+        Key.MoveEnd -> "End"
+        Key.Enter -> "Enter"
+        Key.NumPadEnter -> "Enter (keypad)"
+        Key.PageUp -> "Page Up"
+        Key.PageDown -> "Page Down"
         Key.Delete -> "Delete"
         Key.Backspace -> "Backspace"
         Key.DirectionLeft -> "←"

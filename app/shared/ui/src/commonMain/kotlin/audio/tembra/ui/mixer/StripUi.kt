@@ -2,6 +2,7 @@ package audio.tembra.ui.mixer
 
 import androidx.compose.runtime.Immutable
 import audio.tembra.core.project.GainDb
+import audio.tembra.core.project.isDrum
 import audio.tembra.core.project.Pan
 import audio.tembra.core.project.Project
 import audio.tembra.core.project.TrackId
@@ -28,6 +29,8 @@ data class StripUi(
     val meterSource: MeterSource = MeterSource.Playback,
     /** Feature 013 (spec FR-057): how many effects the track's rack holds, which the strip's menu reads in its "Effects" entry. */
     val effectCount: Int = 0,
+    /** Feature 014 (spec FR-011): a drum track's strip offers the drum track's menu. */
+    val drum: Boolean = false,
 ) {
     companion object {
         /** One strip per track of [project] in order; the strip of [armedTrack] reads the input (spec FR-014). */
@@ -47,6 +50,7 @@ data class StripUi(
                     audible = track.id in audible,
                     meterSource = if (track.id == armedTrack) MeterSource.Input else MeterSource.Playback,
                     effectCount = track.effects.chain.size,
+                    drum = track.isDrum,
                 )
             }.toPersistentList()
         }

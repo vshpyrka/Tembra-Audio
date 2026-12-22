@@ -142,6 +142,11 @@ def _pull(cmd):
         for name in (section, *sections):
             metrics[name + "SumMs"] = sample
         matching.append(dict(source, name=method, className="audio.tembra.perf.EffectsJourneyBenchmark", metrics=metrics))
+    if not matching and wanted.startswith("PadsJourneyBenchmark-"):
+        # Feature 014: each phase of the pads journey in its own directory, from the pads round fixture.
+        method = wanted.split("-", 1)[1]
+        with open(os.path.join(FIXTURES, "pads-benchmarkData.json")) as fh:
+            matching = [b for b in json.load(fh)["benchmarks"] if b["name"] == method]
     raw["benchmarks"] = matching
     with open(os.path.join(dest, "audio.tembra.perf-benchmarkData.json"), "w") as fh:
         json.dump(raw, fh)
@@ -228,30 +233,35 @@ def test_round_runs_every_step_in_order(cfg, tmp_path):
     stop = runner.index_of("am", "force-stop", "com.tembraaudio")
     assert gradle < uninstall < install_app < install_test < warm < stop
     instruments = [c for c in runner.commands() if any("am instrument" in part for part in c)]
-    # Nine journeys, ten instrumentations: the effects journey runs one per phase (feature 013).
-    assert len(instruments) == 10
+    # Ten journeys, twelve instrumentations: the effects and pads journeys run one per phase (features 013 and 014).
+    assert len(instruments) == 12
     for journey_class in ("StartupBenchmark", "TunerJourneyBenchmark", "MetronomeJourneyBenchmark", "TimelineJourneyBenchmark", "RecordingJourneyBenchmark",
                           "MixerJourneyBenchmark", "StressJourneyBenchmark", "WindowingJourneyBenchmark",
-                          "EffectsJourneyBenchmark#effectsJourney", "EffectsJourneyBenchmark#effectsLoadJourney"):
+                          "EffectsJourneyBenchmark#effectsJourney", "EffectsJourneyBenchmark#effectsLoadJourney",
+                          "PadsJourneyBenchmark#padsJourney", "PadsJourneyBenchmark#padsLoadJourney"):
         assert any(journey_class in " ".join(c) and "additionalTestOutputDir" in " ".join(c) for c in instruments), journey_class
     order = [" ".join(c) for c in instruments]
     position = {name: next(i for i, c in enumerate(order) if name in c)
-                for name in ("MixerJourneyBenchmark", "#effectsJourney", "#effectsLoadJourney", "WindowingJourneyBenchmark", "StressJourneyBenchmark")}
+                for name in ("MixerJourneyBenchmark", "#effectsJourney", "#effectsLoadJourney", "#padsJourney", "#padsLoadJourney",
+                             "WindowingJourneyBenchmark", "StressJourneyBenchmark")}
     assert position["MixerJourneyBenchmark"] < position["#effectsJourney"] < position["#effectsLoadJourney"] \
+        < position["#padsJourney"] < position["#padsLoadJourney"] \
         < position["WindowingJourneyBenchmark"] < position["StressJourneyBenchmark"], "the load phase follows its journey; stress stays last"
     assert warm < runner.index_of("am instrument")
-    assert runner.count("adb", "-s", SERIAL, "pull") == 10
-    for directory in ("EffectsJourneyBenchmark-effectsJourney", "EffectsJourneyBenchmark-effectsLoadJourney", "StressJourneyBenchmark"):
+    assert runner.count("adb", "-s", SERIAL, "pull") == 12
+    for directory in ("EffectsJourneyBenchmark-effectsJourney", "EffectsJourneyBenchmark-effectsLoadJourney",
+                      "PadsJourneyBenchmark-padsJourney", "PadsJourneyBenchmark-padsLoadJourney", "StressJourneyBenchmark"):
         assert os.path.isfile(os.path.join(round_dir, directory, "audio.tembra.perf-benchmarkData.json")), directory
     assert os.path.isfile(os.path.join(round_dir, "EffectsJourneyBenchmark-effectsLoadJourney-attempt1.log"))
-    # The fixture's benchmark output predates feature 011's windowing journey and feature 012's mixer: ten
-    # instrumentations run, eight report, the load phase after its journey.
-    assert [j.journey for j in outcome.journeys] == ["startup", "tuner", "metronome", "timeline", "recording", "effects", "effects-load", "stress"]
+    # The fixture's benchmark output predates feature 011's windowing journey and feature 012's mixer: twelve
+    # instrumentations run, ten report, each load phase after its journey.
+    assert [j.journey for j in outcome.journeys] == ["startup", "tuner", "metronome", "timeline", "recording", "effects", "effects-load",
+                                                     "pads", "pads-load", "stress"]
     assert outcome.app_size_bytes == 1234
     assert outcome.badges == [] and outcome.checks and all(c["passed"] for c in outcome.checks)
     assert outcome.fingerprint["os_version"] == "17"
     assert {a["kind"] for a in outcome.artifacts} >= {"benchmark_json", "trace", "gradle_log"}
-    assert clock.sleeps.count(120) == 9, "a cooldown between instrumentations, never after the last one"
+    assert clock.sleeps.count(120) == 11, "a cooldown between instrumentations, never after the last one"
 
 
 def test_instrument_targets_give_each_phase_of_the_effects_journey_its_own_instrumentation():
@@ -262,6 +272,41 @@ def test_instrument_targets_give_each_phase_of_the_effects_journey_its_own_instr
         InstrumentTarget("effects-load", "EffectsJourneyBenchmark#effectsLoadJourney", "EffectsJourneyBenchmark-effectsLoadJourney"),
         InstrumentTarget("stress", "StressJourneyBenchmark", "StressJourneyBenchmark"),
     ]
+
+
+def test_instrument_targets_give_each_phase_of_the_pads_journey_its_own_instrumentation():
+    from tracepulse.orchestrate_android import InstrumentTarget, instrument_targets
+    assert instrument_targets(["effects", "pads", "stress"])[2:] == [
+        InstrumentTarget("pads", "PadsJourneyBenchmark#padsJourney", "PadsJourneyBenchmark-padsJourney"),
+        InstrumentTarget("pads-load", "PadsJourneyBenchmark#padsLoadJourney", "PadsJourneyBenchmark-padsLoadJourney"),
+        InstrumentTarget("stress", "StressJourneyBenchmark", "StressJourneyBenchmark"),
+    ]
+
+
+def test_the_drum_counters_join_both_phases_of_the_pads_journey(cfg, tmp_path, monkeypatch):
+    """Feature 014 (contracts/perf-instrumentation.md: both phases read the audio counters): late hits, inexact
+    passages and the voices sounding at once, each phase from the traces of its own instrumentation."""
+    from tracepulse import traces_android
+    seen = []
+
+    def counters(trace, names):
+        seen.append(os.path.basename(os.path.dirname(trace)))
+        load = "padsLoadJourney" in trace
+        return {"audio.xruns": 0.0, "audio.maxUs": 2400.0 if load else 800.0, "audio.lateHits": 0.0,
+                "audio.inexactPassages": 0.0, "audio.drumVoices": 41.0 if load else 9.0}
+
+    monkeypatch.setattr(traces_android, "counter_series", counters)
+    _state, rules = _device_rules(tmp_path)
+    app_apk, test_apk = _apks(cfg)
+    runner = TableRunner([_gradle_rule(cfg, app_apk, test_apk)] + rules)
+    outcome = run_round(cfg, PIXEL, runner, FakeClock(), str(tmp_path / "rounds" / "r1"), RoundOptions(journeys=["pads"]))
+    by_name = {j.journey: j for j in outcome.journeys}
+    assert list(by_name) == ["pads", "pads-load"]
+    assert sorted(seen) == ["PadsJourneyBenchmark-padsJourney", "PadsJourneyBenchmark-padsLoadJourney"]
+    for name, voices in (("pads", 9.0), ("pads-load", 41.0)):
+        metrics = by_name[name].metrics
+        assert metrics["audio.drum_voices"].samples == [voices] and metrics["audio.drum_voices"].source == "perfetto", name
+        assert metrics["audio.late_hits"].samples == [0.0] and metrics["audio.inexact_passages"].samples == [0.0], name
 
 
 def test_the_audio_counters_join_both_phases_of_the_effects_journey_and_stress(cfg, tmp_path, monkeypatch):
@@ -347,7 +392,7 @@ def test_a_pull_cut_short_is_made_again_once_the_device_is_back(cfg, tmp_path):
     outcome = run_round(cfg, PIXEL, runner, FakeClock(), round_dir, RoundOptions(journeys=cfg.journeys))
     assert outcome.status == "succeeded"
     pulls, waits = _adb_calls(runner, "pull"), _adb_calls(runner, "wait-for-device")
-    assert len(pulls) == 12, "ten classes, the first one's pull made three times"
+    assert len(pulls) == 14, "twelve instrumentations, the first one's pull made three times"
     assert len(waits) == 2, "the device is waited for before each further pull"
     assert pulls[0] < waits[0] < pulls[1] < waits[1] < pulls[2]
     assert "startup" in [j.journey for j in outcome.journeys]

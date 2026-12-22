@@ -400,9 +400,10 @@ and the growing clip with the screen reader.
 
 **Arming and the input**
 
-- **FR-001**: Every track header MUST carry a record-arm toggle (a filled-circle glyph, accessible
-  name "Arm for recording") beside the "M" and "S" toggles at every width, with the same size and
-  shape. At most one track is armed at a time: arming a track MUST disarm the armed one. Arming
+- **FR-001** (amended 2026-12-15, feature 014): Every audio track's header MUST carry a
+  record-arm toggle (a filled-circle glyph, accessible name "Arm for recording") beside the "M"
+  and "S" toggles at every width, with the same size and shape. At most one track is armed at a
+  time: arming a track MUST disarm the armed one. Arming
   MUST open the microphone (after permission, FR-019) and show the input meter (FR-005) within
   300 ms; disarming MUST close the input at once and hide the meter. Arming MUST work while the
   transport is stopped or playing: on Android without interrupting playback; on iOS, where
@@ -413,7 +414,11 @@ and the growing clip with the screen reader.
   state: it MUST NOT be saved with the project and MUST be cleared when the track is deleted,
   when another project is opened, when the app leaves Timeline and its track settings screen for
   any other destination (after the dialog of FR-022 when a take runs), and when the app is
-  terminated.
+  terminated. Since feature 014 (its FR-010, FR-013) a drum track's header carries the button
+  that opens the drum sequencer in the toggle's place, and a drum track is never armed. Pads is
+  another destination here and for FR-022 (its FR-004): opening it disarms the armed track, and
+  while a count-in or a take runs it behaves as every other destination does. Until then every
+  track was an audio track.
 - **FR-002**: The input MUST be the device's current default wired input: the built-in microphone,
   or the microphone of wired headphones or of an external interface when the system routes
   input there; no input picker is offered. The microphone of wireless headphones MUST never be
@@ -466,12 +471,16 @@ and the growing clip with the screen reader.
   first release build and may replace the header placement by a floating Record button as a
   design iteration of this feature, with the keyboard, semantics and journey anchors of FR-028,
   FR-029 and the instrumentation section moving with the button.
-- **FR-008**: Record MUST be available whenever a project is open on Timeline or its track
-  settings screen where the bar holds it (bars of 432 dp or wider); in narrower bars it MUST
-  appear as soon as a track is armed, the arm toggle on every header being the entry, and the
-  "R" key MUST record into the armed track at every width. It records into the
-  armed track; when no track is armed it MUST first arm the selected track, and when no track is
-  selected it MUST add a track exactly as "+ Track" does (009 FR-019), select and arm it.
+- **FR-008** (amended 2026-12-15, feature 014): Record MUST be available whenever a project is
+  open on Timeline or its track settings screen where the bar holds it (bars of 432 dp or
+  wider); in narrower bars it MUST appear as soon as a track is armed, the arm toggle on every
+  audio track's header being the entry, and the "R" key MUST record into the armed track at
+  every width. It records into the armed track; when no track is armed it MUST first arm the
+  selected audio track, and when no track or a drum track is selected it MUST add an audio
+  track exactly as "Audio track" in "+ Track" does (009 FR-019), select and arm it. Since
+  feature 014 (its FR-007, FR-013) Record never arms a drum track: with a drum track selected
+  and no track armed it adds and arms an audio track as when no track is selected. Until then
+  every track was an audio track.
 - **FR-009**: Pressing Record while stopped MUST run the count-in if it is not Off (FR-015) and
   then start playback and the take together at the playhead within 100 ms of the press or of the
   count-in's end. Pressing Record while playing MUST start the take at the position being heard
@@ -555,13 +564,17 @@ and the growing clip with the screen reader.
 
 **During a count-in or a take**
 
-- **FR-018**: While a count-in or a take runs the following MUST be unavailable: undo, redo, the
-  scissors, clip move and delete, "+ Track", "Add audio…", "Add audio as new track", a track's
-  Move up, Move down and Delete track, the tempo control, the time signature, the count-in
-  setting, "Restore demo project", opening another project and arming or disarming. The
-  following MUST keep working: mute, solo, gain, the master volume, zoom, scroll, the metronome
-  toggle, the monitoring toggle, the track settings fields that are not listed above, and the
-  Projects library for browsing (opening a project is refused with the dialog of FR-022).
+- **FR-018** (amended 2026-12-15, feature 014): While a count-in or a take runs the following
+  MUST be unavailable: undo, redo, the scissors, clip move and delete, "+ Track", "Add audio…",
+  "Add audio as new track", a track's Move up, Move down and Delete track, the tempo control,
+  the time signature, the count-in setting, "Restore demo project", opening another project and
+  arming or disarming. The following MUST keep working: mute, solo, gain, the master volume,
+  zoom, scroll, the metronome toggle, the monitoring toggle, the track settings fields that are
+  not listed above, and the Projects library for browsing (opening a project is refused with
+  the dialog of FR-022). Since feature 014 (its FR-013) the ways into the drum sequencer from
+  Timeline (a drum track's sequencer button, its menu's "Drum sequencer", opening a pattern
+  clip), "Drum track" in "+ Track", "Add pattern" and every edit of a pattern clip are
+  unavailable too.
 
 **Microphone permission**
 

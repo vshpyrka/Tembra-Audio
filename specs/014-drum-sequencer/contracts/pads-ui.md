@@ -29,8 +29,17 @@ rules: [skills-and-audit.md](skills-and-audit.md). Packages are under `audio.tem
   After its own "Add drum track", "Add pattern" and "Duplicate" it leaves the new track or clip
   as a `Selection` in `PadsViewStore.timelineSelection`, which Timeline takes once (FR-008,
   FR-023, FR-024).
-- `PadsScreenContent(state, callbacks, telemetry, modifier)`: plain; an exhaustive `when` over
-  the four cases of `PadsUiState`; the transport bar at the bottom in every case.
+- `PadsScreenContent(state, callbacks, transportCallbacks, telemetry, windowWidth, shortWindow,
+  modifier, snackbarHostState)`: plain; an exhaustive `when` over the four cases of
+  `PadsUiState`; the transport bar at the bottom in every case. The bar's intents come in their
+  own holder (`TransportCallbacks`, Timeline's), beside `PadsCallbacks`; the host state lets the
+  wiring show its messages above the bar.
+- The tempo dialog is Timeline's `TempoDialog` over the same project. What it does to the
+  project (a drag the project follows and that ends as one undo step, a run of taps averaged
+  into the tempo, neither while a take runs) is one class, `TempoEditor`, which
+  `TimelineViewModel` and `PadsViewModel` both use; `PadsViewModel` offers `tempoDragging`,
+  `tempoCommit`, `tapTempo` and the tap button's caption as its own `StateFlow`, collected only
+  while the dialog is open. `PadsScreen` keeps whether the dialog is open.
 - The transport bar is `TransportBar` fed through `NestedTransport`, which gains a `record`
   parameter so that Pads passes `RecordButtonState.Hidden` (FR-003).
 
@@ -127,7 +136,7 @@ One `pointerInput` on the field; a step is found from the position by the layout
 | Tap or click on a hit | `SetHit` null | The next level: Normal → Accent → Soft → Normal |
 | Press and move along the row (touch slop passed horizontally; a mouse: at once) | Paint: adds Normal to empty steps if the first step was empty, removes hits if it held one; `PaintHit` for each step reached; the group closes when the last pointer that painted lifts | Nothing |
 | Press and move across the rows first (grid form) | Not consumed: the rows scroll | The same |
-| Long press on a hit, or a secondary click | The level menu at the step: Soft, Normal, Accent, Remove (FR-039) | The same |
+| Long press on a hit, or a secondary click | The level menu at the step: Soft, Normal, Accent, Remove (FR-039); the hit's own level is the checked one. The press that opened it is neither a tap nor a paint; a long press on an empty step opens nothing and stays a tap | The same |
 | A second finger | Its own state: taps and paints run side by side. While a paint is under way, a tap is sent as `PaintHit`, so everything changed until the last painting pointer lifts is one undo step (FR-038) | — |
 
 The group of a paint is open from its first `PaintHit` until the last painting pointer lifts.
@@ -136,11 +145,28 @@ to the group. An edit that is not a `PaintHit` and arrives while the group is op
 under the other hand, a key) closes it, so that edit is a step of its own and a paint that goes
 on after it begins a new one.
 
+The level menu is held by the step field itself (`LevelMenu`, a `TembraMenu` whose anchor is the
+field), not by `PadsScreenContent`: where it opens is a place of the field's own geometry, and
+while the two forms cross each has its own field. It closes when another bar comes on show,
+when its hit is gone and while `editable` is false. In the Level mode nothing is painted: a
+pointer that leaves the touch slop, a mouse's too, is left to whatever scrolls, and a mouse that
+trembles inside the slop still clicks.
+
 The drawn state changes in the frame of the touch: the tap's result is applied to a local
 overlay the draw lambda reads at once, and the state that follows from the session replaces it
-(FR-037). A paint never changes another row or the bar on show, and Follow does not turn the
-bar while a pointer is down on the field (FR-034, FR-038). While `editable` is false the field
-takes no edit.
+(FR-037). An overlay entry the session's state does not confirm within 600 ms was refused and
+is shown no longer. A paint never changes another row or the bar on show, and Follow does not
+turn the bar while a pointer is down on the field (FR-034, FR-038). While `editable` is false
+the field takes no edit.
+
+A tap acts when the pointer lifts on the step it pressed: only then is it known not to be a
+paint, a long press or a scroll of the rows; a lift on another step is nothing. The gap between
+two steps belongs half to each, so no position inside the field is dead. A mouse paints from
+its first move with the button down, a finger once it has left the touch slop. In the focus
+form every line is the same sound, so a touch paints in whatever direction it first moves; in
+the grid form a touch that moves across the rows first is left to the scroll. The rules are a
+plain class (`StepFieldGestures`) that takes presses, moves and lifts by pointer id, held by a
+host test; the field's `pointerInput` only translates events for it.
 
 ### 6.3 Sound and haptics
 
@@ -158,9 +184,9 @@ takes no edit.
 | Control | Behaviour |
 |---|---|
 | `SoundPad` | Press: selects the sound and calls `triggerSound(Normal)` at the press, not the release; several pads pressed together all sound (FR-046). Semantics: a button "Kick, selected, muted; plays the sound" |
-| M, S | `TembraToggle`s as on a track's header; "M" and "O" on the keyboard act on the selected sound |
-| Level | The design system's `Fader` in its compact form with a track gain's scale and readout; a double tap returns it to 0 dB; one undo step per completed drag (FR-048) |
-| Menu | "Fill" → "Every step", "Every 2nd step", "Every 4th step"; "Clear"; and "Level…" where the row has no room for the level (FR-059, FR-033) |
+| M, S | `MuteSoloButton`s as on a track's header (36 dp squares lit in the track's tint; switches named "Mute" and "Solo"); "M" and "O" on the keyboard act on the selected sound |
+| Level | The design system's `Fader` in its compact form (`FaderForm.Compact`, which this feature adds: a flat bar lit from its start to the value, a mark at 0 dB and the readout over it, moved by a horizontal drag along its width) with a track gain's scale and readout; a double tap returns it to 0 dB; one undo step per completed drag (FR-048). In a grid row it stands between S and the menu where the column has 96 dp more than its 228 dp (`PadsForm.Grid.levelInRow`); in the focus form beside the selected sound's name where the name keeps 88 dp (a row of 316 dp or more, `PadsForm.Focus.levelInRow`) |
+| Menu | "Fill" → "Every step", "Every 2nd step", "Every 4th step"; "Clear"; and "Level…" where the row has no room for the level, which opens a small sheet named "<Sound> level" with the same fader (FR-059, FR-033). A menu with nothing to list is unavailable |
 
 ## 8. Keyboard and focus (FR-066, FR-069)
 
@@ -178,8 +204,10 @@ step field is one focusable whose `onKeyEvent` handles, and consumes, exactly th
 | Page Up, Page Down | The previous and the next bar |
 
 At the screen's root (`Modifier.padsKeyHandling`, a `KeyInputModifierNode`): "L" switches Loop,
-"M" and "O" mute and solo the selected sound; Space, undo and redo come through
-`NestedTimelineShortcuts`. No key except Escape acts while a text field has focus.
+"M" and "O" mute and solo the selected sound; Space, Home (skip to start), undo and redo come
+through `NestedTimelineShortcuts`, so outside the step field Home is the Timeline's again, and the
+field's other keys go on (amended 2026-12-15, T163: Home was left out of this list). No key except
+Escape acts while a text field has focus.
 
 `ShortcutScope` gains `Pads`; `ShortcutAction` gains `OpenPads` (the primary modifier with 4;
 `OpenProjects` moves to 5 and `OpenProfile` to 6) and the Pads keys above; Timeline's group
@@ -193,7 +221,7 @@ scope.
 
 | Element | Semantics |
 |---|---|
-| A step | A switch: "Kick, step 5 of 16, on, Accent"; with more than one bar: "Kick, bar 2, step 5 of 16, off"; custom actions "Soft", "Normal", "Accent", "Remove", which work in both modes; activating the switch does what a tap does in the mode, so in Level it advances a hit's level and leaves an empty step as it is |
+| A step | A switch named "Kick, step 5 of 16" with the state "on, Accent" (with more than one bar: "Kick, bar 2, step 5 of 16", state "off"): the name is the content description and the state the state description, so a screen reader says the change of state alone when a step is toggled; custom actions "Soft", "Normal", "Accent", "Remove", which work in both modes; activating the switch does what a tap does in the mode, so in Level it advances a hit's level and leaves an empty step as it is |
 | A sound's pad | A button: name, selected, muted, soloed, "plays the sound" |
 | A sound's level | An adjustable value with the gain's readout |
 | Bar chips, mode, Loop, Follow | Selected or on/off state; the kit and the swing announce their value |

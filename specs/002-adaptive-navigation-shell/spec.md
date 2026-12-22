@@ -251,10 +251,12 @@ the icon set; confirm the shell code contains no literal colour, size or font va
 
 - **FR-001** (amended 2026-10-17): The app MUST open on Timeline, the first destination, on
   every launch. Until 2026-10-17 it opened on Home.
-- **FR-002** (amended 2026-10-17): The navigation MUST contain exactly five destinations, in
-  this order: Timeline, Tuner, Metronome, Projects, Profile. No other items (no Home, Effects,
-  Pads, Remote, menu, avatar or settings) MUST appear in the navigation control or anywhere else
-  in the frame. Until 2026-10-17 it contained six, with Home first.
+- **FR-002** (amended 2026-10-17; amended 2026-12-15, feature 014): The navigation MUST contain
+  exactly six destinations, in this order: Timeline, Tuner, Metronome, Pads, Projects, Profile.
+  No other items (no Home, Effects, Remote, menu, avatar or settings) MUST appear in the
+  navigation control or anywhere else in the frame. Until 2026-10-17 it contained six, with Home
+  first, and from then until feature 014 five, without Pads. Since feature 014 (its FR-001) Pads
+  is the fourth item, icon-only like the others, and Timeline stays the start destination.
 - **FR-003** (reversed 2026-10-17): Every destination MUST have a text label and an icon. The
   bottom bar and the rail MUST show the icon only, and the label MUST be the icon's accessible
   name, so a screen reader still announces a named tab (FR-015). Until 2026-10-17 the label and
@@ -422,7 +424,9 @@ the icon set; confirm the shell code contains no literal colour, size or font va
   effects are part of that track's settings and the master's open on a screen reached from the
   mixer's master strip (feature 013, its FR-001). The requirements of this spec already list
   the navigation without Effects (FR-002) and are unchanged; the assumption still holds for
-  Pads.
+  Pads. **Fulfilled for Pads on 2026-12-15** (feature 014, its FR-001): Pads, the drum
+  sequencer of the open project, joins the navigation as the fourth of six destinations, and
+  FR-002 is amended to match.
 - **Order of items.** The user's list was not presented as an order. The chosen order is Home,
   Timeline, Tuner, Metronome, Projects, Profile: Home first as the start, the musical tools
   together as in the design, Projects after them as in every design bar and rail, and the

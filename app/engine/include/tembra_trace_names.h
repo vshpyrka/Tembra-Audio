@@ -68,6 +68,19 @@
 #define TEMBRA_TRACE_AUDIO_BROKEN_OUTPUT "audio.brokenOutput"
 #define TEMBRA_TRACE_AUDIO_OVERLOAD_NOTICES "audio.overloadNotices"
 #define TEMBRA_TRACE_ENGINE_STRETCH "engine.stretch"
+#define TEMBRA_TRACE_PADS_OPEN "pads.open"
+#define TEMBRA_TRACE_PADS_STEP_TOGGLE "pads.stepToggle"
+#define TEMBRA_TRACE_PADS_STEP_PAINT "pads.stepPaint"
+#define TEMBRA_TRACE_PADS_STEP_FRAME "pads.stepFrame"
+#define TEMBRA_TRACE_PADS_FORM_CHANGE "pads.formChange"
+#define TEMBRA_TRACE_PADS_KIT_CHANGE "pads.kitChange"
+#define TEMBRA_TRACE_TIMELINE_PATTERN_CLIP_DRAW "timeline.patternClipDraw"
+#define TEMBRA_TRACE_ENGINE_PAD_TO_SOUND "engine.padToSound"
+#define TEMBRA_TRACE_ENGINE_EDIT_TO_SOUND "engine.editToSound"
+#define TEMBRA_TRACE_ENGINE_PATTERN_RENDER "engine.patternRender"
+#define TEMBRA_TRACE_AUDIO_LATE_HITS "audio.lateHits"
+#define TEMBRA_TRACE_AUDIO_INEXACT_PASSAGES "audio.inexactPassages"
+#define TEMBRA_TRACE_AUDIO_DRUM_VOICES "audio.drumVoices"
 
 /* X-macro over every entry: os_signpost needs its name as a literal, so the shim dispatches through this. */
 #define TEMBRA_TRACE_FOR_EACH(X) \
@@ -134,8 +147,21 @@
     X(ENGINE_RACK_PROCESS, "engine.rackProcess") \
     X(AUDIO_BROKEN_OUTPUT, "audio.brokenOutput") \
     X(AUDIO_OVERLOAD_NOTICES, "audio.overloadNotices") \
-    X(ENGINE_STRETCH, "engine.stretch")
+    X(ENGINE_STRETCH, "engine.stretch") \
+    X(PADS_OPEN, "pads.open") \
+    X(PADS_STEP_TOGGLE, "pads.stepToggle") \
+    X(PADS_STEP_PAINT, "pads.stepPaint") \
+    X(PADS_STEP_FRAME, "pads.stepFrame") \
+    X(PADS_FORM_CHANGE, "pads.formChange") \
+    X(PADS_KIT_CHANGE, "pads.kitChange") \
+    X(TIMELINE_PATTERN_CLIP_DRAW, "timeline.patternClipDraw") \
+    X(ENGINE_PAD_TO_SOUND, "engine.padToSound") \
+    X(ENGINE_EDIT_TO_SOUND, "engine.editToSound") \
+    X(ENGINE_PATTERN_RENDER, "engine.patternRender") \
+    X(AUDIO_LATE_HITS, "audio.lateHits") \
+    X(AUDIO_INEXACT_PASSAGES, "audio.inexactPassages") \
+    X(AUDIO_DRUM_VOICES, "audio.drumVoices")
 
-#define TEMBRA_TRACE_NAME_COUNT 64
+#define TEMBRA_TRACE_NAME_COUNT 77
 
 #endif /* TEMBRA_TRACE_NAMES_H */

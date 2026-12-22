@@ -459,6 +459,8 @@ class RackController(
         is ProjectChange.RackSwitched -> change.target == target
         is ProjectChange.EffectSettingChanged -> change.target == target
         ProjectChange.ClipsChanged, ProjectChange.TracksChanged, is ProjectChange.TrackChanged, is ProjectChange.ProjectFieldChanged -> false
+        // Feature 014: a pattern and a drum track's settings are the sequencer's, never a rack's.
+        is ProjectChange.PatternChanged, is ProjectChange.DrumSettingChanged -> false
     }
 
     /** Replaces this rack's view state in the store with [transform] of it; nothing without a target or a project. */

@@ -44,6 +44,23 @@ arms the selected track, R records and I turns monitoring on or off.
 </p>
 <img src="docs/screenshots/recording-android-pixeltablet-landscape.png" width="736" alt="Recording on a Pixel Tablet in landscape: Record in the transport bar, the new track armed, and Take 1 growing under the demo project's four tracks">
 
+### Pads
+
+Pads is the drum sequencer of the open project. Add a drum track and program its pattern on a grid
+of sixteenth-note steps: tap a step, or drag across a row to paint it. Each hit is soft, normal or
+accented. A drum track has eight sounds (kick, snare, clap, closed and open hat, low and high tom,
+crash), four kits (Studio, Vintage, Electro and Lo-Fi), swing, a level, mute and solo for each
+sound, and patterns of one to four bars in any time signature the project uses. Start from one of
+the built-in beats, or from an empty pattern. A pattern lies on the timeline as a pattern clip
+you can lengthen, duplicate and open with a double tap. On Pads the pattern's bars repeat while you
+edit, and you hear each change while it plays. Phones and tablets held upright show the pads with
+the selected sound's steps; wider windows show every sound's row at once. The edits share the
+project's undo history.
+
+<img src="docs/screenshots/pads-ios-iphone18pro-focus.png" width="240" alt="Pads on an iPhone: the Studio kit's eight sound pads, a miniature of the whole pattern, and the closed hat's sixteen steps with a hit on every other one">
+
+<img src="docs/screenshots/pads-ios-ipadpro13-grid.png" width="736" alt="Pads on an iPad Pro in landscape: every sound's row of sixteen steps at once, each with mute, solo and a level, and the kit, swing, pattern length and Follow above the grid">
+
 ### Metronome
 
 Tempo from 40 to 240 BPM via a dial, a slider or tap tempo. Choose the time signature,
@@ -79,7 +96,7 @@ or book posture splits the screen at the hinge.
 
 On Chromebooks, Android desktop windows and iPad windows the app resizes live without stopping the
 audio. Controls show tooltips on hover, right-click opens a clip's or a project's menu, and the
-wheel or trackpad scrolls and zooms the timeline. Ctrl+1 to Ctrl+5 (⌘ on iPad) switch screens, and
+wheel or trackpad scrolls and zooms the timeline. Ctrl+1 to Ctrl+6 (⌘ on iPad) switch screens, and
 Ctrl+/ lists every shortcut. Audio files dropped on the timeline or the project list are imported,
 and WAV, FLAC and MP3 files open from the Files app as a new project.
 

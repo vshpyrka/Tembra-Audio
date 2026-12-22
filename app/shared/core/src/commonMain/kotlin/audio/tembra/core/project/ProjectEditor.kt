@@ -1,5 +1,13 @@
 package audio.tembra.core.project
 
+import audio.tembra.core.drums.DrumSound
+import audio.tembra.core.drums.Drums
+import audio.tembra.core.drums.HitLevel
+import audio.tembra.core.drums.Pattern
+import audio.tembra.core.drums.PatternClip
+import audio.tembra.core.drums.PatternPlacement
+import audio.tembra.core.drums.SoundSetting
+import audio.tembra.core.drums.StepAddress
 import audio.tembra.core.effects.Effect
 import audio.tembra.core.effects.EffectId
 import audio.tembra.core.effects.EffectRack
@@ -9,7 +17,11 @@ import kotlinx.collections.immutable.PersistentList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.collections.immutable.toPersistentMap
+import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * The pure editor (Constitution V; data-model.md section 1): `apply(project, edit)` returns the next immutable snapshot
@@ -22,7 +34,11 @@ import kotlin.math.max
  * keeps its length in beats, one that does not keeps its own speed); a take replaces what it covers on its track and
  * keeps the parts outside its span (feature 010); a rack holds at most eight effects, an effect's settings stay of its
  * own type and inside their ranges, and an effect of a type this version does not know may only be moved and removed
- * (feature 013).
+ * (feature 013). Since feature 014 a track is an audio track or a drum track and a clip an audio clip or a pattern
+ * clip: the three clip edits both kinds share (move, split, delete) decide the kind once ([locate]) and follow that
+ * kind's rule, audio never lands on a drum track nor a pattern clip on an audio track, a pattern clip is whole bars
+ * long from its own start and at least one, a project holds at most 256 of them, and an edit that changes nothing
+ * answers with the project it was given, which the session takes as "no step".
  */
 object ProjectEditor {
 
@@ -57,6 +73,19 @@ object ProjectEditor {
         is SetRackOn -> updateRack(project, edit.target) { it.copy(on = edit.on) }
         is SetEffectSettings -> setEffectSettings(project, edit.target, edit.id, edit.settings)
         is AdjustEffect -> setEffectSettings(project, edit.target, edit.id, edit.settings)
+        is AddDrumTrack -> addDrumTrack(project, edit)
+        is AddPatternClip -> addPatternClip(project, edit)
+        is DuplicatePatternClip -> duplicatePatternClip(project, edit)
+        is SetPatternClipLength -> setPatternClipLength(project, edit)
+        is SetHit -> setHit(project, edit.clipId, StepAddress(edit.sound, edit.bar, edit.step), edit.level)
+        is PaintHit -> setHit(project, edit.clipId, StepAddress(edit.sound, edit.bar, edit.step), edit.level)
+        is SetPattern -> setPattern(project, edit)
+        is SetPatternLength -> setPatternLength(project, edit)
+        is SetKit -> updateDrums(project, edit.track) { it.copy(kit = edit.kit) }
+        is SetSwing -> setSwing(project, edit)
+        is SetSoundGain -> setSoundGain(project, edit)
+        is SetSoundMuted -> updateSound(project, edit.track, edit.sound) { it.copy(muted = edit.muted) }
+        is SetSoundSoloed -> updateSound(project, edit.track, edit.sound) { it.copy(soloed = edit.soloed) }
     }
 
     // --- Tracks ------------------------------------------------------------------------------------------------------
@@ -114,12 +143,14 @@ object ProjectEditor {
 
     private fun importToTrack(project: Project, edit: ImportToTrack): EditResult {
         val track = project.findTrack(edit.trackId) ?: return EditResult.Rejected(EditRejection.UnknownTrack(edit.trackId))
+        if (track.isDrum) return EditResult.Rejected(EditRejection.ClipKindMismatch)
         val withAssets = project.copy(assets = project.assets.puttingAll(edit.assets))
         checkImport(withAssets, edit.clips)?.let { return EditResult.Rejected(it) }
         var clips = track.clips
         for (clip in edit.clips) {
             val length = withAssets.clipLengthBeats(clip).value
-            val start = firstFreeStart(withAssets, clips, clip.startBeats.value.coerceAtLeast(0.0), length)
+            val spans = clips.map { ClipSpan(it.id, it.startBeats, withAssets.clipEndBeats(it)) }
+            val start = firstFreeStart(spans, clip.startBeats.value.coerceAtLeast(0.0), length)
             clips = clips.insertSorted(clip.copy(startBeats = Beats(start)))
         }
         return updateTrack(withAssets, track.id) { it.copy(clips = clips) }
@@ -151,23 +182,34 @@ object ProjectEditor {
     private fun importedTrackName(fileName: String, existingNames: List<String>): String =
         ProjectNames.trackNameOrDefault(fileName.trim().take(ProjectNames.MAX_TRACK_NAME), existingNames)
 
-    /** The first start at or after [requested] where a clip [length] beats long overlaps none of [clips] (spec FR-044). */
-    private fun firstFreeStart(project: Project, clips: List<Clip>, requested: Double, length: Double): Double {
-        var candidate = requested
-        val spans = clips.map { it.startBeats.value to project.clipEndBeats(it).value }.sortedBy { it.first }
-        for ((start, end) in spans) {
-            if (end <= candidate + EPSILON) continue
-            if (start >= candidate + length - EPSILON) break
-            candidate = end
-        }
-        return candidate
-    }
-
     // --- Clips -------------------------------------------------------------------------------------------------------
 
-    private fun splitClip(project: Project, edit: SplitClip): EditResult {
-        val track = project.trackOf(edit.clipId) ?: return EditResult.Rejected(EditRejection.UnknownClip(edit.clipId))
-        val clip = track.clips.first { it.id == edit.clipId }
+    /** A clip found once with its track, so an edit of either kind never asks for the kind again. */
+    private sealed interface Located {
+        val track: Track
+
+        data class Audio(override val track: Track, val clip: Clip) : Located
+
+        data class Patterned(override val track: Track, val drums: Drums, val clip: PatternClip) : Located
+    }
+
+    /** The clip [id] and its track: an audio clip first, then a pattern clip; null when the project holds neither. */
+    private fun locate(project: Project, id: ClipId): Located? {
+        for (track in project.tracks) {
+            track.clips.firstOrNull { it.id == id }?.let { return Located.Audio(track, it) }
+            val drums = track.drums ?: continue
+            drums.patternClips.firstOrNull { it.id == id }?.let { return Located.Patterned(track, drums, it) }
+        }
+        return null
+    }
+
+    private fun splitClip(project: Project, edit: SplitClip): EditResult = when (val located = locate(project, edit.clipId)) {
+        null -> EditResult.Rejected(EditRejection.UnknownClip(edit.clipId))
+        is Located.Audio -> splitAudioClip(project, located.track, located.clip, edit)
+        is Located.Patterned -> splitPatternClip(project, located, edit)
+    }
+
+    private fun splitAudioClip(project: Project, track: Track, clip: Clip, edit: SplitClip): EditResult {
         val asset = project.assets[clip.assetId] ?: return EditResult.Rejected(EditRejection.UnknownAsset(clip.assetId))
         // Positions inside the clip's audio use its own tempo map; the 0.01 s edge is timeline seconds.
         val map = project.clipTempoMap(clip)
@@ -193,30 +235,61 @@ object ProjectEditor {
         return updateTrack(project, track.id) { it.copy(clips = clips) }
     }
 
-    /** The "Follow tempo" switch: replaces the flag and nothing else (contracts/clip-tempo.md). */
-    private fun setFollowsTempo(project: Project, edit: SetFollowsTempo): EditResult {
-        val track = project.trackOf(edit.clipId) ?: return EditResult.Rejected(EditRejection.UnknownClip(edit.clipId))
-        val clips = track.clips.map { if (it.id == edit.clipId) it.copy(followsTempo = edit.follows) else it }.toPersistentList()
-        return updateTrack(project, track.id) { it.copy(clips = clips) }
+    /**
+     * The scissors on a pattern clip (feature 014, spec FR-022): cut at the clip's own bar line (whole bars from its
+     * start) nearest the position, strictly inside the clip. Both halves keep the name and hold an equal pattern, and
+     * the right half begins at the pattern's bar that sounded there, so together they play as the original.
+     */
+    private fun splitPatternClip(project: Project, located: Located.Patterned, edit: SplitClip): EditResult {
+        val clip = located.clip
+        val bar = project.stepGrid.barBeats
+        val at = edit.atBeats.value
+        if (at <= clip.startBeats.value || at >= clip.endBeats.value) return EditResult.Rejected(EditRejection.SplitOutsideClip)
+        val linesInside = ceil(clip.lengthBeats.value / bar - EPSILON).toInt() - 1
+        if (linesInside < 1) return EditResult.Rejected(EditRejection.NoBarLineInside)
+        if (project.patternClipCount >= ProjectLimits.MAX_PATTERN_CLIPS) return EditResult.Rejected(EditRejection.PatternClipLimitReached)
+        val leftBars = ((at - clip.startBeats.value) / bar).roundToInt().coerceIn(1, linesInside)
+        val left = clip.copy(id = edit.leftId, lengthBeats = Beats(leftBars * bar))
+        val right = clip.copy(
+            id = edit.rightId,
+            startBeats = Beats(clip.startBeats.value + leftBars * bar),
+            lengthBeats = Beats(clip.lengthBeats.value - leftBars * bar),
+            offsetBars = (clip.offsetBars + leftBars).mod(max(clip.pattern.bars, 1)),
+        )
+        val clips = located.drums.patternClips.removing(clip).insertSorted(left).insertSorted(right)
+        return updateTrack(project, located.track.id) { it.copy(drums = located.drums.copy(patternClips = clips)) }
     }
 
+    /** The "Follow tempo" switch: replaces the flag and nothing else (contracts/clip-tempo.md). A pattern clip has none (feature 014, spec FR-014). */
+    private fun setFollowsTempo(project: Project, edit: SetFollowsTempo): EditResult {
+        val located = locate(project, edit.clipId) as? Located.Audio ?: return EditResult.Rejected(EditRejection.UnknownClip(edit.clipId))
+        val clips = located.track.clips.map { if (it.id == edit.clipId) it.copy(followsTempo = edit.follows) else it }.toPersistentList()
+        return updateTrack(project, located.track.id) { it.copy(clips = clips) }
+    }
+
+    /**
+     * A move of either kind (spec FR-033; feature 014, FR-021): along its own track the start is held at or after zero
+     * and stopped against the neighbours; onto another track of the clip's own kind the span must be free.
+     */
     private fun moveClip(project: Project, edit: MoveClip): EditResult {
-        val source = project.trackOf(edit.clipId) ?: return EditResult.Rejected(EditRejection.UnknownClip(edit.clipId))
+        val located = locate(project, edit.clipId) ?: return EditResult.Rejected(EditRejection.UnknownClip(edit.clipId))
         val target = project.findTrack(edit.toTrack) ?: return EditResult.Rejected(EditRejection.UnknownTrack(edit.toTrack))
-        val clip = source.clips.first { it.id == edit.clipId }
-        val length = project.clipLengthBeats(clip).value
         val requested = edit.startBeats.value.coerceAtLeast(0.0)
+        return when (located) {
+            is Located.Audio -> moveAudioClip(project, located.track, located.clip, target, requested)
+            is Located.Patterned -> movePatternClip(project, located, target, requested)
+        }
+    }
+
+    private fun moveAudioClip(project: Project, source: Track, clip: Clip, target: Track, requested: Double): EditResult {
+        if (target.isDrum) return EditResult.Rejected(EditRejection.ClipKindMismatch)
+        val length = project.clipLengthBeats(clip).value
         if (source.id == target.id) {
             val others = source.clips.removing(clip)
-            val currentStart = clip.startBeats.value
-            val currentEnd = currentStart + length
-            val previousEnd = others.map { project.clipEndBeats(it).value }.filter { it <= currentStart + EPSILON }.maxOrNull() ?: 0.0
-            val nextStart = others.map { it.startBeats.value }.filter { it >= currentEnd - EPSILON }.minOrNull()
-            val upper = nextStart?.let { it - length } ?: Double.MAX_VALUE
-            val start = requested.coerceIn(previousEnd, max(previousEnd, upper))
+            val start = startAlongTrack(project.spans(source.copy(clips = others)), clip.startBeats.value, length, requested)
             return updateTrack(project, source.id) { it.copy(clips = others.insertSorted(clip.copy(startBeats = Beats(start)))) }
         }
-        if (!spanIsFree(project, target.clips, requested, length)) return EditResult.Rejected(EditRejection.SpanOccupied)
+        if (!spanIsFree(project.spans(target), requested, length)) return EditResult.Rejected(EditRejection.SpanOccupied)
         val moved = clip.copy(startBeats = Beats(requested))
         val tracks = project.tracks.map { track ->
             when (track.id) {
@@ -228,24 +301,54 @@ object ProjectEditor {
         return EditResult.Applied(project.copy(tracks = tracks.toPersistentList()))
     }
 
-    private fun deleteClip(project: Project, edit: DeleteClip): EditResult {
-        val track = project.trackOf(edit.clipId) ?: return EditResult.Rejected(EditRejection.UnknownClip(edit.clipId))
-        val clip = track.clips.first { it.id == edit.clipId }
-        val result = updateTrack(project, track.id) { it.copy(clips = it.clips.removing(clip)) }
-        return when (result) {
+    /** A pattern clip lands only on a drum track; its pattern, length and offset do not change (feature 014, spec FR-021). */
+    private fun movePatternClip(project: Project, located: Located.Patterned, target: Track, requested: Double): EditResult {
+        val targetDrums = target.drums ?: return EditResult.Rejected(EditRejection.ClipKindMismatch)
+        val clip = located.clip
+        val length = clip.lengthBeats.value
+        if (located.track.id == target.id) {
+            val others = located.drums.patternClips.removing(clip)
+            val start = startAlongTrack(located.drums.copy(patternClips = others).spans, clip.startBeats.value, length, requested)
+            val clips = others.insertSorted(clip.copy(startBeats = Beats(start)))
+            return updateTrack(project, target.id) { it.copy(drums = located.drums.copy(patternClips = clips)) }
+        }
+        if (!spanIsFree(targetDrums.spans, requested, length)) return EditResult.Rejected(EditRejection.SpanOccupied)
+        val moved = clip.copy(startBeats = Beats(requested))
+        val tracks = project.tracks.map { track ->
+            when (track.id) {
+                located.track.id -> track.copy(drums = located.drums.copy(patternClips = located.drums.patternClips.removing(clip)))
+                target.id -> track.copy(drums = targetDrums.copy(patternClips = targetDrums.patternClips.insertSorted(moved)))
+                else -> track
+            }
+        }
+        return EditResult.Applied(project.copy(tracks = tracks.toPersistentList()))
+    }
+
+    /** Where a move along its own track comes to rest: at or after zero, between the end of the clip before and the start of the clip after. */
+    private fun startAlongTrack(others: List<ClipSpan>, currentStart: Double, length: Double, requested: Double): Double {
+        val currentEnd = currentStart + length
+        val previousEnd = others.map { it.endBeats.value }.filter { it <= currentStart + EPSILON }.maxOrNull() ?: 0.0
+        val nextStart = others.map { it.startBeats.value }.filter { it >= currentEnd - EPSILON }.minOrNull()
+        val upper = nextStart?.let { it - length } ?: Double.MAX_VALUE
+        return requested.coerceIn(previousEnd, max(previousEnd, upper))
+    }
+
+    private fun deleteClip(project: Project, edit: DeleteClip): EditResult = when (val located = locate(project, edit.clipId)) {
+        null -> EditResult.Rejected(EditRejection.UnknownClip(edit.clipId))
+        is Located.Audio -> when (val result = updateTrack(project, located.track.id) { it.copy(clips = it.clips.removing(located.clip)) }) {
             is EditResult.Applied -> EditResult.Applied(result.project.withoutUnusedAssets())
             is EditResult.Rejected -> result
         }
+        // A pattern clip goes with its pattern (feature 014, spec FR-024); no audio copy is involved.
+        is Located.Patterned -> updateTrack(project, located.track.id) {
+            it.copy(drums = located.drums.copy(patternClips = located.drums.patternClips.removing(located.clip)))
+        }
     }
 
-    private fun spanIsFree(project: Project, clips: List<Clip>, start: Double, length: Double): Boolean =
-        clips.none { other ->
-            val otherStart = other.startBeats.value
-            val otherEnd = project.clipEndBeats(other).value
-            otherStart < start + length - EPSILON && start < otherEnd - EPSILON
-        }
-
     private fun PersistentList<Clip>.insertSorted(clip: Clip): PersistentList<Clip> =
+        (this + clip).sortedBy { it.startBeats.value }.toPersistentList()
+
+    private fun PersistentList<PatternClip>.insertSorted(clip: PatternClip): PersistentList<PatternClip> =
         (this + clip).sortedBy { it.startBeats.value }.toPersistentList()
 
     /** Drops asset entries no clip references (data-model.md section 1); their files go when the history lets them. */
@@ -266,6 +369,7 @@ object ProjectEditor {
      */
     private fun recordTake(project: Project, edit: RecordTake): EditResult {
         val track = project.findTrack(edit.trackId) ?: return EditResult.Rejected(EditRejection.UnknownTrack(edit.trackId))
+        if (track.isDrum) return EditResult.Rejected(EditRejection.ClipKindMismatch)
         if (edit.clip.lengthFrames.toDouble() / edit.asset.sampleRate < MIN_TAKE_SECONDS) return EditResult.Rejected(EditRejection.TakeTooShort)
         val withAsset = project.copy(assets = project.assets.putting(edit.assetId, edit.asset))
         // The take is new: it has the project's tempo and follows it.
@@ -378,6 +482,122 @@ object ProjectEditor {
             if (index < 0) return EditResult.Rejected(EditRejection.UnknownEffect(id))
             transform(rack, index)
         }
+
+    // --- Drum tracks and patterns (feature 014) ----------------------------------------------------------------------
+
+    /**
+     * "Drum track" (spec FR-008): appended as "Drums" or "Drums N" with the Drums label, the next colour and every
+     * default, holding one pattern clip placed by [PatternPlacement] with an empty one-bar pattern.
+     */
+    private fun addDrumTrack(project: Project, edit: AddDrumTrack): EditResult {
+        if (project.tracks.size >= ProjectLimits.MAX_TRACKS) return EditResult.Rejected(EditRejection.TrackLimitReached)
+        if (project.patternClipCount >= ProjectLimits.MAX_PATTERN_CLIPS) return EditResult.Rejected(EditRejection.PatternClipLimitReached)
+        val empty = Track(id = edit.trackId, name = project.nextDrumTrackName(), label = InstrumentLabel.Drums, colorIndex = nextColor(project.tracks), drums = Drums())
+        val track = empty.copy(drums = Drums(patternClips = persistentListOf(newPatternClip(project, empty, edit.clipId, edit.atBeats))))
+        return EditResult.Applied(project.copy(tracks = project.tracks.adding(track)))
+    }
+
+    /** "Add pattern" (spec FR-024): refused only at the limit, because the placement always finds a free bar. */
+    private fun addPatternClip(project: Project, edit: AddPatternClip): EditResult {
+        val track = project.findTrack(edit.track) ?: return EditResult.Rejected(EditRejection.UnknownTrack(edit.track))
+        val drums = track.drums ?: return EditResult.Rejected(EditRejection.NotADrumTrack)
+        if (project.patternClipCount >= ProjectLimits.MAX_PATTERN_CLIPS) return EditResult.Rejected(EditRejection.PatternClipLimitReached)
+        val clips = drums.patternClips.insertSorted(newPatternClip(project, track, edit.clipId, edit.atBeats))
+        return updateTrack(project, track.id) { it.copy(drums = drums.copy(patternClips = clips)) }
+    }
+
+    /** A clip for [track] from [atBeats] by spec FR-015, named "Pattern N", with an empty one-bar pattern. */
+    private fun newPatternClip(project: Project, track: Track, id: ClipId, atBeats: Beats): PatternClip {
+        val placement = PatternPlacement.forNew(track, atBeats, project.lengthBeats, project.stepGrid)
+        return PatternClip(id = id, startBeats = placement.startBeats, lengthBeats = placement.lengthBeats, name = project.nextPatternName(), pattern = Pattern.empty())
+    }
+
+    /** "Duplicate" (spec FR-023): directly after the clip, shortened to the room before the next one, never under one bar. */
+    private fun duplicatePatternClip(project: Project, edit: DuplicatePatternClip): EditResult {
+        val located = locate(project, edit.clipId) as? Located.Patterned ?: return EditResult.Rejected(EditRejection.UnknownClip(edit.clipId))
+        if (project.patternClipCount >= ProjectLimits.MAX_PATTERN_CLIPS) return EditResult.Rejected(EditRejection.PatternClipLimitReached)
+        val clip = located.clip
+        val start = clip.endBeats.value
+        val next = located.drums.patternClips.map { it.startBeats.value }.filter { it > clip.startBeats.value + EPSILON }.minOrNull()
+        val length = if (next == null) clip.lengthBeats.value else min(clip.lengthBeats.value, next - start)
+        if (length < project.stepGrid.barBeats - EPSILON) return EditResult.Rejected(EditRejection.PatternClipTooShort)
+        // The pattern is immutable, so the copy's "own" pattern can be this very one: an edit of either makes a new one.
+        val copy = clip.copy(id = edit.newId, startBeats = Beats(start), lengthBeats = Beats(length))
+        val clips = located.drums.patternClips.insertSorted(copy)
+        return updateTrack(project, located.track.id) { it.copy(drums = located.drums.copy(patternClips = clips)) }
+    }
+
+    /** A clip's length (spec FR-020): whole bars from its own start, at least one, and not into the next clip. */
+    private fun setPatternClipLength(project: Project, edit: SetPatternClipLength): EditResult {
+        val located = locate(project, edit.clipId) as? Located.Patterned ?: return EditResult.Rejected(EditRejection.UnknownClip(edit.clipId))
+        val clip = located.clip
+        val bar = project.stepGrid.barBeats
+        val length = edit.lengthBeats.value
+        if (length.isNaN() || length < bar - EPSILON) return EditResult.Rejected(EditRejection.PatternClipTooShort)
+        val bars = (length / bar).roundToInt()
+        if (abs(length - bars * bar) > EPSILON) return EditResult.Rejected(EditRejection.PatternClipOffBarLine)
+        val others = located.drums.copy(patternClips = located.drums.patternClips.removing(clip)).spans
+        if (!spanIsFree(others, clip.startBeats.value, bars * bar)) return EditResult.Rejected(EditRejection.SpanOccupied)
+        if (abs(clip.lengthBeats.value - bars * bar) < EPSILON) return EditResult.Applied(project)
+        return replacePatternClip(project, located, clip.copy(lengthBeats = Beats(bars * bar)))
+    }
+
+    /** One step (spec FR-037 to FR-039): a level sets or replaces the hit, null removes it. A step the signature hides is still a step. */
+    private fun setHit(project: Project, clipId: ClipId, address: StepAddress, level: HitLevel?): EditResult {
+        val located = locate(project, clipId) as? Located.Patterned ?: return EditResult.Rejected(EditRejection.UnknownClip(clipId))
+        val pattern = located.clip.pattern
+        if (!pattern.holds(address)) return EditResult.Rejected(EditRejection.StepOutOfRange)
+        val next = if (level == null) pattern.without(address) else pattern.with(address, level)
+        if (next === pattern) return EditResult.Applied(project)
+        return replacePatternClip(project, located, located.clip.copy(pattern = next))
+    }
+
+    /** A fill, a clear, "Clear pattern", a beat: the hits and the bars replaced, the offset reduced to the new bar count. */
+    private fun setPattern(project: Project, edit: SetPattern): EditResult {
+        val located = locate(project, edit.clipId) as? Located.Patterned ?: return EditResult.Rejected(EditRejection.UnknownClip(edit.clipId))
+        if (!edit.pattern.barsValid) return EditResult.Rejected(EditRejection.PatternLengthInvalid)
+        if (edit.pattern.hits.keys.any { !edit.pattern.holds(it) }) return EditResult.Rejected(EditRejection.StepOutOfRange)
+        if (edit.pattern == located.clip.pattern) return EditResult.Applied(project)
+        return replacePatternClip(project, located, located.clip.copy(pattern = edit.pattern, offsetBars = located.clip.offsetBars.mod(edit.pattern.bars)))
+    }
+
+    /** "Pattern length" (spec FR-027): the clip's length on the timeline does not change. */
+    private fun setPatternLength(project: Project, edit: SetPatternLength): EditResult {
+        val located = locate(project, edit.clipId) as? Located.Patterned ?: return EditResult.Rejected(EditRejection.UnknownClip(edit.clipId))
+        if (!Pattern.isValidLength(edit.bars) || !located.clip.pattern.barsValid) return EditResult.Rejected(EditRejection.PatternLengthInvalid)
+        val next = located.clip.pattern.withBars(edit.bars)
+        if (next === located.clip.pattern) return EditResult.Applied(project)
+        return replacePatternClip(project, located, located.clip.copy(pattern = next, offsetBars = located.clip.offsetBars.mod(edit.bars)))
+    }
+
+    /** [clip] in the place of the located one, whose start it keeps, so the list stays in time order. */
+    private fun replacePatternClip(project: Project, located: Located.Patterned, clip: PatternClip): EditResult {
+        val index = located.drums.patternClips.indexOf(located.clip)
+        val clips = located.drums.patternClips.replacingAt(index, clip)
+        return updateTrack(project, located.track.id) { it.copy(drums = located.drums.copy(patternClips = clips)) }
+    }
+
+    private fun setSwing(project: Project, edit: SetSwing): EditResult {
+        if (!edit.swing.inRange) return EditResult.Rejected(EditRejection.SwingOutOfRange)
+        return updateDrums(project, edit.track) { it.copy(swing = edit.swing) }
+    }
+
+    private fun setSoundGain(project: Project, edit: SetSoundGain): EditResult {
+        if (!SoundSetting.isValidGain(edit.gainDb)) return EditResult.Rejected(EditRejection.SoundGainOutOfRange)
+        return updateSound(project, edit.track, edit.sound) { it.copy(gainDb = edit.gainDb) }
+    }
+
+    /** The drums of the track [id] replaced by [transform]'s; settings that are what they were leave the project as it was given. */
+    private inline fun updateDrums(project: Project, id: TrackId, transform: (Drums) -> Drums): EditResult {
+        val track = project.findTrack(id) ?: return EditResult.Rejected(EditRejection.UnknownTrack(id))
+        val drums = track.drums ?: return EditResult.Rejected(EditRejection.NotADrumTrack)
+        val next = transform(drums)
+        if (next == drums) return EditResult.Applied(project)
+        return updateTrack(project, id) { it.copy(drums = next) }
+    }
+
+    private inline fun updateSound(project: Project, id: TrackId, sound: DrumSound, transform: (SoundSetting) -> SoundSetting): EditResult =
+        updateDrums(project, id) { it.copy(sounds = it.sounds.with(sound, transform(it.sounds[sound]))) }
 
     // --- Project settings --------------------------------------------------------------------------------------------
 

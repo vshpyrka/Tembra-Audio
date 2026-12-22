@@ -1,7 +1,7 @@
 """Deterministic Macrobenchmark `benchmarkData.json` fixtures for `tracepulse profile compare` (feature 008).
 
 One file per optimisation state (`none`, `profile`, `full`) in the shape Macrobenchmark 1.5 writes for
-`audio.tembra.perf.ProfileComparisonBenchmark` (methods `startup`, `tuner`, `metronome`, `timeline`, `recording`, `mixer`, `effects`, `stress`, 20
+`audio.tembra.perf.ProfileComparisonBenchmark` (methods `startup`, `tuner`, `metronome`, `timeline`, `recording`, `mixer`, `effects`, `pads`, `stress`, 20
 iterations each; the key set mirrors `tests/fixtures/benchmarkData-1.5.json`). Medians are chosen so the
 comparison tests can assert hand-computed outcomes:
 
@@ -103,6 +103,10 @@ EFFECTS_JOURNEY = {"none": 61800.0, "profile": 60900.0, "full": 60800.0}
 EFFECTS_RACK_OPEN = {"none": 118.0, "profile": 88.0, "full": 84.0}
 EFFECTS_ADD = {"none": 232.0, "profile": 176.0, "full": 170.0}
 EFFECTS_SEED = {"none": 83, "profile": 89, "full": 97}
+# Feature 014's pads journey (its first phase: the comparison class has no test for the load phase) likewise.
+PADS_JOURNEY = {"none": 52600.0, "profile": 51800.0, "full": 51700.0}
+PADS_OPEN = {"none": 104.0, "profile": 79.0, "full": 75.0}
+PADS_SEED = {"none": 101, "profile": 103, "full": 107}
 STRESS_PEAK_KB = {"none": 207500.0, "profile": 206000.0, "full": 207500.0}  # none == full → gap undefined
 # `none` and `full` draw the stress peak from the same seed so their medians are identical, not merely close.
 STRESS_PEAK_SEED = {"none": 99, "profile": 23, "full": 99}
@@ -222,6 +226,33 @@ def build(state):
         "frameDurationCpuMs": _sampled(effects_gen, 8.9, 2.0),
         "frameOverrunMs": _sampled(effects_gen, -3.1, 2.0),
     })
+    pads_gen = _lcg(PADS_SEED[state])
+    pads = _benchmark("pads", {
+        "memoryRssAnonMaxKb": _single(_samples(pads_gen, 201300.0, 1500.0, nd=0)),
+        "memoryRssAnonLastKb": _single(_samples(pads_gen, 63100.0, 400.0, nd=0)),
+        "journey.padsSumMs": _single(_samples(pads_gen, PADS_JOURNEY[state], 80.0)),
+        "journey.padsCount": _single([1.0] * ITERATIONS),
+        "pads.openSumMs": _single(_samples(pads_gen, PADS_OPEN[state], 5.0)),
+        "pads.openCount": _single([2.0] * ITERATIONS),
+        "pads.stepToggleSumMs": _single(_samples(pads_gen, 46.0, 3.0)),
+        "pads.stepToggleCount": _single([8.0] * ITERATIONS),
+        "pads.stepPaintSumMs": _single(_samples(pads_gen, 88.0, 4.0)),
+        "pads.stepPaintCount": _single([16.0] * ITERATIONS),
+        "pads.stepFrameSumMs": _single(_samples(pads_gen, 1450.0, 30.0)),
+        "pads.stepFrameCount": _single([900.0] * ITERATIONS),
+        "pads.kitChangeSumMs": _single(_samples(pads_gen, 96.0, 6.0)),
+        "pads.kitChangeCount": _single([4.0] * ITERATIONS),
+        "timeline.patternClipDrawSumMs": _single(_samples(pads_gen, 210.0, 9.0)),
+        "timeline.patternClipDrawCount": _single([300.0] * ITERATIONS),
+        "engine.padToSoundSumMs": _single(_samples(pads_gen, 19.0, 2.0)),
+        "engine.padToSoundCount": _single([1.0] * ITERATIONS),
+        "engine.editToSoundSumMs": _single(_samples(pads_gen, 58.0, 3.0)),
+        "engine.editToSoundCount": _single([4.0] * ITERATIONS),
+        "frameCount": _single([float(FRAMES_PER_ITERATION)] * ITERATIONS),
+    }, {
+        "frameDurationCpuMs": _sampled(pads_gen, 8.4, 2.0),
+        "frameOverrunMs": _sampled(pads_gen, -3.4, 2.0),
+    })
     stress = _benchmark("stress", {
         "memoryRssAnonMaxKb": _single(_samples(_lcg(STRESS_PEAK_SEED[state]), STRESS_PEAK_KB[state], 300.0, nd=0)),
         "memoryRssAnonLastKb": _single(_samples(gen, 54200.0, 400.0, nd=0)),
@@ -232,7 +263,7 @@ def build(state):
         "frameDurationCpuMs": _sampled(gen, 9.5, 2.0),
         "frameOverrunMs": _sampled(gen, -2.1, 2.0),
     })
-    return {"context": _context(state), "benchmarks": [startup, tuner, metronome, timeline, recording, mixer, effects, stress]}
+    return {"context": _context(state), "benchmarks": [startup, tuner, metronome, timeline, recording, mixer, effects, pads, stress]}
 
 
 def main():

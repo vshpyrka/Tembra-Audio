@@ -3,7 +3,8 @@
 Every dependency of the application, with its licence (Constitution VI: permissive licences only in the
 shipped binary, with one exception since v1.4.0: the closed-source Google libraries Crashlytics needs on Android; the iOS Firebase SDK
 is open source). Versions are pinned in `gradle/libs.versions.toml` unless a path is given.
-Last reviewed: 2026-12-07 (crash reporting with Firebase Crashlytics, `docs/crash-reporting.md`).
+Last reviewed: 2026-12-08 (the bundled sounds of the drum kits, `tools/kits/manifest.json`; the dependencies on
+2026-12-07, crash reporting with Firebase Crashlytics, `docs/crash-reporting.md`).
 
 ## Shipped in the app binaries
 
@@ -49,6 +50,22 @@ Last reviewed: 2026-12-07 (crash reporting with Firebase Crashlytics, `docs/cras
 `Package.resolved` also pins packages that `firebase-ios-sdk` declares for its other products (abseil-cpp-binary,
 app-check, google-ads-on-device-conversion-ios-sdk, GoogleAppMeasurement, grpc-binary, gtm-session-fetcher,
 interop-ios-for-google-sdks, leveldb); Crashlytics links none of them, so none ships in the app.
+
+## Bundled sounds
+
+The four drum kits of the drum sequencer (feature 014): 32 one-shots at
+`shared/ui/src/commonMain/composeResources/files/kits/<kit>/<sound>.wav`, written by `tools/make-drum-kits.py`. The
+record of every sound is `tools/kits/manifest.json`: its file and SHA-256, its origin and licence and, for a recorded
+or derived sound, the source's repository, commit, path and SHA-256, with each repository's licence file as it was read
+on 2026-12-08. `tools/tests/test_drum_kits.py` holds the files to that record. No sound is taken from another maker's
+machine or product, and no kit is named after one.
+
+| Kit | Origin | Licence | Sources |
+|---|---|---|---|
+| Studio | Recordings: kick, snare, closed and open hat, low and high tom and crash from Virtuosity Drums (Versilian Studios and Karoryfer Samples), the clap from `body_percussion`; one microphone of each, trimmed, faded and levelled by the tool | CC0 1.0 Universal (the `LICENSE` of each repository) | https://github.com/sfzinstruments/virtuosity_drums at 9f04cf9a734527edfbb0a4eee1f674e45bbf71bc, https://github.com/sfzinstruments/body_percussion at 4ac9d8966679c648b62fa10a188179e186b97f24; the file of each sound in `tools/kits/manifest.json` |
+| Vintage | Synthesised by the tool (analogue recipes: resonators, enveloped noise, six detuned square waves for the metal) | The project's own work | None: the tool is the provenance (`tools/kits/manifest.json`) |
+| Electro | Synthesised by the tool (the same generators, harder and shorter) | The project's own work | None: the tool is the provenance (`tools/kits/manifest.json`) |
+| Lo-Fi | Derived by the tool from the Studio kit's files (slowed, saturated, band-limited, a noise floor) | The project's own work on CC0 1.0 material | The Studio kit's recordings, sound for sound (`tools/kits/manifest.json`) |
 
 ## Test-only
 

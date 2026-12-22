@@ -185,16 +185,19 @@ _JOURNEY_OF_CLASS = {
     "WindowingJourneyBenchmark": "windowing",
     "MixerJourneyBenchmark": "mixer",
     "EffectsJourneyBenchmark": "effects",
+    "PadsJourneyBenchmark": "pads",
 }
 # Feature 013: a class that measures its journey in phases holds one test per phase, and the test of a further phase
 # is recorded under the phase's own name (`catalogue.JOURNEY_PHASES`). The class's other test is the journey itself.
 _PHASE_OF_METHOD = {
     ("EffectsJourneyBenchmark", "effectsLoadJourney"): "effects-load",
+    ("PadsJourneyBenchmark", "padsLoadJourney"): "pads-load",
 }
 # The trace section a benchmark wraps its journey in is `journey.<journey>`; a phase's name carries a hyphen, which a
 # section name does not, so its section is named here.
 _JOURNEY_SECTION = {
     "effects-load": "journey.effectsLoad",
+    "pads-load": "journey.padsLoad",
 }
 _FRAMES_MEMORY_DURATION = ("frames.p50_ms", "frames.p90_ms", "frames.p99_ms", "frames.overrun_p90_ms",
                            "memory.peak_kb", "memory.end_kb", "journey.duration_ms")
@@ -232,6 +235,19 @@ _REQUIRED = {
     "effects-load": _FRAMES_MEMORY_DURATION + (
         "section.timeline.rackOpen.sum_ms", "section.timeline.curveDrag.sum_ms",
         "section.engine.settingApply.sum_ms"),
+    # Feature 014: the round fails when Pads never opened, no step was tapped or painted, the sounding step never drew,
+    # no kit changed, no pattern clip drew on Timeline, or a pad's tap or an edit never reached the engine.
+    "pads": _FRAMES_MEMORY_DURATION + (
+        "section.pads.open.sum_ms", "section.pads.stepToggle.sum_ms", "section.pads.stepPaint.sum_ms",
+        "section.pads.stepFrame.sum_ms", "section.pads.kitChange.sum_ms", "section.timeline.patternClipDraw.sum_ms",
+        "section.engine.padToSound.sum_ms", "section.engine.editToSound.sum_ms"),
+    # Its load phase paints the kick's row on the load project for thirty seconds while it plays.
+    "pads-load": _FRAMES_MEMORY_DURATION + ("section.pads.stepPaint.sum_ms", "section.pads.stepFrame.sum_ms"),
+}
+# Sections a journey emits only where the device allows, whose absence is reported and fails nothing: the form change
+# of the pads journey's grid-form run, which a phone held as a session holds it (the focus form alone) never makes.
+_EXPECTED = {
+    "pads": ("section.pads.formChange.sum_ms",),
 }
 _RSS_ANON_MAX_RE = re.compile(r"^memoryRssAnonMaxKb$", re.IGNORECASE)
 _RSS_ANON_LAST_RE = re.compile(r"^memoryRssAnonLastKb$", re.IGNORECASE)
@@ -262,7 +278,7 @@ def journey_of(class_name: str) -> str:
 
 # The comparison class of `tracepulse profile compare` (feature 008) holds one test per journey, named after it.
 COMPARISON_CLASS = "ProfileComparisonBenchmark"
-COMPARISON_METHODS = ("startup", "tuner", "metronome", "timeline", "recording", "mixer", "effects", "stress")
+COMPARISON_METHODS = ("startup", "tuner", "metronome", "timeline", "recording", "mixer", "effects", "pads", "stress")
 
 
 def journey_of_method(class_name: str, method: str) -> str:
@@ -342,6 +358,10 @@ def map_benchmark(benchmark: BenchmarkResult, cfg: Config) -> JourneyResult:
     missing = [k for k in _REQUIRED[journey] if k not in metrics]
     if missing:
         raise CollectError(f"journey {journey} ({benchmark.name}) is missing catalogue metrics: {missing}")
+    unmeasured = [key for key in _EXPECTED.get(journey, ()) if key not in metrics]
+    if unmeasured:
+        logger.warning("%s: no measurement of %s (a section the device's form does not reach); the round is recorded "
+                       "without it", journey, ", ".join(unmeasured))
     iterations = max((len(m.samples) for m in metrics.values()), default=0)
     return JourneyResult(journey=journey, iterations=iterations, metrics=metrics)
 

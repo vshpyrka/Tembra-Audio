@@ -27,11 +27,13 @@ _TEST_JOURNEYS = {
     "WindowingPerfTests": "windowing",
     "MixerPerfTests": "mixer",
     "EffectsPerfTests": "effects",
+    "PadsPerfTests": "pads",
 }
 # Feature 013, as on Android: the test of a journey's further phase is recorded under the phase's own name
 # (`catalogue.JOURNEY_PHASES`); the class's other test is the journey itself.
 _TEST_PHASES = {
     ("EffectsPerfTests", "testEffectsLoadJourney"): "effects-load",
+    ("PadsPerfTests", "testPadsLoad"): "pads-load",
 }
 _STARTUP_TESTS = {"testColdLaunchToFirstFrame": "ttid", "testColdLaunchToResponsive": "ttfd"}
 # Feature 011, as on Android: a windowing round fails when a window change, the right-click menu or a destination chord
@@ -50,16 +52,32 @@ _REQUIRED_SECTIONS = {
                 "section.timeline.cardMove.sum_ms", "section.engine.settingApply.sum_ms"),
     # Its load phase drags one handle for thirty seconds: that section and the setting's apply.
     "effects-load": ("section.timeline.curveDrag.sum_ms", "section.engine.settingApply.sum_ms"),
+    # Feature 014, as on Android: a pads round fails when Pads never opened, no step was tapped, the sounding step
+    # never drew, no kit changed or no pattern clip drew. Three of the contract's eight sections are in
+    # `_EXPECTED_SECTIONS` below instead.
+    "pads": ("section.pads.open.sum_ms", "section.pads.stepToggle.sum_ms", "section.pads.stepFrame.sum_ms",
+             "section.pads.kitChange.sum_ms", "section.timeline.patternClipDraw.sum_ms"),
+    # Its load phase paints the kick's row for thirty seconds while the project plays: the strokes and the sounding step.
+    "pads-load": ("section.pads.stepPaint.sum_ms", "section.pads.stepFrame.sum_ms"),
 }
-# Sections a journey emits in its first seconds and not again, which XCTest may deliver no measurement for. On the
-# iPhone 18 Pro simulator (2026-11-23, two measured runs of the effects journey, about 70 s an iteration) the app's
-# signpost log held `timeline.rackOpen` once, `timeline.knobDrag` twice and `transport.play` once, and neither result
-# bundle held a measurement of them, while every section emitted again later in the iteration was measured (by one of
-# its intervals, not their sum). No phone round has shown whether the iPhone 14 does the same, so their absence is
-# reported and does not fail the round; Android requires all eight (`collect_android._REQUIRED`).
+# Sections a journey emits only early in a long iteration, which XCTest may deliver no measurement for. On the iPhone
+# 18 Pro simulator (2026-11-23, two measured runs of the effects journey, about 70 s an iteration) the app's signpost
+# log held `timeline.rackOpen` once, `timeline.knobDrag` twice and `transport.play` once, and neither result bundle held
+# a measurement of them, while every section emitted again later in the iteration was measured (by one of its
+# intervals, not their sum). The iPhone 14 does the same: round 20261215T163616Z lost the effects journey's two, and
+# round 20261215T211407Z the pads journey's four whose intervals all fall in the first minute of a pass measured for
+# about two (`pads.stepPaint`, `engine.padToSound`, `engine.editToSound`, `transport.play`), in every iteration and in a
+# single measured pass alike. Without Compose's frame-phase signposts one such pass kept two of them, so the signposts
+# drawn on every frame take most of what XCTest keeps of an iteration. Their absence is reported and does not fail the
+# round; Android requires all of them (`collect_android._REQUIRED`).
 _EXPECTED_SECTIONS = {
     "effects": ("section.timeline.rackOpen.sum_ms", "section.timeline.knobDrag.sum_ms"),
     "effects-load": ("section.timeline.rackOpen.sum_ms",),
+    # Feature 014: the form change only a device with the grid form makes (the iPad's run; a phone never does), and
+    # the painted row, the tap's and the edit's way to the sound, all in the pass's first minute. The load phase
+    # measures the painted row and the edit's way to the sound again, in a pass of about 45 s.
+    "pads": ("section.pads.formChange.sum_ms", "section.pads.stepPaint.sum_ms", "section.engine.padToSound.sum_ms",
+             "section.engine.editToSound.sum_ms"),
 }
 # Sections only a pointer reaches: an iPhone has none (XCUITest: "Pointer events are not supported for this device").
 _POINTER_SECTIONS = {"section.timeline.contextMenu.sum_ms"}
@@ -87,6 +105,7 @@ _HEALTH_KEYS = {
     "take_alignment_ms": "audio.take_alignment_ms", "monitor_delay_ms": "audio.monitor_delay_ms",
     "master_clips": "audio.master_clips", "meter_frames_dropped": "audio.meter_frames_dropped",
     "broken_output": "audio.broken_output", "overload_notices": "audio.overload_notices",
+    "late_hits": "audio.late_hits", "inexact_passages": "audio.inexact_passages", "drum_voices": "audio.drum_voices",
 }
 
 
@@ -119,6 +138,40 @@ def journey_of_test(identifier: str) -> Optional[Tuple[str, Optional[str]]]:
         return "startup", _STARTUP_TESTS[name]
     journey = _TEST_PHASES.get((cls, name)) or _TEST_JOURNEYS.get(cls)
     return (journey, None) if journey else None
+
+
+def join_parts(parts: Sequence[Sequence[Dict[str, Any]]]) -> List[Dict[str, Any]]:
+    """The metric entries of one journey measured in parts (`orchestrate_ios.JOURNEY_PARTS`: the same test in fresh
+    invocations, one after another, each with its share of the iterations), as one test of all their iterations would
+    have given them: test by test, each metric's measurements of every part in order. Each part keeps the signposts of
+    its own first iteration, so a metric some part has no measurement of is left out, with a warning (a required
+    section so left out fails the round in `collect_round`); a part XCTest shortened by an iteration shortens every
+    metric alike. A test that some part did not measure is a failed collection."""
+    order: List[str] = []
+    by_test: Dict[str, List[Dict[str, Any]]] = {}
+    for part in parts:
+        for entry in part:
+            identifier = entry.get("testIdentifier") or entry.get("identifier") or ""
+            if identifier not in by_test:
+                order.append(identifier)
+                by_test[identifier] = []
+            by_test[identifier].append(entry)
+    joined = []
+    for identifier in order:
+        entries = by_test[identifier]
+        if len(entries) != len(parts):
+            raise CollectError(f"{identifier}: measured in {len(entries)} of {len(parts)} parts")
+        runs = [(entry.get("testRuns") or [{}])[-1] for entry in entries]
+        by_id = [{m.get("identifier", ""): m for m in run.get("metrics", [])} for run in runs]
+        common = [key for key in by_id[0] if all(key in metrics for metrics in by_id[1:])]
+        left_out = sorted({key for metrics in by_id for key in metrics} - set(common))
+        if left_out:
+            logger.warning("%s: %s measured in some of its %d parts only; left out of the joined test", identifier,
+                           ", ".join(left_out), len(parts))
+        metrics = [dict(by_id[0][key], measurements=[v for part in by_id for v in part[key].get("measurements", [])])
+                   for key in common]
+        joined.append(dict(entries[0], testRuns=[dict(runs[0], metrics=metrics)]))
+    return joined
 
 
 def _to_ms(values: Sequence[float], unit: str) -> List[float]:
@@ -256,14 +309,15 @@ def collect_round(metrics_json_path: str, cfg: Config, simulator: bool,
             raise CollectError(f"journey {journey} is missing its sections: {missing}")
         unmeasured = [key for key in _EXPECTED_SECTIONS.get(journey, ()) if key not in metrics]
         if unmeasured:
-            logger.warning("%s: no measurement of %s in the result bundle (sections the journey emits once, in its "
-                           "first seconds); the round is recorded without them", journey, ", ".join(unmeasured))
+            logger.warning("%s: no measurement of %s in the result bundle (sections the journey emits only early in "
+                           "an iteration, or on another form); the round is recorded without them", journey,
+                           ", ".join(unmeasured))
     if not journeys:
         raise CollectError(f"no journey test with metrics in {metrics_json_path}")
     results = [JourneyResult(journey=j, iterations=max(len(m.samples) for m in ms.values()), metrics=ms)
                for j, ms in journeys.items()]
     order = {"startup": 0, "tuner": 1, "metronome": 2, "timeline": 3, "recording": 4, "mixer": 5, "effects": 6, "effects-load": 7,
-             "stress": 8, "windowing": 9}
+             "pads": 8, "pads-load": 9, "stress": 10, "windowing": 11}
     results.sort(key=lambda r: order.get(r.journey, len(order)))
     badges = (["simulator"] if simulator else []) + (["short-iterations"] if short else [])
     return CollectedRound(journeys=results, badges=badges, thermal_seconds=0.0)
@@ -311,7 +365,7 @@ def refusal_from_failures(failures: Sequence[Dict[str, Any]]) -> Optional[Refusa
 
 
 def engine_health(path: str) -> Dict[str, float]:
-    """`engine-health.json` → the seventeen `audio.*` values (zeros when no stream was open, and for the fields a file
+    """`engine-health.json` → the twenty `audio.*` values (zeros when no stream was open, and for the fields a file
     of an earlier ABI revision lacks)."""
     with open(path) as fh:
         data = json.load(fh)

@@ -77,3 +77,18 @@ AUDIO_BROKEN_OUTPUT counter audio.brokenOutput
 AUDIO_OVERLOAD_NOTICES counter audio.overloadNotices
 # Feature 009, iteration D2 (contracts/clip-tempo.md): a clip source positioned in time-stretched audio.
 ENGINE_STRETCH engine engine.stretch
+# Feature 014 (the drum sequencer, contracts/perf-instrumentation.md): Pads' open, a step's tap and paint, the marks per frame, the change of form, the kit change, a pattern clip's draw on Timeline, a pad's and an edit's way to the sound, the pattern's render time in the host timing test.
+PADS_OPEN pads pads.open
+PADS_STEP_TOGGLE pads pads.stepToggle
+PADS_STEP_PAINT pads pads.stepPaint
+PADS_STEP_FRAME pads pads.stepFrame
+PADS_FORM_CHANGE pads pads.formChange
+PADS_KIT_CHANGE pads pads.kitChange
+TIMELINE_PATTERN_CLIP_DRAW timeline timeline.patternClipDraw
+ENGINE_PAD_TO_SOUND engine engine.padToSound
+ENGINE_EDIT_TO_SOUND engine engine.editToSound
+ENGINE_PATTERN_RENDER engine engine.patternRender
+# Feature 014: the hits that could not sound at their frame, the repeat's wraps without a matching head and the largest count of drum voices (ABI revision 12's health fields).
+AUDIO_LATE_HITS counter audio.lateHits
+AUDIO_INEXACT_PASSAGES counter audio.inexactPassages
+AUDIO_DRUM_VOICES counter audio.drumVoices

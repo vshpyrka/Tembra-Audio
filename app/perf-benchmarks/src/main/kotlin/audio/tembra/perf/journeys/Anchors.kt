@@ -177,6 +177,63 @@ object Anchors {
     /** A compressor's gain-reduction meter. */
     fun effectsReduction(index: Int): String = "effects.reduction.$index"
 
+    // Feature 014 (contracts/perf-instrumentation.md "Anchors", journeys `pads` and `pads-load`): the Pads item and
+    // screen, its empty states, toolbar and controls, and on Timeline the "+ Track" menu, a drum track's menu entries,
+    // the first pattern clip with its handle and the overflow's entries for a pattern clip.
+    const val NAV_PADS = "nav.item.pads"
+    const val PADS_ROOT = "screen.pads"
+    const val PADS_OPEN_PROJECTS = "pads.empty.openProjects"
+    const val PADS_ADD_DRUM_TRACK = "pads.empty.addDrumTrack"
+    const val PADS_ADD_PATTERN = "pads.empty.addPattern"
+    const val PADS_PICKER = "pads.toolbar.picker"
+    const val PADS_PICKER_ADD = "pads.picker.addPattern"
+    const val PADS_PICKER_DUPLICATE = "pads.picker.duplicate"
+    const val PADS_UNDO = "pads.toolbar.undo"
+    const val PADS_REDO = "pads.toolbar.redo"
+    const val PADS_TEMPO = "pads.toolbar.tempo"
+    const val PADS_OVERFLOW = "pads.toolbar.overflow"
+    const val PADS_KIT = "pads.kit"
+    const val PADS_MODE_STEPS = "pads.mode.steps"
+    const val PADS_MODE_LEVEL = "pads.mode.level"
+    const val PADS_LOOP = "pads.loop"
+    const val PADS_FOLLOW = "pads.follow"
+    const val PADS_SWING = "pads.swing"
+    const val PADS_LENGTH = "pads.length"
+    const val PADS_BEATS = "pads.beats"
+    const val PADS_CLEAR = "pads.clearPattern"
+    const val PADS_PLACEMENT = "pads.placement"
+    const val PADS_PLACEMENT_SHORTER = "pads.placement.shorter"
+    const val PADS_PLACEMENT_LONGER = "pads.placement.longer"
+    const val PADS_OVERVIEW = "pads.overview"
+    const val PADS_STEPS = "pads.steps"
+    const val TIMELINE_ADD_TRACK_AUDIO = "timeline.addTrack.audio"
+    const val TIMELINE_ADD_TRACK_DRUM = "timeline.addTrack.drum"
+    const val TIMELINE_TRACK_MENU_PADS = "timeline.track.menu.pads"
+    const val TIMELINE_TRACK_MENU_ADD_PATTERN = "timeline.track.menu.addPattern"
+    const val TIMELINE_PATTERN_CLIP_FIRST = "timeline.patternClip.first"
+    const val TIMELINE_PATTERN_HANDLE = "timeline.patternClip.handle"
+    const val TIMELINE_OVERFLOW_EDIT_PATTERN = "timeline.toolbar.overflow.editPattern"
+    const val TIMELINE_OVERFLOW_DUPLICATE = "timeline.toolbar.overflow.duplicate"
+
+    // Feature 014: the families by name or place (`sound` and `kit` are wire names, places count from 0, a pattern
+    // clip's from 1: the first is TIMELINE_PATTERN_CLIP_FIRST).
+    fun padsSound(sound: String): String = "pads.sound.$sound"
+    fun padsSoundMute(sound: String): String = "pads.sound.mute.$sound"
+    fun padsSoundSolo(sound: String): String = "pads.sound.solo.$sound"
+    fun padsSoundLevel(sound: String): String = "pads.sound.level.$sound"
+    fun padsSoundMenu(sound: String): String = "pads.sound.menu.$sound"
+    fun padsSoundMenuEntry(sound: String, entry: String): String = "pads.sound.menu.$sound.$entry"
+    fun padsStep(sound: String, step: Int): String = "pads.step.$sound.$step"
+    fun padsStepMenuEntry(entry: String): String = "pads.step.menu.$entry"
+    fun padsBar(bar: Int): String = "pads.bar.$bar"
+    fun padsKitEntry(kit: String): String = "pads.kit.$kit"
+    fun padsLengthEntry(bars: Int): String = "pads.length.$bars"
+    fun padsBeat(index: Int): String = "pads.beats.$index"
+    fun padsPickerEntry(index: Int): String = "pads.picker.$index"
+    fun timelinePadsButton(track: Int): String = "timeline.track.pads.$track"
+    fun timelinePatternClip(index: Int): String = "timeline.patternClip.$index"
+    fun timelinePatternMenuEntry(entry: String): String = "timeline.patternClip.menu.$entry"
+
     /**
      * A 1 dp marker node the Timeline shows once every visible overview is built (the `stateDescription` "ready" the
      * contract names is not reachable through UiAutomator's selectors; XCUITest reads it as the root's `value`).
@@ -197,6 +254,24 @@ object Anchors {
         anchor(tag).click()
         waitForIdle()
     }
+
+    /**
+     * What the node tagged [tag] is read as: its own description or text or, where the accessibility tree splits one
+     * Compose node in parts, the first description under it (the tempo pills on the Pixel 6 Pro's Android 17, 2026-12-22:
+     * the tag on one node, "Tempo 124 beats per minute" on a child, the click on another); null without such a node.
+     */
+    fun UiDevice.labelOf(tag: String): String? {
+        val node = findObject(selector(tag)) ?: return null
+        return try {
+            node.contentDescription?.takeIf { it.isNotEmpty() }
+                ?: node.text?.takeIf { it.isNotEmpty() }
+                ?: node.findObject(By.desc(ANY_LABEL))?.contentDescription
+        } catch (_: StaleObjectException) {
+            null
+        }
+    }
+
+    private val ANY_LABEL: Pattern = Pattern.compile(".+")
 
     /**
      * Taps the Projects card [tag], scrolling the grid to it first when it is off screen. The grid composes only the

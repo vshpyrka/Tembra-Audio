@@ -29,8 +29,13 @@ existing fields with their existing rules (FR-009).
 | `sounds` | `SoundSettings` (eight `SoundSetting`, by `DrumSound`) | array of eight objects in the kit's order | Any other count: `SoundSettingsIncomplete` |
 | `patternClips` | `PersistentList<PatternClip>` | array, in time order | No two overlap by editing (the editor's rule, as for audio clips); at most 256 in a project |
 
-`SoundSetting`: `gainDb: GainDb` (silence to +6 dB, default 0), `muted: Boolean`, `soloed:
-Boolean`. `SoundSettings.audible(sound)`: not muted, and soloed or no sound of the track soloed
+`SoundSetting`: `gainDb: Float` (silence to +6 dB, default 0), `muted: Boolean`, `soloed:
+Boolean`. The level is held as it was written, as a track's `Pan` is: `GainDb`'s constructor
+refuses a value above +6 dB and one that is not a number, which would leave
+`ValidationFailure.SoundGainOutOfRange` and `EditRejection.SoundGainOutOfRange` without a case,
+so the range is the editor's and the validator's rule (`SoundSetting.gainInRange`) and readers
+take `SoundSetting.gain: GainDb`, held inside the range (decided in implementation, 2026-12-08).
+`SoundSettings.audible(sound)`: not muted, and soloed or no sound of the track soloed
 (FR-048).
 
 ### 1.3 `PatternClip`
@@ -130,7 +135,10 @@ from the clip's start; the UI never asks for one), `NoBarLineInside`, `StepOutOf
 
 ### 1.9 Edits
 
-New (one file each; all pure, all through `ProjectEditor.apply`):
+New (one file each; all pure, all through `ProjectEditor.apply`). The thirteen are a family of
+their own, `sealed interface DrumEdit : ProjectEdit` (`CORE/project/DrumEdit.kt`), because one
+rule holds for all of them and for no other edit: none is made while a count-in or a take runs
+(FR-013; contracts/document-and-session.md §4.4), and the session states it once by the type:
 
 | Edit | Fields | Rule |
 |---|---|---|
@@ -144,7 +152,7 @@ New (one file each; all pure, all through `ProjectEditor.apply`):
 | `SetPatternLength` | `clipId`, `bars` | FR-027: a new bar `b` copies bar `b mod oldBars`; shortening drops the later bars; `offsetBars` modulo the new `bars`; the clip's length is unchanged |
 | `SetKit` | `track`, `kit: KitRef` | FR-045 |
 | `SetSwing` | `track`, `swing` | FR-050; coalesces as `SetGain` does |
-| `SetSoundGain` | `track`, `sound`, `gainDb` | FR-048; coalesces as `SetGain` does |
+| `SetSoundGain` | `track`, `sound`, `gainDb: Float` | FR-048; coalesces as `SetGain` does; above +6 dB or not a number: `SoundGainOutOfRange` |
 | `SetSoundMuted` | `track`, `sound`, `muted` | FR-048 |
 | `SetSoundSoloed` | `track`, `sound`, `soloed` | FR-048 |
 
@@ -170,11 +178,16 @@ limit: "]" and "[", and the "+" and "−" of FR-030), `PatternFill.every(pattern
 
 ### 1.10 `ProjectChange` and the derived views
 
-`ProjectChange.between` gains `PatternChanged(clipId)` (hits or bars) and
-`DrumSettingChanged(trackId)` (kit, swing, a sound's setting); an added, moved, resized, split,
+`ProjectChange.between` gains `PatternChanged(clipId)` (hits, bars or the clip's offset) and
+`DrumSettingChanged(trackId, setting)` (kit, swing, a sound's setting; `setting: DrumSetting`
+is `Kit`, `Swing`, `SoundLevel(sound)`, `SoundMute(sound)` or `SoundSolo(sound)`, which the
+message "Undid: Snare level" of contracts/document-and-session.md §3 needs; added in
+implementation, 2026-12-08); an added, moved, resized, split,
 duplicated or deleted pattern clip is the existing `ClipsChanged`. `ProjectDerived` gains
-`Track.isDrum`, `Track.spans` (a `ClipSpan(id, startBeats, endBeats)` for each clip of either
-kind, the one input of `spanIsFree` and `firstFreeStart`), `Project.findPatternClip`,
+`Track.isDrum`, `Project.spans(track)` and `Drums.spans` (a `ClipSpan(id, startBeats,
+endBeats)` for each clip of either kind, the one input of `spanIsFree` and `firstFreeStart`;
+the project is asked because an audio clip's length is its asset's and its tempo's),
+`Project.findPatternClip`,
 `Project.trackOf(clipId)` for both kinds, `Project.patternClipCount`, `Project.hasDrums` (a
 drum track exists: the kits' load and the overload notice ask it) and `Project.lengthBeats`
 over both kinds (FR-074).
@@ -236,7 +249,7 @@ Behind the ABI (`engine/src/drums`, `engine/src/transport`):
 | `DrumVoices` (one per track, 64) | callback only | 16 `DrumVoice { const float* pcm; uint32_t length, position; float gain; Ramp release; }`, two per sound; per sound a level ramp and an audible ramp (10 ms); the track's `token` |
 | `DrumTriggers` | `SpscFifo<DrumTrigger>` of 64, host mutex on the producer side | `DrumTrigger { uint32_t track, token; uint8_t sound, level; }` |
 | `RepeatRule` and the pending rule | `TripleBuffer` host → callback | The callback derives the span from the clock; the host never reads the clock to decide |
-| `RepeatHeads` | built on the streamer thread, handed over by a triple buffer, retired two rendered blocks after the callback lets go | For one span start: an entry per source with the source's serial, the source frame it begins at, its speed and `kFifoFrames` (16 384) frames from there. The callback takes an entry only when all three match what it computes at the wrap (ABI rule 15) |
+| `RepeatHeads` | built on the streamer thread (and on the control thread for `tembra_transport_play`), handed over through a fifo, given back by the callback through a second fifo once it names the object nowhere, freed by the builder | For one span start: an entry per source with the source's serial, the source frame it begins at, its speed and `kFifoFrames` (16 384) frames from there. The callback takes an entry only when all three match what it computes at the wrap (ABI rule 15) |
 
 ## 4. Session and UI state
 
@@ -248,8 +261,12 @@ Behind the ABI (`engine/src/drums`, `engine/src/transport`):
 | `ProjectSession.setRepeat(clipId: ClipId?)` | The pattern clip whose repetition repeats; kept in step with edits, undo, the tempo and the signature; `null` clears |
 | `ProjectSession.padsVisible(visible: Boolean)` | On entering: disarms (FR-004) and starts the kit load if it has not run. On leaving: clears the repeat (FR-057). Called by the shell's navigation alone, never by the app's lifecycle |
 | `SessionState.effectsOverloaded` | Feature 013's flag, unchanged in name: raised for a project with a drum track as for one with a sounding effect (`Project.hasDrums`), and shown once by the screen in front, Pads included |
-| `ProjectSession.triggerSound(track: TrackId, sound, level)` | A pad tap or an audition |
-| `DrumsEngineSync` | `bind(engine, project)`, `apply(before, after, edit)`, `restore(project)`, `unbind()`; owns the table's version and the kit loading |
+| `ProjectSession.triggerSound(track: TrackId, sound, level)` | A pad tap: the sound at the next block, playing or stopped. Nothing while `kitsReady` is false, while a count-in or a take runs, and for a track that is no drum track |
+| `ProjectSession.auditionHit(track: TrackId, sound, level)` | The audition of a hit just added or given another level (FR-041): `triggerSound` while the transport is stopped, nothing otherwise. The rule lives here so that every screen that sets a hit hears it the same way |
+| `SessionMessage.DrumSoundsFailed(count)` | Sent once, after the kits' one load, when `count` of the 32 sounds could not be read or decoded; they are silent and the load is not tried again. The Timeline and Pads show "N drum sounds could not be loaded" (`PadsCopy.soundsFailed`) |
+| `ProjectSession(…, drums: DrumsAudio, kits: DrumKitSource, …, log: (String) -> Unit = ::println)` | The seam, the source of the kits' bytes and where the session's log lines go: the one line of this feature is "Drum kits: 32 of 32 sounds loaded in 412 ms" (FR-049's duration), which tests read through `log` |
+| `DrumsEngineSync(drums, kits, clock)` | `bind()` (a transport opened: it holds no table, tokens start anew), `apply(before, after, edit)`, `restore(project)` (the table paired with the arrangement set next), `unbind()`, `trigger(project, track, sound, level)`, `suspend fun loadKits(): KitLoad`; owns the table's version. It holds no coroutine scope: the session launches `loadKits` once, at its named site `loadKits`, on the engine's blocking dispatcher, and owns its cancellation (`kotlin-concurrency-and-flow`) |
+| `KitLoad` | `loaded`, `total`, `elapsedMillis`; `failed = total - loaded` |
 | `DrumTableMapper` | `Project` → `DrumTable`; reuses a clip's packed steps while its `Pattern` instance is the same |
 | `PlaybackGuard.capturing: Boolean` | A count-in or a take runs: Pads asks as every destination does (010 FR-022) |
 
@@ -262,14 +279,16 @@ Behind the ABI (`engine/src/drums`, `engine/src/transport`):
 
 | Field | Type | Source |
 |---|---|---|
-| `clip` | `ClipId` | The pattern on show (`PatternOnShow.resolve`) |
+| `clip`, `track` | `ClipId`, `TrackId` | The pattern on show (`PatternOnShow.resolve`) and the drum track it lies on |
 | `patternName`, `trackName: String?` | | The track's name only when the project has more than one drum track (FR-030) |
 | `trackTint` | `Int` (palette index) | |
 | `placement` | `PlacementUi(firstBar, lastBar, canShorten, canLengthen)` | FR-030. `firstBar` is the project bar the clip starts in and `lastBar` the one its last sixteenth lies in, so a clip that a signature change left between bar lines names every bar it touches; the picker's "bars 9–16" is the same pair |
-| `kit` | `KitUi(name, known)` | FR-045, FR-063 |
+| `kit` | `KitUi(name, known, kit: DrumKit?)` | FR-045, FR-063; `kit` is null for a kit this version does not know |
 | `swing` | `Int` | |
 | `bars`, `barOnShow` | `Int` | |
 | `grid` | `StepGrid` | The project's signature |
+| `tempo` | `Tempo` | The project's, for the toolbar's pill (FR-030) |
+| `timing` | `PatternTiming` (immutable: the clip's place and length, the grid, the swing, the seconds a beat lasts and the pattern's packed steps) | What the draw phase needs to turn the transport's audible position into the sounding step, the time into it and whether a sound has a hit there (FR-043); the step field, the overview and the sound pads read it with `TransportTelemetry`, so no frame goes through the state |
 | `sounds` | `ImmutableList<SoundUi>` (8: `sound`, `gainDb`, `muted`, `soloed`, `audible`) | |
 | `selectedSound` | `DrumSound` | View state |
 | `steps` | `BarSteps` (immutable; 8 × `stepsPerBar` levels of the bar on show) | The step field and the overview draw from it |
@@ -278,14 +297,16 @@ Behind the ABI (`engine/src/drums`, `engine/src/transport`):
 | `cursor` | `StepCursor?` (`step`) | The keyboard's place in the selected sound's row (FR-066) |
 | `editable` | `Boolean` | False while a count-in or a take runs (FR-013) |
 | `canUndo`, `canRedo`, `playing` | `Boolean` | Session |
-| `patterns` | `ImmutableList<PatternGroupUi>` | The picker: per drum track its clips with "Pattern 2 · bars 9–16" |
+| `patterns` | `ImmutableList<PatternGroupUi>` | The picker: per drum track (`track`, `trackName`) its clips in time order as `PatternEntryUi(clip, label, shown)` with "Pattern 2 · bars 9–16" |
+| `kitsReady` | `Boolean` | The session's: false until the kits are in the engine (FR-049) |
 | `beats` | `ImmutableList<BeatUi>` | For the signature (FR-058) |
-| `message` | `PadsMessage?` | "Pattern cleared" with Undo, an undo step named, a refusal (`Refused`, with the sentence of the `EditRejection`: FR-014, FR-023), the overload notice |
+| `message` | `PadsMessage?` | "Pattern cleared" with Undo, an undo step named (`Step`, with `show: ClipId?` for "Show"), a refusal (`Refused`, with the sentence of the `EditRejection`: FR-014, FR-023), the overload notice (`Overloaded`), sounds that could not be loaded (`SoundsFailed`) and any other of the session's one-shot messages in its sentence (`Notice`), which go to the one screen in front. Every case of `PadsUiState` carries it, so a step undone that leaves an empty state is still named |
 
 What changes sixty times a second is not state: the sounding step, the pulses and the sounding
 bar's chip are drawn from `TransportTelemetry` (contracts/pads-ui.md §6).
 
-`PadsViewStore` (`@SingleIn(AppScope)`) holds, beside the open project's `PadsViewState` (§7),
+`PadsViewStore` (`@SingleIn(AppScope)`) holds, beside the open project's `PadsViewState` (§7)
+and the pattern last on show with its track and its start (`lastShown`, in memory only),
 two hand-overs that are never saved, each taken once by the other side: the `PadsRequest`
 Timeline leaves for Pads (a clip, or a track) and the `Selection` Pads leaves for Timeline
 (`timelineSelection`): the new track after "Add drum track", the new clip after "Add pattern"
@@ -352,8 +373,11 @@ Nothing is added to DataStore. `ProjectViewState` (`view.json` beside `project.j
 follow: Boolean = false)`; a missing object is the defaults; an unknown clip id is ignored
 (`PatternOnShow.resolve` falls through to its next case). The mode is not kept. `PadsViewStore`
 (`@SingleIn(AppScope)`) holds the state of the open project and the request Timeline leaves
-(`PadsRequest.Clip(id)` or `PadsRequest.Track(id)`), and saves through
-`ProjectSession.saveViewState`.
+(`PadsRequest.Clip(id)` or `PadsRequest.Track(id)`). It launches nothing, as the racks' store
+does: `PadsViewModel` tells it which project is open and writes its state through
+`ProjectSession.saveViewState` half a second after the last change, as Timeline saves its
+zoom, and at once when Pads is left; each of the two screens writes a copy of the project's
+view state, so neither resets what the other keeps.
 
 ## 8. Performance names
 

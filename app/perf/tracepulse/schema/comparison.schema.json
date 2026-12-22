@@ -47,7 +47,7 @@
       "uniqueItems": true,
       "description": "present only for a comparison finished with --resume: the states the run that was cut had measured, which were not measured again"
     },
-    "journeys": { "type": "array", "items": { "enum": ["startup", "tuner", "metronome", "timeline", "recording", "mixer", "effects", "stress"] }, "minItems": 1 },
+    "journeys": { "type": "array", "items": { "enum": ["startup", "tuner", "metronome", "timeline", "recording", "mixer", "effects", "pads", "stress"] }, "minItems": 1 },
     "metrics": {
       "type": "object",
       "description": "keyed by series key `<journey>/<metric>` (the store's convention, e.g. startup/startup.ttid_ms), because the frames and memory keys repeat across the three journeys",
@@ -56,7 +56,7 @@
         "required": ["journey", "unit", "higher_is_worse", "by_state", "change_pct", "direction", "p_value", "confirmed"],
         "additionalProperties": false,
         "properties": {
-          "journey": { "enum": ["startup", "tuner", "metronome", "timeline", "recording", "mixer", "effects", "stress"] },
+          "journey": { "enum": ["startup", "tuner", "metronome", "timeline", "recording", "mixer", "effects", "pads", "stress"] },
           "unit": { "type": "string" },
           "higher_is_worse": { "type": "boolean" },
           "by_state": {

@@ -35,6 +35,9 @@ PLAIN_METRIC: Dict[str, str] = {
     "audio.ioproc_p99_us": "Audio I/O cycle, slowest 1 %",
     "audio.broken_output": "Audio blocks replaced by silence (broken output)",
     "audio.overload_notices": "Effects overload notices shown",
+    "audio.late_hits": "Drum hits that began late",
+    "audio.inexact_passages": "Inexact passages of the repeat",
+    "audio.drum_voices": "Most drum voices sounding at once",
 }
 
 PLAIN_STATUS: Dict[str, str] = {

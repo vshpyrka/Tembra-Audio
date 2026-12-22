@@ -1,5 +1,7 @@
 package audio.tembra.ui.tracksettings
 
+import audio.tembra.data.projects.FakeDrumKitSource
+import audio.tembra.ui.pads.PadsViewStore
 import audio.tembra.ui.session.RecordingController
 import audio.tembra.ui.platform.MicrophonePermissionStatus
 import audio.tembra.ui.platform.FakeMicrophonePermission
@@ -78,6 +80,8 @@ class TrackSettingsViewModelTest {
         audio = engine,
         metronome = engine,
         effects = engine,
+        drums = engine,
+        kits = FakeDrumKitSource(),
         preferences = FakeMetronomePreferences(),
         host = FakeBackgroundPlaybackHost(),
         recording = RecordingController(
@@ -106,7 +110,7 @@ class TrackSettingsViewModelTest {
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(dispatcher)
-        viewModel = TrackSettingsViewModel(session, store, FakeMetronomePreferences())
+        viewModel = TrackSettingsViewModel(session, store, FakeMetronomePreferences(), PadsViewStore())
     }
 
     @AfterTest
@@ -207,7 +211,7 @@ class TrackSettingsViewModelTest {
         openDrums()
         viewModel.editName("Ki")
         assertEquals("Ki", session.settingsDraft.value?.name)
-        val other = TrackSettingsViewModel(session, store, FakeMetronomePreferences())
+        val other = TrackSettingsViewModel(session, store, FakeMetronomePreferences(), PadsViewStore())
         other.open(drumsTrack)
         runCurrent()
         assertEquals("Ki", other.uiState.value.nameField, "the inline form takes over the typed name")
@@ -467,7 +471,7 @@ class TrackSettingsViewModelTest {
         viewModel.rackScrolled(240)
         assertEquals(240, viewModel.rackScroll)
 
-        val other = TrackSettingsViewModel(session, store, FakeMetronomePreferences())
+        val other = TrackSettingsViewModel(session, store, FakeMetronomePreferences(), PadsViewStore())
         other.open(drumsTrack)
         assertEquals(240, other.rackScroll, "the hand-off between the two forms keeps it")
         other.open(bassTrack)
@@ -562,7 +566,7 @@ class TrackSettingsViewModelTest {
         runCurrent()
 
         assertEquals(listOf<RackMessage>(RackMessage.Overloaded), seen)
-        assertEquals(EffectsCopy.overload, viewModel.messageText(seen.single()))
+        assertEquals(EffectsCopy.overload(hasDrums = false), viewModel.messageText(seen.single()))
         viewModel.overloadNoticeShown()
         runCurrent()
         assertFalse(session.state.value.effectsOverloaded)

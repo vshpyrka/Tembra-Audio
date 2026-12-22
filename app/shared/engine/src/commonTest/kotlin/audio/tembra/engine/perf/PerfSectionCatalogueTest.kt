@@ -77,9 +77,10 @@ class PerfSectionCatalogueTest {
         }
         // 20 sections before feature 010, its 7, feature 011's 3, feature 012's 7, feature 013's 9 and the clip tempo's
         // 1 (ENGINE_STRETCH); 9 counters before feature 010, its 4, feature 012's 2 and feature 013's 2.
-        assertEquals(47, PerfSection.entries.size)
-        assertEquals(17, PerfCounter.entries.size)
-        assertEquals(64, lines.size)
+        // Feature 014 adds 10 sections and 3 counters (the test below).
+        assertEquals(57, PerfSection.entries.size)
+        assertEquals(20, PerfCounter.entries.size)
+        assertEquals(77, lines.size)
     }
 
     /** Feature 013 (contracts/perf-instrumentation.md "Catalogue"): the nine sections and two counters of the effects. */
@@ -100,6 +101,24 @@ class PerfSectionCatalogueTest {
         assertTrue(entries.containsAll(expected.keys), "every effects line names an enum entry")
     }
 
+    /** Feature 014 (contracts/perf-instrumentation.md "Catalogue"): the ten sections and three counters of the drum sequencer. */
+    @Test
+    fun theDrumSequencerSectionsAndCountersAreCatalogued() {
+        val expected = mapOf(
+            "PADS_OPEN" to "pads.open", "PADS_STEP_TOGGLE" to "pads.stepToggle", "PADS_STEP_PAINT" to "pads.stepPaint",
+            "PADS_STEP_FRAME" to "pads.stepFrame", "PADS_FORM_CHANGE" to "pads.formChange", "PADS_KIT_CHANGE" to "pads.kitChange",
+            "TIMELINE_PATTERN_CLIP_DRAW" to "timeline.patternClipDraw", "ENGINE_PAD_TO_SOUND" to "engine.padToSound",
+            "ENGINE_EDIT_TO_SOUND" to "engine.editToSound", "ENGINE_PATTERN_RENDER" to "engine.patternRender",
+            "AUDIO_LATE_HITS" to "audio.lateHits", "AUDIO_INEXACT_PASSAGES" to "audio.inexactPassages", "AUDIO_DRUM_VOICES" to "audio.drumVoices",
+        )
+        for ((entry, name) in expected) {
+            assertEquals(name, lines.single { it.first == entry }.third, entry)
+        }
+        val entries = PerfSection.entries.map { it.name } + PerfCounter.entries.map { it.name }
+        assertTrue(entries.containsAll(expected.keys), "every drum sequencer line names an enum entry")
+        assertEquals(6, PerfSection.entries.count { it.family == PerfFamily.PADS })
+    }
+
     /** Exhaustive by construction: a new family must choose its catalogue keyword here. */
     private fun familyKeyword(family: PerfFamily): String = when (family) {
         PerfFamily.TUNER -> "tuner"
@@ -108,5 +127,6 @@ class PerfSectionCatalogueTest {
         PerfFamily.TRANSPORT -> "transport"
         PerfFamily.ENGINE -> "engine"
         PerfFamily.SHELL -> "shell"
+        PerfFamily.PADS -> "pads"
     }
 }

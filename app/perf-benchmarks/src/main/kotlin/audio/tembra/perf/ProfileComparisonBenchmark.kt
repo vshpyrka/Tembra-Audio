@@ -9,6 +9,7 @@ import androidx.tracing.trace
 import audio.tembra.perf.journeys.EffectsJourney
 import audio.tembra.perf.journeys.MetronomeJourney
 import audio.tembra.perf.journeys.MixerJourney
+import audio.tembra.perf.journeys.PadsJourney
 import audio.tembra.perf.journeys.RecordingJourney
 import audio.tembra.perf.journeys.StressJourney
 import audio.tembra.perf.journeys.TimelineJourney
@@ -170,6 +171,26 @@ class ProfileComparisonBenchmark {
             },
         ) {
             trace("journey.effects") { journey.run(device) }
+        }
+    }
+
+    /** Feature 014: the pads journey's first phase; its load phase is a round's, not a comparison's. */
+    @Test
+    fun pads() {
+        val state = state()
+        val journey = PadsJourney()
+        benchmarkRule.measureRepeated(
+            packageName = PerfMetrics.PACKAGE,
+            metrics = PerfMetrics.journey("pads"),
+            compilationMode = state.compilationMode(),
+            startupMode = StartupMode.WARM,
+            iterations = iterations(),
+            setupBlock = {
+                pressHome()
+                startActivityAndWait()
+            },
+        ) {
+            trace("journey.pads") { journey.run(device) }
         }
     }
 

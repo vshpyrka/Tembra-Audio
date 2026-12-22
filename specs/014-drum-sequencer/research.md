@@ -19,7 +19,7 @@ Paths are relative to `app/` unless they start with `specs/`, `design/` or `docs
 | A track's signal through rack, strip, meter, bus | `renderSegment` writes a clip to `clipScratch_`, then rack and strip | Reused: a drum track's voices are written where a clip's frames are (R6) |
 | Host to callback without a lock | `TripleBuffer<ArrangementSnapshot>` (about 74 KB), `MixParams` atomics, `SpscFifo` | Reused: one more triple buffer and one more fifo (R6, R10) |
 | One-shots in memory | the click's `ClickSet` and two voices with a 3 ms raised-cosine release; `WavDecoder`, `SoundResampler` | Reused as the pattern for kits and voices (R7, R8) |
-| Objects the callback may hold | retired and freed two rendered blocks later | Reused for kit samples and repeat heads |
+| Objects the callback may hold | retired and freed two rendered blocks later | Not reused as it stands. A kit's samples are never freed while the engine lives (R8), so nothing of theirs is retired. The repeat's heads are given back explicitly (R11): the callback may read from one for a whole pass, so it returns the pointer through a fifo when it names it nowhere, and the builder frees it |
 | A one-shot beside an open transport | none: `previewClick` and `playSample` return `TEMBRA_ERR_STATE` in the `TRANSPORT` state | **Added** (R10) |
 | A loop, cycle or wrap | none anywhere in transport, clock, renderer, clip source or streamer | **Added** (R11) |
 
@@ -279,7 +279,8 @@ anchored only at the prologue; `readTransport` extrapolates the audible position
 2. **A head per source.** On the streamer thread, for every source `planPrime` needs within
    341 ms of the span's start, the first 16 384 frames from there are decoded through a second
    decoder at the clip's speed into an immutable `RepeatHeads` object, handed over through a
-   triple buffer and retired by the two-block rule. The heads are the same on every pass, so they
+   fifo of pointers and given back through a second one when the callback names it nowhere (the
+   orders it works from travel the other way through a triple buffer). The heads are the same on every pass, so they
    are built once per span start and rebuilt only when the span's start, the tempo or the
    arrangement changes. Each entry names its source (by a serial that is never reused), the
    source frame it begins at and its speed, and the callback takes an entry only when all three

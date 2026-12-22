@@ -18,7 +18,8 @@ import audio.tembra.engine.TrackRender
  * state (`GainDb.toLinear()` and the solo/mute truth table's audibility), every clip whose asset has an open source
  * becomes a clip state with its start in beats and its offset and length at the source's rate. A clip whose source is
  * not open (a missing file, an unknown format) is left out: it draws greyed and never plays (spec FR-030). A project
- * past the engine's bounds yields [ArrangementResult.TooLarge] rather than a crash.
+ * past the engine's bounds yields [ArrangementResult.TooLarge] rather than a crash. A drum track (feature 014) is a
+ * track without clips here: its strip is the arrangement's, its pattern clips are the drum table's ([DrumTableMapper]).
  *
  * An engine source has one read position, so two clips of one asset that sound at once (the same loop on two tracks,
  * feature 012's stress project) each need their own: [map] hands the asset's sources out first-fit over its clips by

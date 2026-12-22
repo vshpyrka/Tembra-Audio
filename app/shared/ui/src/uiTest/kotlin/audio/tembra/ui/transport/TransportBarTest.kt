@@ -282,6 +282,26 @@ class TransportBarTest {
         onNodeWithTag(MASTER_BUTTON_TAG).assertExists()
     }
 
+    /**
+     * A screen that fixes Record as hidden has no Record at any width (feature 014, spec FR-003): Pads carries
+     * Timeline's bar, and capturing sound stays Timeline's.
+     */
+    @Test
+    fun aBarWhoseRecordIsHiddenHasNoRecordAtAnyWidth() = runComposeUiTest {
+        var width by mutableStateOf(PHONE_WIDTH)
+        val state = demo.copy(record = RecordButtonState.Hidden)
+        setContent {
+            TembraTheme {
+                Box(Modifier.requiredWidth(width)) { TransportBar(state = state, callbacks = callbacks, telemetry = ScriptedTransportTelemetry.stopped(0.0)) }
+            }
+        }
+        for (dp in listOf(360, 432, 600, 840)) {
+            width = dp.dp
+            onNodeWithTag(PerfAnchors.TRANSPORT_PLAY).assertExists()
+            onNodeWithTag(PerfAnchors.TRANSPORT_RECORD).assertDoesNotExist()
+        }
+    }
+
     /** Record joins the bar from 432 dp; the readout stacks until 600 dp then (feature 010, FR-007, FR-026). */
     @Test
     fun recordJoinsTheBarFrom432dpAndTheReadoutStacksUntil600dp() = runComposeUiTest {

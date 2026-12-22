@@ -8,6 +8,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import audio.tembra.perf.journeys.Anchors.anchor
+import audio.tembra.perf.journeys.Anchors.labelOf
 import audio.tembra.perf.journeys.Anchors.pauseIfPlaying
 import audio.tembra.perf.journeys.Anchors.tap
 import audio.tembra.perf.journeys.Anchors.tapProjectCard
@@ -101,8 +102,9 @@ class TimelineJourney {
         repeat(steps) { device.tap(stepper) }
         device.tap(Anchors.TIMELINE_TEMPO_DONE)
         check(device.wait(Until.gone(Anchors.selector(Anchors.TIMELINE_TEMPO_DONE)), CLOSE_TIMEOUT_MS)) { "the tempo dialog did not close" }
-        val pill = device.anchor(Anchors.TIMELINE_TEMPO)
-        check(pill.contentDescription?.contains("$bpm") == true) { "the tempo pill reads '${pill.contentDescription}', not $bpm BPM" }
+        device.anchor(Anchors.TIMELINE_TEMPO)
+        val label = device.labelOf(Anchors.TIMELINE_TEMPO)
+        check(label?.contains("$bpm") == true) { "the tempo pill reads '$label', not $bpm BPM" }
     }
 
     /**

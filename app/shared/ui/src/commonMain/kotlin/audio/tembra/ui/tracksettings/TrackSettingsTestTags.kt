@@ -16,6 +16,8 @@ object TrackSettingsTestTags {
     const val GAIN = "trackSettings.gain"
     /** The pan slider after the gain row (feature 012, spec FR-007); also the journeys' anchor. */
     const val PAN = PerfAnchors.TRACK_SETTINGS_PAN
+    /** A drum track's "Kit: Studio" row after the pan row (feature 014, spec FR-011). */
+    const val KIT = "trackSettings.kit"
     const val MUTE = "trackSettings.mute"
     const val SOLO = "trackSettings.solo"
     const val DELETE = "trackSettings.delete"

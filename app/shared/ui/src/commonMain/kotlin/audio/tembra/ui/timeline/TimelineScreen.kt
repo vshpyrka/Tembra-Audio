@@ -40,6 +40,8 @@ fun TimelineScreen(
     inlineTrackSettings: TrackId? = null,
     onInlineTrackSettingsTaken: () -> Unit = {},
     onOpenMasterEffects: () -> Unit = {},
+    /** Shows the Pads destination (feature 014, spec FR-010, FR-018); what it is to show waits in the `PadsViewStore`. */
+    onOpenPads: () -> Unit = {},
 ) {
     DisposableEffect(viewModel) {
         viewModel.screenVisible(true)
@@ -67,6 +69,11 @@ fun TimelineScreen(
                 NestedScreenRequest.MasterEffects -> openMasterEffects()
             }
         }
+    }
+    // The ways into the drum sequencer (feature 014): each request is handed to the shell once, as the doors above are.
+    val openPads by rememberUpdatedState(onOpenPads)
+    LaunchedEffect(viewModel) {
+        viewModel.padsRequests.collect { openPads() }
     }
     val layoutMode = rememberLayoutMode()
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -114,7 +121,7 @@ fun TimelineScreen(
                 onOverviewStripShown = viewModel::setOverviewStripShown,
                 onFullScreen = viewModel::setFullScreen,
                 onGrid = viewModel::setGrid,
-                onAddTrack = viewModel::addTrack,
+                onAddTrack = viewModel::addAudioTrack,
                 onSelectTrack = viewModel::selectTrack,
                 onToggleMute = viewModel::toggleMute,
                 onToggleSolo = viewModel::toggleSolo,
@@ -172,6 +179,18 @@ fun TimelineScreen(
                 onTrackEffects = viewModel::openTrackEffects,
                 onRackMessage = viewModel::rackMessage,
                 onMasterEffects = viewModel::openMasterEffects,
+                // Drum tracks (feature 014): the ways into the sequencer and a pattern clip's end.
+                onAddDrumTrack = viewModel::addDrumTrack,
+                onOpenPads = viewModel::openPads,
+                onOpenPattern = viewModel::openPattern,
+                onDuplicateClip = viewModel::duplicateClip,
+                onAddPattern = viewModel::addPattern,
+                onHandleDragStart = viewModel::handleDragStart,
+                onHandleDrag = viewModel::handleDrag,
+                onHandleDragEnd = viewModel::handleDragEnd,
+                onHandleDragCancel = viewModel::handleDragCancel,
+                onClipLonger = viewModel::clipLonger,
+                onClipShorter = viewModel::clipShorter,
             )
         }
         TimelineScreenContent(

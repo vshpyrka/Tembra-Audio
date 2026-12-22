@@ -185,3 +185,21 @@ TEST_CASE("setSources drops a removed source from the pending work", "[timeline]
     CHECK(keep->primedFrom() == 10'000);
     CHECK(drop->primedFrom() == -1);
 }
+
+TEST_CASE("wake never waits for a pass in progress", "[timeline][streamer][repeat]") {
+    // tembra_transport_set_repeat wakes the loop from the main thread, under the command mutex (feature 014, ABI rule
+    // 15). A pass that decodes holds the loop's work mutex for as long as its reads take; the setter must not wait it out.
+    Sources sources;
+    tembra::ClipSource* source = sources.add(1'000'000, 2, 25'000);  // eight reads of 25 ms: a 200 ms prime
+    tembra::DiskStreamer streamer(kRate);
+    streamer.setSources(sources.views);
+    streamer.start();
+    streamer.requestReprime(0, {{source, 0, 0}});
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));  // the pass is in its reads
+    const auto before = std::chrono::steady_clock::now();
+    streamer.wake();
+    const auto waited = std::chrono::steady_clock::now() - before;
+    CHECK(waited < std::chrono::milliseconds(20));
+    REQUIRE(waitFor(2000, [&] { return source->primedFrom() == 0; }));
+    streamer.stop();
+}

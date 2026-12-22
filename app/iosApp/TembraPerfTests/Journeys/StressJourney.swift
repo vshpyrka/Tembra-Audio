@@ -62,6 +62,10 @@ struct StressJourney {
         let add = app.anchor(Anchors.timelineAddTrack)
         guard add.exists else { return }
         add.tap()
+        // "+ Track" is a menu since feature 014 (spec FR-007): "Audio track" is what the button did.
+        let audioTrack = app.anchor(Anchors.timelineAddTrackAudio)
+        guard audioTrack.waitForExistence(timeout: 2) else { return }
+        audioTrack.tap()
         let arm = app.anchor(Anchors.trackArm(last))
         guard arm.waitForExistence(timeout: 2) else { return }
         arm.tap()

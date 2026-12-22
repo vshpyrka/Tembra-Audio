@@ -9,6 +9,7 @@ import audio.tembra.core.project.RemoveEffect
 import audio.tembra.data.metronome.FakeMetronomePreferences
 import audio.tembra.data.projects.DemoProject
 import audio.tembra.data.projects.DemoProjectIds
+import audio.tembra.data.projects.FakeDrumKitSource
 import audio.tembra.data.projects.FakeProjectRepository
 import audio.tembra.data.projects.WaveformOverview
 import audio.tembra.data.timeline.FakeTimelinePreferences
@@ -86,6 +87,8 @@ class ProjectSessionSpectrumTest {
         audio = engine,
         metronome = engine,
         effects = engine,
+        drums = engine,
+        kits = FakeDrumKitSource(),
         preferences = FakeMetronomePreferences(),
         host = host,
         recording = RecordingController(

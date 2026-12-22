@@ -55,6 +55,20 @@ object PerfMetrics {
         "timeline.rackOpen", "timeline.curveDrag", "engine.settingApply", "timeline.projectOpen", "transport.play",
         "timeline.playheadFrame", "timeline.projectSave",
     )
+    // Feature 014 (contracts/perf-instrumentation.md "Required sections"): the pads family's, the engine's two that end
+    // at its word (opened in the app, closed by its acknowledgement), the pattern clip's draw on the Timeline, and the
+    // timeline ones the journey plays over. `pads.formChange` shows only where the device offers the grid form;
+    // `engine.patternRender` is the host timing test's alone: the callback never traces.
+    private val padsSections = listOf(
+        "pads.open", "pads.stepToggle", "pads.stepPaint", "pads.stepFrame", "pads.kitChange", "pads.formChange",
+        "timeline.patternClipDraw", "engine.padToSound", "engine.editToSound", "transport.play", "timeline.playheadFrame",
+        "timeline.projectSave",
+    )
+    // Its load phase (name `padsLoad`, trace `journey.padsLoad`) opens the load project and Pads and paints one row.
+    private val padsLoadSections = listOf(
+        "pads.open", "pads.stepPaint", "pads.stepFrame", "engine.editToSound", "timeline.projectOpen", "transport.play",
+        "timeline.projectSave",
+    )
     private val stressSections = tunerSections + metronomeSections + listOf("timeline.scroll", "timeline.playheadFrame", "transport.play", "timeline.mixerFrame")
 
     fun journey(name: String): List<Metric> = listOf(
@@ -74,6 +88,8 @@ object PerfMetrics {
         "mixer" -> mixerSections
         "effects" -> effectsSections
         "effectsLoad" -> effectsLoadSections
+        "pads" -> padsSections
+        "padsLoad" -> padsLoadSections
         else -> emptyList()
     }
 }

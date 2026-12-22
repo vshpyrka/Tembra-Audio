@@ -18,8 +18,10 @@ object ShortcutCatalogue {
         entry(ShortcutScope.Everywhere, ShortcutAction.OpenTimeline, ShortcutCopy.openTimeline, char('1', primary = true)),
         entry(ShortcutScope.Everywhere, ShortcutAction.OpenTuner, ShortcutCopy.openTuner, char('2', primary = true)),
         entry(ShortcutScope.Everywhere, ShortcutAction.OpenMetronome, ShortcutCopy.openMetronome, char('3', primary = true)),
-        entry(ShortcutScope.Everywhere, ShortcutAction.OpenProjects, ShortcutCopy.openProjects, char('4', primary = true)),
-        entry(ShortcutScope.Everywhere, ShortcutAction.OpenProfile, ShortcutCopy.openProfile, char('5', primary = true)),
+        // The digits follow the navigation's order: Pads took 4 with feature 014, and Projects and Profile moved up.
+        entry(ShortcutScope.Everywhere, ShortcutAction.OpenPads, ShortcutCopy.openPads, char('4', primary = true)),
+        entry(ShortcutScope.Everywhere, ShortcutAction.OpenProjects, ShortcutCopy.openProjects, char('5', primary = true)),
+        entry(ShortcutScope.Everywhere, ShortcutAction.OpenProfile, ShortcutCopy.openProfile, char('6', primary = true)),
         entry(ShortcutScope.Everywhere, ShortcutAction.ShowShortcuts, ShortcutCopy.showShortcuts, char('/', primary = true)),
         // Escape, and Apple's cancel chord: on iPad UIKit keeps Escape from the app, so the menu bar serves ⌘. (research R6).
         entry(ShortcutScope.Everywhere, ShortcutAction.CloseOverlay, ShortcutCopy.closeOverlay, named(Key.Escape), char('.', primary = true)),
@@ -46,6 +48,12 @@ object ShortcutCatalogue {
         entry(ShortcutScope.Timeline, ShortcutAction.TimelineMixer, ShortcutCopy.mixer, char('x')),
         // Feature 013 (FR-057): the selected track's settings with its rack in view.
         entry(ShortcutScope.Timeline, ShortcutAction.TrackEffects, ShortcutCopy.trackEffects, char('e')),
+        // Feature 014 (FR-018, FR-020, FR-023): the selected pattern clip's keys, named as its menu names them. Each
+        // declines without a selected pattern clip, or while a count-in or a take runs, so the key goes on.
+        entry(ShortcutScope.Timeline, ShortcutAction.TimelineEditPattern, ShortcutCopy.editPattern, named(Key.Enter), named(Key.NumPadEnter)),
+        entry(ShortcutScope.Timeline, ShortcutAction.TimelinePatternLonger, ShortcutCopy.patternLonger, char(']')),
+        entry(ShortcutScope.Timeline, ShortcutAction.TimelinePatternShorter, ShortcutCopy.patternShorter, char('[')),
+        entry(ShortcutScope.Timeline, ShortcutAction.TimelineDuplicate, ShortcutCopy.duplicate, char('d', primary = true)),
 
         // Feature 012 (FR-028): a focused strip's keys. The fader and the knob answer their own keys first; the strip
         // serves the rest for its track, so a key on Solo or the name still reaches the fader.
@@ -87,6 +95,26 @@ object ShortcutCatalogue {
         entry(ShortcutScope.Metronome, ShortcutAction.MetronomeTempoUpTen, ShortcutCopy.tempoUpTen, named(Key.DirectionUp, shift = true)),
         entry(ShortcutScope.Metronome, ShortcutAction.MetronomeTempoDownTen, ShortcutCopy.tempoDownTen, named(Key.DirectionDown, shift = true)),
         entry(ShortcutScope.Metronome, ShortcutAction.MetronomeTapTempo, ShortcutCopy.tapTempo, char('t')),
+
+        // Feature 014 (FR-066; contracts/pads-ui.md §8): the step field's keys while it has focus, on the selected sound
+        // and the cursor's step, and the screen's L, M and O wherever the focus is on Pads. Space, undo and redo are the
+        // Timeline's entries, which Pads serves as well.
+        entry(ShortcutScope.Pads, ShortcutAction.PadsCursorLeft, ShortcutCopy.padsCursorLeft, named(Key.DirectionLeft)),
+        entry(ShortcutScope.Pads, ShortcutAction.PadsCursorRight, ShortcutCopy.padsCursorRight, named(Key.DirectionRight)),
+        entry(ShortcutScope.Pads, ShortcutAction.PadsSoundUp, ShortcutCopy.padsSoundUp, named(Key.DirectionUp)),
+        entry(ShortcutScope.Pads, ShortcutAction.PadsSoundDown, ShortcutCopy.padsSoundDown, named(Key.DirectionDown)),
+        entry(ShortcutScope.Pads, ShortcutAction.PadsCursorFirst, ShortcutCopy.padsCursorFirst, named(Key.MoveHome)),
+        entry(ShortcutScope.Pads, ShortcutAction.PadsCursorLast, ShortcutCopy.padsCursorLast, named(Key.MoveEnd)),
+        entry(ShortcutScope.Pads, ShortcutAction.PadsTapStep, ShortcutCopy.padsTapStep, named(Key.Enter), named(Key.NumPadEnter)),
+        entry(ShortcutScope.Pads, ShortcutAction.PadsSoft, ShortcutCopy.padsSoft, char('1')),
+        entry(ShortcutScope.Pads, ShortcutAction.PadsNormal, ShortcutCopy.padsNormal, char('2')),
+        entry(ShortcutScope.Pads, ShortcutAction.PadsAccent, ShortcutCopy.padsAccent, char('3')),
+        entry(ShortcutScope.Pads, ShortcutAction.PadsRemoveHit, ShortcutCopy.padsRemoveHit, named(Key.Delete), named(Key.Backspace)),
+        entry(ShortcutScope.Pads, ShortcutAction.PadsBarBack, ShortcutCopy.padsBarBack, named(Key.PageUp)),
+        entry(ShortcutScope.Pads, ShortcutAction.PadsBarForward, ShortcutCopy.padsBarForward, named(Key.PageDown)),
+        entry(ShortcutScope.Pads, ShortcutAction.PadsLoop, ShortcutCopy.padsLoop, char('l')),
+        entry(ShortcutScope.Pads, ShortcutAction.PadsMute, ShortcutCopy.padsMute, char('m')),
+        entry(ShortcutScope.Pads, ShortcutAction.PadsSolo, ShortcutCopy.padsSolo, char('o')),
 
         entry(ShortcutScope.Projects, ShortcutAction.ProjectsFocusSearch, ShortcutCopy.focusSearch, char('f', primary = true)),
         entry(ShortcutScope.Projects, ShortcutAction.ProjectsNewProject, ShortcutCopy.newProject, char('n', primary = true)),

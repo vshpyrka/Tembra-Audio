@@ -6,6 +6,7 @@ import audio.tembra.core.project.InstrumentLabel
 import audio.tembra.core.project.Pan
 import audio.tembra.core.project.TrackId
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
 
 /** One track as the header and lane render it (contracts/timeline-screen.md): the document's fields plus the derived audibility. */
 @Immutable
@@ -29,6 +30,9 @@ data class TrackUi(
     val pan: Pan = Pan.Centre,
     /** Feature 013 (spec FR-057): how many effects the track's rack holds, which the menu's "Effects" entry reads. */
     val effectCount: Int = 0,
+    // Feature 014 (spec FR-009, FR-017): a drum track holds pattern clips and no audio, and is never armed.
+    val drum: Boolean = false,
+    val patternClips: ImmutableList<PatternClipUi> = persistentListOf(),
 ) {
     /** "Track 2, Guitar, −2.4dB, L 35, muted, armed" (contracts/timeline-screen.md "Semantics"; FR-029 adds "armed"; feature 012 the pan when not centred). */
     val description: String

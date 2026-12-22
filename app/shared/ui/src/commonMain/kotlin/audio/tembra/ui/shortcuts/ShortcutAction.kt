@@ -8,6 +8,8 @@ enum class ShortcutAction {
     OpenTimeline,
     OpenTuner,
     OpenMetronome,
+    // Feature 014: Pads, the fourth destination.
+    OpenPads,
     OpenProjects,
     OpenProfile,
     ShowShortcuts,
@@ -34,6 +36,11 @@ enum class ShortcutAction {
     TimelineMixer,
     // Feature 013 (FR-057): the selected track's effects.
     TrackEffects,
+    // Feature 014 (FR-018, FR-020, FR-023): the selected pattern clip's keys.
+    TimelineEditPattern,
+    TimelinePatternLonger,
+    TimelinePatternShorter,
+    TimelineDuplicate,
     // Feature 012 (FR-028, FR-029): the keys of a focused strip, served by the strip's own handler.
     MixerFaderUp,
     MixerFaderDown,
@@ -69,6 +76,23 @@ enum class ShortcutAction {
     TunerPlayString7,
     TunerStopTone,
     TunerToggleLoop,
+    // Feature 014 (FR-066): the step field's keys, served by the field, then the screen's own.
+    PadsCursorLeft,
+    PadsCursorRight,
+    PadsSoundUp,
+    PadsSoundDown,
+    PadsCursorFirst,
+    PadsCursorLast,
+    PadsTapStep,
+    PadsSoft,
+    PadsNormal,
+    PadsAccent,
+    PadsRemoveHit,
+    PadsBarBack,
+    PadsBarForward,
+    PadsLoop,
+    PadsMute,
+    PadsSolo,
     ProjectsFocusSearch,
     ProjectsNewProject,
 }

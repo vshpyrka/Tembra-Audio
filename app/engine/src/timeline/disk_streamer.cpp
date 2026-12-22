@@ -54,7 +54,8 @@ void DiskStreamer::setSources(std::vector<ClipSource*> sources) {
                                          }),
                           reprimeTargets_.end());
     if (reprimeTargets_.empty()) reprimePending_ = false;
-    wakeRequested_ = true;
+    repeatBuilder_.keepOnly(sources_);
+    wakeRequested_.store(true, std::memory_order_release);
     wake_.notify_all();
 }
 
@@ -70,7 +71,7 @@ void DiskStreamer::requestReprime(int64_t positionFrame, std::vector<PrimeTarget
     reprimePending_ = true;
     reprimePosition_ = positionFrame;
     reprimeTargets_ = std::move(targets);
-    wakeRequested_ = true;
+    wakeRequested_.store(true, std::memory_order_release);
     wake_.notify_all();
 }
 
@@ -93,7 +94,7 @@ void DiskStreamer::primeLocked(int64_t positionFrame, std::vector<PrimeTarget>& 
 
 bool DiskStreamer::serviceLocked() {
     bool did = false;
-    wakeRequested_ = false;
+    wakeRequested_.store(false, std::memory_order_release);
     if (reprimePending_ && (readersActive_ == nullptr || !readersActive_->load(std::memory_order_acquire))) {
         reprimePending_ = false;
         std::vector<PrimeTarget> targets = std::move(reprimeTargets_);
@@ -105,17 +106,48 @@ bool DiskStreamer::serviceLocked() {
     std::vector<PrimeTarget> requests;
     for (ClipSource* source : sources_) {
         const int64_t frame = source->pendingRequest();
-        if (frame >= 0) requests.push_back(PrimeTarget{source, frame, source->pendingNeededAt(), source->pendingSpeed()});
+        if (frame < 0) continue;
+        const PrimeTarget request{source, frame, source->pendingNeededAt(), source->pendingSpeed(), source->pendingDiscard()};
+        // A request the callback replaced while it was read is left for the next pass: its parts belong together.
+        if (source->pendingRequest() == frame) requests.push_back(request);
     }
     if (!requests.empty()) {
         std::stable_sort(requests.begin(), requests.end(), [](const PrimeTarget& a, const PrimeTarget& b) { return a.neededAt < b.neededAt; });
-        for (const PrimeTarget& request : requests) request.source->prime(request.sourceFrame, request.speed);
+        for (const PrimeTarget& request : requests) request.source->prime(request.sourceFrame, request.speed, request.discard);
         did = true;
     }
     for (ClipSource* source : sources_) {
         if (source->refill() > 0) did = true;
     }
+    // The repeat's heads last: the fifos the callback reads now come before the audio it will read after a wrap.
+    if (repeat_ != nullptr && repeatBuilder_.service(*repeat_, sources_)) did = true;
     return did;
+}
+
+void DiskStreamer::setRepeatExchange(RepeatExchange* exchange) {
+    std::lock_guard<std::mutex> lock(work_);
+    repeat_ = exchange;
+}
+
+bool DiskStreamer::buildRepeatHeads(const RepeatOrder& order) {
+    std::lock_guard<std::mutex> lock(work_);
+    return repeat_ != nullptr && repeatBuilder_.build(*repeat_, order, sources_);
+}
+
+void DiskStreamer::wake() {
+    wakeRequested_.store(true, std::memory_order_release);
+    wake_.notify_all();
+}
+
+void DiskStreamer::setRepeatHold(bool hold) {
+    std::lock_guard<std::mutex> lock(work_);
+    repeatBuilder_.setHold(hold);
+}
+
+size_t DiskStreamer::repeatHeadsAlive() {
+    std::lock_guard<std::mutex> lock(work_);
+    if (repeat_ != nullptr) repeatBuilder_.collect(*repeat_);
+    return repeatBuilder_.alive();
 }
 
 bool DiskStreamer::serviceOnce() {
@@ -133,7 +165,7 @@ void DiskStreamer::stop() {
     running_.store(false, std::memory_order_release);
     {
         std::lock_guard<std::mutex> lock(work_);
-        wakeRequested_ = true;
+        wakeRequested_.store(true, std::memory_order_release);
     }
     wake_.notify_all();
     if (thread_.joinable()) thread_.join();
@@ -146,7 +178,10 @@ void DiskStreamer::stream() {
         const bool did = serviceLocked();
         if (!did) {
             wake_.wait_for(lock, std::chrono::milliseconds(kIdleSleepMillis),
-                           [this] { return !running_.load(std::memory_order_acquire) || wakeRequested_; });
+                           [this] {
+                               return !running_.load(std::memory_order_acquire) ||
+                                      wakeRequested_.load(std::memory_order_acquire);
+                           });
         }
     }
 }

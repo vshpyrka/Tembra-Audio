@@ -56,6 +56,7 @@ TransportRenderer::TransportRenderer(uint32_t rate)
     tempo_.rate = rate;
     for (TrackStrip& strip : strips_) strip.setRate(rate);
     meter_.setRate(rate);
+    for (DrumVoices& voices : drumVoices_) voices.setRate(rate);
 }
 
 void TransportRenderer::requestRecordStart(int64_t startFrame, int64_t preRollFrames) {
@@ -68,6 +69,42 @@ void TransportRenderer::requestRecordStart(int64_t startFrame, int64_t preRollFr
 }
 
 // --- Host -------------------------------------------------------------------------------------------------------
+
+void TransportRenderer::setArrangement(const ArrangementSnapshot& snapshot) {
+    // Every arrangement is numbered as it is published: a drum table names the one it belongs to (feature 014, rule 1).
+    const uint32_t serial = ++arrangementSerial_;
+    arrangementSlots_.writeInPlace([&snapshot, serial](ArrangementSnapshot& slot) {
+        slot = snapshot;
+        slot.serial = serial;
+    });
+}
+
+void TransportRenderer::setDrums(const tembra_drum_table* table, bool withNextArrangement) {
+    const uint32_t serial = arrangementSerial_ + (withNextArrangement ? 1u : 0u);
+    const uint32_t sequence = ++drumSequence_;
+    drumSlots_.writeInPlace([table, serial, sequence](DrumSlot& slot) {
+        if (table != nullptr) {
+            slot.table.fill(*table, serial);
+        } else {
+            slot.table.clear(serial);
+        }
+        slot.sequence = sequence;
+    });
+    // What a tap sent from now on is meant for: the track that this table has at its index.
+    for (uint32_t t = 0; t < TEMBRA_MAX_TRACKS; ++t) {
+        hostDrumToken_[t].store(table != nullptr ? table->tracks[t].token : 0u, std::memory_order_relaxed);
+    }
+}
+
+bool TransportRenderer::triggerDrum(uint32_t track, uint32_t sound, uint32_t level) {
+    if (track >= TEMBRA_MAX_TRACKS || sound >= TEMBRA_DRUM_SOUNDS || level < TEMBRA_DRUM_SOFT || level > TEMBRA_DRUM_ACCENT) return false;
+    DrumTrigger tap;
+    tap.track = track;
+    tap.token = hostDrumToken_[track].load(std::memory_order_relaxed);
+    tap.sound = static_cast<uint8_t>(sound);
+    tap.level = static_cast<uint8_t>(level);
+    return drumTriggers_.push(tap);
+}
 
 void TransportRenderer::setEffects(fx::EffectPool* pool) {
     effects_ = pool;
@@ -119,6 +156,63 @@ void TransportRenderer::silence() {
     monitoring_.store(false, std::memory_order_release);
     monitorRequested_.store(0, std::memory_order_release);
     recordCommand_.store(kRecordNone, std::memory_order_release);
+    // Feature 014: a session starts without drums. No table (published and applied, so the next block finds nothing
+    // new), no voice, no tap, the state and the counters at zero; the kits stay.
+    const uint32_t serial = arrangementSerial_;
+    const uint32_t sequence = ++drumSequence_;
+    drumSlots_.writeInPlace([serial, sequence](DrumSlot& slot) {
+        slot.table.clear(serial);
+        slot.sequence = sequence;
+    });
+    drumTable_.clear(serial);
+    appliedDrumSequence_ = sequence;
+    for (std::atomic<uint32_t>& token : hostDrumToken_) token.store(0u, std::memory_order_relaxed);
+    for (DrumVoices& voices : drumVoices_) {
+        voices.endAll();
+        voices.drop();
+    }
+    drumScheduler_.clear();
+    drumTriggers_.reset();
+    drumTracks_ = 0;
+    drumSounding_ = 0;
+    drumWorking_ = 0;
+    drumMasterWorking_ = false;
+    triggersServed_ = 0;
+    drumVoicesBlock_ = 0;
+    drumStatePublished_ = tembra_drum_state{};
+    drumState_.store(drumStatePublished_);
+    lateHits_.store(0, std::memory_order_relaxed);
+    inexactPassages_.store(0, std::memory_order_relaxed);
+    drumVoicesMax_.store(0, std::memory_order_relaxed);
+    // The repeat: a session starts without a rule (published and taken, so the next block finds nothing new). The heads
+    // are the streamer's to free, which has stopped: nothing is given back, the exchange only forgets them, and no
+    // source's view of one outlives the epoch.
+    hostRepeat_ = RepeatRule::none(++repeatSequence_);
+    repeatSlots_.write(hostRepeat_);
+    repeatSeen_ = hostRepeat_.sequence;
+    repeatTaken_.store(hostRepeat_.sequence, std::memory_order_release);
+    rule_ = RepeatRule{};
+    pendingRule_ = RepeatRule{};
+    pendingAtSpanEnd_ = false;
+    jumpReady_ = false;
+    span_ = RepeatSpan{};
+    heads_ = nullptr;
+    pendingHeads_ = nullptr;
+    reading_ = nullptr;
+    if (++headEpoch_ == 0) headEpoch_ = 1;
+    passes_ = 0;
+    committed_ = false;
+    wrapEnd_ = INT64_MAX;
+    fadeOutEnd_ = INT64_MAX;
+    fadeInStart_ = INT64_MIN;
+    sinceMove_ = INT64_MAX / 2;
+    moveBlock_ = 0;
+    orders_ = RepeatOrders{};
+    ordersDirty_ = false;
+    repeatExchange_.clear();
+    clickWrapCount_ = 0;
+    wrappedThisBlock_ = false;
+    sinceWrap_ = -1;
 }
 
 // --- Audio thread -----------------------------------------------------------------------------------------------
@@ -192,12 +286,207 @@ void TransportRenderer::racksAtStart(bool jumped) {
     if (jumped || resetOnPlay_) {
         for (uint32_t target = 0; target < fx::kRackTargets; ++target) {
             if (inputWorking_ && (target == fx::kMasterRack || static_cast<int32_t>(target) == inputTrack_)) continue;
+            // Feature 014: nor those working on a drum track's voices while stopped, for the same reason.
+            if (target == fx::kMasterRack ? drumMasterWorking_ : ((drumWorking_ >> target) & 1u) != 0) continue;
             racks_[target].reset();
         }
     }
     resetOnPlay_ = false;
     inputWorking_ = false;  // playing: every track's rack works by rule 1
     inputTrack_ = -1;
+    drumWorking_ = 0;
+    drumMasterWorking_ = false;
+}
+
+// --- The drums (feature 014, contracts/engine-c-abi-v12.md "Renderer rules") ----------------------------------------
+
+void TransportRenderer::applyDrumTable(const DrumTable& table) {
+    // Rule 1: the one copy of the table, then per index the track's identity and its sounds' settings.
+    drumTable_ = table;
+    uint64_t tracks = 0;
+    for (uint32_t t = 0; t < TEMBRA_MAX_TRACKS; ++t) {
+        DrumVoices& voices = drumVoices_[t];
+        const tembra_drum_track& track = drumTable_.tracks[t];
+        const uint64_t bit = uint64_t{1} << t;
+        if (track.is_drum == 0) {
+            // No drum track at this index any more: what rang there ends with the table, as a clip that an
+            // arrangement no longer holds ends with the arrangement.
+            if (voices.held()) {
+                voices.endAll();
+                voices.drop();
+                drumSounding_ &= ~bit;
+            }
+            continue;
+        }
+        tracks |= bit;
+        if (!voices.holds(track.token)) {
+            voices.releaseAll();  // another track's voices: 3 ms
+            voices.take(track.token);
+        }
+        voices.setSettings(track.gains, track.audible_mask);  // rule 7: targets, each ramped over 10 ms
+    }
+    drumTracks_ = tracks;
+}
+
+bool TransportRenderer::startDrumVoice(uint32_t track, uint32_t sound, uint32_t level, bool audition) {
+    // Rules 5 and 8: the sample of the track's kit as it is now, from the set of this stream's rate. A sound that is
+    // not loaded yet cannot begin: counted late (rule 12).
+    const DrumSampleSet* set = drumSet_.load(std::memory_order_acquire);
+    const DrumSample* sample = set != nullptr ? set->sample(drumTable_.tracks[track].kit, sound) : nullptr;
+    if (sample == nullptr || sample->pcm.empty()) {
+        lateHits_.fetch_add(1, std::memory_order_relaxed);
+        return false;
+    }
+    drumVoices_[track].start(sound, level, sample->pcm.data(), static_cast<uint32_t>(sample->pcm.size()), audition);
+    drumSounding_ |= uint64_t{1} << track;
+    return true;
+}
+
+void TransportRenderer::drainDrumTriggers(uint32_t trackCount) {
+    // Rule 9: every tap that waits starts at this block's first frame, heard whatever its sound's mute. A tap for an
+    // index that holds no drum track, or another one than the tap was sent for, is dropped. At most 64 a block.
+    DrumTrigger tap;
+    for (uint32_t n = 0; n < DrumTriggers::kCapacity && drumTriggers_.pop(tap); ++n) {
+        if (tap.track >= trackCount || !drumTable_.isDrum(tap.track) || drumTable_.tracks[tap.track].token != tap.token) continue;
+        if (tap.sound >= TEMBRA_DRUM_SOUNDS) continue;
+        if (startDrumVoice(tap.track, tap.sound, tap.level, true)) ++triggersServed_;
+    }
+}
+
+uint32_t TransportRenderer::renderDrumTrack(uint32_t track, const DrumEvent* events, uint32_t count, uint32_t frames) {
+    // Rule 2: the track's voices as one mono channel in clipScratch_, each hit started at its own frame. Answers the
+    // most voices that sounded at once.
+    DrumVoices& voices = drumVoices_[track];
+    float* mono = clipScratch_.data();
+    uint32_t most = 0;
+    uint32_t cursor = 0;
+    for (uint32_t e = 0; e < count; ++e) {
+        const uint32_t at = std::min(static_cast<uint32_t>(events[e].offset), frames);
+        if (at > cursor) {
+            most = std::max(most, voices.render(mono + cursor, at - cursor));
+            cursor = at;
+        }
+        startDrumVoice(track, events[e].sound, events[e].level, false);
+    }
+    if (cursor < frames) most = std::max(most, voices.render(mono + cursor, frames - cursor));
+    if (!voices.active()) drumSounding_ &= ~(uint64_t{1} << track);
+    return most;
+}
+
+void TransportRenderer::releaseDrumVoices() {
+    if (drumSounding_ == 0) return;
+    for (uint32_t t = 0; t < TEMBRA_MAX_TRACKS; ++t) {
+        if (((drumSounding_ >> t) & 1u) != 0) drumVoices_[t].releaseAll();
+    }
+}
+
+void TransportRenderer::endDrumVoices() {
+    if (drumSounding_ == 0) return;
+    for (uint32_t t = 0; t < TEMBRA_MAX_TRACKS; ++t) {
+        if (((drumSounding_ >> t) & 1u) != 0) drumVoices_[t].endAll();
+    }
+    drumSounding_ = 0;
+}
+
+void TransportRenderer::publishDrumState() {
+    if (drumVoicesBlock_ > drumVoicesMax_.load(std::memory_order_relaxed)) drumVoicesMax_.store(drumVoicesBlock_, std::memory_order_relaxed);
+    // Rules 13 to 16: the span the playhead is in, whether its end will wrap, and the wraps made since the rule was set.
+    const uint32_t armed = committed_ ? 1u : 0u;
+    const double spanStart = span_.exists() ? span_.startBeats : 0.0;
+    const double spanEnd = span_.exists() ? span_.endBeats : 0.0;
+    tembra_drum_state& published = drumStatePublished_;
+    if (drumTable_.version != published.table_version || triggersServed_ != published.triggers_served || armed != published.repeat_armed ||
+        passes_ != published.passes || spanStart != published.span_start_beats || spanEnd != published.span_end_beats) {
+        published.table_version = drumTable_.version;
+        published.triggers_served = triggersServed_;
+        published.repeat_armed = armed;
+        published.passes = passes_;
+        published.span_start_beats = spanStart;
+        published.span_end_beats = spanEnd;
+        drumState_.store(published);
+    }
+}
+
+bool TransportRenderer::renderStoppedDrums(float* out, uint32_t frames, const float* inputSlice, uint32_t inputChannels) {
+    // Rule 10: stopped, a drum track with a sounding voice is worked on as the armed track is for the monitored
+    // input (013, rule 7). Its rack and the master's are reset as they start, process the voices and ring out on
+    // silence; every other rack stands still, so a tap never lets out what a paused track holds. The monitored input
+    // goes on beside them exactly as renderInput renders it.
+    const uint32_t trackCount = std::min<uint32_t>(arrangement_->trackCount, TEMBRA_MAX_TRACKS);
+    const int32_t monitored = monitoredTrack(trackCount, inputSlice, inputChannels);
+    const bool masterWorked = inputWorking_ || drumMasterWorking_;
+    if (monitored >= 0 && (!inputWorking_ || inputTrack_ != monitored)) {
+        if (inputWorking_ && inputTrack_ >= 0 && ((drumWorking_ >> inputTrack_) & 1u) == 0) racks_[inputTrack_].reset();
+        if (((drumWorking_ >> monitored) & 1u) == 0) racks_[monitored].reset();
+        inputWorking_ = true;
+        inputTrack_ = monitored;
+    }
+    const uint64_t starting = drumSounding_ & ~drumWorking_;
+    if (starting != 0) {
+        for (uint32_t t = 0; t < trackCount; ++t) {
+            if (((starting >> t) & 1u) != 0 && !(inputWorking_ && inputTrack_ == static_cast<int32_t>(t))) racks_[t].reset();
+        }
+        drumWorking_ |= starting;
+    }
+    if (!masterWorked) racks_[fx::kMasterRack].reset();
+    drumMasterWorking_ = true;
+
+    bus_.begin(frames);
+    if (monitored < 0) monitor_.advance(frames);
+    uint32_t sounding = 0;
+    for (uint32_t t = 0; t < TEMBRA_MAX_TRACKS; ++t) {
+        fx::EffectRack& rack = racks_[t];
+        const uint64_t bit = uint64_t{1} << t;
+        const bool inputHere = inputWorking_ && inputTrack_ == static_cast<int32_t>(t);
+        if (t >= trackCount || ((drumWorking_ & bit) == 0 && !inputHere)) {
+            rack.advance(frames);
+            continue;
+        }
+        const bool input = static_cast<int32_t>(t) == monitored;
+        const bool voices = (drumSounding_ & bit) != 0;
+        const bool rackSounds = rack.sounds();
+        if (voices) sounding += renderDrumTrack(t, nullptr, 0, frames);
+        if (voices && !rackSounds && !input) {
+            strips_[t].process(clipScratch_.data(), 1, stripScratch_.data(), frames);  // the path of a mono clip
+            balanceLaw_[t] = false;
+            rack.advance(frames);
+        } else {
+            bool balance = balanceLaw_[t];
+            if (voices) {
+                balance = false;
+                toStereo(clipScratch_.data(), 1, preFader_.data(), frames);
+            } else {
+                std::memset(preFader_.data(), 0, static_cast<size_t>(frames) * 2 * sizeof(float));
+                if (input) balance = inputChannels > 1;
+            }
+            if (input) monitor_.mix(inputSlice, inputChannels, preFader_.data(), frames);
+            balanceLaw_[t] = balance;
+            if (rackSounds) {
+                rack.process(preFader_.data(), frames);
+            } else {
+                rack.advance(frames);
+            }
+            strips_[t].processStereo(preFader_.data(), balance, stripScratch_.data(), frames);
+        }
+        if (meteringOn_) meter_.measureStrip(t, stripScratch_.data(), frames);
+        bus_.add(stripScratch_.data(), frames);
+    }
+    finishBus(out, frames);
+    if (sounding > drumVoicesBlock_) drumVoicesBlock_ = sounding;
+
+    // Who is done: a drum track when its last voice ended and its rack rang out, the input's track as in renderInput,
+    // and the master's rack when nothing feeds it and it holds nothing. From there the stopped path is the plain one.
+    for (uint32_t t = 0; t < TEMBRA_MAX_TRACKS; ++t) {
+        const uint64_t bit = uint64_t{1} << t;
+        if ((drumWorking_ & bit) != 0 && (drumSounding_ & bit) == 0 && (t >= trackCount || racks_[t].idle())) drumWorking_ &= ~bit;
+    }
+    const bool masterIdle = racks_[fx::kMasterRack].idle();
+    if (inputWorking_ && monitored < 0 && masterIdle && (inputTrack_ < 0 || static_cast<uint32_t>(inputTrack_) >= trackCount || racks_[inputTrack_].idle())) {
+        inputWorking_ = false;
+        inputTrack_ = -1;
+    }
+    if (drumWorking_ == 0 && drumSounding_ == 0 && (masterIdle || inputWorking_)) drumMasterWorking_ = false;
+    return true;
 }
 
 int32_t TransportRenderer::monitoredTrack(uint32_t trackCount, const float* inputSlice, uint32_t inputChannels) const {
@@ -231,6 +520,8 @@ void TransportRenderer::finishBus(float* out, uint32_t frames) {
 bool TransportRenderer::renderInput(float* out, uint32_t frames, const float* inputSlice, uint32_t inputChannels) {
     // Stopped (rule 7): no rack is processed, but the armed track's and the master's while the input is monitored.
     // False when nothing works on the input: the caller writes the silence of revision 8.
+    // Feature 014, rule 10: with a drum voice in the air, or a rack still ringing from one, the drums' stopped path.
+    if (drumSounding_ != 0 || drumWorking_ != 0 || drumMasterWorking_) return renderStoppedDrums(out, frames, inputSlice, inputChannels);
     const uint32_t trackCount = std::min<uint32_t>(arrangement_->trackCount, TEMBRA_MAX_TRACKS);
     const int32_t monitored = monitoredTrack(trackCount, inputSlice, inputChannels);
     if (monitored >= 0 && (!inputWorking_ || inputTrack_ != monitored)) {
@@ -282,21 +573,8 @@ bool TransportRenderer::renderInput(float* out, uint32_t frames, const float* in
 }
 
 void TransportRenderer::recomputeClipFrames() {
-    const ArrangementSnapshot& arrangement = *arrangement_;
-    const uint32_t count = std::min<uint32_t>(arrangement.clipCount, TEMBRA_MAX_CLIPS);
-    for (uint32_t i = 0; i < count; ++i) {
-        const ClipPlacement place = placeClip(arrangement.clips[i], tempo_);
-        clipStart_[i] = place.start;
-        clipEnd_[i] = place.start + place.length;
-        clipOffset_[i] = place.offset;
-        clipSpeed_[i] = place.speed;
-    }
-    // Clips are sorted by track then start: a later start on the same track cuts the earlier clip (FR-027).
-    for (uint32_t i = 0; i + 1 < count; ++i) {
-        if (arrangement.clips[i + 1].track == arrangement.clips[i].track && clipStart_[i + 1] < clipEnd_[i]) {
-            clipEnd_[i] = std::max(clipStart_[i], clipStart_[i + 1]);
-        }
-    }
+    // The arithmetic is shared with the host, which computes the same frames for the repeat's heads (feature 014).
+    computeClipFrames(*arrangement_, tempo_, clipStart_.data(), clipEnd_.data(), clipOffset_.data(), clipSpeed_.data());
 }
 
 void TransportRenderer::requestSources(int64_t position) {
@@ -321,7 +599,8 @@ void TransportRenderer::requestSources(int64_t position) {
     for (uint32_t i = 0; i < count; ++i) {
         ClipSource* source = arrangement.clips[i].source;
         if (source == nullptr || source->rtNeededAt == INT64_MAX) continue;
-        if (!source->holds(source->rtNeededFrame, source->rtNeededSpeed)) source->park(source->rtNeededFrame, source->rtNeededAt, source->rtNeededSpeed);
+        // A frame inside the head a source reads since the last wrap is held too: an edit elsewhere leaves it playing.
+        if (!source->holds(source->rtNeededFrame, source->rtNeededSpeed, headEpoch_)) source->park(source->rtNeededFrame, source->rtNeededAt, source->rtNeededSpeed);
         source->rtNeededAt = INT64_MAX;
     }
 }
@@ -346,6 +625,14 @@ uint32_t TransportRenderer::renderSegment(int64_t position, uint32_t frames, flo
     // fade moves on.
     const int32_t monitored = monitoredTrack(trackCount, inputSlice, inputChannels);
     if (monitored < 0) monitor_.advance(frames);
+    // Feature 014, rules 3 and 4: the hits of this stretch, for every drum track at once. None while the transport is
+    // stopped or counts in, and a project without a pattern clip never asks.
+    const bool hits = clips && drumTable_.clipCount != 0;
+    if (hits) {
+        drumScheduler_.collect(drumTable_, tempo_, position, position + static_cast<int64_t>(frames));
+        if (drumScheduler_.dropped() != 0) lateHits_.fetch_add(drumScheduler_.dropped(), std::memory_order_relaxed);
+    }
+    uint32_t drumVoices = 0;
     uint32_t active = 0;
     for (uint32_t t = 0; t < trackCount; ++t) {
         fx::EffectRack& rack = racks_[t];
@@ -355,10 +642,19 @@ uint32_t TransportRenderer::renderSegment(int64_t position, uint32_t frames, flo
             i = static_cast<uint32_t>(activeClip_[t]);
             if (arrangement.clips[i].source != nullptr) clip = &arrangement.clips[i];
         }
+        // Rule 2 of revision 12: a drum track takes its frames from its voices instead of a clip, when one sounds or a
+        // hit begins in this stretch.
+        uint32_t hitCount = 0;
+        bool drumSource = false;
+        if (((drumTracks_ >> t) & 1u) != 0) {
+            clip = nullptr;
+            hitCount = hits ? drumScheduler_.count(t) : 0;
+            drumSource = hitCount != 0 || ((drumSounding_ >> t) & 1u) != 0;
+        }
         const bool input = static_cast<int32_t>(t) == monitored;
         const bool rackSounds = rack.sounds();
         // Rules 1 and 2: without a clip and without the input the track is worked on only until its rack is idle.
-        if (clip == nullptr && !input && (!rackSounds || rack.idle())) {
+        if (clip == nullptr && !drumSource && !input && (!rackSounds || rack.idle())) {
             strips_[t].advance(frames);
             rack.advance(frames);
             continue;
@@ -367,8 +663,11 @@ uint32_t TransportRenderer::renderSegment(int64_t position, uint32_t frames, flo
         if (clip != nullptr) {
             channels = clip->source->channels();
             const int64_t sourceFrame = clipOffset_[i] + (position - clipStart_[i]);
-            if (!clip->source->pop(sourceFrame, frames, clipScratch_.data(), clipSpeed_[i])) starvation_.fetch_add(1, std::memory_order_relaxed);
+            if (!clip->source->pop(sourceFrame, frames, clipScratch_.data(), clipSpeed_[i], headEpoch_)) starvation_.fetch_add(1, std::memory_order_relaxed);
+            fadeClip(clipScratch_.data(), channels, position, frames);  // feature 014, rule 14: around a wrap of the repeat
             ++active;
+        } else if (drumSource) {
+            drumVoices += renderDrumTrack(t, drumScheduler_.events(t), hitCount, frames);  // one mono channel
         }
         if (!rackSounds && !input) {
             // Rule 1: a rack that is empty, or off with its ramp at zero, leaves the track on revision 8's path.
@@ -380,7 +679,7 @@ uint32_t TransportRenderer::renderSegment(int64_t position, uint32_t frames, flo
             // the law of the track's source: the clip's while one plays, the input's own beside none, and the last
             // one while the track rings out.
             bool balance = balanceLaw_[t];
-            if (clip != nullptr) {
+            if (clip != nullptr || drumSource) {
                 balance = channels > 1;
                 toStereo(clipScratch_.data(), channels, preFader_.data(), frames);
             } else {
@@ -401,16 +700,17 @@ uint32_t TransportRenderer::renderSegment(int64_t position, uint32_t frames, flo
     }
     for (uint32_t t = trackCount; t < TEMBRA_MAX_TRACKS; ++t) racks_[t].advance(frames);
     finishBus(out, frames);
+    if (drumVoices > drumVoicesBlock_) drumVoicesBlock_ = drumVoices;
     return active;
 }
 
-uint32_t TransportRenderer::renderPlaying(int64_t position, uint32_t frames, float* out, const InputBlock& input, uint32_t inputOffset) {
+uint32_t TransportRenderer::renderPlaying(int64_t position, uint32_t frames, float* out, const InputBlock& input, uint32_t inputOffset, bool wraps, int64_t& endPosition) {
     const uint32_t clipCount = std::min<uint32_t>(arrangement_->clipCount, TEMBRA_MAX_CLIPS);
-    const int64_t end = position + frames;
     uint32_t active = 0;
+    int64_t at = position;  // where the playhead is: [position] plus the frames rendered, until the repeat wraps
     for (uint32_t cursor = 0; cursor < frames;) {
-        const int64_t a = position + cursor;
-        int64_t b = end;
+        const int64_t a = at;
+        int64_t b = a + static_cast<int64_t>(frames - cursor);
         for (uint32_t i = 0; i < clipCount; ++i) {
             const int64_t s = clipStart_[i];
             const int64_t e = clipEnd_[i];
@@ -420,13 +720,29 @@ uint32_t TransportRenderer::renderPlaying(int64_t position, uint32_t frames, flo
         // The pre-roll ends and the take begins at preRollStart_: a boundary like a clip edge (research R10).
         if (preRolling_ && preRollStart_ > a && preRollStart_ < b) b = preRollStart_;
         if (muteFrom_ != INT64_MAX && muteFrom_ > a && muteFrom_ < b) b = muteFrom_;
+        // Feature 014, rule 14: the repeat's edges. Where the fade before a wrap begins, the wrap itself, and where
+        // the fade after one begins and ends; a stretch then lies inside one fade or outside both.
+        if (fadeOutEnd_ != INT64_MAX) {
+            const int64_t fade = fadeOutEnd_ - kRepeatFadeFrames;
+            if (fade > a && fade < b) b = fade;
+            if (fadeOutEnd_ > a && fadeOutEnd_ < b) b = fadeOutEnd_;
+        }
+        if (fadeInStart_ != INT64_MIN) {
+            const int64_t full = fadeInStart_ + kRepeatFadeFrames;
+            if (fadeInStart_ > a && fadeInStart_ < b) b = fadeInStart_;
+            if (full > a && full < b) b = full;
+        }
         const uint32_t n = static_cast<uint32_t>(b - a);
         const bool clips = !(preRolling_ && a < preRollStart_);
         const uint32_t inputAt = inputOffset + cursor;
         const float* slice = (input.interleaved != nullptr && inputAt + n <= input.frames) ? input.interleaved + static_cast<size_t>(inputAt) * input.channels : nullptr;
         active = std::max(active, renderSegment(a, n, out + static_cast<size_t>(cursor) * 2, slice, input.channels, clips));
         cursor += n;
+        at = b;
+        // The span's end, also when it is this block's last frame: the clock goes back and the rest is rendered from there.
+        if (wraps && committed_ && at == wrapEnd_) at = wrapRepeat(cursor);
     }
+    endPosition = at;
     return active;
 }
 
@@ -442,10 +758,27 @@ void TransportRenderer::renderBlock(float* out, uint32_t frames, const InputBloc
         // The playhead stays on its beat, so clips that follow the tempo go on from the same music. A running take and
         // its count-in are counted in frames: they keep them (the app refuses tempo changes then).
         const bool taking = captureState_ == CaptureState::Recording || captureState_ == CaptureState::PreRoll;
-        if (!taking && tempo.framesPerBeat() != tempo_.framesPerBeat()) clock_.frame = tempo.beatsToFrame(tempo_.frameToBeats(clock_.frame));
+        if (!taking && tempo.framesPerBeat() != tempo_.framesPerBeat()) {
+            clock_.frame = tempo.beatsToFrame(tempo_.frameToBeats(clock_.frame));
+            sinceWrap_ = -1;  // feature 014, rule 17: the repeat's last wrap was told in the old tempo's frames
+        }
         tempo_ = tempo;
         tempoChanged = true;
     }
+    // Feature 014, rule 1: the newest drum table, once the arrangement it belongs to is the one this block renders;
+    // until then the block renders with its own copy of the last one. Voices on an index the arrangement no longer
+    // has end here: nothing would render them.
+    const DrumSlot& drums = drumSlots_.latest();
+    if (drums.sequence != appliedDrumSequence_ && static_cast<int32_t>(arrangement.serial - drums.table.serial) >= 0) {
+        applyDrumTable(drums.table);
+        appliedDrumSequence_ = drums.sequence;
+    }
+    const uint32_t drumTrackCount = std::min<uint32_t>(arrangement.trackCount, TEMBRA_MAX_TRACKS);
+    if (drumSounding_ != 0 && drumTrackCount < TEMBRA_MAX_TRACKS && (drumSounding_ >> drumTrackCount) != 0) {
+        for (uint32_t t = drumTrackCount; t < TEMBRA_MAX_TRACKS; ++t) drumVoices_[t].endAll();
+        drumSounding_ &= (uint64_t{1} << drumTrackCount) - 1;
+    }
+    drumVoicesBlock_ = 0;
     // Feature 012: the mixer's parameters (one version load per block) and the metering switch.
     const uint64_t mixVersion = mixParams_.version();
     if (mixVersion != appliedMix_ || arrangement.trackCount != appliedMixTracks_) {
@@ -475,13 +808,18 @@ void TransportRenderer::renderBlock(float* out, uint32_t frames, const InputBloc
 
     // 2. A pending seek: the clock moves, a release tail is cut, and the sources are asked for the new position.
     bool anchor = false;
+    bool seekApplied = false;  // feature 014: the playhead was put somewhere in this block (the repeat's prologue asks)
+    bool started = false;
     if (clock_.applyPending()) {
         anchor = true;
+        seekApplied = true;
+        sinceWrap_ = -1;
+        releaseDrumVoices();  // feature 014, rule 11: a seek lets every drum voice go in 3 ms
         if (!clock_.playing) resetOnPlay_ = true;  // rule 7: the racks start clean at the next play
         if (releasing_) {
             releasing_ = false;
             releaseRemaining_ = 0;
-            readersActive_.store(false, std::memory_order_release);
+            readersDone();
         }
         if (clock_.playing) requestSources(clock_.frame);
     }
@@ -489,12 +827,14 @@ void TransportRenderer::renderBlock(float* out, uint32_t frames, const InputBloc
     // 3. Play and pause.
     const uint32_t command = command_.exchange(kNone, std::memory_order_acq_rel);
     if (command == kPlay && !clock_.playing) {
+        if (releasing_) endDrumVoices();  // feature 014, rule 11: a pause's release cut short by Play still ends every voice
         clock_.playing = true;
         releasing_ = false;
         releaseRemaining_ = 0;
         readersActive_.store(true, std::memory_order_release);
         playing_.store(true, std::memory_order_release);
         anchor = true;
+        started = true;
         requestSources(clock_.frame);
         racksAtStart(false);
     } else if (command == kPause && clock_.playing) {
@@ -505,6 +845,10 @@ void TransportRenderer::renderBlock(float* out, uint32_t frames, const InputBloc
     } else if (clipsMoved && clock_.playing) {
         requestSources(clock_.frame);  // a new arrangement or tempo while playing: sources may need new positions
     }
+
+    // Feature 014, rule 9: the pad taps that wait start at this block's first frame. Not inside the 5 ms of a pause's
+    // release, which ends every voice: a tap sent with the pause waits for the block after it and is heard.
+    if (!releasing_ && drumTriggers_.pending()) drainDrumTriggers(drumTrackCount);
 
     // 3a. Capture (feature 010): the armed source, the platform's reopens, monitoring and the record commands.
     CaptureSource* capture = capture_.load(std::memory_order_acquire);
@@ -545,6 +889,7 @@ void TransportRenderer::renderBlock(float* out, uint32_t frames, const InputBloc
             preRollReturnFrame_ = clock_.frame;
             preRollStart_ = request.start;
             clock_.frame = request.start - request.preRoll;
+            sinceWrap_ = -1;
             preRolling_ = true;
             captureState_ = CaptureState::PreRoll;
         } else {
@@ -554,12 +899,14 @@ void TransportRenderer::renderBlock(float* out, uint32_t frames, const InputBloc
             keepFrom = 0;
         }
         if (!clock_.playing) {
+            if (releasing_) endDrumVoices();  // as Play does
             clock_.playing = true;
             releasing_ = false;
             releaseRemaining_ = 0;
             readersActive_.store(true, std::memory_order_release);
             playing_.store(true, std::memory_order_release);
             anchor = true;
+            started = true;
             requestSources(preRolling_ ? preRollStart_ : clock_.frame);
             racksAtStart(preRolling_);  // a count-in starts before the playhead: a jump (rule 7)
         }
@@ -570,7 +917,8 @@ void TransportRenderer::renderBlock(float* out, uint32_t frames, const InputBloc
         preRolling_ = false;
         captureState_ = CaptureState::Armed;
         playing_.store(false, std::memory_order_release);
-        readersActive_.store(false, std::memory_order_release);
+        readersDone();
+        sinceWrap_ = -1;
         releasing_ = false;
         releaseRemaining_ = 0;
     } else if (recordCommand == kRecordStop || recordCommand == kRecordCancel) {
@@ -581,7 +929,8 @@ void TransportRenderer::renderBlock(float* out, uint32_t frames, const InputBloc
             resetOnPlay_ = true;
             preRolling_ = false;
             playing_.store(false, std::memory_order_release);
-            readersActive_.store(false, std::memory_order_release);
+            readersDone();
+            sinceWrap_ = -1;
             releasing_ = false;
             releaseRemaining_ = 0;
         }
@@ -607,6 +956,10 @@ void TransportRenderer::renderBlock(float* out, uint32_t frames, const InputBloc
         }
     }
 
+    // 3b. The repeat (feature 014, rules 13 to 16): the newest rule, the heads the builder handed over, and whether the
+    // span at the playhead will wrap. Decided here, before the block's first frame; the wrap itself is renderPlaying's.
+    prepareRepeat(frames, seekApplied || tempoChanged || started, seekApplied || clipsMoved);
+
     // 4. The click: started on play, anchored on play, seek and tempo change, released on pause and when disabled.
     // During the count-in it runs whatever the toggle says (FR-015) and, with the toggle off, stops at the start.
     MetronomeRenderer* metronome = metronome_.load(std::memory_order_acquire);
@@ -630,17 +983,21 @@ void TransportRenderer::renderBlock(float* out, uint32_t frames, const InputBloc
     // 5. The mix.
     uint32_t active = 0;
     if (clock_.playing) {
-        active = renderPlaying(blockStart, frames, out, input, 0);
-        clock_.advance(frames);
+        // Without a wrap the clock moves by the block; with one (feature 014, rule 14) it is where the repeat left it.
+        int64_t blockEnd = blockStart + static_cast<int64_t>(frames);
+        active = renderPlaying(blockStart, frames, out, input, 0, true, blockEnd);
+        clock_.frame = blockEnd;
     } else if (releasing_) {
         const uint32_t done = releaseFrames_ - releaseRemaining_;
         const uint32_t tail = std::min(frames, releaseRemaining_);
-        active = renderPlaying(blockStart + done, tail, out, input, 0);
+        int64_t tailEnd = 0;
+        active = renderPlaying(blockStart + done, tail, out, input, 0, false, tailEnd);  // a release wraps nothing
         for (uint32_t i = 0; i < tail; ++i) {
             const float gain = static_cast<float>(releaseFrames_ - (done + i)) / static_cast<float>(releaseFrames_);
             out[2 * i] *= gain;
             out[2 * i + 1] *= gain;
         }
+        if (tail == releaseRemaining_) endDrumVoices();  // feature 014, rule 11: the release is over and every voice with it
         if (tail < frames) {
             // The rest of the block is stopped: the monitored input alone, through the racks working on it (the input
             // is heard while stopped, research R12; rule 7), or revision 8's silence through the bus.
@@ -654,7 +1011,7 @@ void TransportRenderer::renderBlock(float* out, uint32_t frames, const InputBloc
         releaseRemaining_ -= tail;
         if (releaseRemaining_ == 0) {
             releasing_ = false;
-            readersActive_.store(false, std::memory_order_release);
+            readersDone();
         }
     } else {
         const float* slice = (input.interleaved != nullptr && input.frames >= frames) ? input.interleaved : nullptr;
@@ -683,6 +1040,20 @@ void TransportRenderer::renderBlock(float* out, uint32_t frames, const InputBloc
             clickRunning_ = false;
             metronome->render(clickScratch_.data() + static_cast<size_t>(clickCut) * 2, frames - clickCut);
             for (uint32_t i = 0; i < frames * 2; ++i) out[i] += clickScratch_[i];
+        } else if (clickWrapCount_ != 0) {
+            // Feature 014, rule 14: at every wrap of this block the click is anchored to the beat the playhead went
+            // to, at the frame it went there, so it keeps to the bars the repeat plays. A tick that rings rings on.
+            uint32_t at = 0;
+            for (uint32_t w = 0; w < clickWrapCount_; ++w) {
+                const uint32_t offset = clickWraps_[w].offset;
+                if (offset > at) metronome->render(clickScratch_.data() + static_cast<size_t>(at) * 2, offset - at);
+                if (clickRunning_) metronome->anchor(metronome->framePosition(), clickWraps_[w].beats);
+                at = offset;
+            }
+            if (at < frames) metronome->render(clickScratch_.data() + static_cast<size_t>(at) * 2, frames - at);
+            if (clickRunning_ || metronome->isActive()) {
+                for (uint32_t i = 0; i < frames * 2; ++i) out[i] += clickScratch_[i];
+            }
         } else {
             metronome->render(clickScratch_.data(), frames);
             if (clickRunning_ || metronome->isActive()) {
@@ -718,6 +1089,20 @@ void TransportRenderer::renderBlock(float* out, uint32_t frames, const InputBloc
         if (record.countInBeatsLeft < 1) record.countInBeatsLeft = 1;
     }
     record.takeStartFrame = takeStart_;
+    // Feature 014, rule 17: the repeat's last wrap, told from this block's first frame, for the audible position.
+    if (wrappedThisBlock_ || sinceWrap_ >= 0) {
+        record.wrapped = 1;
+        record.wrapFrom = lastWrapFrom_;
+        record.wrapTo = lastWrapTo_;
+        record.wrapOffset = wrappedThisBlock_ ? lastWrapOffset_ : -sinceWrap_;
+    }
+    if (wrappedThisBlock_) {
+        sinceWrap_ = static_cast<int64_t>(frames) - lastWrapOffset_;
+    } else if (sinceWrap_ >= 0) {
+        sinceWrap_ += static_cast<int64_t>(frames);
+    }
+    if (!clock_.playing || sinceWrap_ > 4 * static_cast<int64_t>(rate_)) sinceWrap_ = -1;  // long past any latency
+    if (sinceMove_ < INT64_MAX / 2) sinceMove_ += static_cast<int64_t>(frames);
     record_.store(record);
     if (capture != nullptr) {
         capture->publish(true, captureState_ == CaptureState::Recording, captureState_ == CaptureState::PreRoll, monitorWanted, takeStart_, blocks);
@@ -732,6 +1117,8 @@ void TransportRenderer::renderBlock(float* out, uint32_t frames, const InputBloc
     }
     // Feature 013, rule 9: the watched effects' readings, once per render block, after the mix.
     if (effects_ != nullptr) effects_->endBlock(blocks);
+    // Feature 014, rules 1 and 12: the table this block rendered with, the taps served, the most voices at once.
+    publishDrumState();
     clipsActive_.store(active, std::memory_order_relaxed);
     blocks_.fetch_add(1, std::memory_order_acq_rel);
 }

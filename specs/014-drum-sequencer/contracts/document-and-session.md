@@ -187,6 +187,9 @@ The exhaustive `when`s over `ProjectEdit` (`ProjectEditor.apply`, `ProjectSessio
 | `SetTimeSignature` | The tempo and the click as today, then `setDrums(table)` (the grid) |
 | A track's `SetSoloed`, `SetMuted`, gain, pan, rack | As today; the drum table does not carry them |
 | The last drum track is removed | `setDrums(null, withNextArrangement = true)`, then `setArrangement` |
+| `SplitClip`, `MoveClip`, `DeleteClip` | By the clip's kind: of a pattern clip `setDrums(table)` alone, of an audio clip `setArrangement` as today |
+| The transport is closed (another screen holds the engine) | Nothing: a closed transport holds no table. The one that opens next gets the table paired, with new tokens |
+| The kits' load ended with sounds missing | `SessionMessage.DrumSoundsFailed(count)` once; `kitsReady` turns true all the same, and the missing sounds are silent |
 
 `pushArrangement` sees a drum track as a track without clips. `DrumTableMapper` gives each
 track a token that is stable for the track's id within a transport and packs a clip's steps
@@ -195,7 +198,8 @@ once per `Pattern` instance. The table's `version` rises by one with every send.
 ### 4.2 Taps and auditions
 
 `ProjectSession.triggerSound(track, sound, level)` → `triggerDrum(index, sound, level)`: for a
-tap on a sound's pad (Normal, FR-046), and, while the transport is stopped, for a hit that was
+tap on a sound's pad (Normal, FR-046). `ProjectSession.auditionHit(track, sound, level)` is the
+same call made only while the transport is stopped: for a hit that was
 added or whose level changed (its level; a paint: once, for the first step it adds, and each
 of two paints under way together once; a tap made during a paint as any tap, although it is
 recorded as a `PaintHit`; FR-041). Nothing is
@@ -229,9 +233,12 @@ before the kits are loaded is silent and asks nothing of the engine (FR-049).
 
 ### 4.4 Guards
 
-- While `capturing`, every new edit of this feature is refused by the session with the message
-  feature 010 uses for clip edits (FR-013), and the ways into the sequencer are disabled in the
-  UI.
+- While `capturing`, every new edit of this feature (every `DrumEdit`) is not made:
+  `ProjectSession.edit` returns before the editor, the history, the save and the engine, and
+  shows nothing, as feature 010 does for the clip edits it makes unavailable during a take
+  (they are disabled where they are offered, and no message names them; FR-013). The ways into
+  the sequencer are disabled in the UI, so the session's rule is the second line of defence
+  for a caller that slipped through.
 - `ShellViewModel.leaveGuarded`: no question between two destinations that host the transport;
   the stop-and-leave dialog from Pads to the four others while playing; the take's dialog on
   entering Pads while capturing (FR-004).

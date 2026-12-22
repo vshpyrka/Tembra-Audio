@@ -1,5 +1,6 @@
 package audio.tembra.ui.tracksettings
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -31,11 +33,14 @@ import audio.tembra.ui.effects.EffectRackSection
 import audio.tembra.ui.effects.RackLayout
 import audio.tembra.ui.session.EffectTelemetry
 import audio.tembra.ui.session.SpectrumTelemetry
+import audio.tembra.ui.theme.TembraIcon
+import audio.tembra.ui.theme.TembraIcons
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.components.DeleteTrackDialog
 import audio.tembra.ui.timeline.components.GainReadout
 import audio.tembra.ui.timeline.components.InstrumentLabelMenu
 import audio.tembra.ui.timeline.components.MuteSoloButton
+import audio.tembra.ui.timeline.TimelineCopy
 
 /**
  * The fields of one track (spec FR-020, FR-023 to FR-025, FR-041), shared by the nested screen and the inline row:
@@ -119,6 +124,27 @@ internal fun TrackSettingsForm(
             Text(TrackSettingsCopy.pan, style = TembraTheme.typography.bodyLarge, color = colors.onSurface)
             PanSlider(pan = state.pan, onPan = callbacks.onPan, onSettled = callbacks.onPanSettled, modifier = Modifier.weight(1f), testTag = TrackSettingsTestTags.PAN)
         }
+        // A drum track's kit (feature 014, spec FR-011): the row names it and opens the sequencer, where it is chosen.
+        state.kitName?.let { kit ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = spacing.touchTargetMin)
+                    .testTag(TrackSettingsTestTags.KIT)
+                    .pointerHoverIcon(PointerIcon.Hand)
+                    .clickable(enabled = state.canOpenPads, role = Role.Button, onClickLabel = TimelineCopy.openDrumSequencer, onClick = callbacks.onOpenPads)
+                    .semantics(mergeDescendants = true) {},
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(TimelineCopy.kit(kit), style = TembraTheme.typography.bodyLarge, color = if (state.canOpenPads) colors.onSurface else colors.onSurface.copy(alpha = DisabledAlpha))
+                Icon(
+                    imageVector = TembraIcons.vector(TembraIcon.GridView),
+                    contentDescription = null,
+                    tint = if (state.canOpenPads) colors.primary else colors.primary.copy(alpha = DisabledAlpha),
+                )
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm), verticalAlignment = Alignment.CenterVertically) {
             MuteSoloButton(letter = "M", description = TrackSettingsCopy.mute, checked = state.muted, tint = tint, onCheckedChange = callbacks.onMute, testTag = TrackSettingsTestTags.MUTE)
             MuteSoloButton(letter = "S", description = TrackSettingsCopy.solo, checked = state.soloed, tint = tint, onCheckedChange = callbacks.onSolo, testTag = TrackSettingsTestTags.SOLO)
@@ -147,3 +173,6 @@ internal fun TrackSettingsForm(
         DeleteTrackDialog(trackName = state.name, onConfirm = callbacks.onConfirmDelete, onCancel = callbacks.onDismissDelete)
     }
 }
+
+/** Material's alpha for the content of a control that is not available. */
+private const val DisabledAlpha = 0.38f

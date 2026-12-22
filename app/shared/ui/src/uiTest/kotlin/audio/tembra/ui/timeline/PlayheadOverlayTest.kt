@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import audio.tembra.core.metronome.TimeSignature
 import audio.tembra.core.project.Beats
 import audio.tembra.core.timeline.TimelineViewport
+import audio.tembra.engine.TransportSnapshot
 import audio.tembra.ui.designsystem.averageColorAt
 import audio.tembra.ui.designsystem.distanceTo
 import audio.tembra.ui.testing.runComposeUiTest
@@ -34,7 +35,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** The playhead overlay reads the scripted telemetry in draw under a frozen clock (T079; research R7). */
+/**
+ * The playhead overlay reads the scripted telemetry in draw under a frozen clock (T079; research R7). Across a wrap of
+ * Pads' repeat (feature 014, T087; spec FR-054) the position it reads goes from a span's end to its start, and the
+ * line with it: one line, never beyond the span.
+ */
 @OptIn(ExperimentalTestApi::class)
 class PlayheadOverlayTest {
 
@@ -61,10 +66,15 @@ class PlayheadOverlayTest {
         mainClock.autoAdvance = false
     }
 
-    /** The centre of the columns in the playhead colour, or null without one (the stroke spans several pixels at device densities). */
-    private fun ComposeUiTest.playheadX(): Int? {
+    /** The columns in the playhead colour, from the left (the stroke spans several pixels at device densities). */
+    private fun ComposeUiTest.playheadColumns(): List<Int> {
         val image = onRoot().captureToImage() // the overlay fills the test's box; the tagged node is the narrow accessible line
-        val columns = (0 until image.width).filter { x -> image.averageColorAt(x, image.height / 2, radius = 0).distanceTo(playhead) < 0.15f }
+        return (0 until image.width).filter { x -> image.averageColorAt(x, image.height / 2, radius = 0).distanceTo(playhead) < 0.15f }
+    }
+
+    /** The centre of the columns in the playhead colour, or null without one. */
+    private fun ComposeUiTest.playheadX(): Int? {
+        val columns = playheadColumns()
         return if (columns.isEmpty()) null else (columns.sum().toDouble() / columns.size).roundToInt()
     }
 
@@ -91,6 +101,42 @@ class PlayheadOverlayTest {
         assertTrue(telemetry.reads > readsBefore, "the overlay stopped reading the telemetry")
         assertTrue(first != null && later != null, "no playhead line while playing")
         assertTrue(later > first + (40 * densityScale).toInt(), "the playhead did not move: $first → $later")
+    }
+
+    @Test
+    fun acrossAWrapOfTheRepeatTheLineGoesBackToTheSpansStart() = runComposeUiTest {
+        // The repeat holds beats 4 to 8. Two beats a second, so a frame moves the position by a thirtieth of a beat.
+        var beats = 7.5
+        val telemetry = ScriptedTransportTelemetry {
+            TransportSnapshot().apply {
+                playing = true
+                positionBeats = beats
+                audiblePositionSeconds = beats / 2.0
+                sampleRate = 48000
+            }
+        }
+        setOverlay(playing = true, positionBeats = Beats(4.0), telemetry = telemetry)
+        val end = viewport.xOf(Beats(8.0))
+        var last = Int.MIN_VALUE
+        // The last half beat of the span, frame by frame: the line moves on and stays before the span's end.
+        while (beats < 8.0 - 1.0 / 30) {
+            mainClock.advanceTimeByFrame()
+            val x = playheadX()
+            assertTrue(x != null && abs(viewport.xOf(Beats(beats)).toInt() - x) <= 1, "the line is not at beat $beats: $x")
+            assertTrue(x >= last && x <= end + 1, "the line went back or beyond the span's end at beat $beats: $last → $x (end $end)")
+            last = x
+            beats += 1.0 / 30
+        }
+        // The wrap: the next frame reads a position just after the span's start.
+        beats = 4.0 + 1.0 / 60
+        mainClock.advanceTimeByFrame()
+        val wrapped = playheadX()
+        assertTrue(wrapped != null && abs(viewport.xOf(Beats(beats)).toInt() - wrapped) <= 1, "after the wrap the line is not at the span's start: $wrapped")
+        assertTrue(playheadColumns().let { it.last() - it.first() } <= (3 * densityScale).toInt(), "more than one line is drawn after the wrap: ${playheadColumns()}")
+        beats += 1.0 / 30
+        mainClock.advanceTimeByFrame()
+        val next = playheadX()
+        assertTrue(next != null && next >= wrapped, "the line does not go on from the span's start: $wrapped → $next")
     }
 
     @Test

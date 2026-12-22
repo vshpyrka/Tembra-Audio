@@ -93,6 +93,10 @@ internal fun TrackList(
         var running = 0
         state.tracks.map { track -> running.also { running += track.clips.size } }
     }
+    val firstPatternIndices = remember(state.tracks) {
+        var running = 0
+        state.tracks.map { track -> running.also { running += track.patternClips.size } }
+    }
     val listState = rememberLazyListState()
     val selectedTrack = state.selection.trackIdOrNull
     var knownTracks by remember { mutableIntStateOf(state.tracks.size) }
@@ -126,7 +130,9 @@ internal fun TrackList(
         AudioDropState(
             zoneAt = { position ->
                 val row = position?.let { listState.layoutInfo.visibleItemsInfo.firstOrNull { item -> it.y >= item.offset && it.y < item.offset + item.size } }
-                (row?.key as? String)?.let { DropZone.TrackLane(TrackId(it)) } ?: DropZone.TimelineSpace
+                // A drum track holds no audio (feature 014, spec FR-012): files over its row are dropped on empty space.
+                val track = (row?.key as? String)?.let { key -> currentState.tracks.firstOrNull { it.id.value == key } }
+                if (track == null || track.drum) DropZone.TimelineSpace else DropZone.TrackLane(track.id)
             },
             beatsAt = { position ->
                 val now = currentState
@@ -158,6 +164,7 @@ internal fun TrackList(
                     layout = layout,
                     callbacks = callbacks,
                     inputTelemetry = inputTelemetry,
+                    firstPatternIndex = firstPatternIndices[index],
                 )
                 // The expanded layout's inline settings under the open track (spec FR-041); the chevron collapses it. The
                 // playhead leaves the form out (feature 011): the form reports where it is, and clears it when it goes.
@@ -175,6 +182,7 @@ internal fun TrackList(
                             ),
                             section = state.expandedSection,
                             onMessage = callbacks.onRackMessage,
+                            onOpenPads = { callbacks.onOpenPads(track.id) },
                         )
                     }
                 }

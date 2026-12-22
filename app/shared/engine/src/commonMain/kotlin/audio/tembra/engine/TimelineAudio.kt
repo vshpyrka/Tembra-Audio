@@ -49,6 +49,19 @@ interface TimelineAudio : AudioStatus {
     suspend fun seek(beats: Beats)
 
     /**
+     * The repeat of a pattern's bars (feature 014, contracts/engine-c-abi-v12.md rules 13 to 17; spec FR-054 to
+     * FR-057): while the playhead is inside the clip of [rule], playback that reaches the end of the repetition it is
+     * in goes on from that repetition's start, the click with it; null clears the rule, and playback runs straight on.
+     *
+     * A rule set while another one repeats takes over once its audio is prepared: in place, with nothing jumping, when
+     * it has a repetition at the playhead; with [atSpanEnd], or without such a repetition, when the repetition that
+     * sounds ends, by a jump to its clip's start. Stopped, it is the rule at once and [play] prepares it. Pause and
+     * Stop keep the rule; closing the transport clears it. Without effect outside the transport and while a take or a
+     * count-in runs. Does not suspend: an atomic publish, never a wait for the engine.
+     */
+    fun setRepeat(rule: RepeatRule?, atSpanEnd: Boolean = false)
+
+    /**
      * Lock-free; safe to call every frame from draw lambdas. Fills [into] without allocating. Main thread only: the
      * facades reuse one scratch buffer per engine, so two threads reading at once would tear a snapshot.
      */
