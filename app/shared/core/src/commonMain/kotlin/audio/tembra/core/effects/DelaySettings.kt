@@ -51,6 +51,8 @@ data class DelaySettings(
         val Time: EffectSetting = EffectSetting.of<DelaySettings>(
             id = "timeMs", name = "Time", range = 1f..2000f, default = 350f, law = SettingLaw.Logarithmic, unit = SettingUnit.Milliseconds,
             read = { it.timeMs }, write = { settings, value -> settings.copy(timeMs = value) },
+            // In time with the project the delay reads its note value, not this (feature 015, spec FR-050).
+            used = { !it.sync },
         )
         val Feedback: EffectSetting = EffectSetting.of<DelaySettings>(
             id = "feedback", name = "Feedback", range = 0f..0.95f, default = 0.35f, law = SettingLaw.Linear, unit = SettingUnit.Percent,

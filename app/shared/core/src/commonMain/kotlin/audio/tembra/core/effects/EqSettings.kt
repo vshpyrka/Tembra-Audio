@@ -82,6 +82,8 @@ data class EqSettings(
                     id = "gain", name = "Gain", range = -18f..18f, default = flat.gainDb, law = SettingLaw.Linear, unit = SettingUnit.Decibel, band = band,
                     read = { it.bands.getOrNull(band)?.gainDb },
                     write = { settings, value -> settings.withBand(band) { it.copy(gainDb = value) } },
+                    // A cut has no gain to move (feature 015, spec FR-050).
+                    used = { it.bands.getOrNull(band)?.type?.hasSlope != true },
                 ),
                 EffectSetting.of<EqSettings>(
                     id = "width", name = "Width", range = 0.3f..12f, default = flat.width, law = SettingLaw.Logarithmic, unit = SettingUnit.Width, band = band,

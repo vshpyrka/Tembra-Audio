@@ -22,6 +22,7 @@ class EffectSetting internal constructor(
     val band: Int?,
     private val read: (EffectSettings) -> Float?,
     private val write: (EffectSettings, Float) -> EffectSettings?,
+    private val used: (EffectSettings) -> Boolean?,
 ) {
     /** The knob's travel 0…1 at [value]; a value outside the range reads as the nearer end. */
     fun travelOf(value: Float): Float = law.travelOf(clamp(value), range)
@@ -56,6 +57,13 @@ class EffectSetting internal constructor(
     /** [settings] with this setting at [value], held inside [range]; unchanged where they are another effect's or lack this setting's band. */
     fun withValue(settings: EffectSettings, value: Float): EffectSettings = write(settings, clamp(value)) ?: settings
 
+    /**
+     * False while the effect with [settings] is not using this setting (feature 015, spec FR-050): the gain of an
+     * equaliser band whose type is a cut, a delay's free time while it follows the tempo. A curve on such a setting is
+     * kept and plays nothing. Settings of another effect are not this setting's concern and read as used.
+     */
+    fun usedBy(settings: EffectSettings): Boolean = used(settings) ?: true
+
     override fun toString(): String = if (band == null) id else "$id[$band]"
 
     private fun moved(value: Float, count: Int, decibels: Float, percent: Float, semitones: Int, travel: Float): Float {
@@ -81,6 +89,7 @@ class EffectSetting internal constructor(
         /**
          * A setting of the settings class [S]: [read] and [write] see only settings of that class, so a settings class
          * describes its own values without a cast. [read] and [write] answer null where [S] lacks the setting's band.
+         * [used] says whether the effect is using the setting at the moment; most settings always are.
          */
         internal inline fun <reified S : EffectSettings> of(
             id: String,
@@ -92,6 +101,7 @@ class EffectSetting internal constructor(
             band: Int? = null,
             crossinline read: (S) -> Float?,
             crossinline write: (S, Float) -> S?,
+            crossinline used: (S) -> Boolean = { true },
         ): EffectSetting = EffectSetting(
             id = id,
             name = name,
@@ -102,6 +112,7 @@ class EffectSetting internal constructor(
             band = band,
             read = { settings -> (settings as? S)?.let { read(it) } },
             write = { settings, value -> (settings as? S)?.let { write(it, value) } },
+            used = { settings -> (settings as? S)?.let { used(it) } },
         )
     }
 }

@@ -26,12 +26,12 @@ internal sealed interface FaderScale {
     /** Gain in decibels through the console taper: −60 (silence) … +6, unity at 0 dB, 0.5 dB steps, 6 dB pages, tenths. */
     data object Gain : FaderScale {
         /** The bottom of the range stands for silence (`GainDb.Silence`), as `GainReadout` and `GainSlider` read it. */
-        const val SILENCE_DB = -60f
+        const val SILENCE_DB = FaderTaper.FLOOR_DB
 
         override val range: ClosedFloatingPointRange<Float> = SILENCE_DB..GainDb.MAX
         override val unity: Float = 0f
-        override val step: Float = 0.5f
-        override val page: Float = 6f
+        override val step: Float = FaderTaper.STEP_DB
+        override val page: Float = FaderTaper.PAGE_DB
         override val ticks: List<FaderTick> = FaderTaper.ticks
 
         override fun throwOf(value: Float): Float = FaderTaper.throwOf(gainOf(value))

@@ -13,6 +13,15 @@ object FaderTaper {
     private val KNOT_DBS = floatArrayOf(6f, 0f, -12f, -40f, -60f)
     private const val SILENCE_BELOW = 0.02f
 
+    /** The gain at the last knot, where the throw ends in silence: a fader's lowest figure. */
+    const val FLOOR_DB = -60f
+
+    /** One step of an arrow key or a wheel notch on a fader (feature 012, research R3), in dB. */
+    const val STEP_DB = 0.5f
+
+    /** One page (Page Up, Page Down) on a fader, in dB. */
+    const val PAGE_DB = 6f
+
     /** The gain for a throw position; silence below the last knot, the maximum above the top. */
     fun dbOf(throwPosition: Float): GainDb {
         if (throwPosition < SILENCE_BELOW) return GainDb.Silence

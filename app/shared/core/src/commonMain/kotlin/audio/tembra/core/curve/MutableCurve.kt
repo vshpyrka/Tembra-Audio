@@ -121,6 +121,19 @@ class MutableCurve(capacity: Int = DEFAULT_CAPACITY) {
         coords[at + 5] = y
     }
 
+    /**
+     * Adds the stretch from the curve's end to ([x], [y]) with the shape of [bend], as one quadratic segment whose
+     * handle lies at the bend's place in the box the two ends span (feature 015, contracts/curve-toolkit-additions.md
+     * §1). The map from a stretch's unit square to any plane is affine, so the segment drawn is the one
+     * [Bend.at] evaluates.
+     */
+    fun bendTo(x: Float, y: Float, bend: Bend) {
+        check(pointCount > 0) { "A curve starts with moveTo" }
+        val fromX = coords[pointCount * 2 - 2]
+        val fromY = coords[pointCount * 2 - 1]
+        quadTo(fromX + (x - fromX) * bend.x, fromY + (y - fromY) * bend.y, x, y)
+    }
+
     /** Makes this curve a copy of [other]. */
     fun set(other: Curve) {
         other.copyInto(this)
