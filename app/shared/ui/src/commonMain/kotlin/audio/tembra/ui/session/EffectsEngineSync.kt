@@ -7,25 +7,32 @@ import audio.tembra.core.effects.EffectRack
 import audio.tembra.core.effects.EffectType
 import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.metronome.TimeSignature
+import audio.tembra.core.project.AddAutomationPoint
 import audio.tembra.core.project.AddDrumTrack
 import audio.tembra.core.project.AddEffect
 import audio.tembra.core.project.AddPatternClip
 import audio.tembra.core.project.AddTrack
 import audio.tembra.core.project.AdjustEffect
+import audio.tembra.core.project.ClearAutomation
 import audio.tembra.core.project.DeleteClip
 import audio.tembra.core.project.DeleteTrack
 import audio.tembra.core.project.DuplicatePatternClip
 import audio.tembra.core.project.ImportClips
+import audio.tembra.core.project.MoveAutomationPoints
 import audio.tembra.core.project.MoveClip
 import audio.tembra.core.project.MoveEffect
 import audio.tembra.core.project.MoveTrack
 import audio.tembra.core.project.PaintHit
 import audio.tembra.core.project.Project
 import audio.tembra.core.project.ProjectEdit
+import audio.tembra.core.project.RecordAutomation
 import audio.tembra.core.project.RecordTake
+import audio.tembra.core.project.RemoveAutomationPoints
 import audio.tembra.core.project.RemoveEffect
 import audio.tembra.core.project.RenameProject
 import audio.tembra.core.project.RenameTrack
+import audio.tembra.core.project.SetAutomationBend
+import audio.tembra.core.project.SetAutomationOn
 import audio.tembra.core.project.SetCountIn
 import audio.tembra.core.project.SetDescription
 import audio.tembra.core.project.SetEffectOn
@@ -149,6 +156,9 @@ class EffectsEngineSync(
             is SetKit, is SetSwing, is SetSoundGain, is SetSoundMuted, is SetSoundSoloed -> Unit
             is SetGain, is SetPan, is SetMuted, is SetSoloed, is SetMasterVolume, is RenameTrack, is SetLabel, is RenameProject, is SetDescription,
             is SetKey, is SetCountIn -> Unit
+            // Feature 015: the automation's own sync sends a curve, and a setting's stored value when its curve leaves.
+            is AddAutomationPoint, is MoveAutomationPoints, is RemoveAutomationPoints, is SetAutomationBend, is SetAutomationOn,
+            is ClearAutomation, is RecordAutomation -> Unit
         }
     }
 

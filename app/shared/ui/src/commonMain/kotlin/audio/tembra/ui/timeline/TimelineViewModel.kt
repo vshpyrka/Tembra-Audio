@@ -889,6 +889,8 @@ class TimelineViewModel(
         is ProjectChange.EffectSettingChanged -> rackOnShow(change.target)
         ProjectChange.ClipsChanged, ProjectChange.TracksChanged, is ProjectChange.TrackChanged, is ProjectChange.ProjectFieldChanged -> true
         is ProjectChange.PatternChanged, is ProjectChange.DrumSettingChanged -> false
+        // Feature 015: a curve is on show while its lane is open with that setting; until a lane can be, the step is named.
+        is ProjectChange.AutomationChanged -> false
     }
 
     private fun rackOnShow(target: RackTarget): Boolean = when (target) {

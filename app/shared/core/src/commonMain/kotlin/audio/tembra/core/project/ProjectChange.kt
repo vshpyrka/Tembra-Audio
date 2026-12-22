@@ -1,5 +1,8 @@
 package audio.tembra.core.project
 
+import audio.tembra.core.automation.AutomationCurve
+import audio.tembra.core.automation.AutomationTarget
+import audio.tembra.core.automation.SettingKey
 import audio.tembra.core.drums.DrumSetting
 import audio.tembra.core.drums.DrumSound
 import audio.tembra.core.drums.Drums
@@ -17,6 +20,12 @@ import audio.tembra.core.metronome.TimeSignature
  * reads as [EffectRemoved]. A `type` is null for an effect of a type this version does not know.
  */
 sealed interface ProjectChange {
+    /**
+     * The curve of the setting [target] changed (feature 015, data-model.md §1.9); [what] says how. A curve that went
+     * with its track or its effect is not this change: the track's or the effect's own is.
+     */
+    data class AutomationChanged(val target: AutomationTarget, val what: AutomationChange) : ProjectChange
+
     data class EffectAdded(val target: RackTarget, val type: EffectType?) : ProjectChange
 
     data class EffectRemoved(val target: RackTarget, val type: EffectType?) : ProjectChange
@@ -59,7 +68,9 @@ sealed interface ProjectChange {
 
     companion object {
         /**
-         * The first difference between [before] and [after] in a fixed order, or null when they are equal: a rack
+         * The first difference between [before] and [after] in a fixed order, or null when they are equal: a curve
+         * (feature 015: the tracks' in [after]'s order, each its volume's, its pan's, then its effects' in rack
+         * order, then the master's), a rack
          * (the tracks' in [after]'s order, then the master's; within a rack an added effect, a removed one, the
          * order, an effect's switch, the rack's switch, a setting), then clips of either kind, a pattern (in the
          * tracks' and the clips' order of [after]), a drum track's setting (kit, swing, then the sounds in the kit's
@@ -69,6 +80,8 @@ sealed interface ProjectChange {
         fun between(before: Project, after: Project): ProjectChange? {
             if (before == after) return null
             val pairs = after.tracks.mapNotNull { track -> before.findTrack(track.id)?.let { it to track } }
+            for ((was, now) in pairs) trackAutomation(was, now)?.let { return it }
+            masterAutomation(before, after)?.let { return it }
             for ((was, now) in pairs) rackChange(RackTarget.Track(now.id), was.effects, now.effects)?.let { return it }
             rackChange(RackTarget.Master, before.masterEffects, after.masterEffects)?.let { return it }
             if (pairs.any { (was, now) -> was.clips != now.clips || placements(was.drums) != placements(now.drums) }) return ClipsChanged
@@ -80,6 +93,48 @@ sealed interface ProjectChange {
             for ((was, now) in pairs) trackField(was, now)?.let { return TrackChanged(now.id, it) }
             projectField(before, after)?.let { return ProjectFieldChanged(it) }
             return if (before.assets != after.assets) ClipsChanged else null
+        }
+
+        /** The first curve of a track both documents hold that differs: its volume's, its pan's, then its effects'. */
+        private fun trackAutomation(before: Track, after: Track): AutomationChanged? {
+            if (before.automation != after.automation) {
+                curveChange(before.automation?.volume, after.automation?.volume)?.let { return AutomationChanged(AutomationTarget.TrackVolume(after.id), it) }
+                curveChange(before.automation?.pan, after.automation?.pan)?.let { return AutomationChanged(AutomationTarget.TrackPan(after.id), it) }
+            }
+            return rackAutomation(RackTarget.Track(after.id), before.effects, after.effects)
+        }
+
+        private fun masterAutomation(before: Project, after: Project): AutomationChanged? {
+            if (before.masterAutomation != after.masterAutomation) {
+                curveChange(before.masterAutomation?.volume, after.masterAutomation?.volume)?.let { return AutomationChanged(AutomationTarget.MasterVolume, it) }
+            }
+            return rackAutomation(RackTarget.Master, before.masterEffects, after.masterEffects)
+        }
+
+        /**
+         * The first curve that differs among the effects both racks hold, in [after]'s order and each effect's
+         * settings in the contract's. An effect that is new, gone or another under its id has no curve to compare.
+         */
+        private fun rackAutomation(target: RackTarget, before: EffectRack, after: EffectRack): AutomationChanged? {
+            if (before.chain === after.chain) return null
+            for (now in after.chain) {
+                val type = now.type ?: continue
+                val was = before.chain.firstOrNull { it.id == now.id } ?: continue
+                if (was.type != type || was.automation == now.automation) continue
+                for (setting in EffectSettings.settingsOf(type)) {
+                    val key = SettingKey.of(setting)
+                    curveChange(was.automation.curves[key], now.automation.curves[key])?.let { return AutomationChanged(AutomationTarget.EffectKnob(target, now.id, key), it) }
+                }
+            }
+            return null
+        }
+
+        /** How one setting's curve changed; null when it did not. */
+        private fun curveChange(before: AutomationCurve?, after: AutomationCurve?): AutomationChange? = when {
+            before == after -> null
+            after == null -> AutomationChange.Cleared
+            before == null || before.points != after.points -> AutomationChange.Points
+            else -> AutomationChange.Switched(after.on)
         }
 
         private fun rackChange(target: RackTarget, before: EffectRack, after: EffectRack): ProjectChange? {

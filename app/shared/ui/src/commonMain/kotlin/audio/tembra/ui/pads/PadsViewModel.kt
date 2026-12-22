@@ -630,7 +630,7 @@ class PadsViewModel(private val session: ProjectSession, private val store: Pads
             is ProjectChange.PatternChanged ->
                 PadsMessage.Step(if (undone) EffectsCopy.undone(change, after) else EffectsCopy.redone(change, after), show = change.clipId.takeIf { after.findPatternClip(it) != null })
             ProjectChange.ClipsChanged, ProjectChange.TracksChanged -> PadsMessage.Step(if (undone) PadsCopy.undidOnTimeline else PadsCopy.redidOnTimeline)
-            is ProjectChange.DrumSettingChanged, is ProjectChange.EffectAdded, is ProjectChange.EffectRemoved, is ProjectChange.EffectMoved,
+            is ProjectChange.DrumSettingChanged, is ProjectChange.AutomationChanged, is ProjectChange.EffectAdded, is ProjectChange.EffectRemoved, is ProjectChange.EffectMoved,
             is ProjectChange.EffectSwitched, is ProjectChange.RackSwitched, is ProjectChange.EffectSettingChanged, is ProjectChange.TrackChanged,
             is ProjectChange.ProjectFieldChanged -> PadsMessage.Step(if (undone) EffectsCopy.undone(change, before) else EffectsCopy.redone(change, after))
         }

@@ -461,6 +461,8 @@ class RackController(
         ProjectChange.ClipsChanged, ProjectChange.TracksChanged, is ProjectChange.TrackChanged, is ProjectChange.ProjectFieldChanged -> false
         // Feature 014: a pattern and a drum track's settings are the sequencer's, never a rack's.
         is ProjectChange.PatternChanged, is ProjectChange.DrumSettingChanged -> false
+        // Feature 015: a curve is drawn in its lane on the Timeline; a rack shows its knobs' marks only, so the step is named.
+        is ProjectChange.AutomationChanged -> false
     }
 
     /** Replaces this rack's view state in the store with [transform] of it; nothing without a target or a project. */

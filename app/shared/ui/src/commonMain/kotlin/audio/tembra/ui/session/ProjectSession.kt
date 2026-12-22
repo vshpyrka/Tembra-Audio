@@ -5,6 +5,7 @@ import audio.tembra.core.drums.HitLevel
 import audio.tembra.core.effects.EffectId
 import audio.tembra.core.effects.EffectType
 import audio.tembra.core.metronome.MetronomeSettings
+import audio.tembra.core.project.AddAutomationPoint
 import audio.tembra.core.project.AddDrumTrack
 import audio.tembra.core.project.AddEffect
 import audio.tembra.core.project.AddPatternClip
@@ -12,6 +13,7 @@ import audio.tembra.core.project.AddTrack
 import audio.tembra.core.project.AdjustEffect
 import audio.tembra.core.project.AudioAssetId
 import audio.tembra.core.project.Beats
+import audio.tembra.core.project.ClearAutomation
 import audio.tembra.core.project.ClipId
 import audio.tembra.core.project.ClipTemplate
 import audio.tembra.core.project.CountIn
@@ -28,6 +30,7 @@ import audio.tembra.core.project.IdGenerator
 import audio.tembra.core.project.ImportAsNewTracks
 import audio.tembra.core.project.ImportClips
 import audio.tembra.core.project.ImportToTrack
+import audio.tembra.core.project.MoveAutomationPoints
 import audio.tembra.core.project.MoveClip
 import audio.tembra.core.project.MoveEffect
 import audio.tembra.core.project.MoveTrack
@@ -44,10 +47,14 @@ import audio.tembra.core.project.ProjectEdit
 import audio.tembra.core.project.ProjectEditor
 import audio.tembra.core.project.ProjectId
 import audio.tembra.core.project.lengthBeats
+import audio.tembra.core.project.RecordAutomation
 import audio.tembra.core.project.RecordTake
+import audio.tembra.core.project.RemoveAutomationPoints
 import audio.tembra.core.project.RemoveEffect
 import audio.tembra.core.project.RenameProject
 import audio.tembra.core.project.RenameTrack
+import audio.tembra.core.project.SetAutomationBend
+import audio.tembra.core.project.SetAutomationOn
 import audio.tembra.core.project.SetCountIn
 import audio.tembra.core.project.SetDescription
 import audio.tembra.core.project.SetEffectOn
@@ -1126,6 +1133,9 @@ class ProjectSession(
             // A pattern, a pattern clip, a kit, the swing, a sound's setting: the drum table alone (feature 014).
             is AddPatternClip, is DuplicatePatternClip, is SetPatternClipLength, is SetHit, is PaintHit, is SetPattern, is SetPatternLength,
             is SetKit, is SetSwing, is SetSoundGain, is SetSoundMuted, is SetSoundSoloed -> drumsSync.apply(before, project, edit)
+            // A curve's points, its switch or its end (feature 015): the automation table alone.
+            is AddAutomationPoint, is MoveAutomationPoints, is RemoveAutomationPoints, is SetAutomationBend, is SetAutomationOn,
+            is ClearAutomation, is RecordAutomation -> Unit
         }
     }
 
@@ -1275,7 +1285,8 @@ class ProjectSession(
      * (feature 013, spec FR-014). The six other rack edits are each a step of their own. Since feature 014
      * (contracts/document-and-session.md §3) a paint is one step: a `PaintHit` joins the `PaintHit` before it on the
      * same clip, whatever its sound, until the step field closes the group; a swing drag on one track and a level drag
-     * on one sound of one track are one step each. Every other drum edit is a step of its own.
+     * on one sound of one track are one step each. Every other drum edit is a step of its own. Since feature 015 a run
+     * of moves of the same points of one curve, and a run of bends of one stretch, are one step each.
      */
     private fun coalesces(edit: ProjectEdit, last: ProjectEdit?): Boolean = when (edit) {
         is SetGain -> last is SetGain && last.id == edit.id
@@ -1291,6 +1302,11 @@ class ProjectSession(
         is SetSoundGain -> last is SetSoundGain && last.track == edit.track && last.sound == edit.sound
         is AddDrumTrack, is AddPatternClip, is DuplicatePatternClip, is SetPatternClipLength, is SetHit, is SetPattern, is SetPatternLength,
         is SetKit, is SetSoundMuted, is SetSoundSoloed -> false
+        // Feature 015 (spec FR-029): a drag, a run of stepper taps or of keys moves the same points again and again, and
+        // a bend handle's drag bends the same stretch; every other edit of a curve is a step of its own.
+        is MoveAutomationPoints -> last is MoveAutomationPoints && last.target == edit.target && last.first == edit.first && last.points.size == edit.points.size
+        is SetAutomationBend -> last is SetAutomationBend && last.target == edit.target && last.index == edit.index
+        is AddAutomationPoint, is RemoveAutomationPoints, is SetAutomationOn, is ClearAutomation, is RecordAutomation -> false
     }
 
     // --- Playback policy ---------------------------------------------------------------------------------------------

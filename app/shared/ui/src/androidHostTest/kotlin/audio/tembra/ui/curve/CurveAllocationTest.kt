@@ -1,5 +1,7 @@
 package audio.tembra.ui.curve
 
+import audio.tembra.core.curve.Bend
+import audio.tembra.core.curve.BendPair
 import audio.tembra.core.curve.Curve
 import audio.tembra.core.curve.CurveBounds
 import audio.tembra.core.curve.CurveMorph
@@ -158,6 +160,27 @@ class CurveAllocationTest {
         assertAllocatesNothing("MutableCurve.mould") {
             first.set(curve)
             if (first.mould(1 + it % 2, 0.1f + fraction(it) * 0.8f, fraction(it * 3), fraction(it * 7))) sum += 1f
+        }
+    }
+
+    /** Feature 015 (contracts/curve-toolkit-additions.md §1): a lane reads and cuts a stretch's bend in every frame of a drag. */
+    @Test
+    fun readingAndCuttingABendAllocatesNothing() {
+        val bend = Bend(0.8f, 0.15f)
+        val parts = BendPair()
+        assertAllocatesNothing("Bend.at") { sum += bend.at(fraction(it)) + bend.handle }
+        assertAllocatesNothing("Bend.split into a pair") {
+            bend.split(fraction(it), parts)
+            sum += parts.leftX + parts.rightY
+        }
+        first.reset()
+        first.moveTo(0f, 0f)
+        assertAllocatesNothing("MutableCurve.bendTo") {
+            if (it % 64 == 0) {
+                first.reset()
+                first.moveTo(0f, 0f)
+            }
+            first.bendTo(1f + it % 64, fraction(it), bend)
         }
     }
 

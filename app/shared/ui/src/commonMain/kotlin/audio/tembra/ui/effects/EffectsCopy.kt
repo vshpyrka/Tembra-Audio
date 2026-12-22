@@ -10,6 +10,7 @@ import audio.tembra.core.project.TrackField
 import audio.tembra.core.project.findPatternClip
 import audio.tembra.core.project.findTrack
 import audio.tembra.core.project.hasDrums
+import audio.tembra.ui.automation.AutomationCopy
 import audio.tembra.ui.pads.PadsCopy
 import audio.tembra.ui.projects.ProjectsCopy
 import audio.tembra.ui.timeline.TimelineCopy
@@ -67,6 +68,8 @@ object EffectsCopy {
      * they read the same after "Undone:" and after "Redone:". [project] gives the tracks their names.
      */
     fun step(change: ProjectChange, project: Project?): String = when (change) {
+        // Feature 015: a curve by its setting and its row ("Volume automation, Track 1").
+        is ProjectChange.AutomationChanged -> AutomationCopy.step(change, project)
         is ProjectChange.EffectAdded -> placed(name(change.type), change.target, project)
         is ProjectChange.EffectRemoved -> placed(name(change.type), change.target, project)
         is ProjectChange.EffectMoved -> placed(name(change.type), change.target, project)
@@ -90,18 +93,18 @@ object EffectsCopy {
     fun undone(change: ProjectChange, project: Project?): String = when (change) {
         is ProjectChange.PatternChanged -> PadsCopy.undidPattern(patternName(change, project))
         is ProjectChange.DrumSettingChanged -> PadsCopy.undidSetting(PadsCopy.setting(change.setting))
-        is ProjectChange.EffectAdded, is ProjectChange.EffectRemoved, is ProjectChange.EffectMoved, is ProjectChange.EffectSwitched,
-        is ProjectChange.RackSwitched, is ProjectChange.EffectSettingChanged, ProjectChange.ClipsChanged, ProjectChange.TracksChanged,
-        is ProjectChange.TrackChanged, is ProjectChange.ProjectFieldChanged -> undone(step(change, project))
+        is ProjectChange.AutomationChanged, is ProjectChange.EffectAdded, is ProjectChange.EffectRemoved, is ProjectChange.EffectMoved,
+        is ProjectChange.EffectSwitched, is ProjectChange.RackSwitched, is ProjectChange.EffectSettingChanged, ProjectChange.ClipsChanged,
+        ProjectChange.TracksChanged, is ProjectChange.TrackChanged, is ProjectChange.ProjectFieldChanged -> undone(step(change, project))
     }
 
     /** [undone]'s counterpart for a step made again. */
     fun redone(change: ProjectChange, project: Project?): String = when (change) {
         is ProjectChange.PatternChanged -> PadsCopy.redidPattern(patternName(change, project))
         is ProjectChange.DrumSettingChanged -> PadsCopy.redidSetting(PadsCopy.setting(change.setting))
-        is ProjectChange.EffectAdded, is ProjectChange.EffectRemoved, is ProjectChange.EffectMoved, is ProjectChange.EffectSwitched,
-        is ProjectChange.RackSwitched, is ProjectChange.EffectSettingChanged, ProjectChange.ClipsChanged, ProjectChange.TracksChanged,
-        is ProjectChange.TrackChanged, is ProjectChange.ProjectFieldChanged -> redone(step(change, project))
+        is ProjectChange.AutomationChanged, is ProjectChange.EffectAdded, is ProjectChange.EffectRemoved, is ProjectChange.EffectMoved,
+        is ProjectChange.EffectSwitched, is ProjectChange.RackSwitched, is ProjectChange.EffectSettingChanged, ProjectChange.ClipsChanged,
+        ProjectChange.TracksChanged, is ProjectChange.TrackChanged, is ProjectChange.ProjectFieldChanged -> redone(step(change, project))
     }
 
     /** What the snackbar of [message] reads; [RackMessage.Removed] is shown with the [undo] action. */
