@@ -46,7 +46,7 @@ Reviewed on 2026-12-22:
 
 | Element | Where it appears | Verdict |
 |---|---|---|
-| A track ("Track 1") opened into a tall area under its clips, with a curve across it and the playhead line running through | Mockup 04 | **Kept** as the track's automation lane (FR-004), on the timeline's own time scale, with the playhead through it. It is drawn **over the track's own row of clips**, which grows taller and shows the clips dimmed behind the curve, and not in a second row beneath them: a second row leaves one track in view on a phone, and the waveform behind the curve is what a fade is lined up with. The area beneath a track is where its settings and its rack open since features 009 and 013 |
+| A track ("Track 1") opened into a tall area under its clips, with a curve across it and the playhead line running through | Mockup 04 | **Kept** as the track's automation lane (FR-004), on the timeline's own time scale, with the playhead through it. By the owner's decision of 2026-12-22 (Clarifications) it is drawn **over the track's own row of clips**, which grows taller and shows the clips dimmed behind the curve, and not in a second row beneath them: a second row leaves one track in view on a phone, and the waveform behind the curve is what a fade is lined up with. The area beneath a track is where its settings and its rack open since features 009 and 013 |
 | A curve of straight stretches through round lavender points, with the area under it faintly tinted | Mockup 04; `DESIGN.md`, the plot and the handle | **Kept** (FR-014). A stretch can also be bent (FR-027) |
 | A dark floating card beside a point: "Speed 257hz · Time 12 · Ease 0.01,1.1 · Blend 0.7" | Mockup 04 | **Kept** as the readout beside a point that is pressed or selected (FR-023): the setting's value in its own unit and the point's bar and beat. "Ease" is kept as the bend of a stretch. "Speed" and "Blend" are not settings of the app |
 | Vertical lines on the beats, horizontal lines with the numbers 20 to 60 at the right edge | Mockup 04 | The grid is **kept** as the timeline's own grid. The numbers are **not followed**: a lane is labelled in the setting's own unit ("0dB", "C", "3.2 kHz"), because an abstract scale is one of the things users of other apps complain about (second table) |
@@ -156,6 +156,35 @@ Earlier specifications left work to this feature and are amended by it:
   with every track, its volume, its pan and its rack (FR-002); its kit, its swing and its sounds'
   levels stay without automation (FR-003). The Pads destination is not changed.
 - **002** is not amended: automation is part of Timeline and adds no destination.
+
+## Clarifications
+
+### Session 2026-12-22
+
+- Q: When a setting already has an automation curve and its fader or knob is moved by hand, without
+  recording, what should happen? → A: The hand takes over. The control obeys and stays, that one
+  setting's automation switches off with its curve kept and drawn grey, and a message offers "Turn
+  on". A trim on top of the curve and a curve that always wins were the alternatives and are not
+  offered (FR-041 to FR-043).
+- Q: When a clip is moved, split or deleted on a track that has automation curves, should the
+  curves move with the clip or stay where they are in the song? → A: They stay in place. A curve
+  belongs to the song's timeline, with no switch and no exception; curves that follow clips were
+  the alternative and stay out of this feature (FR-017, FR-065).
+- Q: Where on the timeline should a track's automation curve be drawn: over the track's clips, or
+  in a row of its own under them as mockup 04 shows? → A: Over the clips, at every window size. The
+  track's row grows taller, its clips dim behind the curve and cannot be edited until the lane is
+  closed; a second row under the clips, and one layout for phones with another for wider windows,
+  were the alternatives (FR-004, FR-017).
+- Q: How should recording the moves of a fader or knob during playback be switched on? → A: One
+  setting is armed with "Record moves", and the arming ends with the pass that wrote it, so
+  listening back and touching the control cannot overwrite what was just recorded. Arming that
+  stays on until it is switched off, and one switch that records every control that is moved, were
+  the alternatives (FR-031, FR-036).
+- Q: Should on/off switches (a track's mute, an effect's switch) be automatable in this first
+  version, or only continuous controls? → A: Only continuous controls: volume, pan and the effects'
+  knobs. A volume curve with a sudden change does what a mute curve would, and switches can be
+  added later without changing what is built; mute alone, and mute with the effects' switches, were
+  the alternatives (FR-002, FR-003, FR-065).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -647,11 +676,12 @@ ten minutes with a lane open while a point is dragged.
   knee and make-up gain; the reverb's decay, pre-delay, damping and mix; the delay's free time,
   feedback, damping and mix. On the master they MUST be the master volume (009 FR-007) and the same
   settings of the effects in the master's rack.
-- **FR-003**: These MUST NOT be automated in this feature, and their controls carry no mark and no
-  menu of this feature: switches (mute, solo, the switch of an effect, of a band and of a rack, a
-  delay's "Sync" and "Ping-pong"); choices (a distortion's character, a band's type and slope, a
-  delay's note value, a preset); a drum track's kit, swing and sounds' levels (feature 014); the
-  tempo, the time signature and the metronome; and anything of a clip.
+- **FR-003**: These MUST NOT be automated in this feature (the switches by the owner's decision in
+  the clarification session of 2026-12-22), and their controls carry no mark and no menu of this
+  feature: switches (mute, solo, the switch of an effect, of a band and of a rack, a delay's "Sync"
+  and "Ping-pong"); choices (a distortion's character, a band's type and slope, a delay's note
+  value, a preset); a drum track's kit, swing and sounds' levels (feature 014); the tempo, the time
+  signature and the metronome; and anything of a clip.
 
 **Opening and closing a lane**
 
@@ -659,7 +689,9 @@ ten minutes with a lane open while a point is dragged.
   open, the track's lane on the timeline grows to the height of FR-053, its clips are drawn dimmed,
   the curve of one setting is drawn over them on the timeline's own time scale, and the playhead
   runs through it. The lane MUST scroll and zoom with the timeline and MUST show the timeline's
-  grid (009 FR-018). No other screen, sheet or editor is opened to edit a curve.
+  grid (009 FR-018). No other screen, sheet or editor is opened to edit a curve, and the lane is
+  drawn this way at every window size, never as a second row under the clips (confirmed in the
+  clarification session of 2026-12-22).
 - **FR-005**: In windows narrower than 600 dp or shorter than 480 dp one lane MUST be open at a
   time: opening another closes the one that is open. In larger windows any number MAY be open. When
   a window becomes too small for the lanes that are open, the one opened last stays open and the
@@ -745,7 +777,7 @@ ten minutes with a lane open while a point is dragged.
   lengthened, duplicated, opened or deleted (009 FR-031 to FR-034 and feature 014's clip edits do
   not apply to them); the clips of the other tracks stay editable. A curve MUST NOT change when a
   clip on its track is added, moved, split, lengthened, duplicated or deleted: automation stays at
-  its place in the song.
+  its place in the song (confirmed in the clarification session of 2026-12-22).
 - **FR-018**: Places in a lane MUST follow the timeline's Snap (009 FR-018): with Snap on, a point
   that is added or moved rests on the nearest grid line, or on a neighbour's place when that is
   nearer; with Snap off it rests where it is put. Automation MUST NOT have a snap of its own.
@@ -832,7 +864,8 @@ ten minutes with a lane open while a point is dragged.
   Arming MUST NOT change the sound, the project or the undo history, MUST NOT be saved, and ends
   when a pass has written the setting (FR-036), when a count-in starts (FR-038), when the setting's
   effect or track is removed and when the project is closed. There MUST be no recording modes to
-  choose from and no switch that arms every setting at once.
+  choose from and no switch that arms every setting at once (confirmed in the clarification session
+  of 2026-12-22).
 - **FR-032**: While the project plays, every move of an armed setting's control, by touch, by a
   pointer, by the keys or by the wheel, MUST be written into that setting's curve from the moment
   the control is touched until it is released (for the keys and the wheel: from the first step
@@ -900,7 +933,8 @@ ten minutes with a lane open while a point is dragged.
   their number) with a "Turn on" action. The change and the switching off are one undo step. A
   touch that changes nothing switches nothing off, and where one action sets several settings only
   those it changed are switched off. A control MUST never be unavailable, spring back or move
-  against the finger because its setting is automated.
+  against the finger because its setting is automated (confirmed in the clarification session of
+  2026-12-22).
 - **FR-042**: Every setting with a curve MUST have an **automation switch**, on at first: in the
   lane's header, in the control's menu and as the "Turn on" of FR-041. While it is off the curve is
   kept, drawn grey, and plays nothing, and the setting is a plain setting at the value it had when
@@ -1180,21 +1214,24 @@ ten minutes with a lane open while a point is dragged.
 - **The hand wins.** Three conventions exist for a hand on an automated control: the control is
   dead or springs back (the most repeated complaint found), the hand takes over until the curve is
   given back (Ableton Live, Bitwig, n-Track's knobs), and the control becomes an offset on top of
-  the curve (REAPER, n-Track's faders). The second is chosen because nothing ever moves against the
-  finger and the state is shown on the control itself. The third, which one user praises, needs a
-  second value for every setting and an explanation of two layers; it stays out (FR-043).
+  the curve (REAPER, n-Track's faders). The second is chosen, and confirmed by the owner in the
+  clarification session of 2026-12-22, because nothing ever moves against the finger and the state
+  is shown on the control itself. The third, which one user praises, needs a second value for every
+  setting and an explanation of two layers; it stays out (FR-043).
 - **Automation stays in place when clips move.** Where a desktop DAW documents its default,
   automation follows the clip; Logic Pro for iPad keeps it in place. Here Timeline has neither
   multi-selection nor copies of audio clips, clips rarely move once a song is arranged, and a rule
-  without exceptions was preferred to a switch whose gaps users of two apps report. This is the
-  decision most worth the owner's confirmation; "automation follows clips" can be added as a switch
-  later.
+  without exceptions was preferred to a switch whose gaps users of two apps report. The owner
+  confirmed it in the clarification session of 2026-12-22; "automation follows clips" can be added
+  as a switch later.
 - **Switches are not automated.** Mute and an effect's switch are common automation on the desktop.
   A volume curve with a sudden change (FR-026) does what a mute curve does, and leaving switches
-  out removes stepped curves and a second kind of lane from the first version.
+  out removes stepped curves and a second kind of lane from the first version, as the owner decided
+  in the clarification session of 2026-12-22.
 - **Recording needs arming, and arming ends with the pass.** A recording that starts whenever any
   control is touched during playback would turn every adjustment into automation; a switch left on
-  is how users of another app lost a take. The cost is two taps before each new pass.
+  is how users of another app lost a take. The cost is two taps before each new pass, which the
+  owner accepted in the clarification session of 2026-12-22.
 - **A held touch opens a control's menu.** It is the touch equivalent of the secondary click the
   app already uses for menus (011 FR-012), and one other app uses it for exactly this. FR-008 keeps
   a resting finger from being held up; the lane's header offers the same commands without it.
