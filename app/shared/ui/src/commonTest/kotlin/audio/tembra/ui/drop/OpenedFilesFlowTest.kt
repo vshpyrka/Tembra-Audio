@@ -62,6 +62,18 @@ class OpenedFilesFlowTest {
     }
 
     @Test
+    fun audioOpenedWhilePadsIsOnShowLeavesPadsAsEveryOtherWayOutDoes() = runTest(dispatcher) {
+        start(playing = false)
+        shell.select(Destination.Pads)
+        runCurrent()
+        assertEquals(listOf(true), guard.padsVisibility)
+        opened.open(audio("kick.wav"))
+        runCurrent()
+        assertEquals(Destination.Timeline, shell.uiState.value.selected)
+        assertEquals(listOf(true, false), guard.padsVisibility, "the session is told that Pads left: the repeat ends with it (feature 014)")
+    }
+
+    @Test
     fun whilePlayingTheQuestionComesFirstAndKeepPlayingDropsTheRequest() = runTest(dispatcher) {
         start(playing = true)
         runCurrent()

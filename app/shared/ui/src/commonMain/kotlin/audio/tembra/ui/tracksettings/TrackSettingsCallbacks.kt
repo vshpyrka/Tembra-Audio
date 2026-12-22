@@ -27,6 +27,8 @@ data class TrackSettingsCallbacks(
     val onRackLayout: (RackLayout) -> Unit = {},
     /** The settings screen's scroll offset in pixels once a scroll has come to rest, kept for the rack (spec FR-007). */
     val onRackScroll: (Int) -> Unit = {},
+    /** Feature 014 (spec FR-011): a drum track's kit row, which opens the sequencer on that track; the form's host knows the way. */
+    val onOpenPads: () -> Unit = {},
 ) {
     companion object {
         val None = TrackSettingsCallbacks(

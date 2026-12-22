@@ -36,7 +36,7 @@ import kotlin.test.assertEquals
 
 /**
  * The shell's own chords (feature 011, spec FR-017, FR-022, FR-023; contracts/keyboard-shortcuts.md rules 1, 5, 6):
- * the primary modifier with 1 to 5 opens the destinations in navigation order, with / the shortcut sheet; none fires
+ * the primary modifier with 1 to 6 opens the destinations in navigation order, with / the shortcut sheet; none fires
  * while a text field has focus (its characters are typed); on iPad the menu bar serves the Command chords, so the
  * Compose handler leaves them alone there.
  */
@@ -81,11 +81,12 @@ class ShellKeyHandlingTest {
     }
 
     @Test
-    fun ctrlOneToFiveOpenTheDestinationsAndCtrlSlashTheSheet() = runComposeUiTest {
+    fun ctrlOneToSixOpenTheDestinationsAndCtrlSlashTheSheet() = runComposeUiTest {
         setShell()
-        for (key in listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five)) chord(key)
+        for (key in listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six)) chord(key)
         chord(Key.Slash)
-        assertEquals(listOf("open(timeline)", "open(tuner)", "open(metronome)", "open(projects)", "open(profile)", "sheet"), calls)
+        // Pads is the fourth destination since feature 014; Projects and Profile moved to 5 and 6.
+        assertEquals(listOf("open(timeline)", "open(tuner)", "open(metronome)", "open(pads)", "open(projects)", "open(profile)", "sheet"), calls)
     }
 
     @Test

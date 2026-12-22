@@ -69,7 +69,7 @@ class OverviewStripTest {
     private var slopPx = 0f
 
     /** Drums on row 0 over beats 0 to 8 (0 to 16 dp); bass on row 1 over beats 100 to 120 (200 to 240 dp). */
-    private val tracks: ImmutableList<TrackUi> = persistentListOf(
+    private var tracks: ImmutableList<TrackUi> = persistentListOf(
         track("t0", colorIndex = 0, FakeOverviews.clip("c0", "drums", startBeats = 0.0, lengthBeats = 8.0)),
         track("t1", colorIndex = 1, FakeOverviews.clip("c1", "bass", startBeats = 100.0, lengthBeats = 20.0)),
     )
@@ -228,6 +228,25 @@ class OverviewStripTest {
         assertTrue(pixels.isNear(drums, row1, background), "row 1 has no clip at beat 4: ${pixels[drums, row1]}")
         val x = playheadX()
         assertTrue(x != null && abs(x - px(dpAtBeat(80f))) <= px(1f), "the stopped line is not at beat 80 (${dpAtBeat(80f)} dp): $x")
+    }
+
+    /** Feature 014 (spec FR-021; T062): a pattern clip is a block at its start and length, as a clip is. */
+    @Test
+    fun aPatternClipIsABlockAtItsStartAndLengthInItsTracksColour() = runComposeUiTest {
+        // Drums on row 0 as before; on row 1 a drum track with a pattern over beats 100 to 132 (200 to 264 dp), clear of
+        // the window, which lies over beats 20 to 60, and of the line at beat 150.
+        tracks = persistentListOf(tracks[0], PatternClipFixtures.drumTrack(PatternClipFixtures.clip(startBeats = 100.0, lengthBeats = 32.0), colorIndex = 1))
+        setStrip(positionBeats = Beats(150.0))
+        val pixels = onNodeWithTag(TimelineTestTags.OVERVIEW).captureToImage().toPixelMap()
+        val row0 = px(7f)
+        val row1 = px(16f)
+        val inside = px(dpAtBeat(116f))
+        assertTrue(pixels.isNear(inside, row1, tints[1]), "no pattern block at beat 116 on row 1: ${pixels[inside, row1]}")
+        assertTrue(pixels.isNear(px(dpAtBeat(102f)), row1, tints[1]), "the block begins at beat 100")
+        assertTrue(pixels.isNear(px(dpAtBeat(130f)), row1, tints[1]), "the block lasts to beat 132")
+        assertTrue(pixels.isNear(px(dpAtBeat(96f)), row1, background), "nothing before the pattern: ${pixels[px(dpAtBeat(96f)), row1]}")
+        assertTrue(pixels.isNear(px(dpAtBeat(136f)), row1, background), "nothing after the pattern: ${pixels[px(dpAtBeat(136f)), row1]}")
+        assertTrue(pixels.isNear(inside, row0, background), "row 0 has no clip at beat 116: ${pixels[inside, row0]}")
     }
 
     @Test

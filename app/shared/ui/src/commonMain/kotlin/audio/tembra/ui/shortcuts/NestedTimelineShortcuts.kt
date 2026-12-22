@@ -46,4 +46,10 @@ class NestedTimelineShortcuts(
     override fun toggleMixer() = false
 
     override fun trackEffects() = false
+
+    override fun editPattern() = false
+
+    override fun resizePattern(bars: Int) = false
+
+    override fun duplicate() = false
 }

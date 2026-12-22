@@ -20,20 +20,33 @@ final class KeyboardTests: DesktopTestCase {
         XCTAssertTrue(element("shortcuts.sheet").waitForNonExistence(timeout: 10), "⌘. did not close the sheet")
     }
 
+    /// Feature 014 (T125; spec FR-066): Pads is the fourth destination, and the menu bar's "Open Pads" command, ⌘4,
+    /// opens it; ⌘1 takes it back to the Timeline.
+    func testCommandFourOpensPads() throws {
+        try requireIpad()
+        launchApp()
+        XCTAssertTrue(element("screen.timeline").waitForExistence(timeout: 30), "the Timeline did not appear")
+        app.typeKey("4", modifierFlags: .command)
+        XCTAssertTrue(element("screen.pads").waitForExistence(timeout: 10), "⌘4 did not open Pads")
+        app.typeKey("1", modifierFlags: .command)
+        XCTAssertTrue(element("screen.timeline").waitForExistence(timeout: 10), "⌘1 did not take Pads back to the Timeline")
+    }
+
     func testACommandChordRunsOnce() throws {
         // ⌘N makes a project: had both the menu and Compose run it, the library would gain two.
         try requireIpad()
         launchApp()
         XCTAssertTrue(element("screen.timeline").waitForExistence(timeout: 30), "the Timeline did not appear")
-        app.typeKey("4", modifierFlags: .command)
+        // ⌘5 since feature 014: Pads is the fourth destination and took ⌘4.
+        app.typeKey("5", modifierFlags: .command)
         let count = element("projects.count")
-        XCTAssertTrue(count.waitForExistence(timeout: 10), "⌘4 did not open Projects")
+        XCTAssertTrue(count.waitForExistence(timeout: 10), "⌘5 did not open Projects")
         let before = projectCount(count)
         let cardsBefore = cardIdentifiers()
 
         app.typeKey("n", modifierFlags: .command)
         XCTAssertTrue(element("screen.timeline").waitForExistence(timeout: 10), "⌘N did not open the new project")
-        app.typeKey("4", modifierFlags: .command)
+        app.typeKey("5", modifierFlags: .command)
         XCTAssertTrue(count.waitForExistence(timeout: 10))
         XCTAssertEqual(projectCount(count), before + 1, "⌘N ran \(projectCount(count) - before) times")
 

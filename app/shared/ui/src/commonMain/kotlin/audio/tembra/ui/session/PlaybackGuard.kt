@@ -14,6 +14,12 @@ import kotlinx.coroutines.flow.StateFlow
 interface PlaybackGuard {
     val isPlaying: Boolean
 
+    /**
+     * A count-in or a take runs (feature 014, spec FR-004): the shell then asks before it shows Pads, as before every
+     * destination but the Timeline (feature 010, FR-022), although Pads hosts the transport.
+     */
+    val capturing: Boolean
+
     suspend fun confirmLeave(): Boolean
 
     /** The question awaiting an answer, or null. */
@@ -26,4 +32,12 @@ interface PlaybackGuard {
      * position, when the Timeline returns; the project stays open throughout.
      */
     fun transportHostVisible(visible: Boolean)
+
+    /**
+     * Pads comes on show ([visible]) or leaves (feature 014, contracts/pads-ui.md §1). Entering disarms an armed track
+     * and loads the kits if they are not loaded; leaving ends the repeat of a pattern's bars. Said by the shell's
+     * navigation alone, after the transport is the session's when Pads comes and before the device goes to another
+     * screen when it leaves; never by the app's lifecycle, so a locked screen is not a leave.
+     */
+    fun padsVisible(visible: Boolean)
 }

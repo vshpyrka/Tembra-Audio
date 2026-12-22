@@ -295,7 +295,7 @@ private fun TimelineViewport.windowLeftOn(stripWidth: Float, minWidth: Float): F
     return (centre - width / 2).coerceIn(0f, stripWidth - width)
 }
 
-/** One thin row per track, its clips as blocks in the track's tint (dimmed when inaudible, grey when the audio is missing). */
+/** One thin row per track, its clips and pattern clips as blocks in the track's tint (dimmed when inaudible, grey when the audio is missing). */
 private fun DrawScope.drawBlocks(tracks: ImmutableList<TrackUi>, spanBeats: Double, style: OverviewStyle) {
     val rows = tracks.size
     if (rows == 0 || spanBeats <= 0.0 || style.tints.isEmpty()) return
@@ -315,6 +315,15 @@ private fun DrawScope.drawBlocks(tracks: ImmutableList<TrackUi>, spanBeats: Doub
             if (x0 >= size.width) continue
             val x1 = max(x0 + 1f, (clip.endBeats.value * scale).toFloat()).coerceAtMost(size.width)
             drawRect(if (clip.available) trackTint else style.unavailable, topLeft = Offset(x0, top), size = Size(x1 - x0, block))
+        }
+        // A drum track's pattern clips (feature 014, spec FR-017): blocks as a clip's, always in the track's colour.
+        val patterns = track.patternClips
+        for (index in 0 until patterns.size) {
+            val clip = patterns[index]
+            val x0 = (clip.startBeats.value * scale).toFloat()
+            if (x0 >= size.width) continue
+            val x1 = max(x0 + 1f, (clip.endBeats.value * scale).toFloat()).coerceAtMost(size.width)
+            drawRect(trackTint, topLeft = Offset(x0, top), size = Size(x1 - x0, block))
         }
     }
 }

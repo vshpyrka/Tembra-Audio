@@ -19,6 +19,7 @@
 #include "capture/peak_ring.h"
 #include "capture/take_recorder.h"
 #include "core/audio_health.h"
+#include "drums/drum_kits.h"
 #include "effects/effect_pool.h"
 #include "metronome/click_set.h"
 #include "metronome/metronome_grid.h"
@@ -126,6 +127,31 @@ public:
     /** 0..63 a strip, TEMBRA_MIXER_MASTER_INDEX the master; applied at the callback's next block. */
     int32_t resetMixClip(uint32_t index);
 
+    // --- Drums (feature 014, contracts/engine-c-abi-v12.md) -------------------------------------------------------------
+
+    /**
+     * Fills the slot of [kit]'s [sound] once, in any state: the file is decoded outside the sample mutex and stored
+     * under it, at 48 kHz and at every other rate a transport has opened at. A filled slot is TEMBRA_OK and unchanged.
+     */
+    int32_t loadDrumSound(uint32_t kit, uint32_t sound, const uint8_t* wav, uint32_t length);
+    /**
+     * Publishes the drum table (null: none) under the command mutex: ERR_STATE unless TRANSPORT, ERR_ARGUMENT with
+     * nothing published for a table validateDrumTable refuses. With [withNextArrangement] the callback applies it with
+     * the arrangement the next setTransportArrangement publishes (rule 1).
+     */
+    /**
+     * The position that sounds [elapsedNanos] after [record]'s block reached the listener (negative: it has not yet),
+     * in seconds: along the path the playhead took, through the repeat's last wrap (feature 014, rule 17). Pure.
+     */
+    static double audibleSeconds(const TransportRecord& record, int64_t elapsedNanos);
+    int32_t setTransportDrums(const tembra_drum_table* table, bool withNextArrangement);
+    /** The repeat's rule (validated by the caller), or with null none; TEMBRA_ERR_STATE outside the transport and during a take or its count-in. */
+    int32_t setTransportRepeat(const tembra_repeat_rule* rule, bool atSpanEnd);
+    /** A pad tap: one push behind the tap fifo's own mutex, never the command mutex; ERR_STATE unless TRANSPORT or when 64 taps wait. */
+    int32_t triggerDrum(uint32_t track, uint32_t sound, uint32_t level);
+    /** Lock-free seqlock copy; zeros unless TRANSPORT. */
+    void readDrums(tembra_drum_state& out);
+
     // --- Effects (feature 013, contracts/engine-c-abi-v9.md): never under commands_ ----------------------------------
 
     /** The three structural calls take effects_ (create allocates and prepares on the calling thread); ERR_STATE unless a transport is open. */
@@ -169,6 +195,8 @@ public:
     int32_t adoptEffectForTest(std::unique_ptr<fx::Effect> effect, const float* params, uint32_t count, uint32_t& outHandle);
     /** Test seam (feature 013): the pool, to inspect what the lock-free calls stored. */
     fx::EffectPool& effectPoolForTest() { return effectPool_; }
+    /** Test seam (feature 014): the kits, to inspect the sets; setDevice() starts every test with empty ones. */
+    DrumKits& drumKitsForTest() { return *drumKits_; }
 #endif
 
 private:
@@ -235,6 +263,9 @@ private:
     std::vector<float> scratch_;
     std::mutex samples_;  // host threads only; the callback reads the sample through the player's atomic pointer
     std::vector<std::unique_ptr<DecodedSample>> sampleTable_;
+    // Feature 014: the four kits, filled once under samples_ and kept for the engine's life (the callback reads a set's
+    // slots through the renderer; nothing is freed while a renderer exists).
+    std::unique_ptr<DrumKits> drumKits_ = std::make_unique<DrumKits>();
     int32_t playingHandle_ = -1;
 
     // Metronome (research R1-R5, R7). The renderer is created at the first open and replaced only when a later open

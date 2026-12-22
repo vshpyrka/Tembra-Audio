@@ -32,7 +32,15 @@ import kotlinx.coroutines.launch
  * value read now. The one launch is `pollPosition`, the 10 Hz mirror of the audible position for the readout's
  * semantics, started and stopped by [shown] and owned by [scope]; nothing is launched by the constructor.
  */
-class NestedTransport(private val session: ProjectSession, private val scope: CoroutineScope) {
+class NestedTransport(
+    private val session: ProjectSession,
+    private val scope: CoroutineScope,
+    /**
+     * The Record control's state whatever the recording does, or null to follow it (feature 014, spec FR-003): Pads
+     * passes [RecordButtonState.Hidden], for its bar has no Record; the screens above the Timeline keep the mirror.
+     */
+    private val record: RecordButtonState? = null,
+) {
 
     /** The 10 Hz mirror of the audible position while the project plays. */
     private val positionSeconds = MutableStateFlow(0.0)
@@ -91,7 +99,7 @@ class NestedTransport(private val session: ProjectSession, private val scope: Co
             masterVolume = project?.masterVolume?.value ?: TransportUiState().masterVolume,
             metronomeOn = state.metronomeOn,
             hasProject = project != null,
-            record = when (state.recording.phase) {
+            record = record ?: when (state.recording.phase) {
                 is RecordingState.PreRoll -> RecordButtonState.CountIn
                 is RecordingState.Recording, is RecordingState.Finalising -> RecordButtonState.Recording
                 RecordingState.Disarmed, is RecordingState.Arming, is RecordingState.Armed -> RecordButtonState.Idle

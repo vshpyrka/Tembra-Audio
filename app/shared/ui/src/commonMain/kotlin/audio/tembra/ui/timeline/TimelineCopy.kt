@@ -97,6 +97,39 @@ object TimelineCopy {
     const val stopRecordingAndLeave = "Stop recording and leave"
     const val keepRecording = "Keep recording"
 
+    // Feature 014 (the drum sequencer, contracts/pads-ui.md §10): the two entries of "+ Track", a drum track's header
+    // button, menu and settings row, and a pattern clip's entries.
+    const val audioTrack = "Audio track"
+    const val drumTrack = "Drum track"
+    const val drumSequencer = "Drum sequencer"
+    const val openDrumSequencer = "Open drum sequencer"
+    const val addPattern = "Add pattern"
+    const val editPattern = "Edit pattern"
+    const val duplicate = "Duplicate"
+    const val longerByOneBar = "Longer by one bar"
+    const val shorterByOneBar = "Shorter by one bar"
+
+    /** A pattern clip's fifth action for assistive technology (contracts/pads-ui.md §9), where its menu says [deleteClip]. */
+    const val delete = "Delete"
+
+    /** Track settings' row for a drum track: "Kit: Studio". */
+    fun kit(name: String): String = "Kit: $name"
+
+    /**
+     * A pattern clip's announcement: "Pattern 2, pattern, Drums, bar 9, 8 bars" (the bar it starts in; its own bars, a
+     * last partial one counted as one).
+     */
+    fun patternClip(name: String, track: String, bar: Int, bars: Int): String = "$name, pattern, $track, bar $bar, ${if (bars == 1) "1 bar" else "$bars bars"}"
+
+    // Feature 014: the refusals of the drum edits a user can meet (data-model §1.8). The other five never reach one: the
+    // controls offer only what the editor accepts (a step of the bar, 1, 2 or 4 bars, a clamped swing and level, a length
+    // on the clip's own bar lines).
+    const val patternClipLimit = "A project holds at most 256 patterns"
+    const val patternClipTooShort = "There is no room for one bar here"
+    const val noBarLineInside = "The pattern has no bar line inside to split at"
+    const val notADrumTrack = "Patterns live on drum tracks"
+    const val clipKindMismatch = "A drum track holds patterns, an audio track holds audio"
+
     /** The one-line notice for a take the engine or the platform ended (spec FR-021, FR-025). */
     fun takeEnded(reason: TakeStopReason): String = when (reason) {
         TakeStopReason.Interrupted -> takeEndedCall
@@ -127,6 +160,16 @@ object TimelineCopy {
         EditRejection.EffectAtEnd -> ""
         EditRejection.EffectTypeMismatch, EditRejection.EffectSettingOutOfRange -> ""
         is EditRejection.UnknownEffect -> ""
+        // Feature 014: the five refusals a user can meet say why; the other five never reach one, because the handle and
+        // the keys ask `PatternClipSpan` first, the step field sends only steps it shows, "Pattern length" offers 1, 2
+        // and 4 alone, and the swing and a sound's level are clamped before they edit.
+        EditRejection.NotADrumTrack -> notADrumTrack
+        EditRejection.ClipKindMismatch -> clipKindMismatch
+        EditRejection.PatternClipLimitReached -> patternClipLimit
+        EditRejection.PatternClipTooShort -> patternClipTooShort
+        EditRejection.NoBarLineInside -> noBarLineInside
+        EditRejection.PatternClipOffBarLine, EditRejection.StepOutOfRange, EditRejection.PatternLengthInvalid -> ""
+        EditRejection.SwingOutOfRange, EditRejection.SoundGainOutOfRange -> ""
     }
 
     /** "<n> file(s) could not be added: <name> (<reason>), …" */

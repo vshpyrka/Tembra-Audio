@@ -31,7 +31,7 @@ class NativeAudioEngineTest {
         val descriptor = engine.describe()
         assertEquals("Tembra Engine", descriptor.name)
         assertEquals(SemanticVersion(0, 9, 0), descriptor.version)
-        assertEquals(11, engine.abiVersion())
+        assertEquals(12, engine.abiVersion())
     }
 
     @Test

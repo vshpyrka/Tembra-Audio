@@ -66,7 +66,9 @@ class StressJourney {
      */
     private fun recordWhileScrolling(device: UiDevice, newTrack: Int) {
         val index = newTrack
+        // "+ Track" is a menu since feature 014 (spec FR-007); without the button no menu opens and the tap finds nothing.
         device.tapIfPresent(Anchors.TIMELINE_ADD_TRACK)
+        device.tapIfPresent(Anchors.TIMELINE_ADD_TRACK_AUDIO)
         device.tapIfPresent(Anchors.trackArm(index))
         if (device.wait(androidx.test.uiautomator.Until.hasObject(androidx.test.uiautomator.By.res(Anchors.trackMeter(index))), ARM_TIMEOUT_MS)) {
             device.tapRecord(index)

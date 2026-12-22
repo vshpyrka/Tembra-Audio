@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "drums/drum_table.h"
 #include "effects/flush_denormals.h"
 #include "metronome/click_synth.h"
 #include "metronome/custom_sound_loader.h"
@@ -365,9 +366,11 @@ bool EngineCore::readAudioHealth(tembra_audio_health& out) {
     if (transport != nullptr && state() == TEMBRA_AUDIO_TRANSPORT) {
         health_.setTransportCounters(transport->starvation(), transport->clipsActive());
         health_.setMixCounters(transport->masterClips(), transport->brokenOutput());  // features 012 and 013, revisions 8 and 9
+        health_.setDrumCounters(transport->lateHits(), transport->inexactPassages(), transport->drumVoicesMax());  // feature 014, revision 12
     } else {
         health_.setTransportCounters(0, 0);
         health_.setMixCounters(0);
+        health_.setDrumCounters(0, 0, 0);
     }
     // Feature 010: the capture counters, off the callback; the source outlives the arm so a stopped take still reports.
     // The command mutex guards the source, and it is tried, never waited for (feature 013): the app reads the health
@@ -658,6 +661,12 @@ int32_t EngineCore::openTransport(const tembra_transport_config& config) {
     mixTrackCount_.store(0, std::memory_order_release);
     transport_->silence();  // also resets the mixer's parameters and meter (feature 012) and empties the racks (feature 013)
     {
+        // Feature 014: the kit sounds at this stream's rate. The set of a rate other than 48 kHz is built here, once,
+        // on the thread that opens the transport; the renderer reads it for as long as it lives.
+        std::lock_guard<std::mutex> samplesLock(samples_);
+        transport_->setDrumKits(drumKits_->setFor(rate));
+    }
+    {
         // The effects' transport opens: from here create, rack and the setters work (feature 013).
         std::lock_guard<std::mutex> effectsLock(effects_);
         effectPool_.open(rate);
@@ -672,6 +681,7 @@ int32_t EngineCore::openTransport(const tembra_transport_config& config) {
     hostPlaying_ = false;
     streamer_ = std::make_unique<DiskStreamer>(rate, &transport_->readersActiveFlag());
     streamer_->setSources(openSourcesLocked());
+    streamer_->setRepeatExchange(&transport_->repeatExchange());  // feature 014: the repeat's heads are built there
     streamer_->start();
     platformDevice_->refreshOutputLatency();
     callbackTransport_.store(transport_.get(), std::memory_order_release);
@@ -813,6 +823,63 @@ int32_t EngineCore::resetMixClip(uint32_t index) {
     return TEMBRA_OK;
 }
 
+// --- Drums (feature 014, contracts/engine-c-abi-v12.md) ------------------------------------------------------------
+
+int32_t EngineCore::loadDrumSound(uint32_t kit, uint32_t sound, const uint8_t* wav, uint32_t length) {
+    if (kit >= TEMBRA_DRUM_KITS || sound >= TEMBRA_DRUM_SOUNDS) return TEMBRA_ERR_ARGUMENT;
+    {
+        std::lock_guard<std::mutex> lock(samples_);
+        if (drumKits_->filled(kit, sound)) return TEMBRA_OK;  // filled once: a second load changes nothing
+    }
+    // Decoded and brought to 48 kHz outside the lock, as loadSample decodes: a kit of eight files never holds it long.
+    std::vector<float> pcm;
+    const int32_t decoded = DrumKits::decode(wav, length, pcm);
+    if (decoded != TEMBRA_OK) return decoded;
+    std::lock_guard<std::mutex> lock(samples_);
+    drumKits_->store(kit, sound, std::move(pcm));  // nothing, when another thread filled the slot meanwhile
+    return TEMBRA_OK;
+}
+
+int32_t EngineCore::setTransportDrums(const tembra_drum_table* table, bool withNextArrangement) {
+    std::lock_guard<std::mutex> lock(commands_);
+    if (state() != TEMBRA_AUDIO_TRANSPORT) return TEMBRA_ERR_STATE;
+    if (table != nullptr) {
+        const int32_t valid = validateDrumTable(*table);
+        if (valid != TEMBRA_OK) return valid;  // nothing published: the callback keeps the table it has
+    }
+    // Under the command mutex, as the arrangement is published: the renderer stamps the table with the serial of the
+    // arrangement published last, or of the one the next setTransportArrangement publishes (rule 1).
+    transport_->setDrums(table, withNextArrangement);
+    return TEMBRA_OK;
+}
+
+int32_t EngineCore::setTransportRepeat(const tembra_repeat_rule* rule, bool atSpanEnd) {
+    std::lock_guard<std::mutex> lock(commands_);
+    if (state() != TEMBRA_AUDIO_TRANSPORT) return TEMBRA_ERR_STATE;
+    // Rule 13: no span exists while a take or its count-in runs, and none is set or cleared then.
+    if (takeRunning_) return TEMBRA_ERR_STATE;
+    transport_->setRepeat(rule, atSpanEnd);
+    // The callback takes the rule at its next block and orders the heads; the streamer builds them (rule 15).
+    streamer_->wake();
+    return TEMBRA_OK;
+}
+
+int32_t EngineCore::triggerDrum(uint32_t track, uint32_t sound, uint32_t level) {
+    // Never under commands_: a pad tap from the main thread cannot wait behind play's prime or record-stop's drain.
+    TransportRenderer* transport = mixerTarget();
+    if (transport == nullptr) return TEMBRA_ERR_STATE;
+    return transport->triggerDrum(track, sound, level) ? TEMBRA_OK : TEMBRA_ERR_STATE;  // 64 taps wait: this one is dropped
+}
+
+void EngineCore::readDrums(tembra_drum_state& out) {
+    TransportRenderer* transport = mixerTarget();
+    if (transport == nullptr) {
+        std::memset(&out, 0, sizeof(out));
+        return;
+    }
+    out = transport->drumState();
+}
+
 void EngineCore::readMix(tembra_mix_snapshot& out) {
     TransportRenderer* transport = mixerTarget();
     if (transport == nullptr) {
@@ -856,8 +923,13 @@ int32_t EngineCore::transportPlay() {
     const int64_t position = transportPositionLocked();
     // The synchronous prime (research R5; target < 50 ms) is safe only while the callback cannot be popping: after
     // a release tail that is still running, the callback parks what it needs and the streamer thread primes it.
-    if (!transport_->readersActive() && !transport_->commandPending() && streamer_->primedPosition() != position) {
-        streamer_->prime(position, planPrime(*hostArrangement_, hostTempo_, position));
+    if (!transport_->readersActive() && !transport_->commandPending()) {
+        if (streamer_->primedPosition() != position) streamer_->prime(position, planPrime(*hostArrangement_, hostTempo_, position));
+        // Feature 014, rule 15: a repeat rule is armed before the clock starts. The heads for the span at the position
+        // are built here, whether or not the sources were primed above; while the callback still reads, the build is
+        // the streamer's, from the order the callback publishes in the block that takes this play.
+        RepeatOrder order;
+        if (!takeRunning_ && repeatOrderAt(transport_->hostRepeat(), *hostArrangement_, hostTempo_, position, order)) streamer_->buildRepeatHeads(order);
     }
     transport_->play();
     hostPlaying_ = true;
@@ -887,6 +959,24 @@ int32_t EngineCore::transportSeekBeats(double beats) {
     return TEMBRA_OK;
 }
 
+double EngineCore::audibleSeconds(const TransportRecord& record, int64_t elapsedNanos) {
+    if (record.rate == 0) return 0.0;
+    const double rate = static_cast<double>(record.rate);
+    if (record.playing == 0) return static_cast<double>(record.frame) / rate;
+    // The block's first frame reaches the listener latency after it was rendered; the rest follows wall time. So the
+    // frame that sounds now lies [elapsed] frames from the block's first one in the rendered stream, before it while
+    // the latency is longer than the time since the block.
+    const double elapsed = static_cast<double>(elapsedNanos) / 1e9 * rate;
+    double frame = static_cast<double>(record.frame) + elapsed;
+    if (record.wrapped != 0) {
+        // Feature 014, rule 17: the repeat wrapped at [wrapOffset] of that stream. What sounds now was rendered before
+        // the wrap, at the end of the span, or after it, from the frame the playhead went to.
+        const double sinceWrap = elapsed - static_cast<double>(record.wrapOffset);
+        frame = static_cast<double>(sinceWrap >= 0.0 ? record.wrapTo : record.wrapFrom) + sinceWrap;
+    }
+    return frame > 0.0 ? frame / rate : 0.0;
+}
+
 void EngineCore::readTransport(tembra_transport_snapshot& out) {
     TransportRenderer* transport = telemetryTransport_.load(std::memory_order_acquire);
     if (transport == nullptr || state() != TEMBRA_AUDIO_TRANSPORT) {
@@ -903,14 +993,7 @@ void EngineCore::readTransport(tembra_transport_snapshot& out) {
     out.sample_rate = record.rate;
     out.count_in_beats_left = record.countInBeatsLeft;
     out.recording = record.recording;
-    double seconds = record.rate > 0 ? static_cast<double>(record.frame) / static_cast<double>(record.rate) : 0.0;
-    if (record.playing != 0) {
-        // The block's first frame reaches the listener latency after it was rendered; the rest follows wall time.
-        const int64_t elapsed = MetronomeRenderer::nowNanos() - record.blockTimeNs - latency;
-        seconds += static_cast<double>(elapsed) / 1e9;
-        if (seconds < 0.0) seconds = 0.0;
-    }
-    out.audible_seconds = seconds;
+    out.audible_seconds = audibleSeconds(record, MetronomeRenderer::nowNanos() - record.blockTimeNs - latency);
 }
 
 int32_t EngineCore::openClipSource(const char* path, tembra_clip_info& info) {
@@ -1270,6 +1353,11 @@ void EngineCore::setDevice(std::unique_ptr<AudioDevice> device) {
     telemetryTransport_.store(nullptr, std::memory_order_release);
     transport_.reset();
     retiredTransports_.clear();
+    {
+        // The kits too, now that no renderer reads them: every test starts with empty slots.
+        std::lock_guard<std::mutex> samplesLock(samples_);
+        drumKits_ = std::make_unique<DrumKits>();
+    }
     streamer_.reset();
     clipSources_.clear();
     retiredSources_.clear();

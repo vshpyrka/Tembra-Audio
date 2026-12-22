@@ -6,6 +6,7 @@ import audio.tembra.engine.perf.PerfBuild
 import audio.tembra.ui.devtools.DeveloperViewRequest
 import audio.tembra.ui.metronome.MetronomeDebugRequest
 import audio.tembra.ui.projects.EffectsLoadProjectRequest
+import audio.tembra.ui.projects.PadsLoadProjectRequest
 import audio.tembra.ui.projects.ProjectsSeedRequest
 import audio.tembra.ui.projects.StressProjectRequest
 import audio.tembra.ui.tuner.TunerNoiseGateRequest
@@ -23,8 +24,9 @@ private val appGraph: IosAppGraph = createGraph<IosAppGraph>()
  * [tunerTestSignal] of `--tembra-tuner-test-signal=` (feature 003, spec FR-032), [tunerNoiseGate] of
  * `--tembra-tuner-noise-gate=` (feature 006, spec FR-023) and [metronomeSyncopation] of
  * `--tembra-metronome-syncopation=` (feature 004, spec FR-037) and [projectsSeed] of `--tembra-projects-seed=`
- * (feature 009, T121), [stressTracks] of `--tembra-stress-tracks=` (feature 012) and [effectsLoad] of
- * `--tembra-effects-load=` (feature 013, the effects journey's load project). The Swift side reads them only in Debug.
+ * (feature 009, T121), [stressTracks] of `--tembra-stress-tracks=` (feature 012), [effectsLoad] of
+ * `--tembra-effects-load=` (feature 013, the effects journey's load project) and [padsLoad] of `--tembra-pads-load=`
+ * (feature 014, the pads journey's load project). The Swift side reads them only in Debug, the last two also in Perf.
  */
 @Suppress("FunctionName", "unused")
 fun MainViewController(
@@ -35,6 +37,7 @@ fun MainViewController(
     projectsSeed: String? = null,
     stressTracks: String? = null,
     effectsLoad: String? = null,
+    padsLoad: String? = null,
 ): UIViewController =
     ComposeUIViewController(configure = {
         // Measurement builds (feature 007, FR-016): Compose's own frame phases become os_signpost intervals.
@@ -49,6 +52,7 @@ fun MainViewController(
             projectsSeed = ProjectsSeedRequest.parse(projectsSeed),
             stressProject = StressProjectRequest.parse(stressTracks),
             effectsLoadProject = EffectsLoadProjectRequest.parse(effectsLoad),
+            padsLoadProject = PadsLoadProjectRequest.parse(padsLoad),
         )
     }
 

@@ -30,7 +30,10 @@ import audio.tembra.ui.transport.RecordButtonState
  * and O mute and solo the selected track. Feature 010 (FR-028): A arms the selected track, R records, I toggles
  * monitoring; space during a take pauses (the take ends); the keys of actions FR-018 makes unavailable do nothing while a
  * take runs. On iPad the menu bar serves the ⌘ chords. Escape cancels a clip drag in progress, which returns the clip
- * (feature 011, spec FR-013), or a count-in (feature 010), and is otherwise left to the shell.
+ * (feature 011, spec FR-013), or a count-in (feature 010), and is otherwise left to the shell. Feature 014 (spec
+ * FR-018, FR-020, FR-023): Enter opens the selected pattern clip's pattern, `]` and `[` move its end by a bar, Ctrl/⌘+D
+ * duplicates it, and Delete/Backspace delete it as they delete a clip; without a selected pattern clip the first four
+ * are not the Timeline's and go on.
  */
 internal fun Modifier.timelineKeyHandling(state: () -> TimelineUiState, callbacks: TimelineCallbacks): Modifier =
     this then TimelineKeysElement(state, callbacks)
@@ -76,7 +79,7 @@ private class TimelineKeysNode(var state: () -> TimelineUiState, var callbacks: 
 /**
  * The Timeline's shortcut actions over the current [state] and [callbacks] (the key handler's and the iPad menu's): a
  * key whose action has no subject now (no clip to split or delete, no track to mute) is still consumed, as feature 009
- * shipped it.
+ * shipped it; the pattern clip's keys of feature 014 are the exception, and decline without a pattern clip to act on.
  */
 internal class TimelineKeyTargets(
     private val state: () -> TimelineUiState,
@@ -98,7 +101,11 @@ internal class TimelineKeyTargets(
     override fun split() = true.also { if (state().canSplit) callbacks().onSplit() }
 
     // While a take runs these are unavailable (feature 010, FR-018): the keys stay consumed and do nothing.
-    override fun deleteClip() = true.also { if (!state().takeRunning) state().selectedClip?.let { callbacks().onDeleteClip(it.id) } }
+    // A selected pattern clip is deleted as a clip is (feature 014, spec FR-019).
+    override fun deleteClip() = true.also {
+        val now = state()
+        if (!now.takeRunning) (now.selectedClip?.id ?: now.selectedPatternClip?.id)?.let(callbacks().onDeleteClip)
+    }
 
     override fun undo() = true.also { if (state().canUndo) callbacks().onUndo() }
 
@@ -121,4 +128,26 @@ internal class TimelineKeyTargets(
 
     // Feature 013 (FR-057): E opens the selected track's effects, as its menu's "Effects" does; with no track selected the key is still the Timeline's.
     override fun trackEffects() = true.also { state().selection.trackIdOrNull?.let(callbacks().onTrackEffects) }
+
+    // Feature 014 (FR-018, FR-020, FR-023): the selected pattern clip's keys. Without one, or while a count-in or a take
+    // runs (FR-013), each declines, so Enter still reaches a focused control's own key handling.
+    override fun editPattern(): Boolean {
+        val clip = editablePatternClip() ?: return false
+        callbacks().onOpenPattern(clip.id)
+        return true
+    }
+
+    override fun resizePattern(bars: Int): Boolean {
+        editablePatternClip() ?: return false
+        if (bars > 0) callbacks().onClipLonger() else callbacks().onClipShorter()
+        return true
+    }
+
+    override fun duplicate(): Boolean {
+        val clip = editablePatternClip() ?: return false
+        callbacks().onDuplicateClip(clip.id)
+        return true
+    }
+
+    private fun editablePatternClip() = state().let { now -> now.selectedPatternClip?.takeIf { now.canOpenPads } }
 }

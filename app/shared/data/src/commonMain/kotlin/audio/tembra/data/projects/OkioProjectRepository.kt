@@ -429,11 +429,18 @@ class OkioProjectRepository(
         return OpenedProject(project, audioPaths, overviewPaths, missing)
     }
 
-    /** New project, track and clip ids; the same asset ids (contracts/project-document.md rule 4). */
+    /**
+     * New project, track and clip ids, pattern clips included (feature 014); the same asset ids
+     * (contracts/project-document.md rule 4).
+     */
     private fun reidentified(project: Project, id: ProjectId): Project = project.copy(
         id = id,
         tracks = project.tracks.map { track ->
-            track.copy(id = TrackId(IdGenerator.trackId().value), clips = track.clips.map { it.copy(id = ClipId(IdGenerator.clipId().value)) }.toPersistentList())
+            track.copy(
+                id = TrackId(IdGenerator.trackId().value),
+                clips = track.clips.map { it.copy(id = ClipId(IdGenerator.clipId().value)) }.toPersistentList(),
+                drums = track.drums?.let { drums -> drums.copy(patternClips = drums.patternClips.map { it.copy(id = IdGenerator.clipId()) }.toPersistentList()) },
+            )
         }.toPersistentList(),
     )
 

@@ -12,7 +12,8 @@ struct ComposeView: UIViewControllerRepresentable {
             metronomeSyncopation: launchArgument(prefix: "--tembra-metronome-syncopation="),
             projectsSeed: launchArgument(prefix: "--tembra-projects-seed="),
             stressTracks: launchArgument(prefix: "--tembra-stress-tracks="),
-            effectsLoad: journeyArgument(prefix: "--tembra-effects-load=")
+            effectsLoad: journeyArgument(prefix: "--tembra-effects-load="),
+            padsLoad: journeyArgument(prefix: "--tembra-pads-load=")
         )
     }
 
@@ -33,9 +34,9 @@ private func launchArgument(prefix: String) -> String? {
 }
 
 /// Debug and measurement builds accept `--tembra-effects-load=1` (feature 013, the effects journey's 26-effect load
-/// project; contracts/perf-instrumentation.md): the journey's second phase is measured on the Perf configuration, which
-/// is not a debug build, so this one argument is also read there (the `PERF` condition is set by that configuration
-/// alone). Release passes nil.
+/// project) and `--tembra-pads-load=1` (feature 014, the pads journey's load project; contracts/perf-instrumentation.md):
+/// each journey's second phase is measured on the Perf configuration, which is not a debug build, so these arguments are
+/// also read there (the `PERF` condition is set by that configuration alone). Release passes nil.
 private func journeyArgument(prefix: String) -> String? {
     #if DEBUG || PERF
     return CommandLine.arguments.first { $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) }

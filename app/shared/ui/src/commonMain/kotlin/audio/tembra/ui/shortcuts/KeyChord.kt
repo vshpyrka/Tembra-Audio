@@ -42,6 +42,8 @@ data class KeyChord(val key: ChordKey, val primary: Boolean = false, val shift: 
         '+' -> Key.Plus
         '=' -> Key.Equals
         '-' -> Key.Minus
+        '[' -> Key.LeftBracket
+        ']' -> Key.RightBracket
         else -> null
     }
 

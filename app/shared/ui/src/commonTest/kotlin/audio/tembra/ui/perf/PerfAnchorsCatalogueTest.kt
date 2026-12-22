@@ -21,8 +21,83 @@ class PerfAnchorsCatalogueTest {
         // the stress project's card), the library's grid (2026-11-13) and 23 from feature 013 (the effects). Feature 013's
         // contract counts "67 → 90": it was written before the grid's anchor made the base 68. The presets list of a card's
         // menu (T137, contracts/effects-ui.md "EffectCardMenu", amended 2026-11-16) is the twenty-fourth of feature 013.
-        // The metronome sheet's switch (2026-12-03) is the ninety-third.
-        assertEquals(93, PerfAnchors.all.size)
+        // The metronome sheet's switch (2026-12-03) is the ninety-third. Feature 014 (the drum sequencer) adds 34 fixed
+        // names and 16 families.
+        assertEquals(143, PerfAnchors.all.size)
+    }
+
+    @Test
+    fun theDrumSequencerControlsAreAnchors() {
+        // Feature 014 (contracts/perf-instrumentation.md "Anchors"): 34 fixed names and 16 families, the families listed
+        // in `all` by their first instance.
+        val fixed = listOf(
+            PerfAnchors.NAV_PADS to "nav.item.pads",
+            PerfAnchors.PADS_ROOT to "screen.pads",
+            PerfAnchors.PADS_OPEN_PROJECTS to "pads.empty.openProjects",
+            PerfAnchors.PADS_ADD_DRUM_TRACK to "pads.empty.addDrumTrack",
+            PerfAnchors.PADS_ADD_PATTERN to "pads.empty.addPattern",
+            PerfAnchors.PADS_PICKER to "pads.toolbar.picker",
+            PerfAnchors.PADS_PICKER_ADD to "pads.picker.addPattern",
+            PerfAnchors.PADS_PICKER_DUPLICATE to "pads.picker.duplicate",
+            PerfAnchors.PADS_UNDO to "pads.toolbar.undo",
+            PerfAnchors.PADS_REDO to "pads.toolbar.redo",
+            PerfAnchors.PADS_TEMPO to "pads.toolbar.tempo",
+            PerfAnchors.PADS_OVERFLOW to "pads.toolbar.overflow",
+            PerfAnchors.PADS_KIT to "pads.kit",
+            PerfAnchors.PADS_MODE_STEPS to "pads.mode.steps",
+            PerfAnchors.PADS_MODE_LEVEL to "pads.mode.level",
+            PerfAnchors.PADS_LOOP to "pads.loop",
+            PerfAnchors.PADS_FOLLOW to "pads.follow",
+            PerfAnchors.PADS_SWING to "pads.swing",
+            PerfAnchors.PADS_LENGTH to "pads.length",
+            PerfAnchors.PADS_BEATS to "pads.beats",
+            PerfAnchors.PADS_CLEAR to "pads.clearPattern",
+            PerfAnchors.PADS_PLACEMENT to "pads.placement",
+            PerfAnchors.PADS_PLACEMENT_SHORTER to "pads.placement.shorter",
+            PerfAnchors.PADS_PLACEMENT_LONGER to "pads.placement.longer",
+            PerfAnchors.PADS_OVERVIEW to "pads.overview",
+            PerfAnchors.PADS_STEPS to "pads.steps",
+            PerfAnchors.TIMELINE_ADD_TRACK_AUDIO to "timeline.addTrack.audio",
+            PerfAnchors.TIMELINE_ADD_TRACK_DRUM to "timeline.addTrack.drum",
+            PerfAnchors.TIMELINE_TRACK_MENU_PADS to "timeline.track.menu.pads",
+            PerfAnchors.TIMELINE_TRACK_MENU_ADD_PATTERN to "timeline.track.menu.addPattern",
+            PerfAnchors.TIMELINE_PATTERN_CLIP_FIRST to "timeline.patternClip.first",
+            PerfAnchors.TIMELINE_PATTERN_HANDLE to "timeline.patternClip.handle",
+            PerfAnchors.TIMELINE_OVERFLOW_EDIT_PATTERN to "timeline.toolbar.overflow.editPattern",
+            PerfAnchors.TIMELINE_OVERFLOW_DUPLICATE to "timeline.toolbar.overflow.duplicate",
+        )
+        val indexed = listOf(
+            PerfAnchors.padsSound("kick") to "pads.sound.kick",
+            PerfAnchors.padsSoundMute("kick") to "pads.sound.mute.kick",
+            PerfAnchors.padsSoundSolo("kick") to "pads.sound.solo.kick",
+            PerfAnchors.padsSoundLevel("kick") to "pads.sound.level.kick",
+            PerfAnchors.padsSoundMenu("kick") to "pads.sound.menu.kick",
+            PerfAnchors.padsSoundMenuEntry("kick", "clear") to "pads.sound.menu.kick.clear",
+            PerfAnchors.padsStep("kick", 0) to "pads.step.kick.0",
+            PerfAnchors.padsStepMenuEntry("remove") to "pads.step.menu.remove",
+            PerfAnchors.padsBar(0) to "pads.bar.0",
+            PerfAnchors.padsKitEntry("studio") to "pads.kit.studio",
+            PerfAnchors.padsLengthEntry(1) to "pads.length.1",
+            PerfAnchors.padsBeat(0) to "pads.beats.0",
+            PerfAnchors.padsPickerEntry(0) to "pads.picker.0",
+            PerfAnchors.timelinePadsButton(0) to "timeline.track.pads.0",
+            PerfAnchors.timelinePatternClip(0) to "timeline.patternClip.0",
+            PerfAnchors.timelinePatternMenuEntry("edit") to "timeline.patternClip.menu.edit",
+        )
+        assertEquals(34, fixed.size)
+        assertEquals(16, indexed.size)
+        for ((anchor, name) in fixed + indexed) {
+            assertEquals(name, anchor)
+            assertTrue(anchor in PerfAnchors.all, "$name is missing from PerfAnchors.all")
+        }
+        // The sound, the place and the names reach the tag as they are given.
+        assertEquals("pads.step.closedHat.15", PerfAnchors.padsStep("closedHat", 15))
+        assertEquals("pads.sound.menu.snare.fill4", PerfAnchors.padsSoundMenuEntry("snare", "fill4"))
+        assertEquals("pads.step.menu.accent", PerfAnchors.padsStepMenuEntry("accent"))
+        assertEquals("pads.kit.lofi", PerfAnchors.padsKitEntry("lofi"))
+        assertEquals("pads.length.4", PerfAnchors.padsLengthEntry(4))
+        assertEquals("timeline.track.pads.3", PerfAnchors.timelinePadsButton(3))
+        assertEquals("timeline.patternClip.menu.split", PerfAnchors.timelinePatternMenuEntry("split"))
     }
 
     @Test

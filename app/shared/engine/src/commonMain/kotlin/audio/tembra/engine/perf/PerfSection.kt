@@ -65,4 +65,18 @@ enum class PerfSection(val family: PerfFamily) {
     ENGINE_RACK_PROCESS(PerfFamily.ENGINE),
     // Feature 009, iteration D2 (clips follow the tempo): a clip source positioned in time-stretched audio.
     ENGINE_STRETCH(PerfFamily.ENGINE),
+    // Feature 014 (the drum sequencer, contracts/perf-instrumentation.md): Pads' open, a step's tap and paint (the
+    // handler and the field's next draw), the marks per frame while the project plays, the change of form, the kit
+    // change, a pattern clip's draw on Timeline, the two intervals that end at a block (a pad's press to its sound, an
+    // edit to its table's acknowledgement) and the pattern's render time, which only the host timing test emits.
+    PADS_OPEN(PerfFamily.PADS),
+    PADS_STEP_TOGGLE(PerfFamily.PADS),
+    PADS_STEP_PAINT(PerfFamily.PADS),
+    PADS_STEP_FRAME(PerfFamily.PADS),
+    PADS_FORM_CHANGE(PerfFamily.PADS),
+    PADS_KIT_CHANGE(PerfFamily.PADS),
+    TIMELINE_PATTERN_CLIP_DRAW(PerfFamily.TIMELINE),
+    ENGINE_PAD_TO_SOUND(PerfFamily.ENGINE),
+    ENGINE_EDIT_TO_SOUND(PerfFamily.ENGINE),
+    ENGINE_PATTERN_RENDER(PerfFamily.ENGINE),
 }

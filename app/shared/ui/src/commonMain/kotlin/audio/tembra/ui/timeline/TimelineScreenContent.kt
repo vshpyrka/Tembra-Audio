@@ -155,6 +155,9 @@ internal fun TimelineScreenContent(
                 onMixerToggle = callbacks.onMixerToggle,
                 mixerFocusRequester = mixerFocus,
                 onToggleFollowsTempo = { state.selectedClip?.let { callbacks.onSetFollowsTempo(it.id, !it.followsTempo) } },
+                onAddDrumTrack = callbacks.onAddDrumTrack,
+                onEditPattern = { state.selectedPatternClip?.let { callbacks.onOpenPattern(it.id) } },
+                onDuplicatePattern = { state.selectedPatternClip?.let { callbacks.onDuplicateClip(it.id) } },
             )
             TimelineRuler(
                 viewport = state.viewport,
@@ -188,7 +191,12 @@ internal fun TimelineScreenContent(
                     // An empty project takes dropped files as its first tracks, from the start (feature 011, FR-026).
                     val drops = remember { AudioDropState(zoneAt = { DropZone.TimelineSpace }, beatsAt = { Beats.Zero }) }
                     Box(modifier = Modifier.fillMaxSize().audioDropTarget(drops, callbacks.onDrop)) {
-                        EmptyTimeline(onAddTrack = callbacks.onAddTrack, onAddAudio = callbacks.onAddAudioAsNewTrack)
+                        EmptyTimeline(
+                            onAddTrack = callbacks.onAddTrack,
+                            onAddAudio = callbacks.onAddAudioAsNewTrack,
+                            onAddDrumTrack = callbacks.onAddDrumTrack,
+                            canAddDrumTrack = state.canOpenPads,
+                        )
                         if (drops.hover != null) DropHoverBanner(DropCopy.newTrack, Modifier.align(Alignment.TopCenter))
                     }
                 } else {

@@ -7,6 +7,7 @@ import audio.tembra.ui.designsystem.MenuItemSpec
 import audio.tembra.ui.designsystem.TembraMenu
 import audio.tembra.ui.theme.TembraIcon
 import audio.tembra.ui.timeline.TimelineCopy
+import audio.tembra.ui.timeline.TimelineTestTags
 
 /**
  * A clip's context menu (spec FR-032, FR-033): split at the playhead when it lies inside, the "Follow tempo" switch (a
@@ -50,6 +51,51 @@ internal fun ClipMenu(
     )
 }
 
+/**
+ * A pattern clip's context menu (feature 014, spec FR-019; contracts/pads-ui.md §10): "Edit pattern", which opens the
+ * sequencer on it, Duplicate, Split and Delete. Rows `timeline.patternClip.menu.edit`, `.duplicate`, `.split` and
+ * `.delete`. While a count-in or a take runs nothing of a pattern clip changes ([canEdit], spec FR-013).
+ */
+@Composable
+internal fun PatternClipMenu(
+    expanded: Boolean,
+    canEdit: Boolean,
+    canSplit: Boolean,
+    onDismiss: () -> Unit,
+    onEdit: () -> Unit,
+    onDuplicate: () -> Unit,
+    onSplit: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+    offset: DpOffset = DpOffset.Zero,
+    anchor: @Composable () -> Unit,
+) {
+    TembraMenu(
+        expanded = expanded,
+        onDismiss = onDismiss,
+        items = listOf(
+            MenuItemSpec(PATTERN_MENU_EDIT, TimelineCopy.editPattern, TembraIcon.GridView, enabled = canEdit),
+            MenuItemSpec(PATTERN_MENU_DUPLICATE, TimelineCopy.duplicate, TembraIcon.ContentCopy, enabled = canEdit),
+            MenuItemSpec(CLIP_MENU_SPLIT, TimelineCopy.split, TembraIcon.ContentCut, enabled = canEdit && canSplit),
+            MenuItemSpec(CLIP_MENU_DELETE, TimelineCopy.deleteClip, TembraIcon.Remove, enabled = canEdit),
+        ),
+        onSelect = { id ->
+            when (id) {
+                PATTERN_MENU_EDIT -> onEdit()
+                PATTERN_MENU_DUPLICATE -> onDuplicate()
+                CLIP_MENU_SPLIT -> onSplit()
+                CLIP_MENU_DELETE -> onDelete()
+            }
+        },
+        modifier = modifier,
+        testTag = TimelineTestTags.PATTERN_MENU,
+        offset = offset,
+        anchor = anchor,
+    )
+}
+
+internal const val PATTERN_MENU_EDIT = "edit"
+internal const val PATTERN_MENU_DUPLICATE = "duplicate"
 internal const val CLIP_MENU_SPLIT = "split"
 internal const val CLIP_MENU_FOLLOW_TEMPO = "followTempo"
 internal const val CLIP_MENU_DELETE = "delete"

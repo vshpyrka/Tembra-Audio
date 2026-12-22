@@ -1,5 +1,8 @@
 package audio.tembra.core.project
 
+import audio.tembra.core.drums.DrumSetting
+import audio.tembra.core.drums.DrumSound
+import audio.tembra.core.drums.Drums
 import audio.tembra.core.effects.Effect
 import audio.tembra.core.effects.EffectRack
 import audio.tembra.core.effects.EffectSettings
@@ -33,8 +36,17 @@ sealed interface ProjectChange {
      */
     data class EffectSettingChanged(val target: RackTarget, val type: EffectType, val setting: String) : ProjectChange
 
-    /** Clips were added, removed, moved or cut on a track both documents hold. */
+    /**
+     * Clips were added, removed, moved or cut on a track both documents hold. Since feature 014 a pattern clip added,
+     * moved, resized, split, duplicated or deleted is this change too.
+     */
     data object ClipsChanged : ProjectChange
+
+    /** The hits or the bars of the pattern of [clipId] changed (feature 014); the clip lies where it lay. */
+    data class PatternChanged(val clipId: ClipId) : ProjectChange
+
+    /** A drum track's kit, its swing or one of its sounds' settings changed (feature 014); [setting] says which. */
+    data class DrumSettingChanged(val id: TrackId, val setting: DrumSetting) : ProjectChange
 
     /** A track was added or removed, or the tracks' order changed. */
     data object TracksChanged : ProjectChange
@@ -49,16 +61,21 @@ sealed interface ProjectChange {
         /**
          * The first difference between [before] and [after] in a fixed order, or null when they are equal: a rack
          * (the tracks' in [after]'s order, then the master's; within a rack an added effect, a removed one, the
-         * order, an effect's switch, the rack's switch, a setting), then clips, the track list, a track's fields,
-         * tempo, signature, master volume and the project's other fields. Pure. The project's identity is not
-         * compared: both documents are snapshots of one project.
+         * order, an effect's switch, the rack's switch, a setting), then clips of either kind, a pattern (in the
+         * tracks' and the clips' order of [after]), a drum track's setting (kit, swing, then the sounds in the kit's
+         * order), the track list, a track's fields, tempo, signature, master volume and the project's other fields.
+         * Pure. The project's identity is not compared: both documents are snapshots of one project.
          */
         fun between(before: Project, after: Project): ProjectChange? {
             if (before == after) return null
             val pairs = after.tracks.mapNotNull { track -> before.findTrack(track.id)?.let { it to track } }
             for ((was, now) in pairs) rackChange(RackTarget.Track(now.id), was.effects, now.effects)?.let { return it }
             rackChange(RackTarget.Master, before.masterEffects, after.masterEffects)?.let { return it }
-            if (pairs.any { (was, now) -> was.clips != now.clips }) return ClipsChanged
+            if (pairs.any { (was, now) -> was.clips != now.clips || placements(was.drums) != placements(now.drums) }) return ClipsChanged
+            for ((was, now) in pairs) patternChange(was.drums, now.drums)?.let { return it }
+            for ((was, now) in pairs) drumSetting(was.drums, now.drums)?.let { return DrumSettingChanged(now.id, it) }
+            // A track that became the other kind is not the track it was.
+            if (pairs.any { (was, now) -> was.isDrum != now.isDrum }) return TracksChanged
             if (before.tracks.map { it.id } != after.tracks.map { it.id }) return TracksChanged
             for ((was, now) in pairs) trackField(was, now)?.let { return TrackChanged(now.id, it) }
             projectField(before, after)?.let { return ProjectFieldChanged(it) }
@@ -94,6 +111,35 @@ sealed interface ProjectChange {
             val index = was.indices.firstOrNull { it >= now.size || was[it].toRawBits() != now[it].toRawBits() }
             // Different settings with equal values: an equaliser whose band count is not four.
             return if (index == null) BANDS else type.parameterAt(index)
+        }
+
+        /** Where a drum track's pattern clips lie: what a clip change changes and a pattern change does not. */
+        private fun placements(drums: Drums?): List<ClipSpan> = drums?.spans.orEmpty()
+
+        /** The first pattern clip, in [after]'s order, whose hits, bars or offset differ; null when none does. */
+        private fun patternChange(before: Drums?, after: Drums?): PatternChanged? {
+            if (before == null || after == null) return null
+            if (before.patternClips === after.patternClips) return null
+            for (now in after.patternClips) {
+                val was = before.patternClips.firstOrNull { it.id == now.id } ?: continue
+                if (was.pattern != now.pattern || was.offsetBars != now.offsetBars) return PatternChanged(now.id)
+            }
+            return null
+        }
+
+        private fun drumSetting(before: Drums?, after: Drums?): DrumSetting? {
+            if (before == null || after == null) return null
+            if (before.kit != after.kit) return DrumSetting.Kit
+            if (before.swing != after.swing) return DrumSetting.Swing
+            if (before.sounds == after.sounds) return null
+            for (sound in DrumSound.entries) {
+                val was = before.sounds[sound]
+                val now = after.sounds[sound]
+                if (was.gainDb.toRawBits() != now.gainDb.toRawBits()) return DrumSetting.SoundLevel(sound)
+                if (was.muted != now.muted) return DrumSetting.SoundMute(sound)
+                if (was.soloed != now.soloed) return DrumSetting.SoundSolo(sound)
+            }
+            return null
         }
 
         private fun trackField(before: Track, after: Track): TrackField? = when {

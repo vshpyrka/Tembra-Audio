@@ -69,7 +69,9 @@ final class RecordingSoakTests: PerfJourneyTestCase {
     @discardableResult
     private func record(onNewTrack index: Int, for seconds: TimeInterval) -> XCUIElement {
         app.tapAnchor(Anchors.transportSkipStart)
+        // "+ Track" is a menu since feature 014 (spec FR-007): "Audio track" is what the button did.
         app.tapAnchor(Anchors.timelineAddTrack)
+        app.tapAnchor(Anchors.timelineAddTrackAudio)
         app.tapAnchor(Anchors.trackArm(index))
         Self.answerMicrophoneAlertIfShown(timeout: 0)
         app.waitForAnchor(Anchors.trackMeter(index))

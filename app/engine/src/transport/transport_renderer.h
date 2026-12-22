@@ -13,7 +13,12 @@
 // gain, over an EffectPool the host fills. Once per render block it takes the newest rack table, the changed settings
 // and the tempo; a track whose rack is not in the sound takes the path of revision 8 untouched; a track rings out after
 // its clip until its rack is idle; the monitored input joins the armed track before its rack; while stopped only the
-// racks working on the input run; a block that holds a value that is not a number leaves as silence.
+// racks working on the input run; a block that holds a value that is not a number leaves as silence. Since feature 014
+// (contracts/engine-c-abi-v12.md "Renderer rules" 1 to 12) the block also plays the drums: it takes the newest drum
+// table once the arrangement it belongs to is the one it renders, starts the pad taps at its first frame, and gives a
+// drum track the sum of its voices as a mono source where another track has a clip; the hits of a playing pattern are
+// found per segment from their beats. A project without a drum track takes none of these branches: it renders bit for
+// bit as revision 11 did (drums_renderer_test).
 #ifndef TEMBRA_TRANSPORT_TRANSPORT_RENDERER_H
 #define TEMBRA_TRANSPORT_TRANSPORT_RENDERER_H
 
@@ -24,6 +29,11 @@
 #include <vector>
 
 #include "capture/capture_source.h"
+#include "drums/drum_kits.h"
+#include "drums/drum_scheduler.h"
+#include "drums/drum_table.h"
+#include "drums/drum_triggers.h"
+#include "drums/drum_voices.h"
 #include "effects/effect_pool.h"
 #include "effects/effect_rack.h"
 #include "effects/rack_table.h"
@@ -36,6 +46,9 @@
 #include "mixer/monitor_strip.h"
 #include "mixer/track_strip.h"
 #include "timeline/arrangement_snapshot.h"
+#include "transport/repeat_heads.h"
+#include "transport/repeat_rule.h"
+#include "transport/repeat_span.h"
 #include "transport/tempo_map.h"
 #include "transport/transport_clock.h"
 #include "transport/transport_record.h"
@@ -77,7 +90,8 @@ public:
 
     // --- Host -----------------------------------------------------------------------------------------------------
 
-    void setArrangement(const ArrangementSnapshot& snapshot) { arrangementSlots_.write(snapshot); }
+    /** Publishes [snapshot] as the next arrangement; the renderer numbers its arrangements for the drum table (rule 1 of revision 12). */
+    void setArrangement(const ArrangementSnapshot& snapshot);
     /** The revision-6 table seeds the lock-free parameters (gain and audibility; every pan is kept): feature 012, R4. */
     void setTracks(const TrackTable& tracks) { mixParams_.seed(tracks); }
     void setTempo(const TempoMap& tempo) { tempoSlots_.write(tempo); }
@@ -104,6 +118,47 @@ public:
     /** The click voice the transport drives (research R4); set before the callback can see this renderer. */
     void setMetronome(MetronomeRenderer* metronome) { metronome_.store(metronome, std::memory_order_release); }
     void setMetronomeEnabled(bool enabled) { metronomeEnabled_.store(enabled, std::memory_order_release); }
+
+    // --- The drums (feature 014, contracts/engine-c-abi-v12.md) ---------------------------------------------------------
+
+    /**
+     * The kit sounds at this renderer's rate (DrumKits::setFor): good for the engine's life, read by the callback slot
+     * by slot. Null, the default, is a renderer without sounds: every hit is counted late.
+     */
+    void setDrumKits(const DrumSampleSet* set) { drumSet_.store(set, std::memory_order_release); }
+
+    /**
+     * Publishes [table], which the caller validated (validateDrumTable), or with null a table without drums. It
+     * belongs to the arrangement published last, or with [withNextArrangement] to the one the next setArrangement()
+     * publishes: the callback applies it in the block in which it renders that arrangement, never earlier (rule 1).
+     * One copy of the table; no allocation. Host thread, serialised with setArrangement().
+     */
+    void setDrums(const tembra_drum_table* table, bool withNextArrangement);
+
+    /**
+     * A pad tap for [track]'s [sound] at [level] (1..3): the voice starts at the first frame of the next block,
+     * playing or stopped (rule 9). False when 64 taps already wait: the tap is dropped. Any host thread.
+     */
+    bool triggerDrum(uint32_t track, uint32_t sound, uint32_t level);
+
+    /** The drum state the callback published last (a seqlock copy): the applied table's version, the taps served and the repeat. */
+    tembra_drum_state drumState() const { return drumState_.load(); }
+
+    // --- The repeat (feature 014, contracts/engine-c-abi-v12.md "Renderer rules" 13 to 17) ----------------------------
+
+    /**
+     * Publishes [rule], which the caller validated (validateRepeatRule), or with null no rule. While the transport
+     * plays and the current rule is armed for the span at the playhead the callback holds the new one as pending
+     * (rule 16: in place, or with [atSpanEnd] by a jump to its clip's start at the armed rule's next span end);
+     * otherwise it is the rule at once. Host thread, serialised with every other setter.
+     */
+    void setRepeat(const tembra_repeat_rule* rule, bool atSpanEnd);
+
+    /** The rule published last, none before any: what tembra_transport_play arms. Host thread. */
+    const RepeatRule& hostRepeat() const { return hostRepeat_; }
+
+    /** The channels to the builder of the repeat's heads (DiskStreamer::setRepeatExchange). */
+    RepeatExchange& repeatExchange() { return repeatExchange_; }
 
     void play() { command_.store(kPlay, std::memory_order_release); }
     void pause() { command_.store(kPause, std::memory_order_release); }
@@ -168,6 +223,12 @@ public:
     uint64_t meterMeasureCalls() const { return meter_.measureCalls(); }
     /** Blocks whose output held a value that was not a number and left as silence (health counter broken_output, feature 013). */
     uint32_t brokenOutput() const { return brokenOutput_.load(std::memory_order_relaxed); }
+    /** Drum hits that could not begin at their frame since the session started (health counter late_hits, feature 014). */
+    uint32_t lateHits() const { return lateHits_.load(std::memory_order_relaxed); }
+    /** Wraps of the repeat at which a source had no prepared audio (health counter inexact_passages, feature 014). */
+    uint32_t inexactPassages() const { return inexactPassages_.load(std::memory_order_relaxed); }
+    /** The largest number of drum voices that sounded in one block since the session started (health counter drum_voices_max). */
+    uint32_t drumVoicesMax() const { return drumVoicesMax_.load(std::memory_order_relaxed); }
 
     // --- Audio thread ----------------------------------------------------------------------------------------------
 
@@ -189,18 +250,50 @@ private:
         int64_t preRoll = 0;
     };
 
+    /** A wrap made in this block: where in the block, and the beat the click is anchored to there. */
+    struct ClickWrap {
+        uint32_t offset = 0;
+        double beats = 0.0;
+    };
+    /** A block of n frames holds at most n / 480 + 1 wraps (rule 13). */
+    static constexpr size_t kMaxBlockWraps = kMaxBlockFrames / 480 + 2;
+
     void renderBlock(float* out, uint32_t frames, const InputBlock& input);
     void applyMix(uint32_t trackCount);
     void finishBus(float* out, uint32_t frames);
     void recomputeClipFrames();
     void requestSources(int64_t position);
-    uint32_t renderPlaying(int64_t position, uint32_t frames, float* out, const InputBlock& input, uint32_t inputOffset);
+    /**
+     * Renders [frames] frames from [position] on. With [wraps] the repeat's wraps are made on the way (rule 14) and
+     * [endPosition] is where the playhead stands after the last frame; without, it is [position] + [frames].
+     */
+    uint32_t renderPlaying(int64_t position, uint32_t frames, float* out, const InputBlock& input, uint32_t inputOffset, bool wraps, int64_t& endPosition);
+    // The repeat (transport_repeat.cpp).
+    void prepareRepeat(uint32_t frames, bool moved, bool changed);
+    void takeRepeatRule(bool spans);
+    bool repeatArmed() const { return span_.exists() && heads_ != nullptr && heads_->startBeats == span_.startBeats; }
+    void orderRepeatHeads(bool changed);
+    void fillRepeatOrder(RepeatOrder& order, double startBeats, int64_t start, int64_t length, bool changed);
+    int64_t wrapRepeat(uint32_t cursor);
+    void takeRepeatHeads(const RepeatHeads& heads, int64_t target, uint32_t cursor);
+    void releaseRepeatHeads(const RepeatHeads* heads);
+    void dropHeadViews();
+    void readersDone();
+    void fadeClip(float* interleaved, uint32_t channels, int64_t position, uint32_t frames) const;
     uint32_t renderSegment(int64_t position, uint32_t frames, float* out, const float* inputSlice, uint32_t inputChannels, bool clips);
     bool renderInput(float* out, uint32_t frames, const float* inputSlice, uint32_t inputChannels);
     int32_t monitoredTrack(uint32_t trackCount, const float* inputSlice, uint32_t inputChannels) const;
     void prepareRacks();
     void advanceRacks(uint32_t frames);
     void racksAtStart(bool jumped);
+    void applyDrumTable(const DrumTable& table);
+    void drainDrumTriggers(uint32_t trackCount);
+    bool startDrumVoice(uint32_t track, uint32_t sound, uint32_t level, bool audition);
+    uint32_t renderDrumTrack(uint32_t track, const DrumEvent* events, uint32_t count, uint32_t frames);
+    void releaseDrumVoices();
+    void endDrumVoices();
+    bool renderStoppedDrums(float* out, uint32_t frames, const float* inputSlice, uint32_t inputChannels);
+    void publishDrumState();
 
     const uint32_t rate_;
     const uint32_t releaseFrames_;
@@ -283,6 +376,77 @@ private:
     int32_t inputTrack_ = -1;                             // the track whose rack does (the master's does with it)
     bool brokenThisBlock_ = false;                        // rule 8
     std::atomic<uint32_t> brokenOutput_{0};
+
+    // Drums (feature 014, contracts/engine-c-abi-v12.md "Renderer rules").
+    /** A published table and its place in the row of publishes, so the callback knows one it has not applied yet. */
+    struct DrumSlot {
+        DrumTable table;
+        uint32_t sequence = 0;
+    };
+    // Host -> callback.
+    TripleBuffer<DrumSlot> drumSlots_;
+    DrumTriggers drumTriggers_;
+    std::atomic<const DrumSampleSet*> drumSet_{nullptr};
+    uint32_t arrangementSerial_ = 0;  // host-owned: the arrangements published so far (ArrangementSnapshot::serial)
+    uint32_t drumSequence_ = 0;       // host-owned: the tables published so far
+    std::array<std::atomic<uint32_t>, TEMBRA_MAX_TRACKS> hostDrumToken_{};  // the newest table's tokens, for the taps
+    // Callback -> host.
+    Seqlock<tembra_drum_state> drumState_;
+    std::atomic<uint32_t> lateHits_{0};
+    std::atomic<uint32_t> inexactPassages_{0};
+    std::atomic<uint32_t> drumVoicesMax_{0};
+    // Callback-owned.
+    DrumTable drumTable_;               // rule 1: the last applied table, the callback's own copy
+    uint32_t appliedDrumSequence_ = 0;
+    uint64_t drumTracks_ = 0;           // bit t: track t is a drum track in the applied table
+    uint64_t drumSounding_ = 0;         // bit t: a voice of track t is in the air
+    uint64_t drumWorking_ = 0;          // stopped (rule 10): bit t: track t is worked on for its voices or their ring
+    bool drumMasterWorking_ = false;    // stopped: the master's rack is worked on for them
+    std::array<DrumVoices, TEMBRA_MAX_TRACKS> drumVoices_;
+    DrumScheduler drumScheduler_;
+    uint32_t triggersServed_ = 0;
+    uint32_t drumVoicesBlock_ = 0;      // the most voices that sounded in one stretch of this block
+    tembra_drum_state drumStatePublished_{};
+
+    // The repeat (feature 014, contracts/engine-c-abi-v12.md "Renderer rules" 13 to 17).
+    // Host -> callback.
+    TripleBuffer<RepeatRule> repeatSlots_;
+    uint32_t repeatSequence_ = 0;            // host-owned: the rules published so far
+    RepeatRule hostRepeat_;                  // host-owned: the one published last
+    // Callback -> host.
+    std::atomic<uint32_t> repeatTaken_{0};   // the sequence of the last publish the callback took
+    // Both ways, lock-free: the orders out, the heads in, the heads back.
+    RepeatExchange repeatExchange_;
+    // Callback-owned.
+    uint32_t repeatSeen_ = 0;
+    RepeatRule rule_;                        // the rule
+    RepeatRule pendingRule_;                 // the one that waits beside it (rule 16)
+    bool pendingAtSpanEnd_ = false;          // it takes over by the jump whatever its span
+    bool jumpReady_ = false;                 // decided in the prologue: the next span end is the jump
+    int64_t jumpFrame_ = 0;                  // where to
+    RepeatSpan span_;                        // the rule's span at the playhead; none while stopped or during a take
+    const RepeatHeads* heads_ = nullptr;         // the heads for span_'s start: with them the rule is armed
+    const RepeatHeads* pendingHeads_ = nullptr;  // the heads for the place the pending rule takes over at
+    const RepeatHeads* reading_ = nullptr;       // the heads the sources read from since the last wrap
+    uint32_t headEpoch_ = 1;                 // the sources' head views are good for one epoch: from a wrap to the next
+    uint32_t passes_ = 0;
+    bool committed_ = false;                 // the playhead will wrap at wrapEnd_
+    int64_t wrapEnd_ = INT64_MAX;
+    int64_t fadeOutEnd_ = INT64_MAX;         // clip audio fades out over the 240 frames before this frame
+    int64_t fadeInStart_ = INT64_MIN;        // and in over the 240 frames from this one
+    int64_t sinceMove_ = INT64_MAX / 2;      // frames rendered since the block that took a seek, a tempo or an arrangement began
+    int64_t moveBlock_ = 0;                  // that block's frames
+    RepeatOrders orders_;                    // what the builder was asked for last
+    RepeatOrder orderScratch_;
+    bool ordersDirty_ = false;
+    uint32_t orderId_ = 0;
+    std::array<ClickWrap, kMaxBlockWraps> clickWraps_{};
+    uint32_t clickWrapCount_ = 0;
+    int64_t lastWrapFrom_ = 0;               // rule 17: the last wrap
+    int64_t lastWrapTo_ = 0;
+    int64_t lastWrapOffset_ = 0;             // in this block; valid with wrappedThisBlock_
+    bool wrappedThisBlock_ = false;
+    int64_t sinceWrap_ = -1;                 // frames rendered since it at this block's first frame; -1: none to tell
 };
 
 }  // namespace tembra

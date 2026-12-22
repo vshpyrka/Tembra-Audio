@@ -14,7 +14,7 @@ using Catch::Matchers::StartsWith;
 
 TEST_CASE("abi version matches the header constant", "[abi]") {
     REQUIRE(tembra_engine_abi_version() == TEMBRA_ENGINE_ABI_VERSION);
-    REQUIRE(TEMBRA_ENGINE_ABI_VERSION == 11u);
+    REQUIRE(TEMBRA_ENGINE_ABI_VERSION == 12u);  // feature 014: the drums (contracts/engine-c-abi-v12.md)
 }
 
 TEST_CASE("name is Tembra Engine", "[descriptor]") {

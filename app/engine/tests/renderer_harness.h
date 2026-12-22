@@ -65,11 +65,16 @@ class Harness {
 public:
     Harness() : renderer_(std::make_unique<tembra::TransportRenderer>(kRate)), streamer_(kRate, &renderer_->readersActiveFlag()) {
         renderer_->setTempo(tempoOf(124.0));
+        streamer_.setRepeatExchange(&renderer_->repeatExchange());  // feature 014: the repeat's heads, as EngineCore wires them
     }
 
     tembra::ClipSource* addSource(int64_t frames, tembra::FakeDecoder::Sample sample, uint32_t channels = 1) {
-        auto decoder = std::make_unique<tembra::FakeDecoder>(frames, channels, kRate, std::move(sample));
+        auto decoder = std::make_unique<tembra::FakeDecoder>(frames, channels, kRate, sample);
         sources_.push_back(std::make_unique<tembra::ClipSource>(std::move(decoder), tembra::fakeInfo(frames, channels, kRate), "fake"));
+        // The repeat's heads are decoded through a decoder of their own: a second one over the same samples.
+        sources_.back()->setHeadDecoderFactory([frames, channels, sample]() -> std::unique_ptr<tembra::Decoder> {
+            return std::make_unique<tembra::FakeDecoder>(frames, channels, kRate, sample);
+        });
         std::vector<tembra::ClipSource*> views;
         for (auto& source : sources_) views.push_back(source.get());
         streamer_.setSources(views);
@@ -117,11 +122,22 @@ public:
         renderer_->setTracks(table);
     }
 
-    /** What EngineCore::transportPlay does: prime synchronously while the readers are inactive, then play. */
+    /**
+     * What EngineCore::transportPlay does: prime synchronously while the readers are inactive and build the heads of a
+     * repeat rule's span at the position (feature 014, rule 15), then play.
+     */
     void play(const tembra::TempoMap& tempo = tempoOf(124.0)) {
-        if (!renderer_->readersActive()) streamer_.prime(positionForPrime(), tembra::planPrime(*snapshot_, tempo, positionForPrime()));
+        if (!renderer_->readersActive()) {
+            const int64_t position = positionForPrime();
+            streamer_.prime(position, tembra::planPrime(*snapshot_, tempo, position));
+            tembra::RepeatOrder order;
+            if (tembra::repeatOrderAt(renderer_->hostRepeat(), *snapshot_, tempo, position, order)) streamer_.buildRepeatHeads(order);
+        }
         renderer_->play();
     }
+
+    /** tembra_transport_set_repeat without the state checks: the rule, or with null none. */
+    void setRepeat(const tembra_repeat_rule* rule, bool atSpanEnd = false) { renderer_->setRepeat(rule, atSpanEnd); }
 
     int64_t positionForPrime() const {
         const tembra::TransportRecord record = renderer_->record();

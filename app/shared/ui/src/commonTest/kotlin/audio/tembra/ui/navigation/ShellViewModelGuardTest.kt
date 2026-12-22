@@ -80,6 +80,96 @@ class ShellViewModelGuardTest {
         assertEquals(listOf(true), fresh.hostVisibility)
     }
 
+    /** Feature 014 (spec FR-004; contracts/pads-ui.md §1): between the two screens that carry the transport bar nothing stops and nothing is asked. */
+    @Test
+    fun noQuestionBetweenTheTimelineAndPadsWhilePlaying() = runTest(dispatcher) {
+        viewModel.select(Destination.Pads)
+        runCurrent()
+        assertEquals(Destination.Pads, viewModel.uiState.value.selected)
+        viewModel.select(Destination.Timeline)
+        runCurrent()
+        assertEquals(Destination.Timeline, viewModel.uiState.value.selected)
+        viewModel.select(Destination.Pads)
+        assertTrue(viewModel.back())
+        runCurrent()
+        assertEquals(Destination.Timeline, viewModel.uiState.value.selected)
+        assertEquals(0, guard.asked)
+        assertTrue(guard.isPlaying)
+        assertTrue(guard.hostVisibility.all { it }, "the transport stays attached: ${guard.hostVisibility}")
+    }
+
+    @Test
+    fun leavingPadsForADestinationWithoutTheTransportWhilePlayingAsks() = runTest(dispatcher) {
+        for (target in listOf(Destination.Tuner, Destination.Metronome, Destination.Projects, Destination.Profile)) {
+            val playing = FakePlaybackGuard(isPlaying = true)
+            val shell = ShellViewModel(playing, FakeSessionActivity(), NoOpenedFiles, FakeProjectFromAudio(), FakeWindowCapabilities())
+            shell.select(Destination.Pads)
+            shell.select(target)
+            runCurrent()
+            assertEquals(1, playing.asked, "$target")
+            assertIs<DialogRequest.StopAndLeave>(shell.dialog.value)
+            assertEquals(Destination.Pads, shell.uiState.value.selected, "$target: Pads stays until the answer")
+            assertEquals(listOf(true), playing.padsVisibility, "$target: Pads has not left yet")
+            playing.answerLeave(true)
+            runCurrent()
+            assertEquals(target, shell.uiState.value.selected)
+            assertEquals(listOf(true, false), playing.padsVisibility, "$target")
+            assertEquals(false, playing.hostVisibility.last(), "$target")
+        }
+    }
+
+    @Test
+    fun keepPlayingStaysOnPads() = runTest(dispatcher) {
+        viewModel.select(Destination.Pads)
+        viewModel.select(Destination.Projects)
+        runCurrent()
+        guard.answerLeave(false)
+        runCurrent()
+        assertEquals(Destination.Pads, viewModel.uiState.value.selected)
+        assertEquals(listOf(true), guard.padsVisibility)
+        assertTrue(guard.isPlaying)
+    }
+
+    /** Pads has no Record (spec FR-004): entering it while a count-in or a take runs asks, as every destination but the Timeline does. */
+    @Test
+    fun enteringPadsWhileATakeRunsAsksWithTheRecordingVariant() = runTest(dispatcher) {
+        guard.recording = true
+        viewModel.select(Destination.Pads)
+        runCurrent()
+        assertEquals(1, guard.asked)
+        val dialog = assertIs<DialogRequest.StopAndLeave>(viewModel.dialog.value)
+        assertTrue(dialog.recording)
+        assertEquals(Destination.Timeline, viewModel.uiState.value.selected)
+        assertEquals(emptyList(), guard.padsVisibility)
+        guard.answerLeave(false)
+        runCurrent()
+        assertEquals(Destination.Timeline, viewModel.uiState.value.selected)
+
+        viewModel.openPads()
+        runCurrent()
+        assertEquals(2, guard.asked, "the Timeline's own way in asks the same question")
+        guard.recording = false // "Stop and leave" ends the take
+        guard.answerLeave(true)
+        runCurrent()
+        assertEquals(Destination.Pads, viewModel.uiState.value.selected)
+        assertEquals(listOf(true), guard.padsVisibility)
+        assertTrue(guard.hostVisibility.all { it }, "the transport stays with Pads")
+    }
+
+    /** A count-in is a take to this rule although nothing plays yet. */
+    @Test
+    fun enteringPadsDuringACountInAsksAlthoughNothingPlays() = runTest(dispatcher) {
+        guard.isPlaying = false
+        guard.recording = true
+        viewModel.select(Destination.Pads)
+        runCurrent()
+        assertEquals(1, guard.asked)
+        assertEquals(Destination.Timeline, viewModel.uiState.value.selected)
+        guard.answerLeave(true)
+        runCurrent()
+        assertEquals(Destination.Pads, viewModel.uiState.value.selected)
+    }
+
     @Test
     fun keepPlayingStaysOnTheTimeline() = runTest(dispatcher) {
         viewModel.select(Destination.Tuner)

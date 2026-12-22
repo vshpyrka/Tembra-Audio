@@ -775,14 +775,16 @@ clips, overlaps or hides behind the transport bar.
 
 **Transport and playback**
 
-- **FR-004**: The transport bar MUST be shown at the bottom of Timeline and of the track
-  settings screen, above the navigation bar in compact windows and spanning the content width
-  in expanded windows, and MUST contain, left to right: the master volume slider with its
-  percentage, skip-to-start, step-back-one-bar, play/pause, step-forward-one-bar, the position
-  and length readout, and the metronome button (FR-038; a toggle until 2026-12-03). On a bar
-  600 dp wide or more the controls MUST
+- **FR-004** (amended 2026-12-15, feature 014): The transport bar MUST be shown at the bottom
+  of Timeline, of the track settings screen and of Pads, above the navigation bar in compact
+  windows and spanning the content width in expanded windows, and MUST contain, left to right:
+  the master volume slider with its percentage, skip-to-start, step-back-one-bar, play/pause,
+  step-forward-one-bar, the position and length readout, and the metronome button (FR-038; a
+  toggle until 2026-12-03). On a bar 600 dp wide or more the controls MUST
   stay together, centred in the bar (the owner's request of 2026-11-10). It MUST NOT contain a
-  playback speed or loop control.
+  playback speed or loop control. Since feature 014 (its FR-003) Pads carries the same bar in
+  the same place at every width, showing and driving the same transport, without Record (010
+  FR-007); until then the bar was shown on Timeline and its track settings screen only.
 - **FR-005**: Play MUST start sound within 100 ms of the press from the playhead position, with
   every clip whose span contains that position starting mid-clip at the right point, and the
   button MUST show pause while playing. Pause MUST stop within 10 ms with a short fade so there
@@ -810,14 +812,19 @@ clips, overlaps or hides behind the transport bar.
   the user pauses it, a call or another app takes the audio, or the output route is lost
   (headphones unplugged); after an interruption it MUST NOT resume by itself. Connecting a new
   output while playing MUST continue playback on it.
-- **FR-008a**: While a project is playing, choosing any other destination inside the app
-  (including Tuner, Metronome, Projects and the system back action from Timeline), or leaving
-  the track settings screen for a destination other than Timeline, MUST first show a
-  confirmation dialog asking whether to stop playback and leave, with "Stop and leave" and
-  "Keep playing" actions; confirming MUST pause playback (position kept) and then navigate,
-  cancelling MUST stay where the user was with playback running. The dialog MUST NOT appear
-  when playback is stopped, when moving between Timeline and its track settings screen, when
-  the screen locks or when another app comes to the front (added 2026-10-13, clarification).
+- **FR-008a** (amended 2026-12-15, feature 014): While a project is playing, choosing any other
+  destination inside the app but Pads (including Tuner, Metronome, Projects and the system back
+  action from Timeline), or leaving the track settings screen for a destination other than
+  Timeline, MUST first show a confirmation dialog asking whether to stop playback and leave,
+  with "Stop and leave" and "Keep playing" actions; confirming MUST pause playback (position
+  kept) and then navigate, cancelling MUST stay where the user was with playback running. The
+  dialog MUST NOT appear when playback is stopped, when moving between Timeline and its track
+  settings screen or between Timeline and Pads, when the screen locks or when another app comes
+  to the front (added 2026-10-13, clarification). Since feature 014 (its FR-004) moving between
+  Timeline and Pads, in either direction and by any means, does not interrupt playback, and
+  leaving Pads for Tuner, Metronome, Projects or Profile shows the dialog as leaving Timeline
+  does; while a count-in or a take runs, Pads is a destination like any other (010 FR-022).
+  Until then Pads was not a destination.
 
 **Playhead and readout**
 
@@ -900,10 +907,14 @@ clips, overlaps or hides behind the transport bar.
 
 **Tracks**
 
-- **FR-019**: "+ Track" MUST add a track at the end of the list, named "Track N" where N is one
-  more than the highest existing "Track N" name (starting at 1), with no instrument label, the
-  next palette colour, 0 dB gain, not muted, not soloed, and select it. There MUST be no fixed
-  limit below 32 tracks.
+- **FR-019** (amended 2026-12-15, feature 014): "+ Track" MUST open a menu with "Audio track"
+  and "Drum track". "Audio track" MUST add a track at the end of the list, named "Track N" where
+  N is one more than the highest existing "Track N" name (starting at 1), with no instrument
+  label, the next palette colour, 0 dB gain, not muted, not soloed, and select it. There MUST be
+  no fixed limit below 32 tracks, tracks of both kinds counting towards it. Since feature 014
+  (its FR-007 to FR-009) "Drum track" adds a drum track as that feature defines it, and the
+  invitation of an empty project offers the same two choices; until then "+ Track" added an
+  audio track at once.
 - **FR-020**: A track MUST have a name of 1 to 40 characters, editable in its settings; an empty
   or whitespace name MUST revert to "Track N".
 - **FR-021**: A track MUST have an optional instrument label chosen from exactly this list:
@@ -926,24 +937,32 @@ clips, overlaps or hides behind the transport bar.
 - **FR-025**: A tap on a track header MUST select the track (highlighted); the selected track is
   where imported audio lands and whose settings the toolbar menu opens; exactly one track or
   none is selected.
-- **FR-026** (amended 2026-11-23, feature 013): Each header MUST have a "…" menu with: Track
-  settings, Effects, Add audio…, Move up, Move down, Delete track (confirmed; undoable). Move up
-  and Move down MUST be unavailable at the ends of the list. "Effects" is feature 013's entry
-  (its FR-057, FR-058): it opens the track's settings at their "Effects" section and reads
-  "Effects · N" when the track's rack holds N effects. Until then the menu had no such entry,
-  because a track had no effects.
+- **FR-026** (amended 2026-11-23, feature 013; amended 2026-12-15, feature 014): Each header
+  MUST have a "…" menu; an audio track's holds: Track settings, Effects, Add audio…, Move up,
+  Move down, Delete track (confirmed; undoable). Move up and Move down MUST be unavailable at
+  the ends of the list. "Effects" is feature 013's entry (its FR-057, FR-058): it opens the
+  track's settings at their "Effects" section and reads "Effects · N" when the track's rack
+  holds N effects. Until then the menu had no such entry, because a track had no effects. Since
+  feature 014 (its FR-011) a drum track's menu holds Track settings, Effects, Drum sequencer,
+  Add pattern, Move up, Move down and Delete track, and no "Add audio…"; until then every track
+  was an audio track.
 
 **Clips and waveforms**
 
-- **FR-027**: A clip MUST represent a contiguous piece of one audio copy on one track with a
-  start position in beats, a start offset into the audio and a length that is the audio's own
-  duration at the clip's tempo (amended 2026-12-04, D2: the clip's tempo is the project tempo at
-  which its audio plays at its own speed; before D2 the project tempo never changed how fast a
-  clip plays, which is now true only of a clip with "Follow tempo" off, FR-027a). Clips on one
-  track MUST NOT overlap by editing; a clip that follows the tempo keeps its length in beats at
-  every project tempo, so a tempo change does not make such clips overlap; when a tempo change
-  makes clips that do not follow it overlap in time the later clip is heard in the overlap and
-  nothing is altered in the project.
+- **FR-027** (amended 2026-12-15, feature 014): An audio clip MUST represent a contiguous piece
+  of one audio copy on one track with a start position in beats, a start offset into the audio
+  and a length that is the audio's own duration at the clip's tempo (amended 2026-12-04, D2: the
+  clip's tempo is the project tempo at which its audio plays at its own speed; before D2 the
+  project tempo never changed how fast a clip plays, which is now true only of a clip with
+  "Follow tempo" off, FR-027a). Clips on one track MUST NOT overlap by editing; a clip that
+  follows the tempo keeps its length in beats at every project tempo, so a tempo change does
+  not make such clips overlap; when a tempo change makes clips that do not follow it overlap in
+  time the later clip is heard in the overlap and nothing is altered in the project. Since
+  feature 014 (its FR-014) a clip is of one of two kinds: an audio clip, which lies only on an
+  audio track, or a pattern clip, which lies only on a drum track and has a start and a length
+  in beats, an offset into its own pattern in whole bars and a name, never overlaps another
+  clip on its track by editing and is never time-stretched. FR-031 to FR-034 apply to a pattern
+  clip as that feature's FR-018 to FR-024 say. Until then every clip was an audio clip.
 - **FR-027a** (D2, 2026-12-04; `contracts/clip-tempo.md`): Every clip MUST remember its **clip
   tempo**, the project tempo when the clip was created (import, recording, demo project), and
   MUST have a "Follow tempo" switch, on by default. While it is on, the clip MUST keep its
@@ -994,17 +1013,23 @@ clips, overlaps or hides behind the transport bar.
 - **FR-034**: "Delete clip" (clip menu, delete key, backspace) MUST remove the selected clip
   without touching the audio copy while other clips still use it; an audio copy no clip uses
   MUST be removed from the device once the deletion has left the undo history.
-- **FR-035** (amended 2026-11-23, feature 013): Undo and redo MUST be available from the toolbar
-  and the platform's shortcuts for every project edit (track add, rename, label, order, gain,
-  mute, solo, delete; clip import, split, move, delete, "Follow tempo" (D2); tempo; time signature; master volume;
-  project rename, description and key), keeping at least 50 steps per open project, working
-  during playback, unavailable when empty, and cleared when another project is opened. Zoom,
-  scroll, selection and the metronome toggle are not undo steps. Since feature 013 the edits of
-  a rack are project edits of the same history (its FR-014): adding, removing and moving an
-  effect, an effect's and a rack's switch, a character, type or mode choice, a preset, a reset,
-  and each completed gesture on a knob or a curve handle as one step. Undo and redo are also
-  offered where a rack is edited without Timeline's toolbar on show, and a step that changes
-  something not on show is named in a short message (its FR-015).
+- **FR-035** (amended 2026-11-23, feature 013; amended 2026-12-15, feature 014): Undo and redo
+  MUST be available from the toolbar and the platform's shortcuts for every project edit (track
+  add, rename, label, order, gain, mute, solo, delete; clip import, split, move, delete, "Follow
+  tempo" (D2); tempo; time signature; master volume; project rename, description and key),
+  keeping at least 50 steps per open project, working during playback, unavailable when empty,
+  and cleared when another project is opened. Zoom, scroll, selection and the metronome toggle
+  are not undo steps. Since feature 013 the edits of a rack are project edits of the same
+  history (its FR-014): adding, removing and moving an effect, an effect's and a rack's switch,
+  a character, type or mode choice, a preset, a reset, and each completed gesture on a knob or a
+  curve handle as one step. Undo and redo are also offered where a rack is edited without
+  Timeline's toolbar on show, and a step that changes something not on show is named in a short
+  message (its FR-015). Since feature 014 (its FR-061) the drum sequencer's edits are project
+  edits of the same history too: adding a drum track or a pattern; a pattern clip's move,
+  length, split, duplication and deletion; a tap, a paint, a level, a fill, a clear, a beat, a
+  pattern length; a kit, a completed swing change, a sound's level, mute and solo. Undo and redo
+  are also on the sequencer's toolbar; the bar on show, the selected sound, the mode, Loop and
+  Follow are not undo steps.
 
 **Tempo, time signature and metronome**
 
@@ -1072,12 +1097,13 @@ clips, overlaps or hides behind the transport bar.
 
 **Audio import and the demo project**
 
-- **FR-044**: "Add audio…" (a track's menu, or the toolbar for the selected track) MUST open the
-  platform's file picker for one file; "Add audio as new track" (the toolbar's menu and the
-  empty-project invitation) MUST open it allowing several files, and MUST create one new track
-  per accepted file, in the picker's order, each named after its file and carrying its clip at
-  the playhead, the whole import being one undo step (confirmed 2026-10-13); files refused in a
-  multiple selection MUST be named in one message while the accepted ones are still imported.
+- **FR-044** (amended 2026-12-15, feature 014): "Add audio…" (an audio track's menu, or the
+  toolbar for the selected audio track) MUST open the platform's file picker for one file; "Add
+  audio as new track" (the toolbar's menu and the empty-project invitation) MUST open it
+  allowing several files, and MUST create one new track per accepted file, in the picker's
+  order, each named after its file and carrying its clip at the playhead, the whole import
+  being one undo step (confirmed 2026-10-13); files refused in a multiple selection MUST be
+  named in one message while the accepted ones are still imported.
   WAV, FLAC and MP3 files with up to two channels and up to 30 minutes
   MUST be accepted; anything else MUST be refused with a message naming the reason (unsupported
   format, more than two channels, longer than 30 minutes, larger than 500 MB, unreadable). Each accepted
@@ -1091,7 +1117,9 @@ clips, overlaps or hides behind the transport bar.
   copy and is not part of the project. The clip is placed at the playhead (or at the first free
   position after it when the playhead is inside a clip) on the chosen track or on a new track
   named after the file; its overview MUST be computed; the import MUST be one undo step. When no
-  track is selected the toolbar's "Add audio…" MUST behave as "Add audio as new track".
+  track or a drum track is selected the toolbar's "Add audio…" MUST behave as "Add audio as new
+  track". Since feature 014 (its FR-012) audio never lies on a drum track: a drum track's menu
+  has no "Add audio…", and with a drum track selected the toolbar's entry imports to new tracks.
 - **FR-045**: The demo project of FR-003 MUST be installed on first launch, MUST be re-creatable
   from Projects ("Restore demo project") when it was deleted or edited, and its audio MUST ship
   with the app under a permissive licence recorded in the licence inventory.
@@ -1109,7 +1137,8 @@ clips, overlaps or hides behind the transport bar.
   project; waveform overviews and any playback cache MUST be kept apart from the copies, MUST be
   rebuildable from them, MUST NOT count toward the project's size shown on its card, and MUST be
   removed with the project.
-- **FR-049**: The project document MUST be portable and self-describing: one text document
+- **FR-049** (amended 2026-12-15, feature 014): The project document MUST be portable and
+  self-describing: one text document
   carrying its format version, a stable identifier for the project and for every track, clip
   and audio copy, every position in beats, every setting of FR-003 and of the tracks and clips,
   and references to audio by a stable content identifier with the audio's format facts
@@ -1126,7 +1155,14 @@ clips, overlaps or hides behind the transport bar.
   not preserved (`contracts/project-document.md`). Amended 2026-12-04, D2: every clip also
   carries the tempo it was made at and its "Follow tempo" switch; a document written before D2
   opens sounding as it did, at the same format version (FR-027a). Which cards are open, the selected band and
-  the scroll position are device conveniences and stay outside the document.)
+  the scroll position are device conveniences and stay outside the document.) Since feature 014
+  (its FR-062, FR-064) the document also carries, for every drum track, that it is one, its kit,
+  its swing and every sound's level, mute and solo, and for every pattern clip its start and
+  length in beats, its offset in whole bars, its name and its pattern: the length in bars and
+  every hit with its sound, its bar, its step and its level. A document without a drum track is
+  written at format version 1 exactly as before, one with a drum track at version 2
+  (`contracts/project-document.md`, rule 7). The pattern on show, the selected sound, the bar on
+  show, Loop and Follow are device conveniences and stay outside the document.
 - **FR-050**: The Projects destination MUST replace its placeholder with the library: a title
   with the project count ("N projects"), a search field, the filter chips "All" and "Recent"
   (edited in the last seven days), a sort menu ("Last edited", the default, and "Name"), a
@@ -1177,14 +1213,18 @@ clips, overlaps or hides behind the transport bar.
   state under a pointer and a visible focus indicator, MUST measure at least 44 dp, and
   icon-only controls MUST show a tooltip. Clips MUST show a hover state and the ruler MUST show
   the time under a hovering pointer.
-- **FR-057**: Keyboard: space toggles play, home skips to start, left and right arrows move the
-  playhead by one grid step (one bar with the grid off), shift with the arrows by one bar, "S"
-  splits, delete and backspace delete the selected clip, the platform's undo and redo shortcuts
-  undo and redo, "+" and "−" zoom, "M" and "O" toggle mute and solo of the selected track; tab
-  traverses the toolbar, the headers, the clips and the transport bar in order; the master
-  volume and the gain controls respond to the arrow keys in 1 % and 0.5 dB steps and to Page Up
-  and Page Down in 10 % and 6 dB steps; in Projects, tab traverses the search, chips, sort, cards
-  and card menus, and enter opens the focused card.
+- **FR-057** (amended 2026-12-15, feature 014): Keyboard: space toggles play, home skips to
+  start, left and right arrows move the playhead by one grid step (one bar with the grid off),
+  shift with the arrows by one bar, "S" splits, delete and backspace delete the selected clip,
+  the platform's undo and redo shortcuts undo and redo, "+" and "−" zoom, "M" and "O" toggle
+  mute and solo of the selected track; tab traverses the toolbar, the headers, the clips and the
+  transport bar in order; the master volume and the gain controls respond to the arrow keys in
+  1 % and 0.5 dB steps and to Page Up and Page Down in 10 % and 6 dB steps; in Projects, tab
+  traverses the search, chips, sort, cards and card menus, and enter opens the focused card.
+  Since feature 014 (its FR-020, FR-066) enter opens the selected pattern clip in the drum
+  sequencer, "]" and "[" move a selected pattern clip's end to the next and the previous bar
+  line, and the platform's duplicate shortcut duplicates it (its FR-023); on Pads, space and the
+  undo and redo shortcuts work as on Timeline, beside the sequencer's own keys of its FR-066.
 - **FR-058**: Every control MUST expose its label, value or state and a stable test identifier
   to accessibility services; a track announces its name, label, gain, mute and solo; a clip its
   name, track, start bar and beat and its length; the playhead its position; the readout the
@@ -1235,17 +1275,22 @@ clips, overlaps or hides behind the transport bar.
 - **FR-063**: Any dependency added for this feature (audio file decoding, resampling or
   otherwise) MUST carry a permissive licence, MUST be recorded in the licence inventory with its
   version and source, and MUST NOT be one of the libraries the constitution forbids.
-- **FR-064**: The feature MUST NOT include: the mixer sheet or panel with faders, pan, meters
+- **FR-064** (amended 2026-12-15, feature 014): The feature MUST NOT include: the mixer sheet or
+  panel with faders, pan, meters
   and a master strip (feature 010); pan on tracks (feature 010); recording or input monitoring
   (feature 011); a loop or cycle region; playback speed; pitch change of clips (time-stretch of clips to the project tempo
   is included since D2, 2026-12-04, FR-027a);
   clip trim, copy, paste, duplicate, fades, crossfades or gain per clip; overlapping clips by
   editing; multi-selection; automation; effects, sends or buses; a session or clip-launch view
-  (the design's "Arrange" pill); the loop library and pads; markers; audible scrubbing while
+  (the design's "Arrange" pill); the loop library; markers; audible scrubbing while
   dragging the playhead; tempo changes within a project; count-in; a track colour picker; track
   freeze or bounce; stem or mix export; cloud
   sync, sharing, collaboration, guests or sync badges; MIDI; a transport bar on Projects,
-  Tuner, Metronome, Home, Effects, Pads or Profile; or changes to the navigation and its glyphs.
+  Tuner, Metronome, Home, Effects or Profile; or changes to the navigation and its glyphs.
+  Since feature 014 (its FR-001, FR-003) the pads and a transport bar on Pads are no longer
+  excluded: Pads is the drum sequencer of the open project and carries this bar. A pattern clip
+  can be duplicated (its FR-023); an audio clip still cannot. A loop or cycle region on Timeline
+  stays excluded.
 
 ### Performance instrumentation declared by this feature
 

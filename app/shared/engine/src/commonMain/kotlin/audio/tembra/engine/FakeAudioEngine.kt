@@ -1,5 +1,8 @@
 package audio.tembra.engine
 
+import audio.tembra.core.drums.DrumKit
+import audio.tembra.core.drums.DrumSound
+import audio.tembra.core.drums.HitLevel
 import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.metronome.TimeSignature
 import audio.tembra.core.project.Beats
@@ -20,7 +23,9 @@ import kotlin.math.round
  * puts a tiny valid WAV where the engine would, so the adoption path is testable on the JVM. The effects half (feature
  * 013, contracts/engine-c-abi-v9.md "Kotlin seam") keeps the effects, racks, switches and watch slots the calls leave
  * behind, applies a call only when the engine's argument rules would accept it and scripts the readings and, since
- * ABI revision 10, the spectrum of a watched equaliser's input ([scriptedSpectrum]).
+ * ABI revision 10, the spectrum of a watched equaliser's input ([scriptedSpectrum]). The drums half (feature 014,
+ * contracts/engine-c-abi-v12.md "Kotlin seam") records its calls, keeps the last table and the sounds loaded, and
+ * scripts the loads' answers and the drums' snapshot.
  */
 class FakeAudioEngine(
     private val descriptor: EngineDescriptor = EngineDescriptor(
@@ -298,6 +303,8 @@ class FakeAudioEngine(
         nextCapture.preRoll = false
         nextCapture.monitoring = false
         clearEffects()
+        lastDrums = null
+        lastRepeat = null
     }
 
     override suspend fun openClipSource(path: String): ClipSourceResult {
@@ -357,6 +364,19 @@ class FakeAudioEngine(
     override suspend fun seek(beats: Beats) {
         _calls += "seek(${beats.value})"
         nextTransport.positionBeats = beats.value
+    }
+
+    /** The rule of the last [setRepeat]: null after a clear, and once the transport closed. */
+    var lastRepeat: RepeatRule? = null
+        private set
+
+    override fun setRepeat(rule: RepeatRule?, atSpanEnd: Boolean) {
+        _calls += if (rule == null) {
+            "setRepeat(null)"
+        } else {
+            "setRepeat(${rule.clipStartBeats}..${rule.clipEndBeats} period ${rule.periodBeats} offset ${rule.offsetBeats}${if (atSpanEnd) ", atSpanEnd" else ""})"
+        }
+        lastRepeat = rule
     }
 
     override fun readTransport(into: TransportSnapshot) {
@@ -703,6 +723,56 @@ class FakeAudioEngine(
         if (slot !in watched.indices || into.size !in 1..EffectsAudio.SPECTRUM_MAX_BANDS) return false
         scriptedSpectrum?.invoke(slot, into)
         return true
+    }
+
+    // --- Drums (feature 014, contracts/engine-c-abi-v12.md "Kotlin seam") --------------------------------------------
+    // Every call but the per-frame read is recorded: `loadDrumSound(studio,kick)`, `setDrums(tracks=1,clips=2,v=7)`,
+    // `setDrums(tracks=1,clips=2,v=8,paired)`, `setDrums(null)`, `triggerDrum(0,kick,normal)`. The kits are the
+    // engine's and outlive a transport; the table is the transport's and goes with it.
+
+    /** The last table [setDrums] received; null before any, after a removal and once the transport is closed. */
+    var lastDrums: DrumTable? = null
+        private set
+
+    /** What [readDrums] copies; tests script its fields. */
+    val drumsSnapshot: DrumsSnapshot = DrumsSnapshot()
+
+    /** How many times [readDrums] was called. */
+    var readDrumsCount: Int = 0
+        private set
+
+    /** What [loadDrumSound] answers for a sound; false is the engine refusing the file. */
+    var drumSoundLoads: (kit: DrumKit, sound: DrumSound) -> Boolean = { _, _ -> true }
+
+    /** When set, every [loadDrumSound] suspends on it before it answers: a test can act while the kits still load. */
+    var drumSoundGate: CompletableDeferred<Unit>? = null
+
+    private val _loadedDrumSounds = mutableListOf<Pair<DrumKit, DrumSound>>()
+
+    /** The sounds the engine holds, in the order they were loaded; kept when the transport closes. */
+    val loadedDrumSounds: List<Pair<DrumKit, DrumSound>> get() = _loadedDrumSounds
+
+    override suspend fun loadDrumSound(kit: DrumKit, sound: DrumSound, wav: ByteArray): Boolean {
+        _calls += "loadDrumSound(${kit.wireName},${sound.wireName})"
+        drumSoundGate?.await()
+        val loaded = wav.isNotEmpty() && drumSoundLoads(kit, sound)
+        if (loaded && (kit to sound) !in _loadedDrumSounds) _loadedDrumSounds += kit to sound
+        return loaded
+    }
+
+    override fun setDrums(table: DrumTable?, withNextArrangement: Boolean) {
+        val paired = if (withNextArrangement) ",paired" else ""
+        _calls += if (table == null) "setDrums(null$paired)" else "setDrums(tracks=${table.tracks.size},clips=${table.clips.size},v=${table.version}$paired)"
+        lastDrums = table
+    }
+
+    override fun triggerDrum(track: Int, sound: DrumSound, level: HitLevel) {
+        _calls += "triggerDrum($track,${sound.wireName},${level.name.lowercase()})"
+    }
+
+    override fun readDrums(into: DrumsSnapshot) {
+        readDrumsCount++
+        into.copyFrom(drumsSnapshot)
     }
 
     /** What closing the transport does to the engine's effects: all destroyed, every rack empty and on, every slot empty. */

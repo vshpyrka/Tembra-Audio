@@ -34,7 +34,7 @@ import audio.tembra.ui.transport.TransportButton
 
 /**
  * The 48 dp toolbar above the ruler (contracts/timeline-screen.md "Layouts"; spec FR-036, FR-055, D1). Every width
- * shows "+ Track", the scissors, undo, redo, the tempo pill ([onTempo] opens the tempo dialog) and the overflow
+ * shows "+ Track" (since feature 014 a menu of "Audio track" and "Drum track", [AddTrackMenu]), the scissors, undo, redo, the tempo pill ([onTempo] opens the tempo dialog) and the overflow
  * button (tagged `timeline.toolbar.overflow.button`). Compact and landscape windows keep "Add audio…", "Add audio as
  * new track", "Snap: <value>" ([onSnapSheet] opens the snap sheet) and "Overview strip" behind the overflow; there the targets sit edge to edge and the tempo pill takes the room the buttons leave, right-aligned,
  * so it stays whole and the overflow button keeps its 44 dp at twice the font size on a 360 dp phone (FR-055). Medium
@@ -44,7 +44,8 @@ import audio.tembra.ui.transport.TransportButton
  * the transport bar's button, which opens the metronome settings sheet (spec FR-036). Since feature 010 the input monitoring toggle follows the scissors in the
  * full row and is a checked "Monitor input" row in the compact overflow (spec FR-016). The compact overflow's checked "Mixer" row appears only when the compact tail left the Mixer button out of the row
  * for lack of room, so the mixer stays reachable (spec FR-017). "Overview strip" is checked while the strip shows and a tap flips it
- * through [onOverviewStripShown] (FR-015; T151). "Follow tempo" follows "Snap" at every width while a clip is selected. The scissors are enabled only while a split is possible (spec
+ * through [onOverviewStripShown] (FR-015; T151). "Follow tempo" follows "Snap" at every width while a clip is selected,
+ * and "Edit pattern" and "Duplicate" in its place while a pattern clip is (feature 014, spec FR-019). The scissors are enabled only while a split is possible (spec
  * FR-032), undo and redo while the history allows (FR-035).
  */
 @Composable
@@ -70,16 +71,35 @@ internal fun TimelineToolbar(
     mixerFocusRequester: FocusRequester? = null,
     /** The selected clip's "Follow tempo" switch (feature 009, FR-027a): a clip's own menu needs a right-click, so touch reaches it here. */
     onToggleFollowsTempo: () -> Unit = {},
+    /** "+ Track"'s second choice (feature 014, spec FR-008); [onAddTrack] is its first, "Audio track". */
+    onAddDrumTrack: () -> Unit = {},
+    /** The selected pattern clip's "Edit pattern" (feature 014, spec FR-019): in the overflow for the reason "Follow tempo" is. */
+    onEditPattern: () -> Unit = {},
+    /** The selected pattern clip's "Duplicate" (feature 014, spec FR-019, FR-023), after "Edit pattern". */
+    onDuplicatePattern: () -> Unit = {},
 ) {
     val spacing = TembraTheme.spacing
     val full = layout == TimelineLayout.Expanded || layout == TimelineLayout.Medium
     var overflowOpen by remember { mutableStateOf(false) }
+    var addTrackOpen by remember { mutableStateOf(false) }
     // Written by the compact tail's layout, read when the overflow menu composes on open (after a click, so the layout has settled); not snapshot state.
     val mixerPlacement = remember { MixerPlacement() }
     val snap = MenuItemSpec(SNAP, TimelineCopy.snapEntry(state.grid.label), TembraIcon.GridOn, enabled = state.loaded)
     val overviewStrip = MenuItemSpec(OVERVIEW_STRIP, TimelineCopy.overviewStrip, TembraIcon.SwapHoriz, selected = state.overviewStripShown)
     val followTempo = state.selectedClip?.let { clip ->
         MenuItemSpec(FOLLOW_TEMPO, TimelineCopy.followTempo, TembraIcon.Metronome, enabled = !state.takeRunning, selected = clip.followsTempo)
+    }
+    // A pattern clip has no "Follow tempo": while one is selected its place is "Edit pattern"'s, then "Duplicate"'s, so
+    // touch reaches what the clip's own menu offers a secondary click (feature 014, spec FR-019).
+    val editPattern = if (state.selectedPatternClip != null) {
+        MenuItemSpec(EDIT_PATTERN, TimelineCopy.editPattern, TembraIcon.GridView, enabled = state.canOpenPads)
+    } else {
+        null
+    }
+    val duplicatePattern = if (state.selectedPatternClip != null) {
+        MenuItemSpec(DUPLICATE_PATTERN, TimelineCopy.duplicate, TembraIcon.ContentCopy, enabled = !state.takeRunning)
+    } else {
+        null
     }
     // Feature 011 (spec FR-010a): last in the menu, only where the platform offers app-requested full screen.
     val fullScreen = when (state.fullScreenItem) {
@@ -89,13 +109,15 @@ internal fun TimelineToolbar(
     }
     // Built where the menu composes (on open), so it reads the placement the layout has written by then.
     fun overflowItems(): List<MenuItemSpec> = if (full) {
-        listOfNotNull(snap, followTempo, overviewStrip, fullScreen)
+        listOfNotNull(snap, followTempo, editPattern, duplicatePattern, overviewStrip, fullScreen)
     } else {
         listOfNotNull(
             MenuItemSpec(ADD_AUDIO, TimelineCopy.addAudio, TembraIcon.AudioFile, enabled = state.canImport),
             MenuItemSpec(ADD_AUDIO_NEW, TimelineCopy.addAudioAsNewTrack, TembraIcon.PlaylistAdd, enabled = state.canImport),
             snap,
             followTempo,
+            editPattern,
+            duplicatePattern,
             MenuItemSpec(MONITOR, TimelineCopy.monitorInput, TembraIcon.Headphones, enabled = state.loaded, selected = state.monitor != MonitorState.Off),
             if (mixerPlacement.inRow) null else MenuItemSpec(MIXER, MixerCopy.mixer, TembraIcon.InstantMix, enabled = state.loaded, selected = state.mixer.open),
             overviewStrip,
@@ -109,7 +131,15 @@ internal fun TimelineToolbar(
         horizontalArrangement = Arrangement.spacedBy(if (full) spacing.xs else 0.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TransportButton(icon = TembraIcon.Add, description = TimelineCopy.addTrack, onClick = onAddTrack, enabled = state.canAddTrack, testTag = TimelineTestTags.ADD_TRACK)
+        AddTrackMenu(
+            expanded = addTrackOpen,
+            onDismiss = { addTrackOpen = false },
+            onAudioTrack = onAddTrack,
+            onDrumTrack = onAddDrumTrack,
+            canAddDrumTrack = state.canOpenPads,
+        ) {
+            TransportButton(icon = TembraIcon.Add, description = TimelineCopy.addTrack, onClick = { addTrackOpen = true }, enabled = state.canAddTrack, testTag = TimelineTestTags.ADD_TRACK)
+        }
         if (full) {
             TransportButton(icon = TembraIcon.AudioFile, description = TimelineCopy.addAudio, onClick = onAddAudio, enabled = state.canImport, testTag = TimelineTestTags.ADD_AUDIO)
             TransportButton(icon = TembraIcon.PlaylistAdd, description = TimelineCopy.addAudioAsNewTrack, onClick = onAddAudioAsNewTrack, enabled = state.canImport, testTag = TimelineTestTags.ADD_AUDIO_NEW_TRACK)
@@ -141,6 +171,8 @@ internal fun TimelineToolbar(
                         ADD_AUDIO_NEW -> onAddAudioAsNewTrack()
                         SNAP -> onSnapSheet()
                         FOLLOW_TEMPO -> onToggleFollowsTempo()
+                        EDIT_PATTERN -> onEditPattern()
+                        DUPLICATE_PATTERN -> onDuplicatePattern()
                         MONITOR -> onMonitorToggle()
                         MIXER -> onMixerToggle()
                         OVERVIEW_STRIP -> onOverviewStripShown(!state.overviewStripShown)
@@ -210,6 +242,10 @@ private const val ADD_AUDIO_NEW = "addAudioNewTrack"
 private const val SNAP = "snap"
 /** The row id: tagged [TimelineTestTags.OVERFLOW_FOLLOW_TEMPO]. */
 private const val FOLLOW_TEMPO = "followTempo"
+/** The row id: tagged [TimelineTestTags.OVERFLOW_EDIT_PATTERN]. */
+private const val EDIT_PATTERN = "editPattern"
+/** The row id: tagged [TimelineTestTags.OVERFLOW_DUPLICATE]. */
+private const val DUPLICATE_PATTERN = "duplicate"
 /** The row id: tagged [TimelineTestTags.OVERFLOW_MONITOR]. */
 private const val MONITOR = "monitor"
 /** The row id: tagged [MixerTestTags.OVERFLOW_BUTTON] (feature 012). */

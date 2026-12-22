@@ -7,7 +7,10 @@ import audio.tembra.core.project.Project
 import audio.tembra.core.project.ProjectChange
 import audio.tembra.core.project.ProjectField
 import audio.tembra.core.project.TrackField
+import audio.tembra.core.project.findPatternClip
 import audio.tembra.core.project.findTrack
+import audio.tembra.core.project.hasDrums
+import audio.tembra.ui.pads.PadsCopy
 import audio.tembra.ui.projects.ProjectsCopy
 import audio.tembra.ui.timeline.TimelineCopy
 import audio.tembra.ui.tracksettings.TrackSettingsCopy
@@ -71,18 +74,46 @@ object EffectsCopy {
         is ProjectChange.RackSwitched -> placed(allEffects, change.target, project)
         is ProjectChange.EffectSettingChanged -> placed(setting(change.type, change.setting), change.target, project)
         ProjectChange.ClipsChanged -> clips
+        // Feature 014: a pattern by its clip's name, a drum track's setting with its track ("Kit, Drums").
+        is ProjectChange.PatternChanged -> patternName(change, project)
+        is ProjectChange.DrumSettingChanged -> placed(PadsCopy.setting(change.setting).replaceFirstChar { it.uppercase() }, RackTarget.Track(change.id), project)
         ProjectChange.TracksChanged -> tracks
         is ProjectChange.TrackChanged -> placed(trackField(change.field), RackTarget.Track(change.id), project)
         is ProjectChange.ProjectFieldChanged -> projectField(change.field)
     }
 
+    /**
+     * The whole message for an undone step that is not on show. A pattern's and a drum setting's are the sequencer's
+     * sentences ("Undid a change to Pattern 2", "Undid: kit"; feature 014, contracts/document-and-session.md §3), so
+     * such a step reads the same on whichever screen it is undone; every other step is [undone] of its [step].
+     */
+    fun undone(change: ProjectChange, project: Project?): String = when (change) {
+        is ProjectChange.PatternChanged -> PadsCopy.undidPattern(patternName(change, project))
+        is ProjectChange.DrumSettingChanged -> PadsCopy.undidSetting(PadsCopy.setting(change.setting))
+        is ProjectChange.EffectAdded, is ProjectChange.EffectRemoved, is ProjectChange.EffectMoved, is ProjectChange.EffectSwitched,
+        is ProjectChange.RackSwitched, is ProjectChange.EffectSettingChanged, ProjectChange.ClipsChanged, ProjectChange.TracksChanged,
+        is ProjectChange.TrackChanged, is ProjectChange.ProjectFieldChanged -> undone(step(change, project))
+    }
+
+    /** [undone]'s counterpart for a step made again. */
+    fun redone(change: ProjectChange, project: Project?): String = when (change) {
+        is ProjectChange.PatternChanged -> PadsCopy.redidPattern(patternName(change, project))
+        is ProjectChange.DrumSettingChanged -> PadsCopy.redidSetting(PadsCopy.setting(change.setting))
+        is ProjectChange.EffectAdded, is ProjectChange.EffectRemoved, is ProjectChange.EffectMoved, is ProjectChange.EffectSwitched,
+        is ProjectChange.RackSwitched, is ProjectChange.EffectSettingChanged, ProjectChange.ClipsChanged, ProjectChange.TracksChanged,
+        is ProjectChange.TrackChanged, is ProjectChange.ProjectFieldChanged -> redone(step(change, project))
+    }
+
     /** What the snackbar of [message] reads; [RackMessage.Removed] is shown with the [undo] action. */
     fun message(message: RackMessage, project: Project?): String = when (message) {
         is RackMessage.Removed -> removed(message.name)
-        is RackMessage.Undone -> undone(step(message.change, project))
-        is RackMessage.Redone -> redone(step(message.change, project))
-        RackMessage.Overloaded -> overload
+        is RackMessage.Undone -> undone(message.change, project)
+        is RackMessage.Redone -> redone(message.change, project)
+        RackMessage.Overloaded -> overload(project?.hasDrums == true)
     }
+
+    /** The name of the pattern clip a step changed; [PadsCopy.aPattern] when the project does not hold it. */
+    private fun patternName(change: ProjectChange.PatternChanged, project: Project?): String = project?.findPatternClip(change.clipId)?.name ?: PadsCopy.aPattern
 
     /** "Drive, Track 1": [what] changed, and whose rack or which track it is. */
     private fun placed(what: String, target: RackTarget, project: Project?): String = "$what, ${name(target, project)}"
@@ -160,8 +191,15 @@ object EffectsCopy {
     /** The card of an effect whose type this version does not know (spec FR-038). */
     const val unavailableEffect = "Unavailable effect"
 
-    /** The notice, once per opened project, when the device cannot finish the sound in time (spec FR-056). */
-    const val overload = "This device can't keep up with all the effects. Turn some off to stop the crackling."
+    private const val overloadOfEffects = "This device can't keep up with all the effects. Turn some off to stop the crackling."
+    private const val overloadOfDrumsAndEffects = "This device can't keep up with all the drums and effects. Mute a track or turn some effects off to stop the crackling."
+
+    /**
+     * The notice, once per opened project, when the device cannot finish the sound in time (spec FR-056). A project
+     * with a drum track ([hasDrums]) is told of its drums too, which alone can be the load (feature 014,
+     * contracts/document-and-session.md §4.4).
+     */
+    fun overload(hasDrums: Boolean): String = if (hasDrums) overloadOfDrumsAndEffects else overloadOfEffects
 
     // The five effects and the picker's one line for each (spec FR-011).
     const val distortion = "Distortion"

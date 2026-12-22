@@ -72,6 +72,17 @@ class MemoryLeakTest {
         LeakAssertions.assertNoLeaks()
     }
 
+    /**
+     * Pads opened and left (feature 014): the sequencer's screen, its view model and what it hands the session (the
+     * position mirror, the message and overload collectors, the view state's saver) let go of the window once Pads is
+     * left for Timeline and the window closes.
+     */
+    @Test
+    fun padsOpenedAndLeftIsCollected() {
+        openAndLeavePads()
+        LeakAssertions.assertNoLeaks()
+    }
+
     /** The playback service is collected once it stops, even after something bound it. */
     @Test
     fun aStoppedPlaybackServiceIsCollected() {
@@ -83,7 +94,7 @@ class MemoryLeakTest {
         grantMicrophone()
         val first = launchMainWindow()
         // Every primary destination composes in the window before it goes, so whatever a screen hands the application's
-        // objects (the tuner's microphone capture, the metronome, the library, the timeline) belongs to the window let go.
+        // objects (the tuner's microphone capture, the metronome, the sequencer, the library, the timeline) belongs to the window let go.
         for ((item, root) in DESTINATIONS) {
             DesktopApp.tap(item)
             DesktopApp.find(root)
@@ -92,6 +103,17 @@ class MemoryLeakTest {
         awaitDestroyed(first, "the recreated main window")
         val second = awaitResumed(MainActivity::class.java) { it !== first }
         close(second, "the main window")
+    }
+
+    private fun openAndLeavePads() {
+        val main = launchMainWindow()
+        DesktopApp.tap(PerfAnchors.NAV_PADS)
+        DesktopApp.find(PerfAnchors.PADS_ROOT)
+        // A moment of the sequencer on show: its collectors run and its first frames are drawn.
+        SystemClock.sleep(1_000)
+        DesktopApp.tap(PerfAnchors.NAV_TIMELINE)
+        DesktopApp.find(PerfAnchors.TIMELINE_ROOT)
+        close(main, "the main window")
     }
 
     private fun openAndCloseTheMixerWindow() {
@@ -229,6 +251,7 @@ class MemoryLeakTest {
         val DESTINATIONS = listOf(
             PerfAnchors.NAV_TUNER to PerfAnchors.TUNER_ROOT,
             PerfAnchors.NAV_METRONOME to PerfAnchors.METRONOME_ROOT,
+            PerfAnchors.NAV_PADS to PerfAnchors.PADS_ROOT,
             PerfAnchors.NAV_PROJECTS to PerfAnchors.PROJECTS_ROOT,
             PerfAnchors.NAV_TIMELINE to PerfAnchors.TIMELINE_ROOT,
         )

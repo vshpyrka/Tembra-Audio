@@ -16,6 +16,10 @@ import audio.tembra.ui.timeline.TimelineCopy
  * Move up stays listed but unavailable on the first track, Move down on the last. Row ids are `<testTag>.settings`
  * (the journey's `timeline.track.menu.settings` for the first track), `.effects`, `.addAudio`, `.moveUp`, `.moveDown`,
  * `.delete`.
+ *
+ * A [drum] track's menu (feature 014, spec FR-011) holds "Drum sequencer" and "Add pattern" in "Add audio…"'s place,
+ * since a drum track takes no audio: rows `.pads` and `.addPattern`, both unavailable while a count-in or a take runs
+ * ([canOpenPads]). The mixer's strip opens the same menu.
  */
 @Composable
 internal fun TrackMenu(
@@ -34,15 +38,27 @@ internal fun TrackMenu(
     canReorder: Boolean = true,
     effectCount: Int = 0,
     offset: DpOffset = DpOffset.Zero,
+    drum: Boolean = false,
+    onPads: () -> Unit = {},
+    onAddPattern: () -> Unit = {},
+    canOpenPads: Boolean = true,
     anchor: @Composable () -> Unit,
 ) {
+    val own = if (drum) {
+        listOf(
+            MenuItemSpec(MENU_PADS, TimelineCopy.drumSequencer, TembraIcon.GridView, enabled = canOpenPads),
+            MenuItemSpec(MENU_ADD_PATTERN, TimelineCopy.addPattern, TembraIcon.Add, enabled = canOpenPads),
+        )
+    } else {
+        listOf(MenuItemSpec(MENU_ADD_AUDIO, TimelineCopy.addAudio, TembraIcon.AudioFile))
+    }
     TembraMenu(
         expanded = expanded,
         onDismiss = onDismiss,
         items = listOf(
             MenuItemSpec(MENU_SETTINGS, TimelineCopy.trackSettings, TembraIcon.Settings),
             MenuItemSpec(MENU_EFFECTS, EffectsCopy.trackMenuEffects(effectCount), TembraIcon.Equalizer),
-            MenuItemSpec(MENU_ADD_AUDIO, TimelineCopy.addAudio, TembraIcon.AudioFile),
+        ) + own + listOf(
             MenuItemSpec(MENU_MOVE_UP, TimelineCopy.moveUp, TembraIcon.ExpandLess, enabled = canReorder && !isFirst),
             MenuItemSpec(MENU_MOVE_DOWN, TimelineCopy.moveDown, TembraIcon.ExpandMore, enabled = canReorder && !isLast),
             MenuItemSpec(MENU_DELETE, TimelineCopy.deleteTrack, TembraIcon.Remove, enabled = canReorder),
@@ -52,6 +68,8 @@ internal fun TrackMenu(
                 MENU_SETTINGS -> onSettings()
                 MENU_EFFECTS -> onEffects()
                 MENU_ADD_AUDIO -> onAddAudio()
+                MENU_PADS -> onPads()
+                MENU_ADD_PATTERN -> onAddPattern()
                 MENU_MOVE_UP -> onMoveUp()
                 MENU_MOVE_DOWN -> onMoveDown()
                 MENU_DELETE -> onDelete()
@@ -69,6 +87,10 @@ internal const val MENU_SETTINGS = "settings"
 /** The row of "Effects": with the menu's tag it is the journeys' `timeline.track.menu.effects`. */
 internal const val MENU_EFFECTS = "effects"
 internal const val MENU_ADD_AUDIO = "addAudio"
+
+/** A drum track's two rows: with the menu's tag, the journeys' `timeline.track.menu.pads` and `timeline.track.menu.addPattern`. */
+internal const val MENU_PADS = "pads"
+internal const val MENU_ADD_PATTERN = "addPattern"
 internal const val MENU_MOVE_UP = "moveUp"
 internal const val MENU_MOVE_DOWN = "moveDown"
 internal const val MENU_DELETE = "delete"

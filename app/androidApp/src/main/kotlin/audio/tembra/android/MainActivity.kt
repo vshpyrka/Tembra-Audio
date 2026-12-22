@@ -14,6 +14,7 @@ import audio.tembra.ui.devtools.DeveloperViewRequest
 import audio.tembra.ui.metronome.MetronomeDebugRequest
 import audio.tembra.engine.perf.PerfBuild
 import audio.tembra.ui.projects.EffectsLoadProjectRequest
+import audio.tembra.ui.projects.PadsLoadProjectRequest
 import audio.tembra.ui.projects.ProjectsSeedRequest
 import audio.tembra.ui.projects.StressProjectRequest
 import audio.tembra.ui.shortcuts.systemShortcutGroups
@@ -76,18 +77,22 @@ class MainActivity : ComponentActivity() {
         val stressProject = if (BuildConfig.DEBUG || PerfBuild.PERF_ENABLED) StressProjectRequest.parse(intent.getStringExtra("tembra.stress.tracks")) else null
         // "tembra.effects.load" builds the effects journey's load project, eight tracks with 26 effects (feature 013, spec SC-005).
         val effectsLoadProject = if (BuildConfig.DEBUG || PerfBuild.PERF_ENABLED) EffectsLoadProjectRequest.parse(effectsLoadExtra()) else null
+        // "tembra.pads.load" builds the pads journey's load project, feature 013's with four full drum tracks (feature 014, SC-008).
+        val padsLoadProject = if (BuildConfig.DEBUG || PerfBuild.PERF_ENABLED) PadsLoadProjectRequest.parse(numberExtra(PADS_LOAD_EXTRA)) else null
         setContent {
             // This activity rotates in place (configChanges), which leaves Compose's window size one rotation behind on some
             // devices (API 28 and 30 seen); the wrapper hands every adaptive layout the laid-out window instead.
             ProvideLaidOutWindowSize {
-                App(appGraph = appGraph, developerView = request, tunerTestSignal = testSignal, tunerNoiseGate = noiseGate, metronomeDebug = metronomeDebug, projectsSeed = projectsSeed, stressProject = stressProject, effectsLoadProject = effectsLoadProject)
+                App(appGraph = appGraph, developerView = request, tunerTestSignal = testSignal, tunerNoiseGate = noiseGate, metronomeDebug = metronomeDebug, projectsSeed = projectsSeed, stressProject = stressProject, effectsLoadProject = effectsLoadProject, padsLoadProject = padsLoadProject)
             }
         }
     }
 
     // The load project's extra as text, whether it was given as a string (`--es tembra.effects.load 1`) or as a number (`--ei`).
-    private fun effectsLoadExtra(): String? =
-        intent.getStringExtra(EFFECTS_LOAD_EXTRA) ?: intent.getIntExtra(EFFECTS_LOAD_EXTRA, 0).takeIf { it != 0 }?.toString()
+    private fun effectsLoadExtra(): String? = numberExtra(EFFECTS_LOAD_EXTRA)
+
+    // An extra as text, whether it was given as a string (`--es <name> 1`) or as a number (`--ei <name> 1`).
+    private fun numberExtra(name: String): String? = intent.getStringExtra(name) ?: intent.getIntExtra(name, 0).takeIf { it != 0 }?.toString()
 
     // One task, one activity (singleTask): files opened while the app runs arrive here (feature 011, research R22).
     override fun onNewIntent(intent: Intent) {
@@ -134,5 +139,8 @@ class MainActivity : ComponentActivity() {
     private companion object {
         /** The extra that asks a debug or measurement build for the effects journey's load project (feature 013). */
         const val EFFECTS_LOAD_EXTRA = "tembra.effects.load"
+
+        /** The extra that asks a debug or measurement build for the pads journey's load project (feature 014). */
+        const val PADS_LOAD_EXTRA = "tembra.pads.load"
     }
 }

@@ -1,6 +1,5 @@
 package audio.tembra.ui.timeline
 
-import audio.tembra.core.metronome.TapTempoSequence
 import audio.tembra.core.project.Beats
 import audio.tembra.core.project.GridSize
 import audio.tembra.core.project.ProjectId
@@ -31,7 +30,8 @@ internal data class TimelineViewState(
     val expandedSection: Int = 0,
     val confirmDelete: TrackId? = null,
     val drag: ClipDragState? = null,
-    val tap: TapTempoSequence = TapTempoSequence(),
+    /** The selected pattern clip's handle while it is dragged (feature 014, spec FR-020); null at rest. */
+    val handleDrag: HandleDrag? = null,
     val tapCaption: TapCaption = TapCaption.Rest,
     val positionBeats: Beats = Beats.Zero,
     val positionSeconds: Double = 0.0,

@@ -4,22 +4,30 @@ import androidx.lifecycle.ViewModel
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewModelScope
+import audio.tembra.core.drums.PadsRequest
+import audio.tembra.core.drums.PatternClip
+import audio.tembra.core.drums.PatternClipSpan
+import audio.tembra.core.drums.PatternMiniature
 import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.metronome.ClickSound
 import audio.tembra.core.metronome.MetronomeSettings
 import audio.tembra.core.metronome.MetronomeStyle
 import audio.tembra.core.metronome.Subdivision
-import audio.tembra.core.metronome.TapTempoSequence
 import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.metronome.TimeSignature
+import audio.tembra.core.project.AddDrumTrack
+import audio.tembra.core.project.AddPatternClip
 import audio.tembra.core.project.AddTrack
 import audio.tembra.core.project.Beats
 import audio.tembra.core.project.ClipId
 import audio.tembra.core.project.CountIn
 import audio.tembra.core.project.DeleteClip
 import audio.tembra.core.project.DeleteTrack
+import audio.tembra.core.project.DuplicatePatternClip
+import audio.tembra.core.project.findPatternClip
 import audio.tembra.core.project.GainDb
 import audio.tembra.core.project.GridSize
+import audio.tembra.core.project.isDrum
 import audio.tembra.core.project.MoveClip
 import audio.tembra.core.project.MoveDirection
 import audio.tembra.core.project.MoveTrack
@@ -35,14 +43,17 @@ import audio.tembra.core.project.SetGain
 import audio.tembra.core.project.SetMasterVolume
 import audio.tembra.core.project.SetMuted
 import audio.tembra.core.project.SetPan
+import audio.tembra.core.project.SetPatternClipLength
 import audio.tembra.core.project.SetSoloed
-import audio.tembra.core.project.SetTempo
+import audio.tembra.core.project.spans
 import audio.tembra.core.project.SplitClip
+import audio.tembra.core.project.stepGrid
 import audio.tembra.core.project.TrackId
 import audio.tembra.core.project.ZoomLevel
 import audio.tembra.core.project.audibleTracks
 import audio.tembra.core.project.clipLengthBeats
 import audio.tembra.core.project.findClip
+import audio.tembra.core.project.hasDrums
 import audio.tembra.core.project.findTrack
 import audio.tembra.core.project.lengthBeats
 import audio.tembra.core.project.lengthSeconds
@@ -53,7 +64,6 @@ import audio.tembra.core.timeline.Snap
 import audio.tembra.core.timeline.TimelineViewport
 import audio.tembra.data.metronome.MetronomePreferences
 import audio.tembra.data.projects.OverviewStatus
-import audio.tembra.data.projects.ProjectViewState
 import audio.tembra.data.timeline.TimelinePreferences
 import audio.tembra.engine.TransportSnapshot
 import audio.tembra.engine.perf.PerfSection
@@ -63,7 +73,7 @@ import audio.tembra.ui.drop.DropPlan
 import audio.tembra.ui.effects.EffectsCopy
 import audio.tembra.ui.effects.RackMessage
 import audio.tembra.ui.effects.RackViewStore
-import audio.tembra.ui.metronome.TapCaption
+import audio.tembra.ui.pads.PadsViewStore
 import audio.tembra.ui.transport.MetronomeSheetController
 import audio.tembra.ui.mixer.MasterUi
 import audio.tembra.ui.mixer.MixerAnchors
@@ -80,7 +90,6 @@ import audio.tembra.ui.session.ImportTarget
 import audio.tembra.ui.session.InputTelemetry
 import audio.tembra.ui.session.MixTelemetry
 import audio.tembra.ui.session.ProjectSession
-import audio.tembra.ui.session.SessionMessage
 import audio.tembra.ui.session.SessionState
 import audio.tembra.ui.session.TransportTelemetry
 import audio.tembra.ui.tracksettings.SettingsSection
@@ -89,6 +98,8 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.pow
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.CoroutineName
@@ -121,6 +132,12 @@ import kotlin.math.max
  * Recording (feature 010): the arm toggle, Record and the clip reset go to the session's controller; the recording
  * phase, the armed track, the growing take and the bar's width ([barWidthMeasured]) are mapped into the state, and the
  * intents spec FR-009 and FR-018 make unavailable while a count-in or a take runs are refused here as well as disabled.
+ *
+ * Drum tracks (feature 014, contracts/pads-ui.md §10): a drum track's pattern clips are mapped beside its (empty) audio
+ * clips; a way into the sequencer leaves what Pads is to show in the [PadsViewStore] and asks the shell for the
+ * destination ([padsRequests]); the handle at a pattern clip's end is view state until its release, which is one edit.
+ * A drum track is never armed and takes no audio, and while a count-in or a take runs nothing of a pattern clip
+ * changes and no way leads into the sequencer (spec FR-012, FR-013).
  */
 @Inject
 @ContributesIntoMap(AppScope::class)
@@ -133,6 +150,7 @@ class TimelineViewModel(
     private val windowControls: WindowControls,
     private val windowCapabilities: WindowCapabilities,
     private val racks: RackViewStore,
+    private val pads: PadsViewStore,
 ) : ViewModel() {
 
     private val view = MutableStateFlow(TimelineViewState())
@@ -179,9 +197,9 @@ class TimelineViewModel(
      * starts collecting while the flag is up, and says it was shown through [messageShown].
      */
     private val overloaded: Flow<TimelineMessage> = session.state.map { it.effectsOverloaded }.distinctUntilChanged().filter { it }
-        .map { TimelineMessage.Rack(RackMessage.Overloaded, EffectsCopy.overload) }
+        .map { TimelineMessage.Rack(RackMessage.Overloaded, EffectsCopy.overload(session.state.value.project?.hasDrums == true)) }
 
-    val messages: Flow<TimelineMessage> = merge(session.messages.map(::toMessage), local.receiveAsFlow(), overloaded)
+    val messages: Flow<TimelineMessage> = merge(session.messages.map(TimelineMessage::of), local.receiveAsFlow(), overloaded)
 
     /**
      * One-shot requests to the shell for a screen above the Timeline (feature 013, research R21), to the one collector,
@@ -190,6 +208,14 @@ class TimelineViewModel(
      */
     private val nested = Channel<NestedScreenRequest>(Channel.BUFFERED)
     val nestedRequests: Flow<NestedScreenRequest> = nested.receiveAsFlow()
+
+    /**
+     * One-shot requests to the shell for the Pads destination (feature 014, spec FR-010, FR-018), to the one collector,
+     * the screen's wiring; what Pads is to show waits in the [PadsViewStore]. A buffered channel for the reason
+     * [nested] is one.
+     */
+    private val padsDoor = Channel<Unit>(Channel.BUFFERED)
+    val padsRequests: Flow<Unit> = padsDoor.receiveAsFlow()
 
     /** Draw-phase handle: the session reads the engine at most once per frame. */
     val telemetry: TransportTelemetry get() = session.transportTelemetry
@@ -203,7 +229,13 @@ class TimelineViewModel(
     private val snapshot = TransportSnapshot()
     private var observeProjectJob: Job? = null
     private var observePreferencesJob: Job? = null
-    private var tapWindowJob: Job? = null
+    private val tempoEditor = TempoEditor(
+        scope = viewModelScope,
+        editable = { !takeRunning() },
+        edit = { edit(it) },
+        closeEditGroup = session::closeEditGroup,
+        onCaption = { caption -> view.update { it.copy(tapCaption = caption) } },
+    )
     private var pollJob: Job? = null
     private var saveViewStateJob: Job? = null
     private var resumeAfterScrub = false
@@ -213,6 +245,8 @@ class TimelineViewModel(
     /** The Timeline is shown or left; leaving ends the gain-drag undo group and the playhead poll, never playback. */
     fun screenVisible(visible: Boolean) {
         if (visible) {
+            // What Pads left selected, the track or the clip it added (feature 014, spec FR-024), taken once.
+            pads.takeTimelineSelection()?.let { left -> view.update { it.copy(selection = left) } }
             if (observeProjectJob == null) observeProjectJob = viewModelScope.launch(CoroutineName("observeProject")) { observeProject() }
             if (pollJob == null) pollJob = viewModelScope.launch(CoroutineName("pollPosition")) { pollPosition() }
             if (observePreferencesJob == null) observePreferencesJob = viewModelScope.launch(CoroutineName("observePreferences")) { observePreferences() }
@@ -364,10 +398,58 @@ class TimelineViewModel(
 
     // --- Tracks ------------------------------------------------------------------------------------------------------
 
-    /** A new track at the bottom, selected so the next "Add audio…" lands on it (spec FR-019); refused during a take (010 FR-018). */
-    fun addTrack() {
+    /**
+     * "+ Track", "Audio track": a new track at the bottom, selected so the next "Add audio…" lands on it (spec FR-019;
+     * feature 014, FR-007); refused during a take (010 FR-018).
+     */
+    fun addAudioTrack() {
         if (takeRunning()) return
         addTrackSelected()
+    }
+
+    /**
+     * "+ Track", "Drum track" (feature 014, spec FR-008): a drum track at the bottom with one pattern clip from the
+     * bar the playhead is in, as one undo step; the track is selected and Pads opens on the new pattern.
+     */
+    fun addDrumTrack() {
+        if (takeRunning()) return
+        val add = AddDrumTrack(atBeats = currentUi().positionBeats)
+        if (!edit(add)) return
+        view.update { it.copy(selection = Selection.TrackSelected(add.trackId)) }
+        leaveForPads(PadsRequest.Clip(add.clipId))
+    }
+
+    /** A drum track's Pads button and its menu's "Drum sequencer" (feature 014, spec FR-010): Pads opens on that track. */
+    fun openPads(id: TrackId) {
+        if (takeRunning()) return
+        if (session.state.value.project?.findTrack(id)?.isDrum != true) return
+        leaveForPads(PadsRequest.Track(id))
+    }
+
+    /** A second tap, a double click, Enter or "Edit pattern" (feature 014, spec FR-018): the clip is selected and Pads opens on it. */
+    fun openPattern(clipId: ClipId) {
+        if (takeRunning()) return
+        val project = session.state.value.project ?: return
+        if (project.findPatternClip(clipId) == null) return
+        val track = project.trackOf(clipId) ?: return
+        view.update { it.copy(selection = Selection.ClipSelected(track.id, clipId)) }
+        leaveForPads(PadsRequest.Clip(clipId))
+    }
+
+    /**
+     * "Add pattern" in a drum track's menu (feature 014, spec FR-024): a pattern clip from the first free bar at or
+     * after the playhead, selected. Timeline stays on show; the sequencer shows the new pattern when it is opened.
+     */
+    fun addPattern(id: TrackId) {
+        if (takeRunning()) return
+        val add = AddPatternClip(id, currentUi().positionBeats)
+        if (edit(add)) view.update { it.copy(selection = Selection.ClipSelected(id, add.clipId)) }
+    }
+
+    /** What Pads is to show goes to the store, then the shell is asked for the destination. */
+    private fun leaveForPads(request: PadsRequest) {
+        pads.ask(request)
+        padsDoor.trySend(Unit)
     }
 
     /** "+ Track": the new track, selected; its id, or null when the session refused the edit. */
@@ -480,10 +562,13 @@ class TimelineViewModel(
         racks.update(target) { it.copy(scroll = 0) }
     }
 
-    /** One file onto [trackId] or the selected track; with no selection the toolbar's entry behaves as "as new track" (spec FR-043). */
+    /**
+     * One file onto [trackId] or the selected track; with no selection the toolbar's entry behaves as "as new track"
+     * (spec FR-043), and so it does for a drum track, which holds no audio (feature 014, spec FR-012).
+     */
     fun addAudio(trackId: TrackId?) {
         if (takeRunning()) return
-        val target = trackId ?: currentUi().selection.trackIdOrNull
+        val target = (trackId ?: currentUi().selection.trackIdOrNull)?.takeUnless(::isDrumTrack)
         pickAudio(if (target == null) ImportTarget.NewTracks(insertionPoint()) else ImportTarget.Track(target, insertionPoint()))
     }
 
@@ -559,16 +644,20 @@ class TimelineViewModel(
         if (view.value.mixer.open) session.setMetering(false)
     }
 
-    /** The arm toggle (spec FR-001, FR-005): arms [id], disarms it when it is the armed one; nothing during a take (FR-018). */
+    /**
+     * The arm toggle (spec FR-001, FR-005): arms [id], disarms it when it is the armed one; nothing during a take
+     * (FR-018), and nothing for a drum track, which is never recorded onto (feature 014, spec FR-012).
+     */
     fun arm(id: TrackId) {
         val recording = session.state.value.recording
-        if (recording.takeRunning) return
+        if (recording.takeRunning || isDrumTrack(id)) return
         if (recording.armedTrack == id) session.disarm() else session.arm(id)
     }
 
     /**
      * Record (spec FR-008, FR-009): ends a running take, cancels a count-in, starts a take on the armed track, or arms
-     * first: the selected track, or a track added as "+ Track" does when nothing is selected.
+     * first: the selected track, or a track added as "+ Track"'s "Audio track" does when nothing is selected or the
+     * selected track is a drum track (feature 014, spec FR-012).
      */
     fun record() {
         when (session.state.value.recording.phase) {
@@ -577,7 +666,7 @@ class TimelineViewModel(
             is RecordingState.Finalising -> Unit
             is RecordingState.Arming, is RecordingState.Armed -> session.record()
             RecordingState.Disarmed -> {
-                val target = currentUi().selection.trackIdOrNull ?: addTrackSelected() ?: return
+                val target = currentUi().selection.trackIdOrNull?.takeUnless(::isDrumTrack) ?: addTrackSelected() ?: return
                 session.record(armFirst = target)
             }
         }
@@ -601,14 +690,20 @@ class TimelineViewModel(
 
     private fun takeRunning(): Boolean = session.state.value.recording.takeRunning
 
+    private fun isDrumTrack(id: TrackId): Boolean = session.state.value.project?.findTrack(id)?.isDrum == true
+
     /**
      * Files dropped on the timeline (feature 011, spec FR-026): the planned target goes to the session, which names the
      * items the drop left out in its refusal message; with no audio at all, a message says so. Projects' plan never
-     * reaches the timeline.
+     * reaches the timeline. A file aimed at a drum track becomes a new track, as one dropped on empty space does
+     * (feature 014, spec FR-012).
      */
     fun drop(outcome: DropOutcome) {
         when (val plan = outcome.plan) {
-            is DropPlan.AddToTrack -> session.importAudio(listOf(plan.file), ImportTarget.Track(plan.trackId, plan.atBeats), outcome.skipped)
+            is DropPlan.AddToTrack -> {
+                val target = if (isDrumTrack(plan.trackId)) ImportTarget.NewTracks(plan.atBeats) else ImportTarget.Track(plan.trackId, plan.atBeats)
+                session.importAudio(listOf(plan.file), target, outcome.skipped)
+            }
             is DropPlan.NewTracks -> session.importAudio(plan.files, ImportTarget.NewTracks(plan.atBeats), outcome.skipped)
             is DropPlan.NewProject -> session.importAudio(plan.files, ImportTarget.NewTracks(insertionPoint()), outcome.skipped)
             DropPlan.Nothing -> local.trySend(TimelineMessage.NoAudioFound(outcome.skipped))
@@ -621,22 +716,32 @@ class TimelineViewModel(
 
     fun clearSelection() = view.update { it.copy(selection = Selection.None) }
 
-    /** Splits the selected clip at the playhead (spec FR-032); the new right half becomes the selection. */
+    /**
+     * Splits the selected clip at the playhead (spec FR-032); the new right half becomes the selection. An audio clip
+     * is cut at the playhead on the grid; a pattern clip at its bar line nearest the playhead, whatever Snap says
+     * (feature 014, spec FR-019), which the editor finds.
+     */
     fun split() {
         val state = currentUi()
-        val clip = state.selectedClip ?: return
         val trackId = state.selection.trackIdOrNull ?: return
         if (!state.canSplit || takeRunning()) return
-        val split = SplitClip(clip.id, Snap.snap(state.positionBeats, state.grid, state.timeSignature))
+        val split = state.selectedClip?.let { SplitClip(it.id, Snap.snap(state.positionBeats, state.grid, state.timeSignature)) }
+            ?: state.selectedPatternClip?.let { SplitClip(it.id, state.positionBeats) }
+            ?: return
         PerfTrace.section(PerfSection.TIMELINE_CLIP_SPLIT) {
             if (edit(split)) view.update { it.copy(selection = Selection.ClipSelected(trackId, split.rightId)) }
         }
     }
 
+    /**
+     * A clip to [toTrack] at [startBeats] on the grid; a pattern clip's start rests on a bar line whatever Snap says
+     * (feature 014, spec FR-021). A lane of the other kind refuses it, and the message says why (spec FR-012).
+     */
     fun moveClip(clipId: ClipId, toTrack: TrackId, startBeats: Beats) {
         if (takeRunning()) return
         val state = currentUi()
-        val target = Snap.snap(startBeats, state.grid, state.timeSignature)
+        val grid = if (session.state.value.project?.findPatternClip(clipId) != null) GridSize.Bar else state.grid
+        val target = Snap.snap(startBeats, grid, state.timeSignature)
         if (edit(MoveClip(clipId, toTrack, target))) view.update { it.copy(selection = Selection.ClipSelected(toTrack, clipId)) }
     }
 
@@ -645,9 +750,9 @@ class TimelineViewModel(
         if (takeRunning()) return
         val project = session.state.value.project ?: return
         val track = project.trackOf(clipId) ?: return
-        val clip = project.findClip(clipId) ?: return
+        val start = project.findClip(clipId)?.startBeats ?: project.findPatternClip(clipId)?.startBeats ?: return
         session.closeEditGroup()
-        view.update { it.copy(selection = Selection.ClipSelected(track.id, clipId), drag = ClipDragState(clipId, track.id, clip.startBeats)) }
+        view.update { it.copy(selection = Selection.ClipSelected(track.id, clipId), drag = ClipDragState(clipId, track.id, start)) }
     }
 
     fun clipDrag(clipId: ClipId, deltaBeats: Double, deltaTracks: Int) {
@@ -669,9 +774,79 @@ class TimelineViewModel(
 
     fun clipDragCancel() = view.update { it.copy(drag = null) }
 
+    /**
+     * A pattern clip's "Duplicate", from its menu or the toolbar's overflow (feature 014, spec FR-019, FR-023): a copy
+     * on the clip's track at the first free bar after it, as long as the clip where the room allows, selected. Where
+     * there is not a bar of room the message says so and the selection stays.
+     */
+    fun duplicateClip(clipId: ClipId) {
+        if (takeRunning()) return
+        val project = session.state.value.project ?: return
+        if (project.findPatternClip(clipId) == null) return
+        val track = project.trackOf(clipId) ?: return
+        val duplicate = DuplicatePatternClip(clipId)
+        if (edit(duplicate)) view.update { it.copy(selection = Selection.ClipSelected(track.id, duplicate.newId)) }
+    }
+
     fun deleteClip(clipId: ClipId) {
         if (takeRunning()) return
         if (edit(DeleteClip(clipId))) view.update { current -> current.copy(selection = current.selection.takeUnless { it is Selection.ClipSelected && it.clipId == clipId } ?: Selection.None) }
+    }
+
+    // --- A pattern clip's end (feature 014, spec FR-020) ------------------------------------------------------------------
+
+    /** The handle at a pattern clip's end is taken: the clip is selected and its end follows the drag as view state. */
+    fun handleDragStart(clipId: ClipId) {
+        if (takeRunning()) return
+        val project = session.state.value.project ?: return
+        val clip = project.findPatternClip(clipId) ?: return
+        val track = project.trackOf(clipId) ?: return
+        session.closeEditGroup()
+        view.update { it.copy(selection = Selection.ClipSelected(track.id, clipId), handleDrag = HandleDrag(clipId, clip.endBeats)) }
+    }
+
+    /**
+     * The pointer asks for [wantedEnd]: the end shown goes to the nearest of the clip's bar lines, at least one bar
+     * after its start and never into the next clip on the track. Nothing is edited until the release.
+     */
+    fun handleDrag(clipId: ClipId, wantedEnd: Beats) {
+        val project = session.state.value.project ?: return
+        val clip = project.findPatternClip(clipId) ?: return
+        val end = PatternClipSpan.endFor(clip, wantedEnd, nextStart(project, clip), project.stepGrid)
+        view.update { current -> if (current.handleDrag?.clipId == clipId) current.copy(handleDrag = HandleDrag(clipId, end)) else current }
+    }
+
+    /** Release: one `SetPatternClipLength`, one undo step; a handle released where it was is no edit. */
+    fun handleDragEnd() {
+        val drag = view.value.handleDrag ?: return
+        view.update { it.copy(handleDrag = null) }
+        if (takeRunning()) return
+        val clip = session.state.value.project?.findPatternClip(drag.clipId) ?: return
+        if (drag.endBeats != clip.endBeats) edit(SetPatternClipLength(drag.clipId, drag.endBeats - clip.startBeats))
+    }
+
+    fun handleDragCancel() = view.update { it.copy(handleDrag = null) }
+
+    /** `]` and "Longer by one bar": the selected pattern clip's end goes to its next bar line, unless the next clip begins before it. */
+    fun clipLonger() = resizeSelected { project, clip -> PatternClipSpan.nextEnd(clip, nextStart(project, clip), project.stepGrid) }
+
+    /** `[` and "Shorter by one bar": the end goes to the clip's last bar line before it, never leaving less than one bar. */
+    fun clipShorter() = resizeSelected { project, clip -> PatternClipSpan.previousEnd(clip, project.stepGrid) }
+
+    /** The selected pattern clip to the end [newEnd] names, as one undo step; nothing without one or while a take runs. */
+    private fun resizeSelected(newEnd: (Project, PatternClip) -> Beats?) {
+        if (takeRunning()) return
+        val project = session.state.value.project ?: return
+        val selected = view.value.selection as? Selection.ClipSelected ?: return
+        val clip = project.findPatternClip(selected.clipId) ?: return
+        val end = newEnd(project, clip) ?: return
+        edit(SetPatternClipLength(clip.id, end - clip.startBeats))
+    }
+
+    /** Where the next clip on [clip]'s track begins; null when [clip] is the last. */
+    private fun nextStart(project: Project, clip: PatternClip): Beats? {
+        val track = project.trackOf(clip.id) ?: return null
+        return project.spans(track).firstOrNull { it.startBeats.value > clip.startBeats.value }?.startBeats
     }
 
     /** The clip's "Follow tempo" switch (contracts/clip-tempo.md): one undo step, refused while a take runs. */
@@ -701,7 +876,9 @@ class TimelineViewModel(
     /**
      * True when the Timeline shows [change] as it happens: every step of its own (clips, tracks, a track's fields, the
      * project's), and a rack's step while that rack is the one open in the inline settings. The master's rack is never
-     * on show here: its screen is another.
+     * on show here: its screen is another. A pattern's hits and a drum track's kit, swing and sounds are the sequencer's
+     * (feature 014): Timeline draws a pattern only as a miniature, so their steps are named ("Undid a change to
+     * Pattern 2", "Undid: kit").
      */
     private fun onShow(change: ProjectChange): Boolean = when (change) {
         is ProjectChange.EffectAdded -> rackOnShow(change.target)
@@ -711,6 +888,7 @@ class TimelineViewModel(
         is ProjectChange.RackSwitched -> rackOnShow(change.target)
         is ProjectChange.EffectSettingChanged -> rackOnShow(change.target)
         ProjectChange.ClipsChanged, ProjectChange.TracksChanged, is ProjectChange.TrackChanged, is ProjectChange.ProjectFieldChanged -> true
+        is ProjectChange.PatternChanged, is ProjectChange.DrumSettingChanged -> false
     }
 
     private fun rackOnShow(target: RackTarget): Boolean = when (target) {
@@ -723,38 +901,14 @@ class TimelineViewModel(
     fun openSheet(sheet: TimelineSheet?) = view.update { it.copy(sheet = sheet) }
 
     /** The tempo dialog's live drag: the project follows at once so the ruler and the click show it (spec FR-035). */
-    fun tempoDragging(tempo: Tempo) {
-        if (takeRunning()) return
-        edit(SetTempo(tempo))
-    }
+    fun tempoDragging(tempo: Tempo) = tempoEditor.dragging(tempo)
 
-    fun tempoCommit(tempo: Tempo) {
-        if (takeRunning()) return
-        edit(SetTempo(tempo))
-        session.closeEditGroup()
-    }
+    fun tempoCommit(tempo: Tempo) = tempoEditor.commit(tempo)
 
     fun setTimeSignature(signature: TimeSignature) = metronome.setTimeSignature(signature)
 
     /** A tap in the tempo dialog: the run's average becomes the tempo at once; the run ends two seconds after the last tap, as one undo step. */
-    fun tapTempo(atNanos: Long) {
-        if (takeRunning()) return
-        val sequence = view.value.tap.tap(atNanos)
-        val counted = when (val previous = view.value.tapCaption) {
-            TapCaption.Rest -> 0
-            TapCaption.Again -> 1
-            is TapCaption.Counting -> previous.taps
-        }
-        val caption = if (sequence.count < 2) TapCaption.Again else TapCaption.Counting(counted + 1)
-        view.update { it.copy(tap = sequence, tapCaption = caption) }
-        sequence.tempo?.let { edit(SetTempo(it)) }
-        tapWindowJob?.cancel()
-        tapWindowJob = viewModelScope.launch(CoroutineName("tapWindow")) {
-            delay(TapTempoSequence.WINDOW_NANOS / 1_000_000)
-            view.update { it.copy(tap = TapTempoSequence(), tapCaption = TapCaption.Rest) }
-            session.closeEditGroup()
-        }
-    }
+    fun tapTempo(atNanos: Long) = tempoEditor.tap(atNanos)
 
     // --- Metronome settings sheet: the global metronome's preferences (spec FR-038, FR-039) ----------------------------
 
@@ -800,7 +954,7 @@ class TimelineViewModel(
             is TimelineMessage.ImportRefused, TimelineMessage.StartFailed, is TimelineMessage.DocumentUnavailable, is TimelineMessage.AssetsMissing,
             TimelineMessage.SaveFailed, TimelineMessage.ProjectTooLarge, is TimelineMessage.EditRejected, TimelineMessage.PickFailed,
             is TimelineMessage.NoAudioFound, TimelineMessage.CustomSoundFromMetronome, TimelineMessage.MonitorNeedsHeadphones,
-            TimelineMessage.RecordRefused, is TimelineMessage.TakeEnded, TimelineMessage.NoMicrophone -> Unit
+            TimelineMessage.RecordRefused, is TimelineMessage.TakeEnded, TimelineMessage.NoMicrophone, is TimelineMessage.DrumSoundsFailed -> Unit
         }
     }
 
@@ -829,6 +983,7 @@ class TimelineViewModel(
         val armedTrack = recording.armedTrack
         val recordInBar = barWidth >= RecordInBarFrom
         val takeRunning = recording.takeRunning
+        val stepGrid = project.stepGrid
         val tracks = project.tracks.map { track ->
             TrackUi(
                 id = track.id,
@@ -843,6 +998,18 @@ class TimelineViewModel(
                 recordHere = track.id == armedTrack && !recordInBar,
                 pan = track.pan,
                 effectCount = track.effects.chain.size,
+                drum = track.isDrum,
+                patternClips = track.drums?.patternClips.orEmpty().map { clip ->
+                    PatternClipUi(
+                        id = clip.id,
+                        name = clip.name,
+                        startBeats = clip.startBeats,
+                        lengthBeats = clip.lengthBeats,
+                        miniature = PatternMiniature.of(clip, stepGrid),
+                        startBar = floor(clip.startBeats.value / stepGrid.barBeats + BAR_EPSILON).toInt() + 1,
+                        bars = ceil(clip.lengthBeats.value / stepGrid.barBeats - BAR_EPSILON).toInt().coerceAtLeast(1),
+                    )
+                }.toPersistentList(),
                 clips = track.clips.map { clip ->
                     val asset = project.assets[clip.assetId]
                     val available = asset?.isAvailable == true && clip.assetId !in state.missingAssets
@@ -880,12 +1047,22 @@ class TimelineViewModel(
         val selection = view.selection.validated(project)
         val selectedClip = (selection as? Selection.ClipSelected)?.let { project.findClip(it.clipId) }
         val grid = view.grid ?: state.viewState.grid
-        // The scissors cut at the playhead snapped to the grid (spec FR-032), so availability asks about that point.
-        val canSplit = selectedClip != null && !takeRunning && run {
-            val start = tempoMap.beatsToSeconds(selectedClip.startBeats)
-            val end = tempoMap.beatsToSeconds(selectedClip.startBeats + project.clipLengthBeats(selectedClip))
-            val at = tempoMap.beatsToSeconds(Snap.snap(positionBeats, grid, project.timeSignature))
-            at - start > ProjectLimits.MIN_SPLIT_EDGE_SECONDS && end - at > ProjectLimits.MIN_SPLIT_EDGE_SECONDS
+        val selectedPattern = (selection as? Selection.ClipSelected)?.let { project.findPatternClip(it.clipId) }
+        val canSplit = !takeRunning && when {
+            // The scissors cut an audio clip at the playhead snapped to the grid (spec FR-032), so availability asks about that point.
+            selectedClip != null -> {
+                val start = tempoMap.beatsToSeconds(selectedClip.startBeats)
+                val end = tempoMap.beatsToSeconds(selectedClip.startBeats + project.clipLengthBeats(selectedClip))
+                val at = tempoMap.beatsToSeconds(Snap.snap(positionBeats, grid, project.timeSignature))
+                at - start > ProjectLimits.MIN_SPLIT_EDGE_SECONDS && end - at > ProjectLimits.MIN_SPLIT_EDGE_SECONDS
+            }
+            // A pattern clip at its bar line nearest the playhead (feature 014, spec FR-019): the playhead inside the
+            // clip, and a bar line inside it, so a clip of one bar has none.
+            selectedPattern != null ->
+                positionBeats.value > selectedPattern.startBeats.value &&
+                    positionBeats.value < selectedPattern.endBeats.value &&
+                    selectedPattern.lengthBeats.value - project.stepGrid.barBeats > BAR_EPSILON
+            else -> false
         }
         val ready = tracks.all { track -> track.clips.all { !it.available || it.overviewStatus !is OverviewStatus.Building } }
         // The mixer (feature 012, data-model.md §4, §5): one strip per track, the heights from the lanes box, landscape's one anchor.
@@ -933,10 +1110,19 @@ class TimelineViewModel(
             metronomeSettings = metronomeSettings,
             tapCaption = view.tapCaption,
             drag = view.drag?.let { drag ->
-                val clip = project.findClip(drag.clipId) ?: return@let null
                 val target = dropTarget(project, drag) ?: return@let null
-                ClipDragUi(drag.clipId, drag.originTrack, target.first, target.second, project.clipLengthBeats(clip), clip.name)
+                val clip = project.findClip(drag.clipId)
+                if (clip != null) {
+                    ClipDragUi(drag.clipId, drag.originTrack, target.first, target.second, project.clipLengthBeats(clip), clip.name)
+                } else {
+                    // A lifted pattern clip carries its miniature, so the lane under it draws the pattern (feature 014).
+                    val pattern = project.findPatternClip(drag.clipId) ?: return@let null
+                    ClipDragUi(
+                        drag.clipId, drag.originTrack, target.first, target.second, pattern.lengthBeats, pattern.name, PatternMiniature.of(pattern, stepGrid),
+                    )
+                }
             },
+            handleDrag = view.handleDrag?.takeIf { !takeRunning && project.findPatternClip(it.clipId) != null },
             takeRunning = takeRunning,
             recordPhase = when (recording.phase) {
                 RecordingState.Disarmed, is RecordingState.Arming, is RecordingState.Armed -> RecordButtonState.Idle
@@ -953,12 +1139,15 @@ class TimelineViewModel(
         )
     }
 
-    /** Where a drag would drop: the row offset clamped to the tracks, the start snapped to the grid and never before zero. */
+    /**
+     * Where a drag would drop: the row offset clamped to the tracks, the start snapped to the grid and never before
+     * zero. A pattern clip's start rests on a bar line whatever Snap says (feature 014, spec FR-021).
+     */
     private fun dropTarget(project: Project, drag: ClipDragState): Pair<TrackId, Beats>? {
         val originIndex = project.tracks.indexOfFirst { it.id == drag.originTrack }
         if (originIndex < 0) return null
         val track = project.tracks[(originIndex + drag.deltaTracks).coerceIn(0, project.tracks.lastIndex)]
-        val grid = view.value.grid ?: session.state.value.viewState.grid
+        val grid = if (project.findPatternClip(drag.clipId) != null) GridSize.Bar else view.value.grid ?: session.state.value.viewState.grid
         val start = Snap.snap(Beats(drag.originStart.value + drag.deltaBeats).coerceAtLeastZero(), grid, project.timeSignature)
         return track.id to start
     }
@@ -966,22 +1155,7 @@ class TimelineViewModel(
     private fun Selection.validated(project: Project): Selection = when (this) {
         Selection.None -> this
         is Selection.TrackSelected -> if (project.findTrack(trackId) != null) this else Selection.None
-        is Selection.ClipSelected -> if (project.findTrack(trackId)?.clips?.any { it.id == clipId } == true) this else Selection.None
-    }
-
-    private fun toMessage(message: SessionMessage): TimelineMessage = when (message) {
-        is SessionMessage.ImportRefused -> TimelineMessage.ImportRefused(message.files)
-        SessionMessage.StartFailed -> TimelineMessage.StartFailed
-        is SessionMessage.DocumentUnavailable -> TimelineMessage.DocumentUnavailable(message.reason)
-        is SessionMessage.AssetsMissing -> TimelineMessage.AssetsMissing(message.count)
-        SessionMessage.SaveFailed -> TimelineMessage.SaveFailed
-        SessionMessage.ProjectTooLarge -> TimelineMessage.ProjectTooLarge
-        is SessionMessage.EditRejected -> TimelineMessage.EditRejected(message.reason)
-        is SessionMessage.MicrophoneDenied -> TimelineMessage.MicrophoneDenied(message.openSettings)
-        SessionMessage.MonitorNeedsHeadphones -> TimelineMessage.MonitorNeedsHeadphones
-        SessionMessage.RecordRefused -> TimelineMessage.RecordRefused
-        SessionMessage.NoMicrophone -> TimelineMessage.NoMicrophone
-        is SessionMessage.TakeEnded -> TimelineMessage.TakeEnded(message.reason)
+        is Selection.ClipSelected -> if (project.trackOf(clipId)?.id == trackId) this else Selection.None
     }
 
     // --- Helpers -----------------------------------------------------------------------------------------------------
@@ -1038,7 +1212,9 @@ class TimelineViewModel(
         saveViewStateJob = viewModelScope.launch(CoroutineName("saveViewState")) {
             delay(VIEW_STATE_SAVE_DELAY_MILLIS)
             val current = view.value
-            session.saveViewState(ProjectViewState(zoom = current.viewport.zoom, grid = current.grid ?: session.state.value.viewState.grid))
+            // A copy: the state also holds what Pads keeps for the project (feature 014), which this screen never writes.
+            val saved = session.state.value.viewState
+            session.saveViewState(saved.copy(zoom = current.viewport.zoom, grid = current.grid ?: saved.grid))
         }
     }
 
@@ -1120,6 +1296,8 @@ class TimelineViewModel(
         const val VIEW_STATE_SAVE_DELAY_MILLIS = 500L
         /** For a clip whose asset entry is gone (never in a valid document); the lane still needs a rate to draw. */
         const val DEFAULT_SAMPLE_RATE = 48_000
+        /** Absorbs the last-bit error of beat arithmetic where a pattern clip's bars are counted. */
+        const val BAR_EPSILON = 1e-9
         val STEP_FACTOR = 2.0.pow(0.5)
     }
 }

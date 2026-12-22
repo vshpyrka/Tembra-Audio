@@ -1,0 +1,379 @@
+{
+  "about": "The four bundled drum kits (feature 014), one entry per sound. Written by tools/make-drum-kits.py, which is the provenance of every synthesised and derived sound; do not edit by hand. Paths are relative to app/.",
+  "tool": "uv run --with numpy --with soundfile tools/make-drum-kits.py",
+  "format": "PCM WAV, 48000 Hz, mono, 16 bit",
+  "sources": [
+    {
+      "repository": "https://github.com/sfzinstruments/virtuosity_drums",
+      "commit": "9f04cf9a734527edfbb0a4eee1f674e45bbf71bc",
+      "licence": "CC0-1.0",
+      "licenceFile": "LICENSE",
+      "licenceSha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499",
+      "licenceQuote": "CC0 1.0 Universal […] Affirmer hereby overtly, fully, permanently, irrevocably and unconditionally waives, abandons, and surrenders all of Affirmer's Copyright and Related Rights and associated claims and causes of action, whether now known or unknown (including existing as well as future claims and causes of action), in the Work",
+      "licenceRead": "2026-12-08"
+    },
+    {
+      "repository": "https://github.com/sfzinstruments/body_percussion",
+      "commit": "4ac9d8966679c648b62fa10a188179e186b97f24",
+      "licence": "CC0-1.0",
+      "licenceFile": "LICENSE",
+      "licenceSha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499",
+      "licenceQuote": "CC0 1.0 Universal […] Affirmer hereby overtly, fully, permanently, irrevocably and unconditionally waives, abandons, and surrenders all of Affirmer's Copyright and Related Rights and associated claims and causes of action, whether now known or unknown (including existing as well as future claims and causes of action), in the Work",
+      "licenceRead": "2026-12-08"
+    }
+  ],
+  "sounds": [
+    {
+      "kit": "studio",
+      "sound": "kick",
+      "file": "shared/ui/src/commonMain/composeResources/files/kits/studio/kick.wav",
+      "sha256": "55224534ad0ebca74f3f0afe71d2df3bcb917f432b80c0ca9bf8572707b05541",
+      "origin": "recorded",
+      "licence": "CC0-1.0",
+      "source": {
+        "repository": "https://github.com/sfzinstruments/virtuosity_drums",
+        "commit": "9f04cf9a734527edfbb0a4eee1f674e45bbf71bc",
+        "path": "Samples/kickmic/kick/kickmic_kick_snoff_vl3_rr3.flac",
+        "sha256": "c39b4c3263f7e096336aff33acac5087534af7ed9f613aaec007ae733af03d57"
+      }
+    },
+    {
+      "kit": "studio",
+      "sound": "snare",
+      "file": "shared/ui/src/commonMain/composeResources/files/kits/studio/snare.wav",
+      "sha256": "d3f5b6ff8278096e3b7aad23fec47b62bf91d898aa029103e1471ae56e11c9c3",
+      "origin": "recorded",
+      "licence": "CC0-1.0",
+      "source": {
+        "repository": "https://github.com/sfzinstruments/virtuosity_drums",
+        "commit": "9f04cf9a734527edfbb0a4eee1f674e45bbf71bc",
+        "path": "Samples/snaremic/snare/snaremic_snare_center_vl28.flac",
+        "sha256": "f4a29c85cc19af4e18ff55f0e5e1e758e2dd78ed780dbd745c351937a42cec65"
+      }
+    },
+    {
+      "kit": "studio",
+      "sound": "clap",
+      "file": "shared/ui/src/commonMain/composeResources/files/kits/studio/clap.wav",
+      "sha256": "d8913763cedc2ea0a7596461a8034a54fd5573d79ce086df5a0b212ec5aff1a9",
+      "origin": "recorded",
+      "licence": "CC0-1.0",
+      "source": {
+        "repository": "https://github.com/sfzinstruments/body_percussion",
+        "commit": "4ac9d8966679c648b62fa10a188179e186b97f24",
+        "path": "Samples/body/handclap_vl2_rr2.wav",
+        "sha256": "2a063946e8ea5680b4d3da807439e33653bc1c4a04e161d8734b85637172ef75"
+      }
+    },
+    {
+      "kit": "studio",
+      "sound": "closedHat",
+      "file": "shared/ui/src/commonMain/composeResources/files/kits/studio/closedHat.wav",
+      "sha256": "ebfc69e73213ff7d5305bc5ffd9775985589c41a9cc6d1d4f78ffe541c75171f",
+      "origin": "recorded",
+      "licence": "CC0-1.0",
+      "source": {
+        "repository": "https://github.com/sfzinstruments/virtuosity_drums",
+        "commit": "9f04cf9a734527edfbb0a4eee1f674e45bbf71bc",
+        "path": "Samples/oh/hh/oh_hh_closed_vl3_rr1.flac",
+        "sha256": "328a4d33daf15c72362db234312eba56eda60c1668f5c39a5527d61279793fef"
+      }
+    },
+    {
+      "kit": "studio",
+      "sound": "openHat",
+      "file": "shared/ui/src/commonMain/composeResources/files/kits/studio/openHat.wav",
+      "sha256": "feff05d23669da35f1260a4ee04439d0dfeb2f67025cc43abd23a371d401b89a",
+      "origin": "recorded",
+      "licence": "CC0-1.0",
+      "source": {
+        "repository": "https://github.com/sfzinstruments/virtuosity_drums",
+        "commit": "9f04cf9a734527edfbb0a4eee1f674e45bbf71bc",
+        "path": "Samples/oh/hh/oh_hh_open_vl3_rr1.flac",
+        "sha256": "046d72bfece4891ba114e090961cde55c7a42e9805a5a2a1b8f5f57e76a190fc"
+      }
+    },
+    {
+      "kit": "studio",
+      "sound": "lowTom",
+      "file": "shared/ui/src/commonMain/composeResources/files/kits/studio/lowTom.wav",
+      "sha256": "a66b3ffea6bce4aa763c1dbbb91cc6a010babd71cefc7a7faf2f597e25004c01",
+      "origin": "recorded",
+      "licence": "CC0-1.0",
+      "source": {
+        "repository": "https://github.com/sfzinstruments/virtuosity_drums",
+        "commit": "9f04cf9a734527edfbb0a4eee1f674e45bbf71bc",
+        "path": "Samples/oh/ltom/oh_ltom_center_vl12.flac",
+        "sha256": "6d9e23629216d84655c8d34226d2f42c9bc9ac9095464362ce35c3724c69cd56"
+      }
+    },
+    {
+      "kit": "studio",
+      "sound": "highTom",
+      "file": "shared/ui/src/commonMain/composeResources/files/kits/studio/highTom.wav",
+      "sha256": "91e716720c7b2128688f544295a02f95c76f98dd902233b958027bf0207e8802",
+      "origin": "recorded",
+      "licence": "CC0-1.0",
+      "source": {
+        "repository": "https://github.com/sfzinstruments/virtuosity_drums",
+        "commit": "9f04cf9a734527edfbb0a4eee1f674e45bbf71bc",
+        "path": "Samples/oh/htom/oh_htom_center_vl12.flac",
+        "sha256": "562abe7ce8bf85c7c43f308729c9e6f922d54e24b91704a29683151958e9a23a"
+      }
+    },
+    {
+      "kit": "studio",
+      "sound": "crash",
+      "file": "shared/ui/src/commonMain/composeResources/files/kits/studio/crash.wav",
+      "sha256": "c85aae378d02706b8d7c6f09bd9ae59ae1ba731686e05e8736da2b1ef7956722",
+      "origin": "recorded",
+      "licence": "CC0-1.0",
+      "source": {
+        "repository": "https://github.com/sfzinstruments/virtuosity_drums",
+        "commit": "9f04cf9a734527edfbb0a4eee1f674e45bbf71bc",
+        "path": "Samples/oh/crash/oh_crash_crash_vl3_rr1.flac",
+        "sha256": "28ac4dc5c130175555ef54009f9186e418a664c544c1f996058b5acd3b85ccb9"
+      }
+    },
+    {
+      "kit": "vintage",
+      "sound": "kick",
+      "file": "shared/ui/src/commonMain/composeResources/files/kits/vintage/kick.wav",
+      "sha256": "cebffb9a55cd1ee5e51dbed094586e89682b507a4983338e15c075773599023f",
+      "origin": "synthesised",
+      "licence": "own work"
+    },
+    {
+      "kit": "vintage",
+      "sound": "snare",
+      "file": "shared/ui/src/commonMain/composeResources/files/kits/vintage/snare.wav",
+      "sha256": "34a34459c4cb53388515f080965dc52366002173a1dd17b4c569877cac00b3ad",
+      "origin": "synthesised",
+      "licence": "own work"
+    },
+    {
+      "kit": "vintage",
+      "sound": "clap",
+      "file": "shared/ui/src/commonMain/composeResources/files/kits/vintage/clap.wav",
+      "sha256": "f43da15b5603f26aa84fdc22d06fe772a4dcaa08f5e3d17b93b3950b2c4e5933",
+      "origin": "synthesised",
+      "licence": "own work"
+    },
+    {
+      "kit": "vintage",
+      "sound": "closedHat",
+      "file": "shared/ui/src/commonMain/composeResources/files/kits/vintage/closedHat.wav",
+      "sha256": "578bb15f3d012ccb930920de54add7181991cf3ae77550ed55c8153493514bff",
+      "origin": "synthesised",
+      "licence": "own work"
+    },
+    {
+      "kit": "vintage",
+      "sound": "openHat",
+      "file": "shared/ui/src/commonMain/composeResources/files/kits/vintage/openHat.wav",
+      "sha256": "314edcf2129e57ddf1972ab1dd1eb76559d509c0430cbbc5b92e0ecd828f6bc7",
+      "origin": "synthesised",
+      "licence": "own work"
+    },
+    {
+      "kit": "vintage",
+      "sound": "lowTom",
+      "file": "shared/ui/src/commonMain/composeResources/files/kits/vintage/lowTom.wav",
+      "sha256": "ddba67d49d52ae21a897a9f47bed2b42eb3d5f8e7314dbfde0309921423cb1ac",
+      "origin": "synthesised",
+      "licence": "own work"
+    },
+    {
+      "kit": "vintage",
+      "sound": "highTom",
+      "file": "shared/ui/src/commonMain/composeResources/files/kits/vintage/highTom.wav",
+      "sha256": "e5aa7acbec50433cff38f34af01e112a196ac3abd30bf3ba667f479ff48af804",
+      "origin": "synthesised",
+      "licence": "own work"
+    },
+    {
+      "kit": "vintage",
+      "sound": "crash",
+      "file": "shared/ui/src/commonMain/composeResources/files/kits/vintage/crash.wav",
+      "sha256": "423b06d8778ace50f232f03eaff3585e469e35aaba0097ee6fc4896963c97dec",
+      "origin": "synthesised",
+      "licence": "own work"
+    },
+    {
+      "kit": "electro",
+      "sound": "kick",
+      "file": "shared/ui/src/commonMain/composeResources/files/kits/electro/kick.wav",
+      "sha256": "3b04144794ab1a0f16c3894e41dedccc1fa6134b948bc5567e7c25c485835136",
+      "origin": "synthesised",
+      "licence": "own work"
+    },
+    {
+      "kit": "electro",
+      "sound": "snare",
+      "file": "shared/ui/src/commonMain/composeResources/files/kits/electro/snare.wav",
+      "sha256": "26217ebae7bb8fed702355f11cb64c0744301d565b0ce301a3e60f1692d05d9e",
+      "origin": "synthesised",
+      "licence": "own work"
+    },
+    {
+      "kit": "electro",
+      "sound": "clap",
+      "file": "shared/ui/src/commonMain/composeResources/files/kits/electro/clap.wav",
+      "sha256": "967fb6888eb42f7a7fa2d769ddc59f13c138f750436877a1ce8fba38eb99065d",
+      "origin": "synthesised",
+      "licence": "own work"
+    },
+    {
+      "kit": "electro",
+      "sound": "closedHat",
+      "file": "shared/ui/src/commonMain/composeResources/files/kits/electro/closedHat.wav",
+      "sha256": "a3349ca06a286317a70e9b41fc3ef6d0e4deb2c03a8451b6c891347de8c4ad5c",
+      "origin": "synthesised",
+      "licence": "own work"
+    },
+    {
+      "kit": "electro",
+      "sound": "openHat",
+      "file": "shared/ui/src/commonMain/composeResources/files/kits/electro/openHat.wav",
+      "sha256": "4eb32e355df3ee556f9810d1a89705303b83af6f8ea3f44e51a281f3739e3bff",
+      "origin": "synthesised",
+      "licence": "own work"
+    },
+    {
+      "kit": "electro",
+      "sound": "lowTom",
+      "file": "shared/ui/src/commonMain/composeResources/files/kits/electro/lowTom.wav",
+      "sha256": "4350c435242f37d3dd26ba9aaea3a39010c81061f8bf0eb3fcd8881e604d3930",
+      "origin": "synthesised",
+      "licence": "own work"
+    },
+    {
+      "kit": "electro",
+      "sound": "highTom",
+      "file": "shared/ui/src/commonMain/composeResources/files/kits/electro/highTom.wav",
+      "sha256": "f65f0d13e215712a24b912adb70f762bdee708686c35f9d11a7efcfd8bdebd0d",
+      "origin": "synthesised",
+      "licence": "own work"
+    },
+    {
+      "kit": "electro",
+      "sound": "crash",
+      "file": "shared/ui/src/commonMain/composeResources/files/kits/electro/crash.wav",
+      "sha256": "3aa375c0ab971101b137bd17bf111a46c9d2229d2501da191e0cd5040f928e93",
+      "origin": "synthesised",
+      "licence": "own work"
+    },
+    {
+      "kit": "lofi",
+      "sound": "kick",
+      "file": "shared/ui/src/commonMain/composeResources/files/kits/lofi/kick.wav",
+      "sha256": "bd4d6b125a7802579c97d81108cd9eb002966c003e899170ee0184cbfc7b0ba5",
+      "origin": "derived",
+      "licence": "own work",
+      "source": {
+        "repository": "https://github.com/sfzinstruments/virtuosity_drums",
+        "commit": "9f04cf9a734527edfbb0a4eee1f674e45bbf71bc",
+        "path": "Samples/kickmic/kick/kickmic_kick_snoff_vl3_rr3.flac",
+        "sha256": "c39b4c3263f7e096336aff33acac5087534af7ed9f613aaec007ae733af03d57"
+      }
+    },
+    {
+      "kit": "lofi",
+      "sound": "snare",
+      "file": "shared/ui/src/commonMain/composeResources/files/kits/lofi/snare.wav",
+      "sha256": "f37d2abd45fd78a18c5276c4a8fafe17eed4f213828d248229b3eb6f9308ef95",
+      "origin": "derived",
+      "licence": "own work",
+      "source": {
+        "repository": "https://github.com/sfzinstruments/virtuosity_drums",
+        "commit": "9f04cf9a734527edfbb0a4eee1f674e45bbf71bc",
+        "path": "Samples/snaremic/snare/snaremic_snare_center_vl28.flac",
+        "sha256": "f4a29c85cc19af4e18ff55f0e5e1e758e2dd78ed780dbd745c351937a42cec65"
+      }
+    },
+    {
+      "kit": "lofi",
+      "sound": "clap",
+      "file": "shared/ui/src/commonMain/composeResources/files/kits/lofi/clap.wav",
+      "sha256": "4ad04dfc2594277b5c499158b82dfd362b8ba81e8d7cafea2cb00fac0e96eea8",
+      "origin": "derived",
+      "licence": "own work",
+      "source": {
+        "repository": "https://github.com/sfzinstruments/body_percussion",
+        "commit": "4ac9d8966679c648b62fa10a188179e186b97f24",
+        "path": "Samples/body/handclap_vl2_rr2.wav",
+        "sha256": "2a063946e8ea5680b4d3da807439e33653bc1c4a04e161d8734b85637172ef75"
+      }
+    },
+    {
+      "kit": "lofi",
+      "sound": "closedHat",
+      "file": "shared/ui/src/commonMain/composeResources/files/kits/lofi/closedHat.wav",
+      "sha256": "9f5fa63f22fb30171de335ad0048263834377a2a84c487985a666304fc59fb2a",
+      "origin": "derived",
+      "licence": "own work",
+      "source": {
+        "repository": "https://github.com/sfzinstruments/virtuosity_drums",
+        "commit": "9f04cf9a734527edfbb0a4eee1f674e45bbf71bc",
+        "path": "Samples/oh/hh/oh_hh_closed_vl3_rr1.flac",
+        "sha256": "328a4d33daf15c72362db234312eba56eda60c1668f5c39a5527d61279793fef"
+      }
+    },
+    {
+      "kit": "lofi",
+      "sound": "openHat",
+      "file": "shared/ui/src/commonMain/composeResources/files/kits/lofi/openHat.wav",
+      "sha256": "bcb512dc3900bca5676fd8c0d12fa670cc53931f66fbccf76160425ee6f56bae",
+      "origin": "derived",
+      "licence": "own work",
+      "source": {
+        "repository": "https://github.com/sfzinstruments/virtuosity_drums",
+        "commit": "9f04cf9a734527edfbb0a4eee1f674e45bbf71bc",
+        "path": "Samples/oh/hh/oh_hh_open_vl3_rr1.flac",
+        "sha256": "046d72bfece4891ba114e090961cde55c7a42e9805a5a2a1b8f5f57e76a190fc"
+      }
+    },
+    {
+      "kit": "lofi",
+      "sound": "lowTom",
+      "file": "shared/ui/src/commonMain/composeResources/files/kits/lofi/lowTom.wav",
+      "sha256": "438666f9d17ebd5c707508f740f1b35a629cf70f22a24a54794467128ea43310",
+      "origin": "derived",
+      "licence": "own work",
+      "source": {
+        "repository": "https://github.com/sfzinstruments/virtuosity_drums",
+        "commit": "9f04cf9a734527edfbb0a4eee1f674e45bbf71bc",
+        "path": "Samples/oh/ltom/oh_ltom_center_vl12.flac",
+        "sha256": "6d9e23629216d84655c8d34226d2f42c9bc9ac9095464362ce35c3724c69cd56"
+      }
+    },
+    {
+      "kit": "lofi",
+      "sound": "highTom",
+      "file": "shared/ui/src/commonMain/composeResources/files/kits/lofi/highTom.wav",
+      "sha256": "5b9ea2596ce62111ff299e18b050a27e8810f152f41d42fa003b30042cae4158",
+      "origin": "derived",
+      "licence": "own work",
+      "source": {
+        "repository": "https://github.com/sfzinstruments/virtuosity_drums",
+        "commit": "9f04cf9a734527edfbb0a4eee1f674e45bbf71bc",
+        "path": "Samples/oh/htom/oh_htom_center_vl12.flac",
+        "sha256": "562abe7ce8bf85c7c43f308729c9e6f922d54e24b91704a29683151958e9a23a"
+      }
+    },
+    {
+      "kit": "lofi",
+      "sound": "crash",
+      "file": "shared/ui/src/commonMain/composeResources/files/kits/lofi/crash.wav",
+      "sha256": "45cc4dbda693bdf411642fc399bcb2f293f6bec05e9afaa1a02aa37e21b40148",
+      "origin": "derived",
+      "licence": "own work",
+      "source": {
+        "repository": "https://github.com/sfzinstruments/virtuosity_drums",
+        "commit": "9f04cf9a734527edfbb0a4eee1f674e45bbf71bc",
+        "path": "Samples/oh/crash/oh_crash_crash_vl3_rr1.flac",
+        "sha256": "28ac4dc5c130175555ef54009f9186e418a664c544c1f996058b5acd3b85ccb9"
+      }
+    }
+  ]
+}

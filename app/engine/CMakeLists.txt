@@ -43,11 +43,17 @@ file(GLOB TEMBRA_MIXER_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src
 file(GLOB TEMBRA_CAPTURE_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/capture/*.cpp)
 # Feature 013: the effects, their racks and pool and the revision-9 ABI (contracts/engine-c-abi-v9.md "Build").
 file(GLOB TEMBRA_EFFECTS_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/effects/*.cpp)
+# Feature 014: the drums (the kits, the table, the scheduler, the voices, the taps and the revision-12 ABI;
+# contracts/engine-c-abi-v12.md "Build").
+file(GLOB TEMBRA_DRUMS_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/drums/*.cpp)
 target_sources(tembra_engine_core PRIVATE
     ${TEMBRA_CORE_SOURCES} ${TEMBRA_METRONOME_SOURCES}
     ${TEMBRA_TRANSPORT_SOURCES} ${TEMBRA_TIMELINE_SOURCES} ${TEMBRA_MIXER_SOURCES} ${TEMBRA_CAPTURE_SOURCES}
-    ${TEMBRA_EFFECTS_SOURCES}
+    ${TEMBRA_EFFECTS_SOURCES} ${TEMBRA_DRUMS_SOURCES}
 )
+# A hit's frame is a closed form in doubles that the Kotlin side and the tests evaluate too (ABI rule 3): the scheduler's
+# unit is compiled without contraction, so a fused multiply-add never moves a frame by one against them.
+set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/src/drums/drum_scheduler.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 # The effects are per-sample DSP: debug apps and the host test build pass no optimisation flag, and unoptimised they
 # would make the device lanes crackle and the timing test meaningless, so these sources are built at -O2 in every
 # configuration (research R19; plan, Complexity #3). A later -O flag of a release configuration still wins.

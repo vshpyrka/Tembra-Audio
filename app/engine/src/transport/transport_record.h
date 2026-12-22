@@ -20,6 +20,13 @@ struct TransportRecord {
     uint32_t preRoll = 0;          // 1 while the count-in pre-roll runs (the position is negative relative to the start)
     int32_t countInBeatsLeft = -1; // beats of the count-in still to sound, down to 1; -1 when none runs
     int64_t takeStartFrame = 0;    // the transport frame of the running (or last) take's first kept sample
+    // Feature 014 (contracts/engine-c-abi-v12.md "Renderer rules" 17): the repeat's last wrap, so the audible position,
+    // which lies the output's latency behind the rendered one, is followed back along the path the playhead took.
+    uint32_t wrapped = 0;          // 1 while the three fields below hold a wrap
+    uint32_t _reserved = 0;
+    int64_t wrapFrom = 0;          // the frame the playhead left: the span's end
+    int64_t wrapTo = 0;            // the frame it went to
+    int64_t wrapOffset = 0;        // where in the rendered stream it did, counted from this block's first frame: negative before it
 };
 
 }  // namespace tembra

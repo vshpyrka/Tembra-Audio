@@ -2,9 +2,6 @@ package audio.tembra.ui.timeline.components
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
-import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -21,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
@@ -28,11 +26,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.input.pointer.PointerType
-import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -61,13 +56,16 @@ import audio.tembra.ui.session.LiveTakeUi
 import audio.tembra.core.timeline.TimelineViewport
 import audio.tembra.data.projects.OverviewStatus
 import audio.tembra.ui.designsystem.PointerShapes
-import audio.tembra.ui.designsystem.dragByPointer
 import audio.tembra.ui.designsystem.menuOffsetAt
 import audio.tembra.ui.designsystem.onSecondaryClick
+import audio.tembra.ui.theme.TembraIcon
+import audio.tembra.ui.theme.TembraIcons
 import audio.tembra.ui.theme.TembraShapes
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.ClipDragUi
 import audio.tembra.ui.timeline.ClipUi
+import audio.tembra.ui.timeline.HandleDrag
+import audio.tembra.ui.timeline.PatternClipUi
 import audio.tembra.ui.timeline.Selection
 import audio.tembra.ui.timeline.TimelineTestTags
 import audio.tembra.ui.timeline.TrackUi
@@ -88,6 +86,13 @@ import kotlin.math.roundToInt
  * the lane it came from draws the clip ghosted and the lane it hovers draws the lifted copy and highlights itself;
  * near its edges the view auto-scrolls. Tagged `timeline.lane.<index>`; clips `timeline.clip.first` then
  * `timeline.clip.<n>` in project order.
+ *
+ * A drum track's lane (feature 014, spec FR-017 to FR-020) draws its pattern clips through [drawPatternClip] and holds
+ * one [PatternClipNode] for each, tagged `timeline.patternClip.first` then `timeline.patternClip.<n>` from
+ * [firstPatternIndex], and the [PatternClipHandle] of the selected one, whose end follows [handleDrag] while it is
+ * dragged. A pattern clip lifts and moves as a clip does; while a count-in or a take runs it is only selected
+ * ([canEditPatterns], spec FR-013). Its actions for assistive technology reach [onOpenPattern], [onDuplicateClip],
+ * [onPatternLonger], [onPatternShorter] and the delete (spec FR-067).
  *
  * While a [liveTake] of this track runs (feature 010) the lane also draws the growing clip over the others through
  * [drawLiveTake]: its right edge and waveform length are read per frame from [inputTelemetry] inside the draw lambda
@@ -125,13 +130,26 @@ internal fun TrackLane(
     inputTelemetry: InputTelemetry? = null,
     menuClip: ClipId? = null,
     onMenuClip: (ClipId?) -> Unit = {},
+    firstPatternIndex: Int = 0,
+    onOpenPattern: (ClipId) -> Unit = {},
+    onDuplicateClip: (ClipId) -> Unit = {},
+    onPatternLonger: (ClipId) -> Unit = {},
+    onPatternShorter: (ClipId) -> Unit = {},
+    canEditPatterns: Boolean = true,
+    handleDrag: HandleDrag? = null,
+    onHandleDragStart: (ClipId) -> Unit = {},
+    onHandleDrag: (ClipId, Beats) -> Unit = { _, _ -> },
+    onHandleDragEnd: () -> Unit = {},
+    onHandleDragCancel: () -> Unit = {},
 ) {
     val daw = TembraTheme.daw
     val colors = TembraTheme.colors
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
     val captionStyle = TembraTheme.typographyExtras.microLabel
-    val style = remember(daw, colors, captionStyle, density) {
+    // Only a drum track's lane draws pattern clips, whose caption begins with the Pads glyph.
+    val patternGlyph = if (track.drum) rememberVectorPainter(TembraIcons.vector(TembraIcon.GridView)) else null
+    val style = remember(daw, colors, captionStyle, density, patternGlyph) {
         ClipStyle(
             tints = daw.trackTints,
             captionBand = daw.clipCaptionBand,
@@ -142,6 +160,7 @@ internal fun TrackLane(
             captionStyle = captionStyle,
             captionColor = colors.onSurface,
             placeholderColor = colors.outlineVariant,
+            patternGlyph = patternGlyph,
         )
     }
     val tint = style.tintOf(track.colorIndex)
@@ -153,8 +172,8 @@ internal fun TrackLane(
     val heightPx = with(density) { height.toPx() }
     val rowPitchPx = with(density) { rowPitch.toPx() }
     val edgePx = with(density) { EDGE_DP.dp.toPx() }
-    val currentViewport by rememberUpdatedState(viewport)
-    val currentOnScrollBy by rememberUpdatedState(onScrollBy)
+    val currentViewport = rememberUpdatedState(viewport)
+    val currentOnScrollBy = rememberUpdatedState(onScrollBy)
     var hoveredClip by remember { mutableStateOf<ClipId?>(null) }
     val take = if (liveTake != null && liveTake.trackId == track.id && tempoMap != null && inputTelemetry != null) liveTake else null
     val takeTick = rememberFrameTick(active = take != null)
@@ -210,6 +229,26 @@ internal fun TrackLane(
                     drawClip(clip, left, right, tint, selected = clip.id == selectedClipId, style = style, measurer = measurer, hovered = clip.id == hoveredClip)
                 }
             }
+            // A drum track's pattern clips (feature 014, spec FR-017): the one whose handle is dragged ends where the drag has it.
+            val patterns = track.patternClips
+            for (patternIndex in 0 until patterns.size) {
+                val clip = patterns[patternIndex]
+                val end = if (handleDrag != null && handleDrag.clipId == clip.id) handleDrag.endBeats else clip.endBeats
+                val left = viewport.xOf(clip.startBeats).toFloat()
+                val right = viewport.xOf(end).toFloat()
+                if (right < 0f || left > size.width) continue
+                if (drag != null && drag.clipId == clip.id) {
+                    val paint = Paint().apply { alpha = GHOST_ALPHA }
+                    drawContext.canvas.saveLayer(Rect(0f, 0f, size.width, size.height), paint)
+                    drawPatternClip(clip, left, right, tint, selected = false, style = style, measurer = measurer, pixelsPerBeat = viewport.devicePixelsPerBeat)
+                    drawContext.canvas.restore()
+                } else {
+                    drawPatternClip(
+                        clip, left, right, tint, selected = clip.id == selectedClipId, style = style, measurer = measurer,
+                        pixelsPerBeat = viewport.devicePixelsPerBeat, hovered = clip.id == hoveredClip,
+                    )
+                }
+            }
             // The growing take of a running recording, above the clips (feature 010): length from the capture telemetry per frame.
             if (take != null && takeClip != null && tempoMap != null && inputTelemetry != null) {
                 PerfTrace.section(PerfSection.TIMELINE_TAKE_FRAME) {
@@ -222,7 +261,15 @@ internal fun TrackLane(
                 }
             }
             // The lifted copy on the lane under the finger (spec FR-033): the drop position, snapped, outlined.
-            if (dropTarget != null) {
+            val liftedPattern = dropTarget?.miniature
+            if (dropTarget != null && liftedPattern != null) {
+                val lifted = PatternClipUi(dropTarget.clipId, dropTarget.name, dropTarget.startBeats, dropTarget.lengthBeats, liftedPattern, startBar = 0, bars = 0)
+                val left = viewport.xOf(lifted.startBeats).toFloat()
+                val right = viewport.xOf(lifted.endBeats).toFloat()
+                if (right >= 0f && left <= size.width) {
+                    drawPatternClip(lifted, left, right, tint, selected = true, style = style, measurer = measurer, pixelsPerBeat = viewport.devicePixelsPerBeat)
+                }
+            } else if (dropTarget != null) {
                 val source = track.clips.firstOrNull { it.id == dropTarget.clipId } ?: ClipUi(
                     id = dropTarget.clipId, assetId = AudioAssetId(""), name = dropTarget.name, startBeats = dropTarget.startBeats,
                     lengthBeats = dropTarget.lengthBeats, offsetFrames = 0, lengthFrames = 1, sampleRate = 1, overview = null,
@@ -301,41 +348,52 @@ internal fun TrackLane(
                         // An open hand over a clip, a closed one while it is lifted (feature 011, spec FR-015).
                         .pointerHoverIcon(if (drag?.clipId == clip.id) PointerShapes.grabbing else PointerShapes.grab)
                         .clickable(interactionSource = interaction, indication = null, role = Role.Button) { onSelectClip(clip.id) }
-                        .pointerInput(clip.id, rowPitchPx) {
-                            awaitEachGesture {
-                                var event = awaitPointerEvent()
-                                while (event.changes.none { it.changedToDown() }) event = awaitPointerEvent()
-                                val down = event.changes.first { it.changedToDown() }
-                                // Pointer: past the slop; touch: after the long press (a plain drag is the lane's scroll).
-                                val start = if (down.type == PointerType.Mouse) {
-                                    awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
-                                } else {
-                                    awaitLongPressOrCancellation(down.id)
-                                } ?: return@awaitEachGesture
-                                onClipDragStart(clip.id)
-                                var total = Offset.Zero
-                                var settled = false
-                                try {
-                                    val completed = dragByPointer(start.id) { change ->
-                                        total += change.positionChange()
-                                        change.consume()
-                                        val port = currentViewport
-                                        onClipDrag(clip.id, total.x / port.devicePixelsPerBeat, (total.y / rowPitchPx).roundToInt())
-                                        // Auto-scroll when the finger nears the lane's edges.
-                                        val laneX = left.toFloat() + change.position.x
-                                        if (laneX < edgePx) currentOnScrollBy(-EDGE_SCROLL_PX) else if (laneX > port.widthPx - edgePx) currentOnScrollBy(EDGE_SCROLL_PX)
-                                    }
-                                    settled = true
-                                    if (completed) onClipDragEnd() else onClipDragCancel()
-                                } finally {
-                                    // The gesture ended without a release: the lane left composition or changed form (a window
-                                    // crossed a layout class, feature 011 FR-007), so the clip returns rather than staying half-moved.
-                                    if (!settled) onClipDragCancel()
-                                }
-                            }
-                        },
+                        .clipLift(clip.id, left, rowPitchPx, edgePx, currentViewport, currentOnScrollBy, onClipDragStart, onClipDrag, onClipDragEnd, onClipDragCancel),
                 )
             }
+        }
+        // A drum track's pattern clips (feature 014): one node each, then the selected one's handle above them all.
+        track.patternClips.forEachIndexed { clipIndex, clip ->
+            val left = viewport.xOf(clip.startBeats)
+            val right = viewport.xOf(clip.endBeats)
+            if (viewport.widthPx <= 0.0 || right < 0.0 || left > viewport.widthPx) return@forEachIndexed
+            PatternClipNode(
+                clip = clip,
+                trackName = track.name,
+                testTag = TimelineTestTags.patternClip(firstPatternIndex + clipIndex),
+                left = left,
+                right = right,
+                heightPx = heightPx,
+                selected = clip.id == selectedClipId,
+                lifted = drag?.clipId == clip.id,
+                canEdit = canEditPatterns,
+                canSplit = canSplit,
+                menuOpen = menuClip == clip.id,
+                onMenu = { open -> onMenuClip(if (open) clip.id else null) },
+                onSelect = { onSelectClip(clip.id) },
+                onOpen = { onOpenPattern(clip.id) },
+                onDuplicate = { onDuplicateClip(clip.id) },
+                onLonger = { onPatternLonger(clip.id) },
+                onShorter = { onPatternShorter(clip.id) },
+                onSplit = onSplit,
+                onDelete = { onDeleteClip(clip.id) },
+                onHover = { over -> if (over) hoveredClip = clip.id else if (hoveredClip == clip.id) hoveredClip = null },
+                gesture = Modifier.clipLift(clip.id, left, rowPitchPx, edgePx, currentViewport, currentOnScrollBy, onClipDragStart, onClipDrag, onClipDragEnd, onClipDragCancel),
+            )
+        }
+        val handled = if (canEditPatterns && drag == null) track.patternClips.firstOrNull { it.id == selectedClipId } else null
+        if (handled != null && viewport.widthPx > 0.0) {
+            PatternClipHandle(
+                clipId = handled.id,
+                endBeats = if (handleDrag != null && handleDrag.clipId == handled.id) handleDrag.endBeats else handled.endBeats,
+                viewport = viewport,
+                height = height,
+                onDragStart = onHandleDragStart,
+                onDrag = onHandleDrag,
+                onDragEnd = onHandleDragEnd,
+                onDragCancel = onHandleDragCancel,
+                onScrollBy = onScrollBy,
+            )
         }
     }
 }
@@ -402,8 +460,6 @@ internal const val UNAVAILABLE = "audio unavailable"
 internal const val LOADING_WAVEFORM = "Loading waveform"
 private const val OUTLINE_WIDTH_DP = 2
 private const val GHOST_ALPHA = 0.35f
-private const val EDGE_DP = 24
-private const val EDGE_SCROLL_PX = 12.0
 private const val MIN_SNAP_SPACING_DP = 4
 private const val SNAP_STROKE_PX = 1f
 private const val HALF_PIXEL = 0.5f

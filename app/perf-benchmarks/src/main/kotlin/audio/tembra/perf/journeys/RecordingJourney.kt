@@ -25,7 +25,9 @@ class RecordingJourney {
         check(device.wait(Until.hasObject(By.res(Anchors.TIMELINE_READY_MARKER)), READY_TIMEOUT_MS)) {
             "the timeline's overviews were not ready within $READY_TIMEOUT_MS ms"
         }
+        // "+ Track" is a menu since feature 014 (spec FR-007): "Audio track" is what the button did.
         device.tap(Anchors.TIMELINE_ADD_TRACK)
+        device.tap(Anchors.TIMELINE_ADD_TRACK_AUDIO)
         device.tap(Anchors.trackArm(NEW_TRACK_INDEX))
         device.anchor(Anchors.trackMeter(NEW_TRACK_INDEX))
         // Monitoring on and off again; without headphones the engine refuses and the second tap is a second refusal.

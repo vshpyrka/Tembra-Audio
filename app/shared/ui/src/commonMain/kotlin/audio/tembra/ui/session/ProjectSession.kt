@@ -1,20 +1,29 @@
 package audio.tembra.ui.session
 
+import audio.tembra.core.drums.DrumSound
+import audio.tembra.core.drums.HitLevel
 import audio.tembra.core.effects.EffectId
 import audio.tembra.core.effects.EffectType
 import audio.tembra.core.metronome.MetronomeSettings
+import audio.tembra.core.project.AddDrumTrack
 import audio.tembra.core.project.AddEffect
+import audio.tembra.core.project.AddPatternClip
 import audio.tembra.core.project.AddTrack
 import audio.tembra.core.project.AdjustEffect
 import audio.tembra.core.project.AudioAssetId
 import audio.tembra.core.project.Beats
+import audio.tembra.core.project.ClipId
 import audio.tembra.core.project.ClipTemplate
 import audio.tembra.core.project.CountIn
 import audio.tembra.core.project.DeleteClip
 import audio.tembra.core.project.DeleteTrack
+import audio.tembra.core.project.DrumEdit
+import audio.tembra.core.project.DuplicatePatternClip
 import audio.tembra.core.project.EditHistory
 import audio.tembra.core.project.EditRejection
 import audio.tembra.core.project.EditResult
+import audio.tembra.core.project.findPatternClip
+import audio.tembra.core.project.hasDrums
 import audio.tembra.core.project.IdGenerator
 import audio.tembra.core.project.ImportAsNewTracks
 import audio.tembra.core.project.ImportClips
@@ -23,6 +32,7 @@ import audio.tembra.core.project.MoveClip
 import audio.tembra.core.project.MoveEffect
 import audio.tembra.core.project.MoveTrack
 import audio.tembra.core.project.NewTrackWithClip
+import audio.tembra.core.project.PaintHit
 import audio.tembra.core.project.Pan
 import audio.tembra.core.project.PlaybackEvent
 import audio.tembra.core.project.PlaybackPolicy
@@ -44,13 +54,22 @@ import audio.tembra.core.project.SetEffectOn
 import audio.tembra.core.project.SetEffectSettings
 import audio.tembra.core.project.SetFollowsTempo
 import audio.tembra.core.project.SetGain
+import audio.tembra.core.project.SetHit
 import audio.tembra.core.project.SetKey
+import audio.tembra.core.project.SetKit
 import audio.tembra.core.project.SetLabel
 import audio.tembra.core.project.SetMasterVolume
 import audio.tembra.core.project.SetMuted
 import audio.tembra.core.project.SetPan
+import audio.tembra.core.project.SetPattern
+import audio.tembra.core.project.SetPatternClipLength
+import audio.tembra.core.project.SetPatternLength
 import audio.tembra.core.project.SetRackOn
 import audio.tembra.core.project.SetSoloed
+import audio.tembra.core.project.SetSoundGain
+import audio.tembra.core.project.SetSoundMuted
+import audio.tembra.core.project.SetSoundSoloed
+import audio.tembra.core.project.SetSwing
 import audio.tembra.core.project.SetTempo
 import audio.tembra.core.project.SetTimeSignature
 import audio.tembra.core.project.SplitClip
@@ -61,6 +80,7 @@ import audio.tembra.core.recording.RecordingState
 import audio.tembra.data.metronome.MetronomePreferences
 import audio.tembra.data.projects.AdoptedTake
 import audio.tembra.data.projects.AutosaveScheduler
+import audio.tembra.data.projects.DrumKitSource
 import audio.tembra.data.projects.ImportRefusal
 import audio.tembra.data.projects.ImportResult
 import audio.tembra.data.projects.OpenResult
@@ -72,6 +92,7 @@ import audio.tembra.data.projects.ProjectViewState
 import audio.tembra.data.projects.WaveformOverview
 import audio.tembra.engine.ArrangementSnapshot
 import audio.tembra.engine.AudioEvent
+import audio.tembra.engine.DrumsAudio
 import audio.tembra.engine.EffectLevels
 import audio.tembra.engine.EffectsAudio
 import audio.tembra.engine.EngineDispatchers
@@ -82,6 +103,7 @@ import audio.tembra.engine.TimelineAudio
 import audio.tembra.engine.TransportOpenResult
 import audio.tembra.engine.TransportSnapshot
 import audio.tembra.engine.perf.AudioHealth
+import audio.tembra.engine.perf.PerfBuild
 import audio.tembra.engine.perf.PerfSection
 import audio.tembra.engine.perf.PerfTrace
 import audio.tembra.ui.drop.DropCopy
@@ -131,7 +153,8 @@ import kotlin.time.TimeSource
  * show once); [dialog] is a `StateFlow` because the question stays visible until answered. Launch sites, each named:
  * `observeEngineEvents`, `observeMetronomePreferences`, `observeHostStopRequests`, `observeSeekRequests`, `autosave`
  * (the scheduler's own), `overviewPolling` (the tracker's), `startPlayback`, `importJob`, `saveViewState`, `flushSave`,
- * `tempoAtRest`, `observeRecording` (the controller's state into [state]). Recording (feature 010, contracts/recording-session.md)
+ * `tempoAtRest`, `observeRecording` (the controller's state into [state]), `loadKits` (feature 014: the kits' one load, started
+ * by [loadKitsOnce] and by nothing else). Recording (feature 010, contracts/recording-session.md)
  * lives in the [RecordingController] beside this class: the session forwards the intents, feeds it the signals only
  * the session sees (a deleted track, the project closing, the host hidden, the transport closed, an interruption,
  * the routes) and applies the take it hands back as one undo step ([RecordingHost]).
@@ -143,6 +166,13 @@ import kotlin.time.TimeSource
  * ([audioHealthRead]). The equaliser's live spectrum (FR-073, FR-076) adds one launch site, `spectrumPolling`, in the
  * [SpectrumPoller] beside this class: it runs only while a watched slot's effect is an equaliser and the transport is
  * open, and reads the engine on the I/O dispatcher, never on this thread.
+ *
+ * The drums (feature 014, contracts/document-and-session.md §4) add the one launch site named above, and in
+ * measurement builds the [DrumsAckWatcher]'s, `watchDrumsAck`, a bounded poll while one of its intervals is open.
+ * [DrumsEngineSync] is called on the caller's thread for every edit, arrangement and history step, as the racks' sync
+ * is: the table of the drum tracks goes to the engine before the arrangement whenever the tracks' order may have
+ * changed, and alone otherwise. The kits are loaded once, on the engine's blocking dispatcher, at the first of three
+ * moments: a project with a drum track opens, Pads comes on show with a project open, or the first drum track is added.
  */
 @Inject
 @SingleIn(AppScope::class)
@@ -151,6 +181,8 @@ class ProjectSession(
     private val audio: TimelineAudio,
     metronome: MetronomeAudio,
     private val effects: EffectsAudio,
+    drums: DrumsAudio,
+    kits: DrumKitSource,
     private val preferences: MetronomePreferences,
     private val host: BackgroundPlaybackHost,
     private val recording: RecordingController,
@@ -168,6 +200,8 @@ class ProjectSession(
      * scheduler busy.
      */
     private val endWatchIntervalMs: Long = END_WATCH_INTERVAL_MS,
+    /** Where the session's few log lines go (feature 014: how long the kits took to load); the platform's log by default. */
+    private val log: (String) -> Unit = ::println,
 ) : PlaybackGuard, RecordingHost, SessionActivity {
 
     private val _state = MutableStateFlow(SessionState())
@@ -184,6 +218,7 @@ class ProjectSession(
     private val _dialog = MutableStateFlow<DialogRequest?>(null)
     override val dialog: StateFlow<DialogRequest?> = _dialog.asStateFlow()
     override val isPlaying: Boolean get() = _state.value.isPlaying
+    override val capturing: Boolean get() = recording.state.value.takeRunning
 
     /** The unsaved track-settings form handed between the nested screen and the inline row (spec FR-042). */
     val settingsDraft: MutableStateFlow<TrackSettingsDraft?> = MutableStateFlow(null)
@@ -279,6 +314,25 @@ class ProjectSession(
     var overloadNotices: Long = 0L
         private set
 
+    // The drums (feature 014, contracts/document-and-session.md §4). The sync remembers whether the open transport
+    // holds a table and numbers each one it sends. The kits are the engine's for its life: their one load is this job,
+    // started once ([loadKitsOnce]) and never again, whatever project opens later. Measurement builds add the watcher
+    // of the intervals that end at the engine's word (US9); its polls run on the I/O dispatcher, never on this thread.
+    private val drumsSync = DrumsEngineSync(
+        drums = drums,
+        kits = kits,
+        clock = clock,
+        acks = if (PerfBuild.PERF_ENABLED) DrumsAckWatcher(drums, scope, ioDispatcher, playing = { isPlaying }) else null,
+    )
+    private var kitsJob: Job? = null
+
+    // The repeat (feature 014, contracts/document-and-session.md §4.3): which pattern clip Pads holds on repeat, and
+    // the rule the open transport was given for it.
+    private val repeatSync = RepeatEngineSync(audio)
+
+    /** Pads is on show, by the shell's navigation ([padsVisible]): only then is a pattern clip held for the repeat. */
+    private var padsOnShow = false
+
     // --- Lifecycle ---------------------------------------------------------------------------------------------------
 
     /** Starts the observers once; later calls do nothing. */
@@ -324,13 +378,21 @@ class ProjectSession(
     /**
      * Applies [edit] to the open project: the history grows (a gain, volume or tempo change following one of the same
      * kind replaces the last snapshot instead, so a drag is one undo step), the engine receives the smallest matching
-     * update, and a save is scheduled. Returns the editor's reason when it refused; null when applied or no project.
+     * update, and a save is scheduled. Returns the editor's reason when it refused; null when applied or no project,
+     * and for an edit of the drum sequencer while a count-in or a take runs, which is not made.
      */
     fun edit(edit: ProjectEdit): EditRejection? {
         val current = history ?: return null
+        // Feature 014, spec FR-013: no edit of the drum sequencer is made while a count-in or a take runs. As for the
+        // edits feature 010 makes unavailable, the screens offer none then; this holds the rule for every caller.
+        if (edit is DrumEdit && capturing) return null
         if (edit is DeleteTrack) recording.trackDeleted(edit.id)
         return when (val result = ProjectEditor.apply(current.present, edit)) {
             is EditResult.Rejected -> result.reason
+            // The editor hands the project back as it was given when the edit changes nothing (a hit set to the level
+            // it has, a paint across a step already painted): no step of the history, no save, nothing for the
+            // engine, and a run of coalescing edits goes on (contracts/document-and-session.md §3).
+            is EditResult.Applied if result.project === current.present -> null
             is EditResult.Applied -> {
                 val next = if (coalesces(edit, lastEdit)) current.copy(present = result.project) else current.push(result.project)
                 lastEdit = edit
@@ -338,6 +400,7 @@ class ProjectSession(
                 applyToEngine(current.present, result.project, edit)
                 topUpSources(result.project)
                 settle(next)
+                if (kitsJob == null && result.project.hasDrums) loadKitsOnce() // the first drum track was added
                 null
             }
         }
@@ -399,6 +462,7 @@ class ProjectSession(
     fun record(armFirst: TrackId? = null) {
         val project = history?.present ?: return
         pushWaitingTempo() // the take is counted at the project's tempo
+        setRepeat(null) // nothing repeats under a count-in or a take (feature 014): the rule goes before either can start
         recording.record(project.countIn.bars * project.timeSignature.beats, armFirst)
     }
 
@@ -491,10 +555,17 @@ class ProjectSession(
             recording.cancel()
             return
         }
-        // At or past the end of the last clip a run would stop at once: start from the beginning instead.
         val stopped = _state.value.playback as? PlaybackState.Stopped
-        val length = history?.present?.lengthBeats
-        if (stopped != null && length != null && length > Beats.Zero && stopped.positionBeats >= length) dispatch(PlaybackEvent.Seek(Beats.Zero))
+        val project = history?.present
+        val length = project?.lengthBeats
+        val repeated = repeatSync.clip(project)
+        if (stopped != null && repeated != null && (stopped.positionBeats < repeated.startBeats || stopped.positionBeats >= repeated.endBeats)) {
+            // Feature 014, spec FR-055: with a pattern on repeat, Play from outside its clip starts at the clip's start.
+            dispatch(PlaybackEvent.Seek(repeated.startBeats))
+        } else if (stopped != null && length != null && length > Beats.Zero && stopped.positionBeats >= length) {
+            // At or past the end of the last clip a run would stop at once: start from the beginning instead.
+            dispatch(PlaybackEvent.Seek(Beats.Zero))
+        }
         dispatch(PlaybackEvent.Play)
     }
 
@@ -611,8 +682,9 @@ class ProjectSession(
     /**
      * One reading of the engine's health, handed in once a second by the app's health ticker (`AudioHealthTicker`), the
      * one-second reader that exists: the session launches nothing for it. The under-runs the open transport's stream
-     * counted since the reading before, while any effect of the project sounds, enter a ten-second window; three or
-     * more in it set [SessionState.effectsOverloaded], until a screen has shown the notice ([overloadNoticeShown]).
+     * counted since the reading before, while any effect of the project sounds or the project has a drum track (feature
+     * 014: drums alone can be the load), enter a ten-second window; three or more in it set
+     * [SessionState.effectsOverloaded], until a screen has shown the notice ([overloadNoticeShown]).
      * A stream's first reading only says where its count stands: no stream ([health] is null), another screen's stream
      * (the transport is closed) or a count that fell (a new stream) start it afresh. Nothing is switched off.
      */
@@ -625,7 +697,7 @@ class ProjectSession(
         val since = lastUnderRuns
         lastUnderRuns = health.xruns
         if (since == UNDER_RUNS_UNKNOWN || health.xruns <= since) return
-        if (overloadNoticed || _state.value.effectsOverloaded || !project.anyEffectSounding) return
+        if (overloadNoticed || _state.value.effectsOverloaded || !(project.anyEffectSounding || project.hasDrums)) return
         val now = sessionStarted.elapsedNow().inWholeMilliseconds
         repeat(minOf(health.xruns - since, OVERLOAD_UNDER_RUNS)) { underRunsAtMillis.addLast(now) }
         while (underRunsAtMillis.size > OVERLOAD_UNDER_RUNS) underRunsAtMillis.removeFirst()
@@ -645,6 +717,73 @@ class ProjectSession(
         overloadNotices++
         underRunsAtMillis.clear()
         _state.update { it.copy(effectsOverloaded = false) }
+    }
+
+    // --- The drums (feature 014, contracts/document-and-session.md §4) -------------------------------------------------
+
+    /**
+     * Pads came on show ([visible]) or left. Entering disarms an armed track (spec FR-004), since Pads has no Record,
+     * and starts the kits' load when a project is open and it has not run. Leaving ends the repeat (FR-057): playback
+     * runs straight on. Called by the shell's navigation alone, never by the app's lifecycle: a locked screen is not a
+     * leave, and the engine keeps repeating behind it.
+     */
+    override fun padsVisible(visible: Boolean) {
+        padsOnShow = visible
+        if (!visible) {
+            setRepeat(null)
+            return
+        }
+        recording.disarm()
+        if (history != null) loadKitsOnce()
+    }
+
+    /**
+     * The pattern clip whose repetitions repeat, or none (spec FR-054; contracts/document-and-session.md §4.3): Pads
+     * names the pattern it shows while it is on show with Loop on, and null otherwise. From then on the engine's rule
+     * follows the project: an edit, an undo, a redo or a signature change that alters the clip's start, its length,
+     * its offset or the pattern's length sends it again, and a clip that ceases to exist clears it. Another clip named
+     * while the project plays takes over when the repetition that sounds ends (FR-055). Pause and Stop keep the rule;
+     * [play] starts at the clip's start when the playhead stands outside the clip. A clip the project does not hold is
+     * no clip, and none is held while a count-in or a take runs, nor while Pads is not on show by the shell's word
+     * ([padsVisible]): its screen is still composed while the next destination fades in, and Timeline has no rule.
+     */
+    fun setRepeat(clipId: ClipId?) =
+        repeatSync.hold(clipId.takeIf { padsOnShow }, history?.present, playing = isPlaying, capturing = capturing)
+
+    /**
+     * A tap on a pad: [sound] of the drum track [track] sounds at the engine's next block, playing or stopped (spec
+     * FR-046). Nothing is sent before the kits are ready, so a pad touched earlier is silent and asks nothing of the
+     * engine (FR-049), and nothing while a count-in or a take runs.
+     */
+    fun triggerSound(track: TrackId, sound: DrumSound, level: HitLevel) {
+        val project = history?.present ?: return
+        if (!_state.value.kitsReady || capturing) return
+        drumsSync.trigger(project, track, sound, level)
+    }
+
+    /**
+     * The audition of a hit just added or given another level (spec FR-041): it sounds as a tap does, but only while
+     * the transport is stopped; while it plays, the pattern itself is what one hears.
+     */
+    fun auditionHit(track: TrackId, sound: DrumSound, level: HitLevel) {
+        if (_state.value.playback is PlaybackState.Stopped) triggerSound(track, sound, level)
+    }
+
+    /**
+     * Starts the kits' one load: the first of a project with a drum track opening, Pads coming on show with a project
+     * open, and the first drum track being added (contracts/document-and-session.md §4.1). The 32 sounds are read and
+     * decoded on the engine's blocking dispatcher; [SessionState.kitsReady] turns true when the last call has returned,
+     * its duration is logged, and sounds that could not be loaded are reported once and stay silent. The job lives in
+     * the session's scope, so it ends with it; nothing else starts it again.
+     */
+    private fun loadKitsOnce() {
+        if (kitsJob != null) return
+        kitsJob = scope.launch(CoroutineName("loadKits")) {
+            val load = withContext(engineDispatcher) { drumsSync.loadKits() }
+            _state.update { it.copy(kitsReady = true) }
+            log("Drum kits: ${load.loaded} of ${load.total} sounds loaded in ${load.elapsedMillis} ms")
+            if (load.failed > 0) _messages.trySend(SessionMessage.DrumSoundsFailed(load.failed))
+        }
     }
 
     override suspend fun confirmLeave(): Boolean {
@@ -698,6 +837,8 @@ class ProjectSession(
         if (transportOpen) {
             transportOpen = false
             unbindEffects()
+            drumsSync.unbind()
+            repeatSync.unbind()
             // The close runs on the engine's serial dispatcher (T102), under the mutex so a re-attach waits for it; the
             // next screen's start queues behind it on the same dispatcher, which keeps the hand-over ordered.
             scope.launch(CoroutineName("closeTransport")) { transportMutex.withLock { audio.closeTransport() } }
@@ -762,17 +903,19 @@ class ProjectSession(
     }
 
     /**
-     * Everything the engine's transport must hold for [project], in the contract's order. The racks come last (feature
-     * 013): theirs is the one part that leaves the caller's thread, and whatever the project became meanwhile is sent
-     * when it returns.
+     * Everything the engine's transport must hold for [project], in the contract's order: the drum table goes just
+     * before the arrangement it is paired with (feature 014). The racks come last (feature 013): theirs is the one part
+     * that leaves the caller's thread, and whatever the project became meanwhile is sent when it returns.
      */
     private suspend fun pushEngine(project: Project, metronomeOn: Boolean) {
         audio.setTempo(project.tempo, project.timeSignature)
         audio.setMaster(project.masterVolume.toLinear())
-        pushArrangement(project)
+        drumsSync.bind() // a new transport holds no drum table: it comes with the arrangement
+        pushArrangement(project) { drumsSync.restore(project) }
         bridge.apply(settings, project.tempo, project.timeSignature)
         bridge.setEnabled(metronomeOn)
         if (meterHolders > 0) audio.setMetering(true)  // a mixer open across the rebind keeps its meters (feature 012)
+        repeatSync.bind(project) // a new transport holds no rule: the pattern Pads has on repeat repeats in it too
         bindEffects(project)
     }
 
@@ -867,7 +1010,9 @@ class ProjectSession(
             missingAssets = missing.toPersistentSet(),
             metronomeOn = document.metronomeOn,
             recording = recording.state.value,
+            kitsReady = _state.value.kitsReady, // the kits are the engine's, not the project's
         )
+        if (document.hasDrums) loadKitsOnce()
         for (assetId in project.assets.keys) {
             if (assetId in missing) continue
             opened.overviewPath(assetId)?.let { overviews.track(id, assetId, it) }
@@ -905,6 +1050,9 @@ class ProjectSession(
             }
         }
         unbindEffects()
+        drumsSync.unbind()
+        repeatSync.unbind()
+        repeatSync.forget()
         lastUnderRuns = UNDER_RUNS_UNKNOWN
         underRunsAtMillis.clear()
         overloadNoticed = false // the next project may have its own notice
@@ -917,7 +1065,7 @@ class ProjectSession(
     }
 
     private fun publishUnavailable(reason: String) {
-        _state.value = SessionState(unavailable = reason)
+        _state.value = SessionState(unavailable = reason, kitsReady = _state.value.kitsReady)
         _messages.trySend(SessionMessage.DocumentUnavailable(reason))
     }
 
@@ -964,12 +1112,26 @@ class ProjectSession(
                 tempoJob = null
                 pushTempo(project)
                 inStep { apply(before, project, edit) } // a delay in time is held in beats of the signature's unit
+                drumsSync.apply(before, project, edit) // the grid: a bar's steps and a step's length are the signature's
             }
             is SetMasterVolume -> audio.setMaster(project.masterVolume.toLinear())
             is RenameProject, is SetDescription, is SetKey, is RenameTrack, is SetLabel, is SetCountIn -> Unit
-            is AddTrack, is MoveTrack, is DeleteTrack, is ImportClips, is SplitClip, is MoveClip, is DeleteClip, is RecordTake, is SetFollowsTempo -> pushArrangement(project)
+            // Which track is at which index changes: the drum table goes first, paired with the arrangement (feature 014).
+            is AddTrack, is AddDrumTrack, is MoveTrack, is DeleteTrack, is ImportAsNewTracks -> pushArrangement(project) { drumsSync.apply(before, project, edit) }
+            is ImportToTrack, is RecordTake, is SetFollowsTempo -> pushArrangement(project)
+            is SplitClip -> pushClipEdit(before, project, edit, edit.clipId)
+            is MoveClip -> pushClipEdit(before, project, edit, edit.clipId)
+            is DeleteClip -> pushClipEdit(before, project, edit, edit.clipId)
             is AddEffect, is RemoveEffect, is MoveEffect, is SetEffectOn, is SetRackOn, is SetEffectSettings, is AdjustEffect -> inStep { apply(before, project, edit) }
+            // A pattern, a pattern clip, a kit, the swing, a sound's setting: the drum table alone (feature 014).
+            is AddPatternClip, is DuplicatePatternClip, is SetPatternClipLength, is SetHit, is PaintHit, is SetPattern, is SetPatternLength,
+            is SetKit, is SetSwing, is SetSoundGain, is SetSoundMuted, is SetSoundSoloed -> drumsSync.apply(before, project, edit)
         }
+    }
+
+    /** An edit of one clip is the drum table's when the clip was a pattern clip and the arrangement's when it was an audio clip. */
+    private fun pushClipEdit(before: Project, project: Project, edit: ProjectEdit, clipId: ClipId) {
+        if (before.findPatternClip(clipId) != null) drumsSync.apply(before, project, edit) else pushArrangement(project)
     }
 
     private fun pushTrack(project: Project, id: TrackId) {
@@ -1032,9 +1194,14 @@ class ProjectSession(
         bridge.apply(settings, project.tempo, project.timeSignature)
     }
 
-    private fun pushArrangement(project: Project) {
+    /**
+     * The arrangement of [project]. [paired] runs just before it is set, and only when it is: what must take effect in
+     * the same block as this arrangement, the drum table of a new order of tracks (feature 014), is sent there.
+     */
+    private inline fun pushArrangement(project: Project, paired: () -> Unit = {}) {
         when (val result = ArrangementMapper.map(project, sources.handles)) {
             is ArrangementResult.Mapped -> {
+                paired()
                 audio.setArrangement(result.snapshot)
                 pushPans(project)
                 inStep { afterArrangement(project) } // a rack is the engine's by track index, as a pan is
@@ -1067,7 +1234,7 @@ class ProjectSession(
             bridge.apply(settings, project.tempo, project.timeSignature)
         }
         if (project.masterVolume != before.masterVolume) audio.setMaster(project.masterVolume.toLinear())
-        pushArrangement(project)
+        pushArrangement(project) { drumsSync.restore(project) } // a step may have changed the drums, the tracks' order or both
         inStep { restore(before, project) }
         topUpSources(project)
         settle(restored)
@@ -1079,6 +1246,7 @@ class ProjectSession(
         retireUnreferenced(next)
         autosave.onEdit()
         val project = next.present
+        repeatSync.sync(project) // after the step's arrangement and drum table: the rule they may have altered
         _state.update {
             it.copy(project = project, canUndo = next.canUndo, canRedo = next.canRedo, metronomeOn = project.metronomeOn, historyStep = it.historyStep + 1)
         }
@@ -1104,7 +1272,10 @@ class ProjectSession(
     /**
      * A run of one control's steps is one undo step: a gain or pan drag on one track, a master drag, a tempo scrub (spec
      * FR-035; feature 012 FR-005), and a run of adjustments of one effect, whichever of its knobs or handles made them
-     * (feature 013, spec FR-014). The six other rack edits are each a step of their own.
+     * (feature 013, spec FR-014). The six other rack edits are each a step of their own. Since feature 014
+     * (contracts/document-and-session.md §3) a paint is one step: a `PaintHit` joins the `PaintHit` before it on the
+     * same clip, whatever its sound, until the step field closes the group; a swing drag on one track and a level drag
+     * on one sound of one track are one step each. Every other drum edit is a step of its own.
      */
     private fun coalesces(edit: ProjectEdit, last: ProjectEdit?): Boolean = when (edit) {
         is SetGain -> last is SetGain && last.id == edit.id
@@ -1115,6 +1286,11 @@ class ProjectSession(
         is AddTrack, is RenameTrack, is SetLabel, is SetMuted, is SetSoloed, is MoveTrack, is DeleteTrack, is ImportClips, is SplitClip,
         is MoveClip, is DeleteClip, is SetFollowsTempo, is SetTimeSignature, is RenameProject, is SetDescription, is SetKey, is RecordTake, is SetCountIn -> false
         is AddEffect, is RemoveEffect, is MoveEffect, is SetEffectOn, is SetRackOn, is SetEffectSettings -> false
+        is PaintHit -> last is PaintHit && last.clipId == edit.clipId
+        is SetSwing -> last is SetSwing && last.track == edit.track
+        is SetSoundGain -> last is SetSoundGain && last.track == edit.track && last.sound == edit.sound
+        is AddDrumTrack, is AddPatternClip, is DuplicatePatternClip, is SetPatternClipLength, is SetHit, is SetPattern, is SetPatternLength,
+        is SetKit, is SetSoundMuted, is SetSoundSoloed -> false
     }
 
     // --- Playback policy ---------------------------------------------------------------------------------------------
@@ -1185,6 +1361,9 @@ class ProjectSession(
     /** Runs once per Start; a pause that lands while it waits for the transport ends it before the engine plays. */
     private suspend fun startPlayback() {
         attachJob?.join() // play right after returning to the Timeline waits for the transport to be back
+        // A project with a drum track waits for the kits while they load (feature 014, spec FR-049): its first bar
+        // would otherwise pass in silence. A project without one never waits, loaded or not.
+        if (history?.present?.hasDrums == true) kitsJob?.join()
         if (_state.value.playback !is PlaybackState.Starting) return
         val project = history?.present
         val result = PerfTrace.section(PerfSection.TRANSPORT_PLAY) {

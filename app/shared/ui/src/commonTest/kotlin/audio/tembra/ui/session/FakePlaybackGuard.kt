@@ -18,11 +18,25 @@ class FakePlaybackGuard(override var isPlaying: Boolean = false) : PlaybackGuard
     /** True while a take runs (feature 010, FR-022): the question then carries the recording variant. */
     var recording: Boolean = false
 
+    override val capturing: Boolean get() = recording
+
     /** Every [transportHostVisible] call, in order. */
     val hostVisibility = mutableListOf<Boolean>()
 
+    /** Every [padsVisible] call, in order (feature 014). */
+    val padsVisibility = mutableListOf<Boolean>()
+
+    /** Both kinds of call in the order they came: "host(true)", "pads(false)". */
+    val calls = mutableListOf<String>()
+
     override fun transportHostVisible(visible: Boolean) {
         hostVisibility += visible
+        calls += "host($visible)"
+    }
+
+    override fun padsVisible(visible: Boolean) {
+        padsVisibility += visible
+        calls += "pads($visible)"
     }
 
     override suspend fun confirmLeave(): Boolean {

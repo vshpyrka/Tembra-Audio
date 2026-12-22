@@ -74,6 +74,11 @@ internal fun TrackHeader(
     /** The menu's "Effects": the track's settings with its rack in view (feature 013, spec FR-057). */
     onEffects: () -> Unit = {},
     onArm: (Boolean) -> Unit = {},
+    /** A drum track's button and its menu's "Drum sequencer" and "Add pattern" (feature 014, spec FR-010, FR-011). */
+    onPads: () -> Unit = {},
+    onAddPattern: () -> Unit = {},
+    /** False while a count-in or a take runs: the ways into the sequencer and "Add pattern" are unavailable (spec FR-013). */
+    canOpenPads: Boolean = true,
     /** False while a take runs: Move up, Move down and Delete track are unavailable (feature 010, spec FR-018). */
     canReorder: Boolean = true,
     /** The armed track's input, read per frame by the meter beneath row 2 (feature 010, spec FR-005); null leaves it out. */
@@ -139,7 +144,12 @@ internal fun TrackHeader(
             )
             // The arm toggle on the first row (feature 012 moved it up from the second: the readout there had 16 dp left
             // beside the three toggles and the chevron; the instrument label stays in the description and the settings).
-            ArmButton(armed = track.armed, trackTint = tint, onToggle = onArm, size = SmallToggle, testTag = TimelineTestTags.arm(index))
+            // A drum track is never armed (feature 014, spec FR-010, FR-013): the way into the sequencer stands in its place.
+            if (track.drum) {
+                PadsButton(trackTint = tint, onClick = onPads, size = SmallToggle, enabled = canOpenPads, testTag = TimelineTestTags.pads(index))
+            } else {
+                ArmButton(armed = track.armed, trackTint = tint, onToggle = onArm, size = SmallToggle, testTag = TimelineTestTags.arm(index))
+            }
             TrackMenu(
                 expanded = menuOpen,
                 isFirst = isFirst,
@@ -155,6 +165,10 @@ internal fun TrackHeader(
                 canReorder = canReorder,
                 effectCount = track.effectCount,
                 offset = menuOffset,
+                drum = track.drum,
+                onPads = onPads,
+                onAddPattern = onAddPattern,
+                canOpenPads = canOpenPads,
             ) {
                 TransportButton(
                 icon = TembraIcon.MoreVert,

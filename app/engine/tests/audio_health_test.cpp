@@ -27,8 +27,9 @@ TEST_CASE("the health struct has the documented layout", "[health][abi]") {
     // (feature 009: avg_us, starvation, clips_active) = 40 bytes, then the three revision-7 uint32 (feature 010:
     // input_overruns, record_backlog, input_xruns) = 52 bytes, then revision 8's master_clips (feature 012) fills the
     // four bytes revision 7 left as padding (56 bytes), then revision 9's broken_output and a reserved word (feature
-    // 013): 64 bytes. The readers go through JNI arrays and cinterop fields, never through the raw layout.
-    static_assert(sizeof(tembra_audio_health) == 64, "revision 8's 56 bytes + broken_output + _reserved2");
+    // 013): 64 bytes; revision 12 (feature 014) names that word late_hits and appends inexact_passages and
+    // drum_voices_max: 72 bytes. The readers go through JNI arrays and cinterop fields, never through the raw layout.
+    static_assert(sizeof(tembra_audio_health) == 72, "revision 9's 64 bytes + inexact_passages + drum_voices_max");
     static_assert(offsetof(tembra_audio_health, callbacks) == 0, "callbacks first");
     static_assert(offsetof(tembra_audio_health, last_us) == 8, "last_us after callbacks");
     static_assert(offsetof(tembra_audio_health, xruns) == 20, "xruns is the fourth uint32");
@@ -42,9 +43,11 @@ TEST_CASE("the health struct has the documented layout", "[health][abi]") {
     static_assert(offsetof(tembra_audio_health, input_xruns) == 48, "input_xruns is the last revision-7 field");
     static_assert(offsetof(tembra_audio_health, master_clips) == 52, "master_clips is revision 8's field, in revision 7's padding");
     static_assert(offsetof(tembra_audio_health, broken_output) == 56, "broken_output is revision 9's field");
-    static_assert(offsetof(tembra_audio_health, _reserved2) == 60, "a reserved word closes the struct");
-    REQUIRE(TEMBRA_ENGINE_ABI_VERSION == 11u);
-    REQUIRE(tembra_engine_abi_version() == 11u);
+    static_assert(offsetof(tembra_audio_health, late_hits) == 60, "late_hits takes the word revision 9 kept free");
+    static_assert(offsetof(tembra_audio_health, inexact_passages) == 64, "inexact_passages is revision 12's second field");
+    static_assert(offsetof(tembra_audio_health, drum_voices_max) == 68, "drum_voices_max closes the struct");
+    REQUIRE(TEMBRA_ENGINE_ABI_VERSION == 12u);
+    REQUIRE(tembra_engine_abi_version() == 12u);
 }
 
 TEST_CASE("the revision-8 field carries the master clamp count and starts at zero with every stream", "[health]") {
@@ -66,10 +69,8 @@ TEST_CASE("the revision-9 field carries the broken-output count and starts at ze
     health.streamOpened(true);
     tembra_audio_health out{};
     out.broken_output = 99;
-    out._reserved2 = 99;
     REQUIRE(health.read(out));
     CHECK(out.broken_output == 0);
-    CHECK(out._reserved2 == 0);
     health.setMixCounters(7, 3);
     REQUIRE(health.read(out));
     CHECK(out.master_clips == 7);
@@ -166,4 +167,30 @@ TEST_CASE("the ABI getter reports -1 without a stream and 0 with one", "[health]
     CHECK(out.realtime == 0);  // the fake device holds no real-time status
     tembra_tone_stop();
     REQUIRE(tembra_engine_audio_health(&out) == -1);
+}
+
+TEST_CASE("the revision-12 fields carry the drums' counters and start at zero with every stream", "[health][drums]") {
+    tembra::AudioHealth health;
+    health.streamOpened(true);
+    tembra_audio_health out{};
+    out.late_hits = 99;
+    out.inexact_passages = 99;
+    out.drum_voices_max = 99;
+    REQUIRE(health.read(out));
+    CHECK(out.late_hits == 0);
+    CHECK(out.inexact_passages == 0);
+    CHECK(out.drum_voices_max == 0);
+    health.setMixCounters(7, 3);
+    health.setDrumCounters(4, 1, 9);
+    REQUIRE(health.read(out));
+    CHECK(out.late_hits == 4);
+    CHECK(out.inexact_passages == 1);
+    CHECK(out.drum_voices_max == 9);
+    CHECK(out.master_clips == 7);   // the first 60 bytes are what they were
+    CHECK(out.broken_output == 3);
+    health.streamOpened(true);
+    REQUIRE(health.read(out));
+    CHECK(out.late_hits == 0);
+    CHECK(out.inexact_passages == 0);
+    CHECK(out.drum_voices_max == 0);
 }

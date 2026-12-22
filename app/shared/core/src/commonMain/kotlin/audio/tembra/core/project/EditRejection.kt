@@ -63,4 +63,37 @@ sealed interface EditRejection {
      * they edit, so only a bad caller sees it.
      */
     data object EffectSettingOutOfRange : EditRejection
+
+    /** A drum edit named a track that holds no drums (feature 014). */
+    data object NotADrumTrack : EditRejection
+
+    /** Audio on a drum track, or a pattern clip on an audio track (feature 014, spec FR-012, FR-021). */
+    data object ClipKindMismatch : EditRejection
+
+    /** The project already holds the engine's 256 pattern clips (feature 014, spec FR-014). */
+    data object PatternClipLimitReached : EditRejection
+
+    /** A pattern clip shorter than one bar, or less than one bar free for a duplicate (feature 014, spec FR-020, FR-023). */
+    data object PatternClipTooShort : EditRejection
+
+    /**
+     * A pattern clip's length that is not a whole number of bars from its start (feature 014, spec FR-020); the handle
+     * and the keys ask `PatternClipSpan` first, so only a bad caller sees it.
+     */
+    data object PatternClipOffBarLine : EditRejection
+
+    /** The scissors on a pattern clip with no bar line strictly inside it (feature 014, spec FR-022). */
+    data object NoBarLineInside : EditRejection
+
+    /** A hit outside its pattern: a bar the pattern does not have, or a step beyond the twenty a bar stores (feature 014). */
+    data object StepOutOfRange : EditRejection
+
+    /** A pattern that is not one, two or four bars long (feature 014, spec FR-027). */
+    data object PatternLengthInvalid : EditRejection
+
+    /** A swing outside 0..100 (feature 014, spec FR-050); the control clamps before it edits. */
+    data object SwingOutOfRange : EditRejection
+
+    /** A sound's level above +6 dB or not a number (feature 014, spec FR-048); the control clamps before it edits. */
+    data object SoundGainOutOfRange : EditRejection
 }

@@ -26,6 +26,7 @@ ANDROID_KEYS = {
     "audio.input_overruns", "audio.record_backlog", "audio.take_alignment_ms", "audio.monitor_delay_ms",
     "audio.master_clips", "audio.meter_frames_dropped",
     "audio.broken_output", "audio.overload_notices",
+    "audio.late_hits", "audio.inexact_passages", "audio.drum_voices",
 }
 
 IOS_KEYS = {
@@ -41,6 +42,7 @@ IOS_KEYS = {
     "audio.input_overruns", "audio.record_backlog", "audio.take_alignment_ms", "audio.monitor_delay_ms",
     "audio.master_clips", "audio.meter_frames_dropped",
     "audio.broken_output", "audio.overload_notices",
+    "audio.late_hits", "audio.inexact_passages", "audio.drum_voices",
     "audio.ioproc_p99_us",
 }
 
@@ -178,7 +180,7 @@ def test_effects_counters_gates_and_journeys():
     informational and flag any increase; the audio counters belong to both phases of the effects journey and to stress."""
     from tracepulse.catalogue import AUDIO_JOURNEYS, JOURNEY_PHASES, JOURNEYS_MEASURED, with_phases
     from tracepulse.gate import decide
-    assert AUDIO_JOURNEYS == ("stress", "effects", "effects-load")
+    assert AUDIO_JOURNEYS[:3] == ("stress", "effects", "effects-load")
     for platform in ("android", "ios"):
         broken = CATALOGUE[(platform, "audio.broken_output")]
         assert broken.gate_limit_abs == 0.0 and broken.gate_limit_pct is None and broken.unit == "count"
@@ -193,7 +195,7 @@ def test_effects_counters_gates_and_journeys():
             assert CATALOGUE[(platform, key)].journeys == AUDIO_JOURNEYS, key
     assert CATALOGUE[("ios", "audio.ioproc_p99_us")].journeys == ("stress",), "the HAL trace pass drives the stress journey only"
     # The journey and its load phase are measured: every journey-wide family names both.
-    assert JOURNEY_PHASES == {"effects": ("effects-load",)}
+    assert JOURNEY_PHASES["effects"] == ("effects-load",)
     for name in ("effects", "effects-load"):
         assert name in JOURNEYS_MEASURED
         assert name in CATALOGUE[("android", "frames.p50_ms")].journeys
@@ -220,7 +222,8 @@ def test_the_effects_sections_resolve_in_the_existing_families():
 def test_report_orders_the_journeys_in_navigation_order():
     from tracepulse.report import _JOURNEY_ORDER
     from tracepulse.overview import JOURNEY_ORDER
-    order = ["startup", "tuner", "metronome", "timeline", "recording", "mixer", "effects", "effects-load", "stress", "windowing"]
+    order = ["startup", "tuner", "metronome", "timeline", "recording", "mixer", "effects", "effects-load", "pads", "pads-load",
+             "stress", "windowing"]
     assert sorted(_JOURNEY_ORDER, key=_JOURNEY_ORDER.get) == order
     assert JOURNEY_ORDER == order, "the overview's columns follow the same order"
 
@@ -245,3 +248,67 @@ def test_every_table_names_the_effects_journey():
     comparison = json.loads((schemas / "comparison.schema.json").read_text())
     assert "effects" in comparison["properties"]["journeys"]["items"]["enum"]
     assert "effects" in comparison["properties"]["metrics"]["additionalProperties"]["properties"]["journey"]["enum"]
+
+
+def test_the_drum_counters_gates_and_journeys():
+    """Feature 014 (contracts/perf-instrumentation.md): late hits and inexact passages must read 0 (SC-005, SC-008) and
+    are flagged on any value above the baseline's zero, as broken output is; the voices sounding at once are
+    informational, as the active clips are. Both phases of the pads journey read every audio counter."""
+    from tracepulse.catalogue import AUDIO_JOURNEYS, JOURNEY_PHASES, JOURNEYS_MEASURED, with_phases
+    assert AUDIO_JOURNEYS == ("stress", "effects", "effects-load", "pads", "pads-load")
+    assert JOURNEY_PHASES == {"effects": ("effects-load",), "pads": ("pads-load",)}
+    for platform in ("android", "ios"):
+        for key in ("audio.late_hits", "audio.inexact_passages"):
+            metric = CATALOGUE[(platform, key)]
+            assert metric.gate_limit_abs == 0.0 and metric.gate_limit_pct is None and metric.screening_abs == 1.0, key
+            assert metric.unit == "count" and metric.comparable is True and metric.family == "audio", key
+        voices = CATALOGUE[(platform, "audio.drum_voices")]
+        assert voices.gate_limit_pct == 50 and voices.screening_pct == 10 and voices.unit == "count"
+        for key in ("audio.late_hits", "audio.inexact_passages", "audio.drum_voices", "audio.xruns", "audio.starvation"):
+            assert CATALOGUE[(platform, key)].journeys == AUDIO_JOURNEYS, key
+    for name in ("pads", "pads-load"):
+        assert name in JOURNEYS_MEASURED
+        assert name in CATALOGUE[("android", "frames.p50_ms")].journeys
+        assert name in CATALOGUE[("ios", "journey.duration_ms")].journeys
+    assert with_phases(["effects", "pads", "stress"]) == ["effects", "effects-load", "pads", "pads-load", "stress"]
+
+
+def test_the_pads_sections_resolve_in_their_family():
+    # Feature 014 adds the family `pads` (six sections) and three sections to existing families.
+    assert "pads" in SECTION_FAMILIES
+    for platform in ("android", "ios"):
+        for name in ("pads.open", "pads.stepToggle", "pads.stepPaint", "pads.stepFrame", "pads.formChange", "pads.kitChange",
+                     "timeline.patternClipDraw", "engine.padToSound", "engine.editToSound", "engine.patternRender"):
+            section = lookup(platform, f"section.{name}.sum_ms")
+            assert section.family == "section" and section.unit == "ms" and section.comparable is True, name
+            assert "pads" in section.journeys and "pads-load" in section.journeys, name
+    names = {line.split()[2] for line in ENGINE_CATALOGUE.read_text().splitlines() if line.strip() and not line.startswith("#")}
+    assert {"pads.open", "pads.stepToggle", "pads.stepPaint", "pads.stepFrame", "pads.formChange", "pads.kitChange",
+            "timeline.patternClipDraw", "engine.padToSound", "engine.editToSound", "engine.patternRender",
+            "audio.lateHits", "audio.inexactPassages", "audio.drumVoices"} <= names
+
+
+def test_every_table_names_the_pads_journey():
+    """Feature 014 ("Adding a journey", app/perf/README.md): the journey in every registration, its phase where a
+    registration is per recorded journey, and nowhere else."""
+    import json
+    from tracepulse import collect_android, collect_ios, config, orchestrate_android, orchestrate_ios
+    assert "pads" in config.DEFAULT_JOURNEYS and "pads-load" not in config.DEFAULT_JOURNEYS
+    assert config.DEFAULT_JOURNEYS.index("effects") < config.DEFAULT_JOURNEYS.index("pads") < config.DEFAULT_JOURNEYS.index("stress")
+    assert orchestrate_android.BENCHMARK_CLASS_OF["pads"] == "PadsJourneyBenchmark"
+    assert orchestrate_android.PHASE_METHOD_OF["pads"] == "padsJourney"
+    assert orchestrate_android.PHASE_METHOD_OF["pads-load"] == "padsLoadJourney"
+    assert orchestrate_ios.JOURNEY_TEST_CLASSES["pads"] == "PadsPerfTests"
+    assert orchestrate_ios.HEALTH_PASS_TESTS["pads"] == ("PadsHealthPass", "testPadsPhase")
+    assert orchestrate_ios.HEALTH_PASS_TESTS["pads-load"] == ("PadsHealthPass", "testPadsLoadPhase")
+    assert collect_android.journey_of("audio.tembra.perf.PadsJourneyBenchmark") == "pads"
+    assert "pads" in collect_android.COMPARISON_METHODS and "pads-load" not in collect_android.COMPARISON_METHODS
+    assert collect_ios.journey_of_test("TembraPerfTests/PadsPerfTests/testPads()") == ("pads", None)
+    assert collect_ios.journey_of_test("TembraPerfTests/PadsPerfTests/testPadsLoad()") == ("pads-load", None)
+    schemas = Path(collect_android.__file__).parent / "schema"
+    record = json.loads((schemas / "round-record.schema.json").read_text())
+    enum = record["properties"]["journeys"]["items"]["properties"]["journey"]["enum"]
+    assert "pads" in enum and "pads-load" in enum
+    comparison = json.loads((schemas / "comparison.schema.json").read_text())
+    assert "pads" in comparison["properties"]["journeys"]["items"]["enum"]
+    assert "pads" in comparison["properties"]["metrics"]["additionalProperties"]["properties"]["journey"]["enum"]

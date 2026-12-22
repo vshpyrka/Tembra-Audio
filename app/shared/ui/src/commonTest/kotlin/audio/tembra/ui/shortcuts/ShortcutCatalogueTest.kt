@@ -89,9 +89,13 @@ class ShortcutCatalogueTest {
     }
 
     @Test
-    fun theDestinationChordsArePrimaryOneToFiveAndTheSheetIsPrimarySlash() {
+    fun theDestinationChordsArePrimaryOneToSixAndTheSheetIsPrimarySlash() {
         val open = all.filter { it.scope == ShortcutScope.Everywhere }.associate { it.action to it.chords.first() }
-        val digits = listOf(ShortcutAction.OpenTimeline, ShortcutAction.OpenTuner, ShortcutAction.OpenMetronome, ShortcutAction.OpenProjects, ShortcutAction.OpenProfile)
+        // Feature 014: Pads is the fourth destination and takes 4; Projects and Profile move to 5 and 6.
+        val digits = listOf(
+            ShortcutAction.OpenTimeline, ShortcutAction.OpenTuner, ShortcutAction.OpenMetronome, ShortcutAction.OpenPads,
+            ShortcutAction.OpenProjects, ShortcutAction.OpenProfile,
+        )
         digits.forEachIndexed { index, action ->
             assertEquals(KeyChord(ChordKey.Character('1' + index), primary = true), open.getValue(action), "$action")
         }
@@ -101,6 +105,73 @@ class ShortcutCatalogueTest {
             listOf(KeyChord(ChordKey.Named(Key.Escape)), KeyChord(ChordKey.Character('.'), primary = true)),
             all.single { it.action == ShortcutAction.CloseOverlay }.chords,
         )
+    }
+
+    /**
+     * Feature 014 (spec FR-066; contracts/pads-ui.md §8; T125): the drum sequencer's scope, titled "Pads" and listed after
+     * the Metronome's as the navigation orders them, holds the step field's keys and the screen's L, M and O, each once,
+     * none on a chord of `Everywhere`; each reaches the `pads` target, and none acts without one.
+     */
+    @Test
+    fun thePadsScopeListsTheStepFieldsKeysAndLoopMuteAndSolo() {
+        assertEquals("Pads", ShortcutCopy.scopeTitle(ShortcutScope.Pads))
+        assertEquals(ShortcutScope.Metronome.ordinal + 1, ShortcutScope.Pads.ordinal, "the sheet lists Pads after the Metronome")
+        fun named(key: Key, other: Key? = null) = listOfNotNull(key, other).map { KeyChord(ChordKey.Named(it)) }
+        fun char(c: Char) = listOf(KeyChord(ChordKey.Character(c)))
+        val keys = listOf(
+            ShortcutAction.PadsCursorLeft to named(Key.DirectionLeft),
+            ShortcutAction.PadsCursorRight to named(Key.DirectionRight),
+            ShortcutAction.PadsSoundUp to named(Key.DirectionUp),
+            ShortcutAction.PadsSoundDown to named(Key.DirectionDown),
+            ShortcutAction.PadsCursorFirst to named(Key.MoveHome),
+            ShortcutAction.PadsCursorLast to named(Key.MoveEnd),
+            ShortcutAction.PadsTapStep to named(Key.Enter, Key.NumPadEnter),
+            ShortcutAction.PadsSoft to char('1'),
+            ShortcutAction.PadsNormal to char('2'),
+            ShortcutAction.PadsAccent to char('3'),
+            ShortcutAction.PadsRemoveHit to named(Key.Delete, Key.Backspace),
+            ShortcutAction.PadsBarBack to named(Key.PageUp),
+            ShortcutAction.PadsBarForward to named(Key.PageDown),
+            ShortcutAction.PadsLoop to char('l'),
+            ShortcutAction.PadsMute to char('m'),
+            ShortcutAction.PadsSolo to char('o'),
+        )
+        assertEquals(keys, all.filter { it.scope == ShortcutScope.Pads }.map { it.action to it.chords })
+        val everywhere = all.filter { it.scope == ShortcutScope.Everywhere }.flatMap { it.chords }.toSet()
+        assertTrue(keys.flatMap { it.second }.none { it in everywhere }, "a key of Pads is a chord of Everywhere")
+        val reached = mutableListOf<ShortcutAction>()
+        val targets = ShortcutTargets(pads = RecordingTargets { reached += it }.all.pads)
+        for ((action, _) in keys) assertTrue(ShortcutDispatcher.dispatch(action, targets), "$action reached no target")
+        assertEquals(keys.map { it.first }, reached)
+        for ((action, _) in keys) assertTrue(!ShortcutDispatcher.dispatch(action, ShortcutTargets()), "$action acted without a target")
+    }
+
+    /**
+     * Feature 014 (spec FR-018, FR-020, FR-023; T125): the selected pattern clip's keys are the Timeline's, named as its
+     * menu names them: Enter "Edit pattern", "]" "Longer by one bar", "[" "Shorter by one bar" and the primary modifier
+     * with D "Duplicate", which the iPad's menu bar serves; each reaches the Timeline's target.
+     */
+    @Test
+    fun theTimelineListsThePatternClipsKeys() {
+        val expected = listOf(
+            Triple(ShortcutAction.TimelineEditPattern, "Edit pattern", listOf(KeyChord(ChordKey.Named(Key.Enter)), KeyChord(ChordKey.Named(Key.NumPadEnter)))),
+            Triple(ShortcutAction.TimelinePatternLonger, "Longer by one bar", listOf(KeyChord(ChordKey.Character(']')))),
+            Triple(ShortcutAction.TimelinePatternShorter, "Shorter by one bar", listOf(KeyChord(ChordKey.Character('[')))),
+            Triple(ShortcutAction.TimelineDuplicate, "Duplicate", listOf(KeyChord(ChordKey.Character('d'), primary = true))),
+        )
+        for ((action, label, chords) in expected) {
+            val entry = all.single { it.action == action }
+            assertEquals(ShortcutScope.Timeline, entry.scope, "$action")
+            assertEquals(label, entry.label)
+            assertEquals(chords, entry.chords, "$action")
+        }
+        assertEquals(KeyChord(ChordKey.Character('d'), primary = true), all.single { it.action == ShortcutAction.TimelineDuplicate }.menuChord)
+        val reached = mutableListOf<ShortcutAction>()
+        for ((action, _, _) in expected) assertTrue(ShortcutDispatcher.dispatch(action, RecordingTargets { reached += it }.all))
+        assertEquals(expected.map { it.first }, reached)
+        val platform = ShortcutPlatform(PrimaryModifier.Ctrl, menuServesPrimaryChords = false)
+        val bracket = KeyInput(key = Key.RightBracket, codePoint = 0, ctrl = false, meta = false, shift = false, alt = false, down = true)
+        assertEquals(ShortcutAction.TimelinePatternLonger, ShortcutCatalogue.match(bracket, ShortcutScope.Timeline, platform), "a bracket whose key reports no character")
     }
 
     @Test

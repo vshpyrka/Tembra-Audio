@@ -16,6 +16,9 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -41,6 +44,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
@@ -141,6 +145,7 @@ class TrackSettingsScreenTest {
                                 rack = recorder.callbacks,
                                 onRackLayout = { calls += "layout(${it.columns},${it.singleOpen},${it.plotBeside})" },
                                 onRackScroll = { calls += "scroll($it)" },
+                                onOpenPads = { calls += "pads" },
                             ),
                             transportCallbacks = TransportCallbacks.None.copy(onPlayPause = { calls += "play" }, onSkipToStart = { calls += "skipToStart" }),
                             telemetry = ScriptedTransportTelemetry.stopped(0.0),
@@ -194,6 +199,31 @@ class TrackSettingsScreenTest {
         onNodeWithTag(TrackSettingsTestTags.SOLO).assertIsOff()
         onNodeWithTag("transport.bar").assertExists()
         onNodeWithTag(PerfAnchors.TRANSPORT_READOUT).assertContentDescriptionEquals("00:00.00 of 00:30.00")
+    }
+
+    /** Feature 014 (spec FR-011; T063): a drum track's settings name its kit in a row that opens the sequencer. */
+    @Test
+    fun aDrumTracksSettingsNameItsKitAndOpenTheSequencer() = runComposeUiTest {
+        setScreen(state.copy(name = "Drums", label = InstrumentLabel.Drums, kitName = "Studio"))
+        val pan = onNodeWithTag(TrackSettingsTestTags.PAN).getUnclippedBoundsInRoot()
+        // The height by the test API's own rule, which allows for a density whose 44 dp is not a whole pixel.
+        val kit = onNodeWithTag(TrackSettingsTestTags.KIT).assertTextEquals("Kit: Studio").assertHasClickAction().assertIsEnabled()
+            .assertHeightIsAtLeast(44.dp).getUnclippedBoundsInRoot()
+        assertTrue(kit.top >= pan.bottom, "the kit row $kit is not under the pan row $pan")
+        onNodeWithTag(TrackSettingsTestTags.KIT).performClick()
+        assertEquals(listOf("pads"), intents())
+    }
+
+    @Test
+    fun anAudioTracksSettingsHaveNoKitRow() = runComposeUiTest {
+        setScreen()
+        onNodeWithTag(TrackSettingsTestTags.KIT).assertDoesNotExist()
+    }
+
+    @Test
+    fun whileATakeRunsTheKitRowOpensNothing() = runComposeUiTest {
+        setScreen(state.copy(name = "Drums", label = InstrumentLabel.Drums, kitName = "Studio", canOpenPads = false))
+        onNodeWithTag(TrackSettingsTestTags.KIT).assertIsNotEnabled()
     }
 
     @Test

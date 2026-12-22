@@ -1,5 +1,6 @@
 package audio.tembra.ui.projects
 
+import audio.tembra.data.projects.FakeDrumKitSource
 import audio.tembra.ui.session.RecordingController
 import audio.tembra.ui.platform.MicrophonePermissionStatus
 import audio.tembra.ui.platform.FakeMicrophonePermission
@@ -64,6 +65,8 @@ class ProjectsViewModelTest {
         audio = engine,
         metronome = engine,
         effects = engine,
+        drums = engine,
+        kits = FakeDrumKitSource(),
         preferences = FakeMetronomePreferences(),
         host = FakeBackgroundPlaybackHost(),
         recording = RecordingController(

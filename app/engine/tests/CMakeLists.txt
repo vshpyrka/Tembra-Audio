@@ -75,6 +75,21 @@ add_executable(tembra_engine_tests
     effect_spectrum_test.cpp
     # T129's host twin: the device case's steps through the ABI against a scripted input.
     monitored_echoes_test.cpp
+    # Feature 014 (the drum sequencer, contracts/engine-c-abi-v12.md "Catch2 tests"): the renderer without drums stays
+    # bit-exact to revision 11, the table and its ABI, the scheduler's frames, the voices, the taps, the kits, the
+    # allocation-free render path, the repeat's span, wrap and heads, and the pattern's render time.
+    drums_renderer_test.cpp
+    drum_table_test.cpp
+    drum_scheduler_test.cpp
+    drum_voices_test.cpp
+    drum_trigger_test.cpp
+    drum_kits_test.cpp
+    drums_abi_test.cpp
+    drum_alloc_test.cpp
+    repeat_span_test.cpp
+    repeat_wrap_test.cpp
+    repeat_heads_test.cpp
+    drum_timing_test.cpp
     # The one replacement of operator new and operator delete in this binary (alloc_hook.h): counts while a test arms
     # it on its own thread, around the calls that belong to the audio callback.
     alloc_hook.cpp
@@ -91,6 +106,8 @@ target_compile_definitions(tembra_engine_tests PRIVATE
 if(TEMBRA_TUNER_RECORDINGS_DIR)
     target_compile_definitions(tembra_engine_tests PRIVATE TEMBRA_TUNER_RECORDINGS_DIR="${TEMBRA_TUNER_RECORDINGS_DIR}")
 endif()
+# The scheduler's test evaluates the closed form of a hit's frame itself: without contraction, as the scheduler's unit.
+set_source_files_properties(drum_scheduler_test.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 target_link_libraries(tembra_engine_tests PRIVATE tembra_engine_core Catch2::Catch2WithMain)
 
 list(APPEND CMAKE_MODULE_PATH ${catch2_SOURCE_DIR}/extras)
@@ -115,6 +132,8 @@ set(TEMBRA_RT_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/mixer/track_strip.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/mixer/master_bus.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/transport/transport_renderer.cpp
+    # Feature 014: the repeat's part of the renderer (the rule, the wrap, the heads' callback side in repeat_heads.h).
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/transport/transport_repeat.cpp
     # Feature 010: the capture source (and the peak ring and capture record it includes) and the monitor strip.
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/capture/capture_source.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../src/mixer/monitor_strip.cpp
@@ -128,6 +147,12 @@ set(TEMBRA_RT_SOURCES
 file(GLOB TEMBRA_EFFECTS_RT_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/../src/effects/*.cpp)
 list(FILTER TEMBRA_EFFECTS_RT_SOURCES EXCLUDE REGEX "/(effects_abi|effect_pool|spectrum_analyzer)\\.cpp$")
 list(APPEND TEMBRA_RT_SOURCES ${TEMBRA_EFFECTS_RT_SOURCES})
+# Feature 014: the scheduler and the voices run on the callback (with the headers they include: the table, the taps);
+# the ABI forwarders and the kits (decode, resample) are host code and stay off the list.
+list(APPEND TEMBRA_RT_SOURCES
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/drums/drum_scheduler.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/../src/drums/drum_voices.cpp
+)
 add_library(tembra_rt_poison OBJECT ${TEMBRA_RT_SOURCES})
 target_include_directories(tembra_rt_poison PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../include

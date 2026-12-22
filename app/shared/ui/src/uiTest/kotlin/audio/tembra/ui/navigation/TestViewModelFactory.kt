@@ -1,5 +1,8 @@
 package audio.tembra.ui.navigation
 
+import audio.tembra.data.projects.FakeDrumKitSource
+import audio.tembra.ui.pads.PadsViewModel
+import audio.tembra.ui.pads.PadsViewStore
 import audio.tembra.ui.session.RecordingController
 import audio.tembra.ui.platform.MicrophonePermissionStatus
 import audio.tembra.ui.platform.FakeMicrophonePermission
@@ -45,12 +48,17 @@ class TestViewModelFactory : MetroViewModelFactory() {
 
     /** The racks' view state (feature 013): one for the factory's life, as the graph's is for the app's. */
     private val rackStore = RackViewStore()
+
+    /** What Pads keeps between visits (feature 014): one for the factory's life, as the graph's is for the app's. */
+    private val padsStore = PadsViewStore()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val session = ProjectSession(
         repository = repository,
         audio = engine,
         metronome = engine,
         effects = engine,
+        drums = engine,
+        kits = FakeDrumKitSource(),
         preferences = preferences,
         host = FakeBackgroundPlaybackHost(),
         recording = RecordingController(
@@ -97,9 +105,10 @@ class TestViewModelFactory : MetroViewModelFactory() {
 
     override val viewModelProviders: Map<KClass<out ViewModel>, () -> ViewModel>
         get() = mapOf(
-            TimelineViewModel::class to { TimelineViewModel(session, FakeAudioFilePicker(), preferences, timelinePreferences, FakeWindowControls(), FakeWindowCapabilities(), rackStore) },
-            TrackSettingsViewModel::class to { TrackSettingsViewModel(session, rackStore, preferences) },
+            TimelineViewModel::class to { TimelineViewModel(session, FakeAudioFilePicker(), preferences, timelinePreferences, FakeWindowControls(), FakeWindowCapabilities(), rackStore, padsStore) },
+            TrackSettingsViewModel::class to { TrackSettingsViewModel(session, rackStore, preferences, padsStore) },
             MasterEffectsViewModel::class to { MasterEffectsViewModel(session, rackStore, preferences) },
+            PadsViewModel::class to { PadsViewModel(session, padsStore, preferences) },
             ProjectsViewModel::class to { ProjectsViewModel(repository, session, holder) },
         )
 

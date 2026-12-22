@@ -35,4 +35,13 @@ interface TimelineShortcuts {
 
     /** Feature 013 (FR-057): the selected track's settings with its rack in view, as "Effects" in its menu opens them. */
     fun trackEffects(): Boolean
+
+    /** Feature 014 (FR-018): the selected pattern clip's pattern on Pads; false without one, so the key goes on. */
+    fun editPattern(): Boolean
+
+    /** Feature 014 (FR-020): the selected pattern clip's end a bar later ([bars] 1) or earlier (−1); false without one. */
+    fun resizePattern(bars: Int): Boolean
+
+    /** Feature 014 (FR-023): a copy of the selected pattern clip after it; false without one. */
+    fun duplicate(): Boolean
 }

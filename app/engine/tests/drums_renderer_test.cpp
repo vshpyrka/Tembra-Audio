@@ -1,0 +1,164 @@
+// The renderer beside the drums and the repeat (feature 014; contracts/engine-c-abi-v12.md "Renderer rules"), driven
+// through the harness of transport_renderer_test. The first case is the guard every engine change of this feature is
+// held to (T007): a project without a drum track and without a repeat rule renders bit for bit as revision 11 did. Its
+// checksums (fixtures/revision11_checksums.h) were recorded from the untouched renderer on 2026-12-08, before any drum
+// code existed, and must never be re-recorded to make a change of the renderer pass.
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <memory>
+#include <vector>
+
+#include "effects/effect_pool.h"
+#include "fixtures/revision11_checksums.h"
+#include "real_effects.h"
+#include "renderer_harness.h"
+#include "test_effects.h"
+
+using namespace tembra::harness;
+
+namespace {
+
+using tembra::fx::EffectPool;
+using tembra::testfx::EchoEffect;
+
+/** FNV-1a over the bytes of the rendered floats: any changed bit of any sample changes it. */
+uint64_t checksum(const std::vector<float>& samples) {
+    uint64_t hash = 1469598103934665603ull;
+    for (const float sample : samples) {
+        uint32_t bits = 0;
+        std::memcpy(&bits, &sample, sizeof(bits));
+        for (int shift = 0; shift < 32; shift += 8) {
+            hash ^= (bits >> shift) & 0xffu;
+            hash *= 1099511628211ull;
+        }
+    }
+    return hash;
+}
+
+/** A stereo source whose two sides differ: a sawtooth per channel within +-0.25, from whole-number arithmetic. */
+tembra::FakeDecoder::Sample stereoSaw() {
+    return [](int64_t frame, uint32_t channel) {
+        const int64_t period = 2001;
+        const int64_t phase = (frame * static_cast<int64_t>(channel + 3)) % period;
+        return static_cast<float>(phase - 1000) * 2.5e-4f;
+    };
+}
+
+/** A mono triangle of [period] frames within +-[peak], from whole-number arithmetic: what the stretched clip plays. */
+tembra::FakeDecoder::Sample triangle(int64_t period, float peak) {
+    return [period, peak](int64_t frame, uint32_t) {
+        const int64_t phase = frame % period;
+        const int64_t half = period / 2;
+        const int64_t rise = phase < half ? phase : period - phase;
+        return peak * (static_cast<float>(rise * 2 - half) / static_cast<float>(half));
+    };
+}
+
+/** Which of the two recorded renders: the one whose arithmetic is the renderer's own, or the one with the stretcher and the engine's effects in it. */
+enum class Reference { Plain, StretchedAndEffects };
+
+/**
+ * Two seconds of feature 009's harness arrangement without drums and without a repeat rule, touching everything the
+ * drums' and the repeat's rules will sit beside: three tracks (a mono one left of centre through a rack, a stereo one
+ * right of centre, a mono one hard right) at different gains, a master gain, clips that start and end inside blocks,
+ * the click, one pause with its release and a resume, and one seek during playback. The second render adds a fourth
+ * track whose clip follows the tempo from another one (the stretcher) and puts the engine's reference chain on the
+ * master: its bits also depend on the standard library's mathematics, which is why it is recorded apart.
+ */
+std::vector<float> renderReference(uint32_t block, Reference reference) {
+    const bool rich = reference == Reference::StretchedAndEffects;
+    const tembra::ClickSet clicks = impulseSet();
+    tembra::MetronomeRenderer metronome(kRate);
+    metronome.setGrid(fourFour(124.0));
+    metronome.setSet(&clicks);
+    auto pool = std::make_unique<EffectPool>();
+    pool->open(kRate);
+    std::vector<float> out;
+    {
+        Harness h;
+        h.renderer().setEffects(pool.get());
+        h.renderer().setMetronome(&metronome);
+        h.renderer().setMetronomeEnabled(true);
+        tembra::ClipSource* guitar = h.addSource(kLongSource, offsetRamp(0.05f));
+        tembra::ClipSource* keys = h.addSource(kLongSource, stereoSaw(), 2);
+        tembra::ClipSource* voice = h.addSource(kLongSource, offsetRamp(0.1f));
+        std::vector<ClipSpec> clips{{0, guitar, 0.0, 0, 96000}, {1, keys, 0.5, 4410, 60000}, {2, voice, 1.25, 0, 48000}};
+        if (rich) {
+            // The clip's own tempo is 100: at the project's 124 it plays 1.24 times as fast, through the stretcher.
+            tembra::ClipSource* pad = h.addSource(kLongSource, triangle(218, 0.2f));
+            clips.push_back({3, pad, 0.25, 2400, 144000, 100});
+        }
+        h.arrange(clips, rich ? 4 : 3);
+        REQUIRE(h.renderer().mixParams().setTrack(0, 0.8f, -0.6f, true));
+        REQUIRE(h.renderer().mixParams().setTrack(1, 1.2f, 0.35f, true));
+        REQUIRE(h.renderer().mixParams().setTrack(2, 0.5f, 1.0f, true));
+        if (rich) REQUIRE(h.renderer().mixParams().setTrack(3, 0.6f, -0.2f, true));
+        h.renderer().setMaster(0.7f);
+
+        // One rack on the first track: an echo of 331 frames at half level, whole-number arithmetic and one multiply.
+        uint32_t echo = 0;
+        REQUIRE(pool->adoptForTest(std::make_unique<EchoEffect>(331, 0.5f), nullptr, 0, echo) == TEMBRA_OK);
+        REQUIRE(pool->setRack(0, &echo, 1) == TEMBRA_OK);
+        if (rich) {
+            uint32_t chain[5] = {};
+            for (uint32_t i = 0; i < 5; ++i) {
+                const std::vector<float> values = tembra::testfx::presetOf(tembra::testfx::kReferenceChain[i].kind, tembra::testfx::kReferenceChain[i].preset);
+                REQUIRE(values.size() == tembra::fx::paramCount(tembra::testfx::kReferenceChain[i].kind));
+                REQUIRE(pool->create(tembra::testfx::kReferenceChain[i].kind, values.data(), static_cast<uint32_t>(values.size()), chain[i]) == TEMBRA_OK);
+            }
+            REQUIRE(pool->setRack(TEMBRA_RACK_MASTER_INDEX, chain, 5) == TEMBRA_OK);
+        }
+
+        const auto append = [&out](const std::vector<float>& part) { out.insert(out.end(), part.begin(), part.end()); };
+        append(h.renderStereo(2048, block));  // stopped: the racks' fades settle, the stopped path is part of the guard
+        h.play();
+        append(h.renderStereo(30000, block));
+        h.renderer().pause();
+        append(h.renderStereo(9600, block));
+        h.play();
+        append(h.renderStereo(24000, block));
+        h.seek(12345);
+        append(h.renderStereo(32400, block));
+        h.renderer().silence();  // the racks drop their effects before the pool frees them, as when a transport closes
+        h.renderer().setMetronome(nullptr);
+    }
+    pool->close();
+    return out;
+}
+
+void requireRevision11(Reference reference, const std::array<tembra::fixtures::Revision11Checksum, 3>& recorded) {
+    for (const tembra::fixtures::Revision11Checksum& row : recorded) {
+        INFO("block " << row.block);
+        const std::vector<float> out = renderReference(row.block, reference);
+        REQUIRE(out.size() == (2048u + 96000u) * 2);
+        // The render is not silence and not one flat value: the checksum stands for real sound.
+        float low = 0.0f;
+        float high = 0.0f;
+        for (const float sample : out) {
+            low = std::min(low, sample);
+            high = std::max(high, sample);
+        }
+        REQUIRE(high > 0.2f);
+        REQUIRE(low < -0.05f);
+        // The same render twice gives the same bits: nothing in it depends on the run.
+        REQUIRE(checksum(renderReference(row.block, reference)) == checksum(out));
+        CAPTURE(checksum(out));
+        CHECK(checksum(out) == row.checksum);  // CHECK: a change that moves one block size names the others too
+    }
+}
+
+}  // namespace
+
+TEST_CASE("a project without drums and without a repeat rule is bit-exact to revision 11", "[drums][renderer][bitexact]") {
+    SECTION("clips, a rack, the click, a pause, a resume and a seek") {
+        requireRevision11(Reference::Plain, tembra::fixtures::kRevision11Plain);
+    }
+    SECTION("the same with a stretched clip and the engine's reference chain on the master") {
+        requireRevision11(Reference::StretchedAndEffects, tembra::fixtures::kRevision11StretchedAndEffects);
+    }
+}

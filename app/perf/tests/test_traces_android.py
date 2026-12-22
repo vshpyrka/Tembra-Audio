@@ -126,6 +126,7 @@ def test_audio_counter_keys_map_signpost_names_to_catalogue_keys():
         "audio.takeAlignmentMs": "audio.take_alignment_ms", "audio.monitorDelayMs": "audio.monitor_delay_ms",
         "audio.masterClips": "audio.master_clips", "audio.meterFramesDropped": "audio.meter_frames_dropped",
         "audio.brokenOutput": "audio.broken_output", "audio.overloadNotices": "audio.overload_notices",
+        "audio.lateHits": "audio.late_hits", "audio.inexactPassages": "audio.inexact_passages", "audio.drumVoices": "audio.drum_voices",
     }
 
 def test_counters_fixture_is_deterministic():

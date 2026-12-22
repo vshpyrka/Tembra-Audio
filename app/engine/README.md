@@ -15,8 +15,9 @@ The shared real-time audio engine. One CMake project built three ways:
   header carries `TEMBRA_ENGINE_ABI_VERSION`; every added, removed or changed function bumps it (revision 1:
   descriptor functions, feature 001; revision 2: the tuner's capture, tone and sample functions, feature 003;
   revision 3: the metronome's `tembra_metronome_*` functions, feature 004; revisions 6 to 9 in the sections
-  below). It stands at revision 10, engine version `0.9.0` (feature 013: effects and racks, revision 9; the
-  live spectrum of a watched equaliser's input, `tembra_effects_read_spectrum`, revision 10).
+  below). It stands at revision 12, engine version `0.9.0` (feature 013: effects and racks, revision 9; the
+  live spectrum of a watched equaliser's input, `tembra_effects_read_spectrum`, revision 10; clips that follow the
+  tempo, revision 11; feature 014: the drums, revision 12, with `tembra_audio_health` at 72 bytes).
 - Nothing Kotlin runs on the audio thread; Kotlin pushes commands and reads telemetry from ordinary
   threads (Constitution I). The audio callbacks in `src/platform/` only copy frames; no allocation, lock,
   logging or blocking call is allowed there, in `TunerAnalyzer::push`, `ToneGenerator::render`,
@@ -193,7 +194,7 @@ tembra_effects_read (UI thread, every frame) ◀─Seqlock<tembra_effect_levels>
   input alone); the master's rack is before the master gain; no rack is processed while stopped (but those working on
   the monitored input), a seek while stopped resets them at the next play, a seek while playing resets none; a block
   holding a value that is not a number leaves as silence, every rack is reset and `broken_output` is counted
-  (`tembra_audio_health`, 64 bytes since revision 9).
+  (`tembra_audio_health`, 64 bytes since revision 9, 72 since revision 12).
 - `FlushDenormals` (`flush_denormals.h`) sets flush-to-zero and denormals-are-zero around the whole render in
   `EngineCore::onRender` and restores what it found.
 - Build: the sources under `src/effects` are compiled at `-O2` in every configuration (a source property), since debug
@@ -209,6 +210,145 @@ tembra_effects_read (UI thread, every frame) ◀─Seqlock<tembra_effect_levels>
   holds effects whose sound is known exactly, `tests/real_effects.h` what the tests need around the real ones, and
   `tests/alloc_hook.*` the test binary's one replacement of `operator new`: a test arms it on its own thread around
   the callback's calls and requires that nothing was allocated or freed.
+
+## Drums (feature 014, ABI revision 12)
+
+```
+host, any state, under EngineCore::samples_: tembra_drum_sound_load ─WavDecoder, SoundResampler─▶ DrumKits: 32 slots at 48 kHz, filled once
+                                                                                                    └─ one further DrumSampleSet per other stream rate, built when a transport opens at it
+host, under commands_: tembra_transport_set_drums ─validateDrumTable─▶ TripleBuffer<DrumSlot> (the table, 52 504 bytes, stamped with an arrangement serial)
+host, any thread, its own mutex for the push: tembra_drum_trigger ─DrumTriggers (SpscFifo of 64)─▶ TransportRenderer::renderBlock:
+   prologue: arrangement, tempo, the table once its arrangement is the one rendered (one copy), seek, play / pause, the taps (voices at frame 0)
+   renderSegment, per stretch: DrumScheduler::collect (the hits of [a, b), at most 32 a track) ─▶ per drum track DrumVoices ─▶ one mono channel ─▶ the mono clip's path (rack, strip, meter, bus)
+   stopped: renderStoppedDrums, only while a voice sounds or its rack rings
+tembra_drums_read (UI thread, every frame) ◀─Seqlock<tembra_drum_state>─ the applied table's version and the taps served, once per block
+```
+
+The contract is `specs/014-drum-sequencer/contracts/engine-c-abi-v12.md` ("Renderer rules" 1 to 12; the repeat's rules
+13 to 17 are the next section) and `contracts/drum-sounds-and-timing.md` §3 to §5 for the levels and the timing.
+
+- **The table** (`src/drums/drum_table.h`) is the ABI's `tembra_drum_table` byte for byte, with the serial of the
+  arrangement it belongs to in the reserved word. `TransportRenderer::setArrangement` numbers every arrangement;
+  `setDrums` stamps a table with the last number, or the next one for `with_next_arrangement`, and the callback applies
+  a table only when the arrangement it renders has that number or a later one. Until then it renders from its own copy
+  of the last applied table, so a table never meets an arrangement whose track indices it does not name. A track's
+  `token` is its identity: another token at an index releases the voices there in 3 ms; an index that stops being a
+  drum track ends them. Closing the transport clears the table, the voices and the taps; the kits stay.
+- **Hits** (`drum_scheduler.*`, compiled with `-ffp-contract=off`): a hit's beat is
+  `origin + r × period + bar × beatsPerBar + step × beats_per_step` plus a third of a step times `swing / 100` on odd
+  steps, always from the clip's origin with whole-number factors and never by adding to the hit before it; its frame is
+  `TempoMap::beatsToFrame`, and it sounds when that frame is in the stretch and its beat is inside the clip. So ten
+  minutes in, a hit is on the frame the closed form names (`drum_scheduler_test`). `beatsPerBar` is the table's
+  `steps_per_bar × beats_per_step`. Hits of one frame are yielded in the order of the sounds, so a Closed Hat comes
+  before the Open Hat of the same step.
+- **Voices** (`drum_voices.*`): sixteen a track, a sounding and a releasing instance per sound. Levels 0.251, 0.631
+  and 1.0; a re-hit moves the sounding instance to the releasing place under a 3 ms raised cosine; a Closed Hat
+  releases the Open Hat; a sound's gain and its audible bit are targets ramped over 10 ms, and a sound that is not
+  audible still runs at gain 0. A voice holds a pointer into the kit it started with, so a kit change is heard from the
+  next hit. A tap is a voice with the audible bit taken as 1.
+- **Taps** start at the first frame of the block after the push, playing or stopped. One for an index that holds no
+  drum track in the table the callback renders, or another track than the host's newest table had there when it was
+  sent, is dropped; one whose sound has no sample is counted in `late_hits`. `triggers_served` counts the voices
+  started. A tap sent inside the 5 ms of a pause's release waits for the block after it.
+- **Stopped**, a track with a sounding voice is worked on as the armed track is for the monitored input: its rack and
+  the master's are reset as they start, process the voices and ring out; every other rack stands still. Without a
+  voice the stopped path is the one it was, to the bit. **Pause** ends every voice when the bus's 5 ms release is over;
+  a **seek** releases them in 3 ms; nothing returns on resume.
+- **The counters** join `tembra_audio_health` (72 bytes): `late_hits` (hits dropped by a full list of 32 and hits or
+  taps whose sound has no sample), `inexact_passages` (the repeat's, below) and `drum_voices_max` (the most voices in
+  one stretch of a block since the transport opened). They start at zero with every transport.
+- **Kits** (`drum_kits.*`, host only): a slot is filled once and never freed or rewritten, which is what lets the
+  callback hold a bare pointer; a second load of a filled slot is `TEMBRA_OK` without a look at the file. A file at
+  another rate is resampled into the 48 kHz slot; a transport at another rate plays a set of its own, built once on
+  the thread that opens it, and a sound loaded while it is open joins both.
+- A project without a drum track takes none of the drums' branches and renders bit for bit as revision 11 did
+  (`drums_renderer_test`'s first case; its checksums in `tests/fixtures/revision11_checksums.h` are never re-recorded).
+- Build: `src/drums/*.cpp` is globbed into the core. `drum_scheduler.cpp` and `drum_voices.cpp` are in
+  `TEMBRA_RT_SOURCES` (no trace scope; the drain of the taps and the rest of the callback's part are in
+  `transport_renderer.cpp`, which is on that list already); `drum_kits.cpp` and `drums_abi.cpp` are host code.
+- Tests: `drum_table_test` (the structs, the argument checks, a table and its arrangement at every interleaving, the
+  token), `drum_scheduler_test`, `drum_voices_test` (the voices alone, then a kit change, pause, resume and seek
+  through the renderer), `drum_trigger_test` (the taps, the fifo, the stopped path), `drum_kits_test`,
+  `drums_abi_test` (the state errors, `tembra_drums_read`, the health struct, late hits, an edit behind the playhead)
+  and `drum_alloc_test` (the allocation hook around every render call). `tests/drum_fixtures.h` builds tables and the
+  test kits, whose sounds name their kit and sound by their height; `tests/drum_harness.h` holds the two stages, the
+  renderer alone and the engine behind the ABI on the fake device.
+
+## The repeat (feature 014, ABI revision 12)
+
+```
+host, under commands_: tembra_transport_set_repeat ─validateRepeatRule─▶ TripleBuffer<RepeatRule> (40 bytes: the rule, its sequence, what a publish the callback never took would have meant)
+TransportRenderer::renderBlock, prologue (prepareRepeat): the newest rule ─▶ rule_ or pendingRule_ │ the span at the playhead (repeatSpanAt) │ the heads handed over │ will this span wrap?
+   └─ RepeatExchange::order ─TripleBuffer<RepeatOrders>─▶ DiskStreamer::serviceLocked ─▶ RepeatHeadBuilder::service: per need a decoder (and stretcher) of its own, min(16 384, E − S) frames from S
+        ◀─SpscFifo<const RepeatHeads*>─ deliver                                              tembra_transport_play ─▶ DiskStreamer::buildRepeatHeads, before the clock starts
+        ─SpscFifo<const RepeatHeads*>─▶ retire (the builder frees)
+renderPlaying: … │ cut at E − 240, E, S + 240 │ at E: wrapRepeat ─▶ the clock at S, ++passes, each source takes its entry (takeHead) and its stream is asked for what follows (follow), the click anchored to S's beat
+renderSegment: pop(frame, …, headEpoch) reads the head while the frame is inside it, then the stream │ fadeClip: the clip's audio down to 0 before E and up from 0 after S, before the rack
+tembra_drums_read ◀─ repeat_armed, passes, span_start_beats, span_end_beats │ tembra_transport_read ◀─ TransportRecord's last wrap (EngineCore::audibleSeconds)
+```
+
+The repeat of a pattern's bars on Pads: while the playhead is inside the rule's clip, playback that reaches the end of
+the pattern's repetition it is in goes back to that repetition's start inside the same block. The contract is
+`specs/014-drum-sequencer/contracts/engine-c-abi-v12.md`, "Renderer rules" 13 to 17, and
+`contracts/drum-sounds-and-timing.md` §6. The callback's part is `src/transport/transport_repeat.cpp` (in
+`TEMBRA_RT_SOURCES`), the builder's `src/transport/repeat_heads.cpp`; `repeat_rule.h`, `repeat_span.h` and
+`repeat_heads.h` are shared by both.
+
+- **The span** (`repeat_span.h`, rule 13): with `origin = clip_start − offset` and `k = floor((p − origin) / period)`,
+  `[max(clip_start, origin + k × period), min(clip_end, origin + (k + 1) × period))`, in frames by
+  `TempoMap::beatsToFrame`. None outside the clip, during a count-in or a take, or under 480 frames. The host never
+  reads the clock: it publishes the rule's four numbers and the callback derives the span in every block.
+- **Armed** means that the heads named by the span's start beat have been handed over. A wrap is decided in a block's
+  prologue, never in its middle: `committed_` says the playhead will go back at `wrapEnd_`, and from 240 frames before
+  that frame the clips' audio fades out. A span whose last 240 frames begin without that decision is played straight
+  through, unless the playhead was just put there (a seek, a new tempo, play), which interrupts the clips by itself.
+  A decision that is taken back while the fade runs (Loop off, another rule in place with another end) brings the
+  clips up again from the level the fade had reached (`fadeInStart_ = 2 × position − E`), so nothing steps.
+- **The wrap** (rule 14) cuts the block at `E`, also when `E` is the block's last frame: the clock is set to `S`, the
+  click is anchored to the beat of `S` at that frame of the block, `passes` goes up and the rest is rendered from `S`.
+  Drum voices and racks are not touched, so a crash and a reverb's tail ring across it; a hit at `S` sounds on every
+  pass and one at or after `E` never.
+- **Heads** (rule 15) are what makes a wrap exact for the audio of clips, whose fifos hold the stream after `E`. For
+  every source the arrangement needs within `kFifoFrames` of `S` the builder decodes `min(kFifoFrames, E − S)` frames
+  from `S` into one `RepeatHeads` object, through a decoder of its own and, for a clip that follows the tempo, a
+  stretcher of its own, read in the calls a prime makes, so the entry is sample for sample what a prime at `S` puts into
+  the fifo. An entry is named by the source's serial (a handle closed and opened again has another), its frame at `S`
+  and its speed, and is taken only when all three are the callback's own. At the wrap a source with an entry is read
+  from it and its stream is asked for what follows: a plain stream for the frame after the head, a stretched one for
+  the head's first frame with the head's length to drop (`ClipSource::prime(origin, speed, discard)`), so head and
+  continuation are one run of the stretcher. A source first needed later than a fifo's length after `S` is asked for
+  as after a seek and is ready before it sounds. A source without a matching entry parks, is heard again when its prime
+  is served, and the wrap is counted in `inexact_passages` unless a seek, a new tempo or a new arrangement was taken
+  within the 9 600 frames before it. The sources' views of a head are good for one epoch, from a wrap to the next;
+  an object goes back to the builder once neither the armed slot, the pending slot nor the views name it.
+- **The builder** (`RepeatHeadBuilder`, under the streamer's work mutex, never `commands_`): works from the two orders
+  the callback publishes (the rule's span and the place a pending rule takes over at), a few sources a pass so the
+  fifos are refilled between them; an order that asks for the same work keeps its id and is not built twice, and what
+  `tembra_transport_play` built is recognised when the callback's first block orders it. At most 8 objects are alive.
+  The streamer's thread has stopped when a transport closes; `silence()` then forgets the pointers and the builder's
+  destructor frees them. `tembra_transport_set_repeat`, called on the main thread under `commands_`, wakes the
+  streamer through an atomic flag and never waits for a pass in progress; a wake lost between the loop's check and its
+  wait costs that wait, 10 ms at most.
+- **A replacing rule** (rule 16): beside a rule that is armed for the span at the playhead a new one waits. It takes
+  over in place, with nothing jumping and `passes` going on, in the first prologue with heads for its own span at the
+  playhead (at once when that span starts where the armed one does); with `at_span_end`, or without a span at the
+  playhead, by a jump to its clip's start at the armed rule's first span end at which the heads for that place are
+  there, `passes` starting again. Until then the armed span repeats. In every other state the new rule is the rule at
+  once. `TransportRenderer::setRepeat` adds to a publish what one the callback never took would have meant: a clear in
+  between, or a rule that was to wait for a span end.
+- **Pause and stop** disarm: the heads go back, a pending rule becomes the rule, and `tembra_transport_play` arms
+  again by building the heads for the span at the position before it starts the clock, also when the position is
+  already primed. Closing the transport clears the rule.
+- **The position** (rule 17): `TransportRecord` carries the last wrap (`wrapFrom`, `wrapTo`, and `wrapOffset`, where
+  in the rendered stream it lay, counted from the block's first frame). `EngineCore::audibleSeconds` walks the
+  latency back along that path, so the audible position is right in the span's last milliseconds and its first ones.
+  A seek, a tempo change and four seconds forget the wrap.
+- Without a rule none of this runs: no cut, no fade, no order, and the render is what it was to the bit.
+- Tests: `repeat_span_test` (the span, the struct, the argument and state checks), `repeat_wrap_test` (500 passes on
+  the frame, the other tracks against the unwrapped render, a tempo-following clip, a late clip, tails, the click),
+  `repeat_heads_test` (the entries, the builder, arming on play and while playing, the replacing rule and a hundred
+  replacements at random distances from a span's end, the grace, Loop off inside the fade, the audible position) and
+  `drum_alloc_test` (a hundred wraps with replacements allocate nothing on the callback).
 
 ## Host build and tests
 

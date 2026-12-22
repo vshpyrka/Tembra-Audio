@@ -73,6 +73,8 @@ data class TimelineUiState(
     val confirmDelete: TrackId? = null,
     /** The clip move in progress, drawn by the lanes (spec FR-033). */
     val drag: ClipDragUi? = null,
+    /** The selected pattern clip's handle while it is dragged (feature 014, spec FR-020): the lane draws the end there. */
+    val handleDrag: HandleDrag? = null,
     /** The global metronome's settings as the sheet edits them (spec FR-038). */
     val metronomeSettings: MetronomeSettings = MetronomeSettings(),
     /** The tap-tempo run's caption in the tempo dialog. */
@@ -119,6 +121,9 @@ data class TimelineUiState(
     val canArm: Boolean get() = loaded && !takeRunning
     val canMoveOrDeleteTrack: Boolean get() = loaded && !takeRunning
 
+    /** Feature 014 (spec FR-018): the ways into the sequencer, and every change to a pattern clip. */
+    val canOpenPads: Boolean get() = loaded && !takeRunning
+
     val transport: TransportUiState
         get() = TransportUiState(
             playback = playback,
@@ -137,6 +142,14 @@ data class TimelineUiState(
             Selection.None -> null
             is Selection.TrackSelected -> null
             is Selection.ClipSelected -> tracks.firstOrNull { it.id == current.trackId }?.clips?.firstOrNull { it.id == current.clipId }
+        }
+
+    /** The selected clip when it is a pattern clip (feature 014): what "Edit pattern", Enter and the two bracket keys act on. */
+    val selectedPatternClip: PatternClipUi?
+        get() = when (val current = selection) {
+            Selection.None -> null
+            is Selection.TrackSelected -> null
+            is Selection.ClipSelected -> tracks.firstOrNull { it.id == current.trackId }?.patternClips?.firstOrNull { it.id == current.clipId }
         }
 }
 

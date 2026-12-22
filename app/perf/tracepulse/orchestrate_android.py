@@ -414,6 +414,7 @@ BENCHMARK_CLASS_OF = {
     "windowing": "WindowingJourneyBenchmark",
     "mixer": "MixerJourneyBenchmark",
     "effects": "EffectsJourneyBenchmark",
+    "pads": "PadsJourneyBenchmark",
 }
 # Feature 013: the test of each phase in the class of a journey measured in phases (`catalogue.JOURNEY_PHASES`). Such a
 # journey runs one `am instrument` per phase (`-e class <class>#<method>`), so each phase has its own window, its own
@@ -421,6 +422,8 @@ BENCHMARK_CLASS_OF = {
 PHASE_METHOD_OF = {
     "effects": "effectsJourney",
     "effects-load": "effectsLoadJourney",
+    "pads": "padsJourney",
+    "pads-load": "padsLoadJourney",
 }
 _INSTRUMENT_FAILURE_MARKERS = ("FAILURES!!!", "INSTRUMENTATION_FAILED", "Process crashed", "shortMsg=")
 _INSTRUMENT_TERMINAL_MARKERS = ("OK (", "FAILURES!!!", "INSTRUMENTATION_CODE:")
@@ -773,7 +776,8 @@ def _run_round_inner(cfg: Config, device: Device, runner: Runner, clock: Clock, 
         raise JourneyFailed("collection", str(exc), outcome) from exc
     from .catalogue import AUDIO_JOURNEYS, with_phases
     by_name = {j.journey: j for j in collected.journeys}
-    # The audio-health counters of the journeys that read them: stress, and both phases of effects (feature 013).
+    # The audio-health counters of the journeys that read them: stress, and both phases of effects (feature 013) and
+    # of pads (feature 014).
     for target in targets:
         if target.journey in AUDIO_JOURNEYS and target.journey in by_name:
             by_name[target.journey] = _with_audio_counters(by_name[target.journey], os.path.join(round_dir, target.directory))

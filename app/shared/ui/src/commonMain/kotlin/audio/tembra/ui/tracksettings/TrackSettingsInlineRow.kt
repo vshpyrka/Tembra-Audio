@@ -57,6 +57,8 @@ internal fun TrackSettingsInlineRow(
     modifier: Modifier = Modifier,
     section: Int = 0,
     onMessage: (RackMessage) -> Unit = {},
+    /** A drum track's kit row (feature 014, spec FR-011): the Timeline, on show around the row, opens the sequencer on the track. */
+    onOpenPads: () -> Unit = {},
     viewModel: TrackSettingsViewModel = metroViewModel(),
 ) {
     DisposableEffect(viewModel, trackId) {
@@ -96,7 +98,8 @@ internal fun TrackSettingsInlineRow(
     val watch: (EffectId) -> Unit = remember(viewModel) { viewModel::watchEffect }
     val unwatch: (EffectId) -> Unit = remember(viewModel) { viewModel::unwatchEffect }
     WatchPlayingSound(state.rack, watch, unwatch)
-    val callbacks = remember(viewModel) { trackSettingsCallbacks(viewModel) }
+    val openPads by rememberUpdatedState(onOpenPads)
+    val callbacks = remember(viewModel) { trackSettingsCallbacks(viewModel, onOpenPads = { openPads() }) }
     TrackSettingsInlineContent(
         state = state,
         callbacks = callbacks,

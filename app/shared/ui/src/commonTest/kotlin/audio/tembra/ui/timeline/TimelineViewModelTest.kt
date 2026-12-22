@@ -1,5 +1,7 @@
 package audio.tembra.ui.timeline
 
+import audio.tembra.data.projects.FakeDrumKitSource
+import audio.tembra.ui.pads.PadsViewStore
 import audio.tembra.ui.session.RecordingController
 import audio.tembra.ui.platform.MicrophonePermissionStatus
 import audio.tembra.ui.platform.FakeMicrophonePermission
@@ -127,6 +129,8 @@ class TimelineViewModelTest {
         audio = engine,
         metronome = engine,
         effects = engine,
+        drums = engine,
+        kits = FakeDrumKitSource(),
         preferences = preferences,
         host = FakeBackgroundPlaybackHost(),
         recording = RecordingController(
@@ -151,7 +155,7 @@ class TimelineViewModelTest {
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(dispatcher)
-        viewModel = TimelineViewModel(session, picker, preferences, timelinePreferences, windowControls, windowCapabilities, racks)
+        viewModel = TimelineViewModel(session, picker, preferences, timelinePreferences, windowControls, windowCapabilities, racks, PadsViewStore())
     }
 
     @AfterTest
@@ -787,7 +791,7 @@ class TimelineViewModelTest {
         assertFalse(session.state.value.canUndo, "zoom and grid are not edits")
         assertEquals(demo, repository.saved.getValue(demo.id), "the document is untouched")
         // A fresh ViewModel after a relaunch measures the same lane and lands on the stored zoom.
-        val later = TimelineViewModel(session, picker, preferences, timelinePreferences, windowControls, windowCapabilities, racks)
+        val later = TimelineViewModel(session, picker, preferences, timelinePreferences, windowControls, windowCapabilities, racks, PadsViewStore())
         later.screenVisible(true)
         later.viewportMeasured(1000.0, 2.0)
         runCurrent()
@@ -815,7 +819,7 @@ class TimelineViewModelTest {
         assertEquals("Second", ui().projectName)
         assertFalse(ui().overviewStripShown)
         // A fresh ViewModel after a relaunch reads the stored choice once the timeline shows.
-        val later = TimelineViewModel(session, picker, preferences, timelinePreferences, windowControls, windowCapabilities, racks)
+        val later = TimelineViewModel(session, picker, preferences, timelinePreferences, windowControls, windowCapabilities, racks, PadsViewStore())
         later.screenVisible(true)
         runCurrent()
         assertFalse(later.uiState.value.overviewStripShown)
@@ -830,7 +834,7 @@ class TimelineViewModelTest {
     @Test
     fun aStoredHiddenStripIsReadWhenTheTimelineShows() = test {
         val hidden = FakeTimelinePreferences(initialShown = false)
-        val fresh = TimelineViewModel(session, picker, preferences, hidden, windowControls, windowCapabilities, racks)
+        val fresh = TimelineViewModel(session, picker, preferences, hidden, windowControls, windowCapabilities, racks, PadsViewStore())
         fresh.screenVisible(true)
         runCurrent()
         assertFalse(fresh.uiState.value.overviewStripShown, "the stored choice hides the strip")
@@ -863,7 +867,7 @@ class TimelineViewModelTest {
     @Test
     fun addTrackAppendsAndSelectsTheNewTrack() = test {
         openDemo()
-        viewModel.addTrack()
+        viewModel.addAudioTrack()
         val state = ui()
         assertEquals(5, state.tracks.size)
         assertEquals("Track 1", state.tracks.last().name)
@@ -943,7 +947,7 @@ class TimelineViewModelTest {
     fun stripsFollowTheTracks() = test {
         openDemo()
         viewModel.toggleMixer()
-        viewModel.addTrack()
+        viewModel.addAudioTrack()
         assertEquals(5, ui().mixer.strips.size)
         assertEquals(5, ui().mixer.strips.last().number)
         assertEquals("Track 1", ui().mixer.strips.last().name)
@@ -1053,7 +1057,7 @@ class TimelineViewModelTest {
     @Test
     fun openMixerWindowClosesTheSheetAndAsksTheCapabilities() = test {
         val capable = FakeWindowCapabilities(multipleWindows = true)
-        val windowed = TimelineViewModel(session, picker, preferences, timelinePreferences, windowControls, capable, racks)
+        val windowed = TimelineViewModel(session, picker, preferences, timelinePreferences, windowControls, capable, racks, PadsViewStore())
         openDemo()
         windowed.screenVisible(true)
         runCurrent()
@@ -1371,7 +1375,7 @@ class TimelineViewModelTest {
         viewModel.scrubStart()
         viewModel.scrub(Beats(8.0))
         viewModel.scrubEnd(Beats(8.0))
-        viewModel.addTrack()
+        viewModel.addAudioTrack()
         viewModel.arm(bassTrack)
         viewModel.moveTrack(drumsTrack, 1)
         viewModel.requestDeleteTrack(bassTrack)

@@ -323,13 +323,16 @@ def test_a_comparison_fixture_parses_into_per_journey_results_with_the_round_cat
     from tracepulse.collect_android import collect_round
     collected = collect_round([os.path.join(PROFILE_FIXTURES, "benchmarkData-none.json")], cfg)
     by_name = {j.journey: j for j in collected.journeys}
-    assert sorted(by_name) == ["effects", "metronome", "mixer", "recording", "startup", "stress", "timeline", "tuner"]
+    assert sorted(by_name) == ["effects", "metronome", "mixer", "pads", "recording", "startup", "stress", "timeline", "tuner"]
     assert set(by_name["startup"].metrics) == {"startup.ttid_ms", "startup.ttfd_ms"}
     assert by_name["startup"].iterations == 20
     # Feature 013: the comparison's `effects()` is the journey's first phase, with its eight sections.
     assert "section.timeline.effectAdd.sum_ms" in by_name["effects"].metrics
     assert "section.engine.settingApply.sum_ms" in by_name["effects"].metrics
-    for journey in ("tuner", "metronome", "timeline", "recording", "mixer", "effects", "stress"):
+    # Feature 014: the comparison's `pads()` is the journey's first phase, with its eight sections.
+    assert "section.pads.stepPaint.sum_ms" in by_name["pads"].metrics
+    assert "section.engine.padToSound.sum_ms" in by_name["pads"].metrics
+    for journey in ("tuner", "metronome", "timeline", "recording", "mixer", "effects", "pads", "stress"):
         keys = set(by_name[journey].metrics)
         assert {"frames.p50_ms", "frames.p90_ms", "frames.p99_ms", "frames.overrun_p90_ms",
                 "memory.peak_kb", "memory.end_kb", "journey.duration_ms"} <= keys, journey

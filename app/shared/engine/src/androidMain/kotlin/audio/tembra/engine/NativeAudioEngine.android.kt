@@ -3,6 +3,9 @@ package audio.tembra.engine
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import audio.tembra.core.drums.DrumKit
+import audio.tembra.core.drums.DrumSound
+import audio.tembra.core.drums.HitLevel
 import audio.tembra.core.metronome.BeatUnit
 import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.metronome.TimeSignature
@@ -257,7 +260,11 @@ actual class NativeAudioEngine(
     override val audioState: AudioState
         get() = AudioState.fromNative(nativeAudioState())
 
-    /** Reused by every [audioHealth]: [callbacks, lastUs, maxUs, overBudget, xruns, realtime, avgUs, starvation, clipsActive, inputOverruns, recordBacklog, inputXruns, masterClips, brokenOutput]. */
+    /**
+     * Reused by every [audioHealth]: [callbacks, lastUs, maxUs, overBudget, xruns, realtime, avgUs, starvation,
+     * clipsActive, inputOverruns, recordBacklog, inputXruns, masterClips, brokenOutput, lateHits, inexactPassages,
+     * drumVoicesMax].
+     */
     private val healthFields = LongArray(HEALTH_FIELDS)
 
     override fun audioHealth(): AudioHealth? {
@@ -277,6 +284,9 @@ actual class NativeAudioEngine(
             inputXruns = healthFields[11].toInt(),
             masterClips = healthFields[12].toInt(),
             brokenOutput = healthFields[13],
+            lateHits = healthFields[14].toInt(),
+            inexactPassages = healthFields[15].toInt(),
+            drumVoicesMax = healthFields[16].toInt(),
         )
     }
 
@@ -370,6 +380,15 @@ actual class NativeAudioEngine(
 
     override suspend fun seek(beats: Beats) {
         withContext(Dispatchers.IO) { nativeTransportSeekBeats(beats.value) }
+    }
+
+    override fun setRepeat(rule: RepeatRule?, atSpanEnd: Boolean) {
+        // Four doubles and two flags: no buffer to fill, and the last flag says "no rule".
+        if (rule == null) {
+            nativeSetRepeat(0.0, 0.0, 0.0, 0.0, atSpanEnd = false, clear = true)
+        } else {
+            nativeSetRepeat(rule.clipStartBeats, rule.clipEndBeats, rule.periodBeats, rule.offsetBeats, atSpanEnd, clear = false)
+        }
     }
 
     override fun readTransport(into: TransportSnapshot) {
@@ -590,6 +609,42 @@ actual class NativeAudioEngine(
         return false
     }
 
+    // --- Drums (feature 014, contracts/engine-c-abi-v12.md "Kotlin seam") --------------------------------------------
+    // The load decodes and resamples, so it runs on the blocking dispatcher; the other three return without suspending.
+
+    /** Reused by every [setDrums]: the table as the engine's struct. */
+    private val drumTable = DrumTableBuffer()
+
+    /** Reused by every [readDrums]: [tableVersion, triggersServed, repeatArmed, passes] and [spanStartBeats, spanEndBeats]. */
+    private val drumLongs = LongArray(DRUM_LONGS)
+    private val drumDoubles = DoubleArray(DRUM_DOUBLES)
+
+    override suspend fun loadDrumSound(kit: DrumKit, sound: DrumSound, wav: ByteArray): Boolean =
+        wav.isNotEmpty() && withContext(blocking) { nativeLoadDrumSound(kit.ordinal, sound.ordinal, wav) == 0 }
+
+    override fun setDrums(table: DrumTable?, withNextArrangement: Boolean) {
+        if (table == null) {
+            nativeSetDrums(null, withNextArrangement)
+            return
+        }
+        drumTable.fill(table)
+        nativeSetDrums(drumTable.buffer, withNextArrangement)
+    }
+
+    override fun triggerDrum(track: Int, sound: DrumSound, level: HitLevel) {
+        nativeTriggerDrum(track, sound.ordinal, level.code)
+    }
+
+    override fun readDrums(into: DrumsSnapshot) {
+        nativeReadDrums(drumLongs, drumDoubles)
+        into.tableVersion = drumLongs[0].toInt()
+        into.triggersServed = drumLongs[1].toInt()
+        into.repeatArmed = drumLongs[2] != 0L
+        into.passes = drumLongs[3].toInt()
+        into.spanStartBeats = drumDoubles[0]
+        into.spanEndBeats = drumDoubles[1]
+    }
+
     override suspend fun inspect(path: String): AudioInfo? = withContext(Dispatchers.IO) {
         val ints = IntArray(CLIP_INFO_INTS)
         val longs = LongArray(CLIP_INFO_LONGS)
@@ -679,13 +734,20 @@ actual class NativeAudioEngine(
     private external fun nativeEffectsWatch(slot: Int, handle: Int): Int
     private external fun nativeEffectsRead(reduction: FloatArray, input: FloatArray, ints: IntArray, longs: LongArray)
     private external fun nativeEffectsReadSpectrum(slot: Int, bands: FloatArray): Int
+    private external fun nativeLoadDrumSound(kit: Int, sound: Int, wav: ByteArray): Int
+    private external fun nativeSetDrums(buffer: java.nio.ByteBuffer?, withNextArrangement: Boolean): Int
+    private external fun nativeSetRepeat(clipStartBeats: Double, clipEndBeats: Double, periodBeats: Double, offsetBeats: Double, atSpanEnd: Boolean, clear: Boolean): Int
+    private external fun nativeTriggerDrum(track: Int, sound: Int, level: Int): Int
+    private external fun nativeReadDrums(longs: LongArray, doubles: DoubleArray)
 
     private companion object {
         const val READING_FIELDS = 9
         const val TICK_FIELDS = 7
         const val CUSTOM_INFO_FIELDS = 4
         const val CUSTOM_MS_FIELDS = 2
-        const val HEALTH_FIELDS = 14
+        const val HEALTH_FIELDS = 17
+        const val DRUM_LONGS = 4
+        const val DRUM_DOUBLES = 2
         const val MIX_INTS = 3
         const val MIX_MASTER = 4
         const val MIX_LONGS = 2

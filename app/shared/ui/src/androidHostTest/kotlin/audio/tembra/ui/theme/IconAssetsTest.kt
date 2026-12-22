@@ -40,6 +40,8 @@ class IconAssetsTest {
         "ic_bolt_24.xml", "ic_equalizer_24.xml", "ic_compress_24.xml", "ic_waves_24.xml", "ic_repeat_24.xml",
         "ic_power_settings_new_24.xml",
     )
+    /** Feature 014 (the drum sequencer): the glyph of the Pads destination, the header's button and a pattern clip. */
+    private val drumSequencerGlyphs = listOf("ic_grid_view_24.xml")
 
     /** The filled variants (FILL 1) the play button uses, fetched with `--fill`. */
     private val filledGlyphs = listOf("ic_play_arrow_fill_24.xml", "ic_pause_fill_24.xml")
@@ -49,7 +51,8 @@ class IconAssetsTest {
             "ic_folder_24.xml", "ic_person_24.xml",
             "ic_mic_24.xml", "ic_mic_off_24.xml", "ic_hearing_24.xml", "ic_play_arrow_24.xml", "ic_pause_24.xml",
             "ic_volume_up_24.xml", "ic_expand_more_24.xml", "ic_arrow_left_24.xml", "ic_arrow_right_24.xml", "ic_settings_24.xml",
-        ) + metronomeGlyphs + timelineGlyphs + recordingGlyphs + desktopGlyphs + mixerGlyphs + effectsGlyphs
+        ) + metronomeGlyphs + timelineGlyphs + recordingGlyphs + desktopGlyphs + mixerGlyphs + effectsGlyphs +
+            drumSequencerGlyphs
         ).distinct()
 
     /** Feature 004 D1: the subdivision note figures, hand-authored by `tools/make-note-glyphs.py`. */
@@ -59,7 +62,12 @@ class IconAssetsTest {
     )
     /** The navigation's Tuner and Metronome glyphs (2026-10-17), hand-drawn by `tools/make-nav-glyphs.py`. */
     private val navGlyphs = listOf("ic_tuning_fork_24.xml", "ic_metronome_24.xml")
-    private val glyphFiles = materialGlyphs + noteGlyphs + navGlyphs
+    /** Feature 014: the eight drum sounds' glyphs in the kit's order, hand-drawn by `tools/make-drum-glyphs.py`. */
+    private val drumGlyphs = listOf(
+        "ic_drum_kick_24.xml", "ic_drum_snare_24.xml", "ic_drum_clap_24.xml", "ic_drum_closed_hat_24.xml",
+        "ic_drum_open_hat_24.xml", "ic_drum_low_tom_24.xml", "ic_drum_high_tom_24.xml", "ic_drum_crash_24.xml",
+    )
+    private val glyphFiles = materialGlyphs + noteGlyphs + navGlyphs + drumGlyphs
 
     /** The header comment names the source; the vector body must not reference any platform resource. */
     private fun bodyWithoutHeader(text: String): String = text.lines().filterNot { it.trimStart().startsWith("<!--") }.joinToString("\n")
@@ -81,6 +89,18 @@ class IconAssetsTest {
             val header = text.lineSequence().first { it.trimStart().startsWith("<!--") }
             assertTrue(header.startsWith("<!-- Tembra navigation glyph"), "$name header is not the navigation glyph header")
             assertTrue(header.contains("tools/make-nav-glyphs.py"), "$name header does not name tools/make-nav-glyphs.py")
+            assertTrue(text.contains("android:strokeColor=\"#FFFFFFFF\""), "$name has no literal white stroke")
+            assertFalse(text.contains("android:fillColor"), "$name fills a path; its lines are strokes")
+        }
+    }
+
+    @Test
+    fun drumGlyphsNameTheirGeneratorAndAreWhiteStrokes() {
+        for (name in drumGlyphs) {
+            val text = File(drawable, name).readText()
+            val header = text.lineSequence().first { it.trimStart().startsWith("<!--") }
+            assertTrue(header.startsWith("<!-- Tembra drum glyph"), "$name header is not the drum glyph header")
+            assertTrue(header.contains("tools/make-drum-glyphs.py"), "$name header does not name tools/make-drum-glyphs.py")
             assertTrue(text.contains("android:strokeColor=\"#FFFFFFFF\""), "$name has no literal white stroke")
             assertFalse(text.contains("android:fillColor"), "$name fills a path; its lines are strokes")
         }

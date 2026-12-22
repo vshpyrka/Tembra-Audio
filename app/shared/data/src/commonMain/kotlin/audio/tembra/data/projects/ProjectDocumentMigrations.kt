@@ -6,8 +6,11 @@ import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Runs the registered [DocumentMigration]s upward, one version at a time, stamping `formatVersion` after each
- * (spec FR-046; contracts/project-document.md rule 2). Version 1 has no steps; a missing step answers null and the
- * codec refuses the document.
+ * (spec FR-046; contracts/project-document.md rule 2). A missing step answers null and the codec refuses the document.
+ *
+ * The format's own steps ([FORMAT_STEPS]) run for every instance: so far the one from version 1 to 2 (feature 014),
+ * which changes nothing, because version 2 only adds the optional `drums` of a track. [steps] are added to them and
+ * win where both name the same version.
  */
 class ProjectDocumentMigrations(private val steps: List<DocumentMigration> = emptyList()) {
 
@@ -15,10 +18,15 @@ class ProjectDocumentMigrations(private val steps: List<DocumentMigration> = emp
         var current = document
         var version = fromVersion
         while (version < toVersion) {
-            val step = steps.firstOrNull { it.fromVersion == version } ?: return null
+            val step = steps.firstOrNull { it.fromVersion == version } ?: FORMAT_STEPS.firstOrNull { it.fromVersion == version } ?: return null
             version += 1
             current = JsonObject(step.transform(current) + ("formatVersion" to JsonPrimitive(version)))
         }
         return current
+    }
+
+    companion object {
+        /** The steps between the versions the format has had. */
+        val FORMAT_STEPS: List<DocumentMigration> = listOf(DocumentMigration(fromVersion = 1) { it })
     }
 }

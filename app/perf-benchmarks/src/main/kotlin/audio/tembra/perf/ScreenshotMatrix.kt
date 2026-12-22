@@ -61,6 +61,14 @@ import org.junit.runner.RunWith
  * and the state is left out, with a line in the run's output). A card that is taller than what its host shows (a
  * short window, the largest font) gets a second picture, `<state>-end`, scrolled to the card's last row.
  *
+ * **The Pads set** (feature 014, T146; contracts/pads-ui.md §11) is taken instead of the effects set when the states name
+ * it: `-e tembra.screenshots.states pads` for all fourteen, or any of `padsEmpty`, `padsFocus`, `padsFocusLandscape`,
+ * `padsFocusLevel`, `padsGrid`, `padsFocusTablet`, `padsTwoBars`, `padsKitPicker`, `padsBeats`, `padsThreeFour`,
+ * `padsSevenEight`, `timelineDrumCompact`, `timelineDrumExpanded` and `padsLargestFont` (the prefix still names the
+ * window). A state the window cannot show (the grid form on a phone, the sideways phone on a tablet) is left out with
+ * the window it needs. The demo must hold no drum track (`-e tembra.screenshots.clear 1` lets the run remove one); the
+ * drum track the set adds is removed through its menu again and the project's signature put back at 4/4.
+ *
  * **Leaves things as it found them.** Before the first capture the demo is opened and stopped at the start, as the
  * effects journey's `prepareDemo` does, and its first track's rack and the master's must be empty: the captures start
  * from empty racks and remove what they add, so effects that are there already are someone's work on this device (or
@@ -90,6 +98,9 @@ class ScreenshotMatrix {
         arguments.getString(STATES_ARGUMENT).orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
     private val directory = File(instrumentation.context.filesDir, DIRECTORY)
 
+    /** The Pads set (feature 014, T146) instead of the effects set: `pads` among the states, or one of its states. */
+    private val padsAsked: Boolean = PADS_SET in wanted || wanted.any { it in PADS_STATES }
+
     /** Whether the run may remove effects it meets on the demo's first track and on the master before it starts. */
     private val mayClear: Boolean = arguments.getString(CLEAR_ARGUMENT).orEmpty().trim() == "1"
 
@@ -116,7 +127,17 @@ class ScreenshotMatrix {
         try {
             enterDemoMode()
             launch()
-            if (AS_FOUND in wanted || PLAYING in wanted) {
+            if (padsAsked) {
+                // Fatal when it fails: nothing can be captured on a demo that cannot be opened, or that holds drum
+                // tracks the run may not remove.
+                openDemoStopped()
+                emptyOfDrumTracks(clear = mayClear)
+                phase("Pads") { padsStates() }
+                phase("Pads at the largest font") { padsLargestFont() }
+                // What the demo holds now is what a phase that failed left of its own additions.
+                phase("the demo as it was found") { leavePadsDemo() }
+                padsLeftOut()
+            } else if (AS_FOUND in wanted || PLAYING in wanted) {
                 // Fatal when it fails: nothing can be captured on a demo that cannot be opened.
                 openDemoStopped()
                 if (AS_FOUND in wanted) phase("the racks as found") { asFound() }
@@ -338,9 +359,215 @@ class ScreenshotMatrix {
         }
     }
 
+    // --- Pads (feature 014, T146; contracts/pads-ui.md §11) ---------------------------------------------------------------
+
+    /**
+     * The Pads set on the demo, in an order that never shortens a pattern (a shorter pattern may ask before it drops
+     * hits): Pads without a drum track (`padsEmpty`), a drum track added; Beats with its menu open (`padsBeats`) and
+     * its first beat chosen, which fills the pattern the later pictures show; the form the window shows (`padsFocus` on
+     * a phone, `padsFocusTablet` on a tablet held upright, `padsGrid` where the grid form shows) and, in the focus form,
+     * Level (`padsFocusLevel`); the kit picker (`padsKitPicker`); the project at 3/4 and 7/8 (`padsThreeFour`,
+     * `padsSevenEight`) and back at 4/4; "2 bars" with its chips (`padsTwoBars`); a phone turned sideways
+     * (`padsFocusLandscape`); then the Timeline with the pattern clip selected and its handle on show, at compact or at
+     * expanded width (`timelineDrumCompact`, `timelineDrumExpanded`). What the window does not show is left out with a
+     * line in the run's output ([padsLeftOut]); [leavePadsDemo] removes the drum track and puts the signature back.
+     */
+    private fun padsStates() {
+        device.tapFor(Anchors.NAV_PADS, By.res(Anchors.PADS_ROOT))
+        device.anchorAtRest(Anchors.PADS_ADD_DRUM_TRACK)
+        shot(PADS_EMPTY)
+        device.tapFor(Anchors.PADS_ADD_DRUM_TRACK, By.res(Anchors.PADS_STEPS))
+        withPadsControl(BEATS_ID, Anchors.PADS_BEATS) {
+            device.tapFor(Anchors.PADS_BEATS, By.res(Anchors.padsBeat(0)))
+            shot(PADS_BEATS)
+            device.tapFor(Anchors.padsBeat(0), By.res(Anchors.padsBeat(0)), gone = true)
+        }
+        device.anchorAtRest(Anchors.PADS_STEPS)
+        val grid = device.hasObject(By.res(FORM_GRID))
+        shot(
+            when {
+                grid -> PADS_GRID
+                isPhone() -> PADS_FOCUS
+                else -> PADS_FOCUS_TABLET
+            },
+        )
+        if (!grid && isPhone() && want(PADS_FOCUS_LEVEL)) {
+            device.tapAtRest(Anchors.PADS_MODE_LEVEL)
+            shot(PADS_FOCUS_LEVEL)
+            device.tapAtRest(Anchors.PADS_MODE_STEPS)
+        }
+        if (want(PADS_KIT_PICKER)) {
+            device.tapFor(Anchors.PADS_KIT, By.res(Anchors.padsKitEntry(FIRST_KIT)))
+            shot(PADS_KIT_PICKER)
+            device.pressBack()
+            check(device.wait(Until.gone(By.res(Anchors.padsKitEntry(FIRST_KIT))), SHEET_TIMEOUT_MS)) { "the kit picker did not close with Back" }
+        }
+        if (want(PADS_THREE_FOUR) || want(PADS_SEVEN_EIGHT)) {
+            projectSignature(THREE_FOUR)
+            shot(PADS_THREE_FOUR)
+            projectSignature(SEVEN_EIGHT)
+            shot(PADS_SEVEN_EIGHT)
+            projectSignature(FOUR_FOUR)
+        }
+        withPadsControl(LENGTH_ID, Anchors.PADS_LENGTH) {
+            device.tapFor(Anchors.PADS_LENGTH, By.res(Anchors.padsLengthEntry(2)))
+            device.tapFor(Anchors.padsLengthEntry(2), By.res(Anchors.padsLengthEntry(2)), gone = true)
+        }
+        device.anchorAtRest(Anchors.padsBar(1))
+        shot(PADS_TWO_BARS)
+        if (isPhone() && want(PADS_FOCUS_LANDSCAPE)) padsSideways()
+        device.tapFor(Anchors.NAV_TIMELINE, By.res(Anchors.TIMELINE_ROOT))
+        revealInTrackList(Anchors.TIMELINE_PATTERN_CLIP_FIRST)
+        device.anchorAtRest(Anchors.TIMELINE_PATTERN_CLIP_FIRST).click()
+        device.anchorAtRest(Anchors.TIMELINE_PATTERN_HANDLE)
+        val width = device.anchor(Anchors.TIMELINE_ROOT).visibleBounds.width() / instrumentation.context.resources.displayMetrics.density
+        when {
+            width < COMPACT_BELOW_DP -> shot(TIMELINE_DRUM_COMPACT)
+            width >= EXPANDED_FROM_DP -> shot(TIMELINE_DRUM_EXPANDED)
+            else -> leftOut += "$TIMELINE_DRUM_COMPACT and $TIMELINE_DRUM_EXPANDED (a medium window, ${width.toInt()} dp)"
+        }
+    }
+
+    /** The phone turned sideways with the focus form on show, and back. */
+    private fun padsSideways() {
+        val auto = shell("settings get system accelerometer_rotation").trim()
+        val user = shell("settings get system user_rotation").trim()
+        try {
+            device.setOrientationLandscape()
+            awaitRelayout()
+            device.anchorAtRest(Anchors.PADS_STEPS)
+            shot(PADS_FOCUS_LANDSCAPE, always = true)
+        } finally {
+            device.setOrientationNatural()
+            if (auto == "1") device.unfreezeRotation() else if ((user.toIntOrNull() ?: 0) != 0) shell("wm user-rotation lock $user")
+            awaitRelayout()
+        }
+    }
+
+    /** The focus form, or the grid, at the largest font size a user can set; the activity is created anew for it. */
+    private fun padsLargestFont() {
+        if (!want(PADS_LARGEST_FONT)) return
+        val before = shell("settings get system font_scale").trim().toFloatOrNull() ?: 1f
+        shell("settings put --user current system font_scale $LARGEST_FONT_SCALE")
+        try {
+            awaitRelayout()
+            device.tapFor(Anchors.NAV_PADS, By.res(Anchors.PADS_STEPS))
+            device.anchorAtRest(Anchors.PADS_STEPS)
+            shot(PADS_LARGEST_FONT)
+        } finally {
+            shell("settings put --user current system font_scale $before")
+            awaitRelayout()
+        }
+    }
+
+    /** The Pads states asked for and not taken, each with the window it needs, for the run's last lines. */
+    private fun padsLeftOut() {
+        val needs = mapOf(
+            PADS_FOCUS to "a phone's window", PADS_FOCUS_LEVEL to "a phone's window", PADS_FOCUS_LANDSCAPE to "a phone",
+            PADS_FOCUS_TABLET to "a tablet held upright", PADS_GRID to "a window with the grid form",
+            TIMELINE_DRUM_COMPACT to "a compact window, under 600 dp",
+            TIMELINE_DRUM_EXPANDED to "an expanded window, 840 dp or more",
+        )
+        for (state in PADS_STATES) {
+            if (want(state) && state !in taken && leftOut.none { it.startsWith(state) }) leftOut += "$state (${needs[state] ?: "see the failures"})"
+        }
+    }
+
+    /**
+     * The project's time signature through the transport's metronome button: the sheet's signature menu, the entry
+     * [id] (`3-4`), the sheet closed with Back. An undoable edit of the project, put back by [leavePadsDemo].
+     */
+    private fun projectSignature(id: String) {
+        device.tapFor(Anchors.TRANSPORT_METRONOME, By.res(METRONOME_SIGNATURE))
+        device.tapFor(METRONOME_SIGNATURE, By.res("$METRONOME_SIGNATURE.$id"))
+        device.tapFor("$METRONOME_SIGNATURE.$id", By.res("$METRONOME_SIGNATURE.$id"), gone = true)
+        device.pressBack()
+        check(device.wait(Until.gone(By.res(METRONOME_SIGNATURE)), SHEET_TIMEOUT_MS)) { "the metronome settings sheet did not close with Back" }
+        device.settle()
+    }
+
+    /**
+     * The control [tag]: in Pads' controls row where the window has the room for it, or in the sheet its overflow
+     * entry opens, which Back closes after [use] (the pads journey's `withControl`).
+     */
+    private fun withPadsControl(id: String, tag: String, use: () -> Unit) {
+        if (device.hasObject(By.res("$PADS_CONTROL_PREFIX$id"))) {
+            use()
+            return
+        }
+        device.tapFor(Anchors.PADS_OVERFLOW, By.res("$PADS_OVERFLOW_PREFIX$id"))
+        device.tapFor("$PADS_OVERFLOW_PREFIX$id", By.res(tag))
+        use()
+        if (device.hasObject(By.res(PADS_OVERFLOW_SHEET))) {
+            device.pressBack()
+            check(device.wait(Until.gone(By.res(PADS_OVERFLOW_SHEET)), SHEET_TIMEOUT_MS)) { "the control's sheet did not close with Back" }
+        }
+    }
+
+    /**
+     * The demo without a drum track, as the Pads set starts. A drum track that is there is someone's work on this
+     * device (or what a run that died left): removed when the run may [clear] it, and otherwise the run stops with the
+     * way to let it.
+     */
+    private fun emptyOfDrumTracks(clear: Boolean) {
+        if (!hasDrumTrack()) return
+        if (!clear) {
+            error(
+                "the demo has a drum track already. The Pads set starts from none and would remove it: remove it by hand, " +
+                    "or pass -e $CLEAR_ARGUMENT 1 when it is what an earlier run left",
+            )
+        }
+        removeDrumTracks()
+    }
+
+    /** The demo as the Pads set found it: every drum track removed through its menu, the signature at 4/4. */
+    private fun leavePadsDemo() {
+        backToTimeline()
+        removeDrumTracks()
+        projectSignature(FOUR_FOUR)
+    }
+
+    private fun hasDrumTrack(): Boolean {
+        repeat(MAX_SCROLLS) { swipeTrackListUp() }
+        return (0 until MAX_TRACKS).any { device.hasObject(By.res(Anchors.timelinePadsButton(it))) }
+    }
+
+    /** Every drum track removed through its header's menu and the dialog (the pads journey's `removeDrumTracks`). */
+    private fun removeDrumTracks() {
+        repeat(MAX_DRUM_TRACKS) {
+            repeat(MAX_SCROLLS) { swipeTrackListUp() }
+            val index = (0 until MAX_TRACKS).firstOrNull { onScreenInTrackList(Anchors.timelinePadsButton(it)) } ?: return
+            device.tapFor("$TRACK_MENU_PREFIX$index", By.res(TRACK_MENU_DELETE))
+            device.tapFor(TRACK_MENU_DELETE, By.res(DELETE_CONFIRM))
+            device.tapFor(DELETE_CONFIRM, By.res(DELETE_CONFIRM), gone = true)
+        }
+    }
+
+    /** The anchor [tag] on screen in the track list, above the overview strip: the list swiped up until it is. */
+    private fun revealInTrackList(tag: String) {
+        repeat(MAX_SCROLLS) {
+            if (onScreenInTrackList(tag)) return
+            swipeTrackListUp()
+        }
+    }
+
+    private fun onScreenInTrackList(tag: String): Boolean {
+        val list = device.findObject(By.res(Anchors.TIMELINE_TRACKS))?.visibleBounds ?: return false
+        val bottom = min(list.bottom, device.findObject(By.res(Anchors.TIMELINE_OVERVIEW))?.visibleBounds?.top ?: list.bottom)
+        val bounds = device.findObject(By.res(tag))?.visibleBounds ?: return false
+        return !bounds.isEmpty && bounds.top >= list.top && bounds.bottom <= bottom
+    }
+
+    /** One swipe up through the middle of the track list (a lane takes horizontal drags only; the strip is not touched). */
+    private fun swipeTrackListUp() {
+        val list = device.findObject(By.res(Anchors.TIMELINE_TRACKS))?.visibleBounds ?: return
+        device.swipe(list.centerX(), list.centerY(), list.centerX(), list.top + list.height() / 8, LIST_SWIPE_STEPS)
+        device.settle()
+    }
+
     // --- Capturing ----------------------------------------------------------------------------------------------------
 
-    private fun want(state: String): Boolean = wanted.isEmpty() || state in wanted
+    private fun want(state: String): Boolean = wanted.isEmpty() || state in wanted || (PADS_SET in wanted && state in PADS_STATES)
 
     /** A phone turns sideways in every full run; a wider device only when the state is named. */
     private fun wantsLandscape(): Boolean = if (wanted.isEmpty()) isPhone() else LANDSCAPE in wanted
@@ -819,6 +1046,56 @@ class ScreenshotMatrix {
         const val REVERB = "reverb"
         val TYPES = listOf("distortion", EQ, COMPRESSOR, REVERB, "delay")
         const val REMOVE = "remove"
+
+        /** Feature 014's set (contracts/pads-ui.md §11), asked for as `-e tembra.screenshots.states pads` or by name. */
+        const val PADS_SET = "pads"
+        const val PADS_EMPTY = "padsEmpty"
+        const val PADS_FOCUS = "padsFocus"
+        const val PADS_FOCUS_LANDSCAPE = "padsFocusLandscape"
+        const val PADS_FOCUS_LEVEL = "padsFocusLevel"
+        const val PADS_GRID = "padsGrid"
+        const val PADS_FOCUS_TABLET = "padsFocusTablet"
+        const val PADS_TWO_BARS = "padsTwoBars"
+        const val PADS_KIT_PICKER = "padsKitPicker"
+        const val PADS_BEATS = "padsBeats"
+        const val PADS_THREE_FOUR = "padsThreeFour"
+        const val PADS_SEVEN_EIGHT = "padsSevenEight"
+        const val TIMELINE_DRUM_COMPACT = "timelineDrumCompact"
+        const val TIMELINE_DRUM_EXPANDED = "timelineDrumExpanded"
+        const val PADS_LARGEST_FONT = "padsLargestFont"
+        val PADS_STATES = setOf(
+            PADS_EMPTY, PADS_FOCUS, PADS_FOCUS_LANDSCAPE, PADS_FOCUS_LEVEL, PADS_GRID, PADS_FOCUS_TABLET, PADS_TWO_BARS,
+            PADS_KIT_PICKER, PADS_BEATS, PADS_THREE_FOUR, PADS_SEVEN_EIGHT, TIMELINE_DRUM_COMPACT, TIMELINE_DRUM_EXPANDED,
+            PADS_LARGEST_FONT,
+        )
+
+        /** Pads' tags the journeys' anchors do not name (`PadsTestTags`). */
+        const val FORM_GRID = "pads.form.grid"
+        const val PADS_CONTROL_PREFIX = "pads.control."
+        const val PADS_OVERFLOW_PREFIX = "pads.overflow."
+        const val PADS_OVERFLOW_SHEET = "pads.overflowSheet"
+        const val BEATS_ID = "beats"
+        const val LENGTH_ID = "length"
+        const val FIRST_KIT = "studio"
+
+        /** The metronome sheet's signature menu (`TimelineTestTags.METRONOME_SHEET_SIGNATURE`) and three of its entries. */
+        const val METRONOME_SIGNATURE = "timeline.metronomeSheet.signature"
+        const val THREE_FOUR = "3-4"
+        const val SEVEN_EIGHT = "7-8"
+        const val FOUR_FOUR = "4-4"
+
+        /** A track header's menu button, its "Delete" and the dialog's confirmation. */
+        const val TRACK_MENU_PREFIX = "timeline.track.menu."
+        const val TRACK_MENU_DELETE = "timeline.track.menu.delete"
+        const val DELETE_CONFIRM = "dialog.deleteTrack.confirm"
+        const val MAX_TRACKS = 12
+        const val MAX_DRUM_TRACKS = 4
+        const val LIST_SWIPE_STEPS = 10
+        const val SHEET_TIMEOUT_MS = 2_000L
+
+        /** The window size classes' bounds (width): compact under 600 dp, expanded from 840 dp. */
+        const val COMPACT_BELOW_DP = 600f
+        const val EXPANDED_FROM_DP = 840f
 
         /** The largest size the system's font setting offers. */
         const val LARGEST_FONT_SCALE = 2.0f

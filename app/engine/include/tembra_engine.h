@@ -1,5 +1,5 @@
 /*
- * Tembra Audio engine C ABI, revision 11.
+ * Tembra Audio engine C ABI, revision 12.
  *
  * This header is the only interface the Kotlin side ever sees (JNI shim on Android, cinterop on
  * iOS). Rules: plain C, no C++ types, no callbacks into the host, every returned pointer has static
@@ -31,7 +31,13 @@
  * watched equaliser: tembra_effects_read_spectrum and TEMBRA_EFFECT_SPECTRUM_MAX_BANDS; every revision 9 function
  * unchanged, and no sample of the output changes) is the section "Revision 10" of the same contract; revision 11 (clips
  * that follow the tempo: the tempo_bpm field of tembra_clip_state, and tembra_transport_set_tempo keeps the position in
- * beats; a clip with tempo_bpm 0 renders as it did) is specs/009-timeline-arranger/contracts/clip-tempo.md.
+ * beats; a clip with tempo_bpm 0 renders as it did) is specs/009-timeline-arranger/contracts/clip-tempo.md; revision 12
+ * (drums: the kits of tembra_drum_sound_load, the drum table of tembra_transport_set_drums with its tracks and pattern
+ * clips, pad taps through tembra_drum_trigger, the repeat of a pattern's bars through tembra_transport_set_repeat, the
+ * tembra_drums_read telemetry, and the late_hits, inexact_passages and drum_voices_max fields of tembra_audio_health,
+ * which grows from 64 to 72 bytes; every revision 11 function unchanged, and with no drum table and no repeat rule the
+ * engine renders bit for bit as it did) is
+ * specs/014-drum-sequencer/contracts/engine-c-abi-v12.md.
  */
 #ifndef TEMBRA_ENGINE_H
 #define TEMBRA_ENGINE_H
@@ -43,7 +49,7 @@ extern "C" {
 #endif
 
 /* ABI revision of this header. Incremented whenever a function is added, removed or changed. */
-#define TEMBRA_ENGINE_ABI_VERSION 11u
+#define TEMBRA_ENGINE_ABI_VERSION 12u
 uint32_t tembra_engine_abi_version(void);
 
 /* Human-readable engine name, e.g. "Tembra Engine". Static storage. */
@@ -208,7 +214,9 @@ typedef struct tembra_audio_health {
     uint32_t input_xruns;    /* revision 7: the input stream's own xrun count on Android; 0 on iOS */
     uint32_t master_clips;   /* revision 8: blocks in which the master clamp engaged since the transport opened (fills revision 7's padding) */
     uint32_t broken_output;  /* revision 9: blocks whose output held a value that was not a number and was replaced by silence (expected 0) */
-    uint32_t _reserved2;     /* revision 9: 0; sizeof == 64 */
+    uint32_t late_hits;      /* revision 12: drum hits that could not begin at their frame since the transport opened (more than 32 in one stretch of a block, or a sound without a sample; expected 0); in the word revision 9 kept free */
+    uint32_t inexact_passages; /* revision 12: wraps of the repeat at which a source had no prepared audio since the transport opened (expected 0) */
+    uint32_t drum_voices_max;  /* revision 12: the largest number of drum voices sounding in one block since the transport opened; sizeof == 72 */
 } tembra_audio_health;
 /* Non-real-time. Copies the counters into *out (the callback writes them with atomic stores; the xrun count is
    sampled from the platform stream on the calling thread). Returns 0, -1 when no stream is open, or
@@ -481,6 +489,105 @@ int32_t tembra_effects_read_spectrum(uint32_t slot, float* out_db, uint32_t coun
            is TEMBRA_OK. Any ONE host thread at a time, never the main thread at the display's rate: the analysis runs
            on the calling thread (tens of microseconds) under a small mutex of its own that only this function takes;
            it never takes the command mutex or the effects mutex, never blocks the callback and allocates nothing. */
+
+/* --- Drums (revision 12, specs/014-drum-sequencer/contracts/engine-c-abi-v12.md; research R1, R6-R8, R10-R13) --- */
+
+/* A drum track plays one of four kits of eight sounds from the pattern clips that lie on it: a pattern of 1, 2 or 4
+   bars of up to 20 steps, each step holding a level per sound. The table is the derived real-time view of the
+   project's drums, as the arrangement is of its clips; places inside a pattern are step counts and every position on
+   the timeline is in beats (Constitution V). The hits pass the track's rack and strip as a mono clip does. */
+#define TEMBRA_DRUM_SOUNDS      8u    /* kick, snare, clap, closed hat, open hat, low tom, high tom, crash */
+#define TEMBRA_DRUM_KITS        4u    /* studio, vintage, electro, lo-fi */
+#define TEMBRA_DRUM_MAX_CLIPS 256u
+#define TEMBRA_DRUM_MAX_BARS    4u
+#define TEMBRA_DRUM_MAX_STEPS  20u
+#define TEMBRA_DRUM_SOFT   1u         /* -12 dB (0.251); 0 is an empty step */
+#define TEMBRA_DRUM_NORMAL 2u         /* -4 dB (0.631) */
+#define TEMBRA_DRUM_ACCENT 3u         /* 0 dB */
+
+typedef struct tembra_drum_track {      /* 52 bytes */
+    uint32_t is_drum;        /* 1: the track at this index plays the kit */
+    uint32_t token;          /* the track's identity; a change at an index releases its voices */
+    uint32_t kit;            /* 0..3 */
+    uint32_t swing;          /* 0..100 */
+    uint32_t audible_mask;   /* bit n: sound n is neither muted nor silenced by a solo */
+    float    gains[TEMBRA_DRUM_SOUNDS];  /* linear, 0..2 (silence .. +6 dB) */
+} tembra_drum_track;
+
+typedef struct tembra_pattern_clip {    /* 192 bytes */
+    double   start_beats;
+    double   length_beats;
+    double   offset_beats;   /* into the pattern: whole bars, sent in beats */
+    uint32_t track;          /* 0..63 */
+    uint32_t bars;           /* 1, 2 or 4 */
+    uint16_t steps[TEMBRA_DRUM_MAX_BARS][TEMBRA_DRUM_MAX_STEPS];  /* [bar][step]; bits 2n, 2n+1: the level of sound n */
+} tembra_pattern_clip;
+
+typedef struct tembra_drum_table {      /* 52 504 bytes */
+    uint32_t version;        /* the host's counter; acknowledged in tembra_drum_state */
+    uint32_t clip_count;     /* 0..256 */
+    uint32_t steps_per_bar;  /* 1..20 (the app sends 8..20) */
+    uint32_t _reserved;      /* 0 */
+    double   beats_per_step; /* 0.25 or 0.5 */
+    tembra_drum_track   tracks[TEMBRA_MAX_TRACKS];
+    tembra_pattern_clip clips[TEMBRA_DRUM_MAX_CLIPS];
+} tembra_drum_table;
+
+typedef struct tembra_repeat_rule {     /* 32 bytes */
+    double clip_start_beats;
+    double clip_end_beats;
+    double period_beats;     /* the pattern's length */
+    double offset_beats;     /* the clip's offset into the pattern */
+} tembra_repeat_rule;
+
+typedef struct tembra_drum_state {      /* 32 bytes */
+    uint32_t table_version;    /* the version of the table the last block rendered with */
+    uint32_t triggers_served;  /* taps started since the transport opened */
+    uint32_t repeat_armed;     /* 1 while the next span end will wrap */
+    uint32_t passes;           /* wraps made since the rule was set */
+    double   span_start_beats; /* the span the playhead is in; 0, 0 when it is in none */
+    double   span_end_beats;
+} tembra_drum_state;
+
+int32_t tembra_drum_sound_load(uint32_t kit, uint32_t sound, const uint8_t* wav, uint32_t length);
+        /* any host thread, never the callback, in every audio state: decodes PCM WAV (dr_wav), resamples to 48 kHz when
+           the file is at another rate and fills the slot once. A second load of a filled slot is TEMBRA_OK and changes
+           nothing, so a voice that sounds it never loses its sample. TEMBRA_ERR_ARGUMENT for kit >= 4, sound >= 8 or a
+           null pointer with a length; TEMBRA_ERR_DECODE for bytes that are not PCM WAV, an empty file (length 0) or
+           one longer than 6 s. A transport that opens at another rate than 48 kHz plays a set of its own, resampled
+           once when it opens; a sound loaded while such a transport is open joins both sets. */
+int32_t tembra_transport_set_drums(const tembra_drum_table* table, uint32_t with_next_arrangement);
+        /* NULL removes the drums. TEMBRA_ERR_STATE outside TRANSPORT. TEMBRA_ERR_ARGUMENT, with nothing published,
+           when clip_count > 256, a clip's track >= 64 or names a track that is not is_drum, bars is not 1, 2 or 4,
+           steps_per_bar is 0 or above 20, beats_per_step is not a positive number, or a drum track's kit >= 4, its
+           swing > 100 or one of its gains is not a number or outside 0..2. Without with_next_arrangement the callback
+           applies the table at its next block; with it, in the block in which it takes the arrangement published by
+           the next tembra_transport_set_arrangement, never earlier. Closing the transport removes the drums. */
+int32_t tembra_drum_trigger(uint32_t track, uint32_t sound, uint32_t level);
+        /* a pad tap: one sound of the drum track at this index, at TEMBRA_DRUM_SOFT, NORMAL or ACCENT, starting at the
+           first frame of the next block, playing or stopped, heard whatever the sound's mute and solo. Any host thread;
+           never blocks the callback. TEMBRA_ERR_ARGUMENT for track >= 64, sound >= 8 or a level outside 1..3;
+           TEMBRA_ERR_STATE outside TRANSPORT and when 64 taps already wait (the tap is dropped). A tap for a track
+           that is not a drum track in the table the callback renders is dropped there, and so is one whose sound
+           has no sample yet (counted in late_hits); triggers_served counts the taps whose voice started. */
+int32_t tembra_transport_set_repeat(const tembra_repeat_rule* rule, uint32_t at_span_end);
+        /* the repeat: while the playhead is inside the clip, playback that reaches the end of the pattern's repetition
+           it is in (cut by the clip) goes back to that repetition's start inside the same block, the click with it,
+           drum voices and effect tails ringing on, the audio of clips faded out and in over 5 ms each. NULL clears the
+           rule, and one that waits, at once: playback runs straight on. TEMBRA_ERR_ARGUMENT, with nothing published,
+           when clip_end_beats <= clip_start_beats, period_beats < 1, offset_beats is outside [0, period_beats) or a
+           value is not finite; TEMBRA_ERR_STATE outside TRANSPORT and while a take or a count-in runs (there is no
+           span then; a rule set before stays and wraps nothing). The arguments are checked before the state. A rule
+           wraps once it is armed: the audio every clip needs after the wrap has been prepared, by the streamer thread
+           while playing and by tembra_transport_play before it starts the clock; a repetition that ends before that
+           is played straight through. While the transport plays and the current rule is armed for the repetition at
+           the playhead, a new rule waits beside it and takes over when its own audio is prepared: in place, with
+           nothing jumping, when at_span_end is 0 and it has a repetition at the playhead; otherwise at the armed
+           rule's next wrap, by a jump to its clip's start. In every other state it is the rule at once.
+           tembra_drums_read tells the repetition the playhead is in, whether its end will wrap and the wraps made;
+           inexact_passages of tembra_audio_health counts the wraps at which a clip's audio was not prepared. A
+           repetition shorter than 480 frames never wraps. Closing the transport clears the rule. */
+void    tembra_drums_read(tembra_drum_state* out);  /* lock-free seqlock read, safe every frame; zeros while the transport is closed */
 
 #ifdef __cplusplus
 }

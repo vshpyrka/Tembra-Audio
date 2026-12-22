@@ -17,6 +17,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -51,6 +52,7 @@ import audio.tembra.ui.designsystem.LevelMeterDefaults
 import audio.tembra.ui.designsystem.enterKeyboardMode
 import audio.tembra.ui.designsystem.rememberFrameTick
 import audio.tembra.ui.effects.EffectsTestTags
+import audio.tembra.ui.perf.PerfAnchors
 import audio.tembra.ui.session.InputTelemetry
 import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.DawColors
@@ -92,6 +94,8 @@ class MixerStripTest {
         onPan = { id, pan -> calls += "pan(${id.value},${pan.readout})" },
         onPanSettled = { calls += "panSettled" },
         onTrackEffects = { calls += "effects(${it.value})" },
+        onOpenPads = { calls += "pads(${it.value})" },
+        onAddPattern = { calls += "addPattern(${it.value})" },
     )
 
     /** The strip shown, held so a test can re-arm or disarm it; the meters' snapshot is written as the sheet root would write it. */
@@ -324,6 +328,25 @@ class MixerStripTest {
         assertTrue(effects.top >= settings.bottom - 1.dp, "\"Effects\" $effects is not after \"Track settings\" $settings")
         onNodeWithTag(EffectsTestTags.TRACK_MENU_EFFECTS).performClick()
         assertEquals(listOf("effects(t1)"), calls)
+    }
+
+    /** Feature 014 (spec FR-009, FR-011; T063): a drum track's strip is a strip as any, and its menu is the drum track's. */
+    @Test
+    fun aDrumTracksStripIsAStripWithTheDrumTracksMenu() = runComposeUiTest {
+        setStrip(strip = strip.copy(drum = true, effectCount = 2), form = StripForm.Full, height = 520.dp)
+        onNodeWithTag(MixerTestTags.fader(0)).assertExists()
+        onNodeWithTag(MixerTestTags.meter(0)).assertContentDescriptionEquals(MixerCopy.level)
+        onNodeWithTag(MixerTestTags.vu(0)).assertExists()
+        onNodeWithTag(MixerTestTags.pan(0)).assertExists()
+        onNodeWithTag(MixerTestTags.solo(0)).assertExists()
+        onNodeWithTag(MixerTestTags.mute(0)).assertExists()
+        onNodeWithTag(MixerTestTags.strip(0)).performMouseInput { rightClick(Offset(30f * density, 150f * density)) }
+        waitForIdle()
+        onNodeWithTag("timeline.track.menu.effects").assertTextEquals("Effects · 2")
+        onNodeWithTag("${TimelineTestTags.TRACK_MENU}.addAudio").assertDoesNotExist()
+        onNodeWithTag(PerfAnchors.TIMELINE_TRACK_MENU_ADD_PATTERN).assertIsEnabled()
+        onNodeWithTag(PerfAnchors.TIMELINE_TRACK_MENU_PADS).assertTextEquals("Drum sequencer").performClick()
+        assertEquals(listOf("pads(t1)"), calls)
     }
 
     /** An empty rack reads plain "Effects" (spec FR-057). */

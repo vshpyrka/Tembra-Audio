@@ -155,6 +155,83 @@ object PerfAnchors {
     /** A compressor's gain-reduction meter. */
     fun effectsReduction(index: Int): String = "effects.reduction.$index"
 
+    // Feature 014 (the drum sequencer, contracts/perf-instrumentation.md "Anchors", journeys `pads` and `pads-load`): the
+    // navigation's Pads item and the screen's root, the three empty states' actions, the toolbar (the pattern picker
+    // with its two actions, Undo, Redo, the tempo, the overflow), the kit, the two modes, Loop, Follow, Swing, the
+    // pattern's length, Beats, Clear, the placement line with its two steps, the overview and the step field; on
+    // Timeline the two entries of "+ Track", a drum track's two menu entries, the first pattern clip and its handle,
+    // and the overflow's two entries for a selected pattern clip.
+    const val NAV_PADS = "nav.item.pads"
+    const val PADS_ROOT = "screen.pads"
+    const val PADS_OPEN_PROJECTS = "pads.empty.openProjects"
+    const val PADS_ADD_DRUM_TRACK = "pads.empty.addDrumTrack"
+    const val PADS_ADD_PATTERN = "pads.empty.addPattern"
+    const val PADS_PICKER = "pads.toolbar.picker"
+    const val PADS_PICKER_ADD = "pads.picker.addPattern"
+    const val PADS_PICKER_DUPLICATE = "pads.picker.duplicate"
+    const val PADS_UNDO = "pads.toolbar.undo"
+    const val PADS_REDO = "pads.toolbar.redo"
+    const val PADS_TEMPO = "pads.toolbar.tempo"
+    const val PADS_OVERFLOW = "pads.toolbar.overflow"
+    const val PADS_KIT = "pads.kit"
+    const val PADS_MODE_STEPS = "pads.mode.steps"
+    const val PADS_MODE_LEVEL = "pads.mode.level"
+    const val PADS_LOOP = "pads.loop"
+    const val PADS_FOLLOW = "pads.follow"
+    const val PADS_SWING = "pads.swing"
+    const val PADS_LENGTH = "pads.length"
+    const val PADS_BEATS = "pads.beats"
+    const val PADS_CLEAR = "pads.clearPattern"
+    const val PADS_PLACEMENT = "pads.placement"
+    const val PADS_PLACEMENT_SHORTER = "pads.placement.shorter"
+    const val PADS_PLACEMENT_LONGER = "pads.placement.longer"
+    const val PADS_OVERVIEW = "pads.overview"
+    const val PADS_STEPS = "pads.steps"
+    const val TIMELINE_ADD_TRACK_AUDIO = "timeline.addTrack.audio"
+    const val TIMELINE_ADD_TRACK_DRUM = "timeline.addTrack.drum"
+    const val TIMELINE_TRACK_MENU_PADS = "timeline.track.menu.pads"
+    const val TIMELINE_TRACK_MENU_ADD_PATTERN = "timeline.track.menu.addPattern"
+    const val TIMELINE_PATTERN_CLIP_FIRST = "timeline.patternClip.first"
+    const val TIMELINE_PATTERN_HANDLE = "timeline.patternClip.handle"
+    const val TIMELINE_OVERFLOW_EDIT_PATTERN = "timeline.toolbar.overflow.editPattern"
+    const val TIMELINE_OVERFLOW_DUPLICATE = "timeline.toolbar.overflow.duplicate"
+
+    // Feature 014: the sounds, the steps, the bars and the lists are addressed by name or place, so these anchors are
+    // functions. `sound` and `kit` are wire names (`kick`, `closedHat`; `studio`, `lofi`), places count from 0.
+
+    /** A sound's pad: it selects the sound and plays it. */
+    fun padsSound(sound: String): String = "pads.sound.$sound"
+    fun padsSoundMute(sound: String): String = "pads.sound.mute.$sound"
+    fun padsSoundSolo(sound: String): String = "pads.sound.solo.$sound"
+    /** A sound's own level control. */
+    fun padsSoundLevel(sound: String): String = "pads.sound.level.$sound"
+    /** The button that opens a sound's menu; a row of the open menu is [padsSoundMenuEntry] (`fill1`, `fill2`, `fill4`, `clear`, `level`). */
+    fun padsSoundMenu(sound: String): String = "pads.sound.menu.$sound"
+    fun padsSoundMenuEntry(sound: String, entry: String): String = "pads.sound.menu.$sound.$entry"
+    /** One step of a sound's row in the bar on show, from 0. */
+    fun padsStep(sound: String, step: Int): String = "pads.step.$sound.$step"
+    /** A row of a step's menu: `soft`, `normal`, `accent`, `remove`. */
+    fun padsStepMenuEntry(entry: String): String = "pads.step.menu.$entry"
+    /** A bar's chip, from 0. */
+    fun padsBar(bar: Int): String = "pads.bar.$bar"
+    /** A row of the kit picker, by the kit's wire name. */
+    fun padsKitEntry(kit: String): String = "pads.kit.$kit"
+    /** A row of "Pattern length": 1, 2 or 4. */
+    fun padsLengthEntry(bars: Int): String = "pads.length.$bars"
+    /** A row of "Beats", from 0. */
+    fun padsBeat(index: Int): String = "pads.beats.$index"
+    /** A pattern clip's row in the picker, in the order of the list from 0. */
+    fun padsPickerEntry(index: Int): String = "pads.picker.$index"
+    /** The drum track header's button that opens the drum sequencer, by the track's place from 0. */
+    fun timelinePadsButton(track: Int): String = "timeline.track.pads.$track"
+    /**
+     * A pattern clip on Timeline, in the order of the lanes and then of the starts, from 1: the first is
+     * [TIMELINE_PATTERN_CLIP_FIRST].
+     */
+    fun timelinePatternClip(index: Int): String = "timeline.patternClip.$index"
+    /** A row of a pattern clip's menu: `edit`, `duplicate`, `split`, `delete`. */
+    fun timelinePatternMenuEntry(entry: String): String = "timeline.patternClip.menu.$entry"
+
     /** Every anchor, for the parity test and the journey drivers' documentation; an indexed family by its first instance. */
     val all: List<String> = listOf(
         NAV_TUNER, NAV_METRONOME,
@@ -181,5 +258,16 @@ object PerfAnchors {
         effectsHandle(0, "drive"), effectsKnob(0, "drive"), effectsChip(0, "clip"),
         effectsBand(0, 0), effectsBandOn(0, 0), effectsReduction(0),
         MASTER_EFFECTS_ROOT, MASTER_EFFECTS_CLOSE, PROJECTS_CARD_EFFECTS_LOAD,
+        NAV_PADS, PADS_ROOT, PADS_OPEN_PROJECTS, PADS_ADD_DRUM_TRACK, PADS_ADD_PATTERN,
+        PADS_PICKER, PADS_PICKER_ADD, PADS_PICKER_DUPLICATE, PADS_UNDO, PADS_REDO,
+        PADS_TEMPO, PADS_OVERFLOW, PADS_KIT, PADS_MODE_STEPS, PADS_MODE_LEVEL,
+        PADS_LOOP, PADS_FOLLOW, PADS_SWING, PADS_LENGTH, PADS_BEATS,
+        PADS_CLEAR, PADS_PLACEMENT, PADS_PLACEMENT_SHORTER, PADS_PLACEMENT_LONGER, PADS_OVERVIEW,
+        PADS_STEPS, TIMELINE_ADD_TRACK_AUDIO, TIMELINE_ADD_TRACK_DRUM, TIMELINE_TRACK_MENU_PADS, TIMELINE_TRACK_MENU_ADD_PATTERN,
+        TIMELINE_PATTERN_CLIP_FIRST, TIMELINE_PATTERN_HANDLE, TIMELINE_OVERFLOW_EDIT_PATTERN, TIMELINE_OVERFLOW_DUPLICATE,
+        padsSound("kick"), padsSoundMute("kick"), padsSoundSolo("kick"), padsSoundLevel("kick"),
+        padsSoundMenu("kick"), padsSoundMenuEntry("kick", "clear"), padsStep("kick", 0), padsStepMenuEntry("remove"),
+        padsBar(0), padsKitEntry("studio"), padsLengthEntry(1), padsBeat(0),
+        padsPickerEntry(0), timelinePadsButton(0), timelinePatternClip(0), timelinePatternMenuEntry("edit"),
     )
 }

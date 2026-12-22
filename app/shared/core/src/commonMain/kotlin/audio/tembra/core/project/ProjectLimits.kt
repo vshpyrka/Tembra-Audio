@@ -8,6 +8,9 @@ object ProjectLimits {
     /** The arrangement snapshot holds at most this many clips. */
     const val MAX_CLIPS = 1024
 
+    /** The engine's drum table holds at most this many pattern clips, counted apart from [MAX_CLIPS] (feature 014, spec FR-014). */
+    const val MAX_PATTERN_CLIPS = 256
+
     /** A split must lie strictly more than this far from both clip edges. */
     const val MIN_SPLIT_EDGE_SECONDS = 0.01
 }

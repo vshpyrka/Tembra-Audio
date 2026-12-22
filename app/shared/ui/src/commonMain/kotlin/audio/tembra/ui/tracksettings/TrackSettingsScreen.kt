@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -38,6 +39,8 @@ fun TrackSettingsScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     section: SettingsSection = SettingsSection.Top,
+    /** Shows the Pads destination (feature 014, spec FR-011): called once the kit row has left the track for the sequencer. */
+    onOpenPads: () -> Unit = {},
     viewModel: TrackSettingsViewModel = metroViewModel(),
 ) {
     DisposableEffect(viewModel, trackId, section) {
@@ -64,7 +67,12 @@ fun TrackSettingsScreen(
     val watch: (EffectId) -> Unit = remember(viewModel) { viewModel::watchEffect }
     val unwatch: (EffectId) -> Unit = remember(viewModel) { viewModel::unwatchEffect }
     WatchPlayingSound(state.rack, watch, unwatch)
-    val callbacks = remember(viewModel) { trackSettingsCallbacks(viewModel) }
+    val openPads by rememberUpdatedState(onOpenPads)
+    val callbacks = remember(viewModel) {
+        // The kit row: the ViewModel leaves the track for the sequencer, then the shell shows it. A direct call, not a
+        // one-shot flow: the row that was tapped is on this screen, so the request has its taker.
+        trackSettingsCallbacks(viewModel, onOpenPads = { if (viewModel.leaveForPads()) openPads() })
+    }
     // The transport bar's metronome button opens the metronome settings sheet, as on the Timeline.
     var metronomeSheetOpen by rememberSaveable { mutableStateOf(false) }
     val metronomeUi by viewModel.metronomeUi.collectAsStateWithLifecycle()
@@ -100,8 +108,8 @@ fun TrackSettingsScreen(
     )
 }
 
-/** The form's intents bound to [viewModel]; shared with the inline row. */
-internal fun trackSettingsCallbacks(viewModel: TrackSettingsViewModel): TrackSettingsCallbacks = TrackSettingsCallbacks(
+/** The form's intents bound to [viewModel], shared with the inline row; the way to the sequencer is the host's ([onOpenPads]). */
+internal fun trackSettingsCallbacks(viewModel: TrackSettingsViewModel, onOpenPads: () -> Unit = {}): TrackSettingsCallbacks = TrackSettingsCallbacks(
     onName = viewModel::editName,
     onNameCommit = viewModel::commitName,
     onLabel = viewModel::setLabel,
@@ -116,4 +124,5 @@ internal fun trackSettingsCallbacks(viewModel: TrackSettingsViewModel): TrackSet
     rack = viewModel.rackCallbacks,
     onRackLayout = viewModel::rackLayout,
     onRackScroll = viewModel::rackScrolled,
+    onOpenPads = onOpenPads,
 )

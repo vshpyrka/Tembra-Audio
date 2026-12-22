@@ -429,7 +429,9 @@ the tests of Google's desktop app quality guidelines in scope (SC-010).
 
 **Keyboard**
 
-- **FR-017**: The platform's modifier with 1 to 5 MUST open the destination at that position in the navigation.
+- **FR-017** (amended 2026-12-15, feature 014): The platform's modifier with 1 to 6 MUST open the destination at that
+  position in the navigation. Since feature 014 (its FR-069) the navigation has six destinations with Pads the fourth,
+  so Projects moves to 5 and Profile to 6; until then the digits were 1 to 5.
 - **FR-018**: On the Metronome, space MUST start and stop the click, up and down arrows MUST change the tempo by 1 BPM
   (10 BPM with Shift, repeating while held, within 40 to 240 BPM) unless focus is on a control that uses the arrows
   itself, and T MUST tap the tempo.
@@ -440,9 +442,11 @@ the tests of Google's desktop app quality guidelines in scope (SC-010).
 - **FR-020**: Escape MUST close the topmost sheet, dialog or menu and return focus to the control that opened it.
 - **FR-021**: In Projects, the platform's find shortcut MUST focus the search field and its new shortcut MUST start a
   new project.
-- **FR-022**: The app MUST list every shortcut it offers, grouped by destination, in the system's keyboard shortcut
-  overview and in a shortcut sheet that the help shortcut (Ctrl+/ on Android and ChromeOS, Command+/ on iPad) opens
-  from any destination and that a "Keyboard shortcuts" entry in Profile opens.
+- **FR-022** (amended 2026-12-15, feature 014): The app MUST list every shortcut it offers, grouped by destination, in
+  the system's keyboard shortcut overview and in a shortcut sheet that the help shortcut (Ctrl+/ on Android and
+  ChromeOS, Command+/ on iPad) opens from any destination and that a "Keyboard shortcuts" entry in Profile opens. Since
+  feature 014 (its FR-069) both hold a "Pads" group with the drum sequencer's keys (its FR-066), and Timeline's group
+  gains the keys for pattern clips (its FR-018, FR-020, FR-023).
 - **FR-023**: No shortcut except Escape MUST fire while focus is in a text field; shortcuts MUST follow the character
   on the key, not its position, and MUST use the platform's usual modifier (Ctrl on Android and ChromeOS, Command on
   iPad).
@@ -453,15 +457,18 @@ the tests of Google's desktop app quality guidelines in scope (SC-010).
 
 - **FR-025**: Audio import MUST reach the desktop device's storage locations through the system file picker,
   including removable drives.
-- **FR-026**: Audio files dragged from the desktop's file manager or the iPad's Files app and dropped on empty space in
-  the timeline MUST import as new tracks, as a multi-file picker import does; a single file dropped on a track's lane
-  MUST become a clip on that track at the drop point, snapped to the grid, by feature 009's rules for adding a file to
-  an existing track, while several files dropped there MUST become new tracks; dropped on Projects, files MUST start a
-  new project containing them. A place that accepts a drop MUST show what the drop will do while files hover over it.
+- **FR-026** (amended 2026-12-15, feature 014): Audio files dragged from the desktop's file manager or the iPad's Files
+  app and dropped on empty space in the timeline MUST import as new tracks, as a multi-file picker import does; a single
+  file dropped on an audio track's lane MUST become a clip on that track at the drop point, snapped to the grid, by
+  feature 009's rules for adding a file to an existing track, while several files dropped there MUST become new tracks;
+  dropped on Projects, files MUST start a new project containing them. A place that accepts a drop MUST show what the
+  drop will do while files hover over it.
   A dropped folder MUST contribute the audio files directly inside it, not those in its sub-folders, where the platform
   lets the app read a dropped folder; otherwise the folder MUST be refused by name. Non-audio files, refused files and
   refused folders MUST be skipped and named together in one message. Files the importer refuses MUST
-  be refused with the importer's existing messages, without stopping the other files of the drop.
+  be refused with the importer's existing messages, without stopping the other files of the drop. Since feature 014
+  (its FR-012) files dropped on a drum track's lane are treated as dropped on empty space, because audio never lies on
+  a drum track; until then every track was an audio track.
 - **FR-026a**: The app MUST offer itself in the Files app (Android and ChromeOS, and the iPad's) for WAV, FLAC and MP3
   files; opening one or several such files with it MUST start a new project containing them, as a drop on Projects
   does, and MUST ask first if a project is playing, as leaving Timeline already does.

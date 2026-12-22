@@ -114,7 +114,11 @@ class FakeProjectRepository(
             id = IdGenerator.projectId(),
             name = name,
             tracks = original.tracks.map { track ->
-                track.copy(id = TrackId(IdGenerator.trackId().value), clips = track.clips.map { it.copy(id = ClipId(IdGenerator.clipId().value)) }.toPersistentList())
+                track.copy(
+                    id = TrackId(IdGenerator.trackId().value),
+                    clips = track.clips.map { it.copy(id = ClipId(IdGenerator.clipId().value)) }.toPersistentList(),
+                    drums = track.drums?.let { drums -> drums.copy(patternClips = drums.patternClips.map { it.copy(id = IdGenerator.clipId()) }.toPersistentList()) },
+                )
             }.toPersistentList(),
         )
         viewStates[original.id]?.let { viewStates[copy.id] = it }

@@ -124,6 +124,25 @@ data class TimelineCallbacks(
     /** The master strip's "FX" button: the master effects screen (spec FR-059). */
     val onMasterEffects: () -> Unit = {},
     val onSetFollowsTempo: (ClipId, Boolean) -> Unit = { _, _ -> },
+    // Drum tracks (feature 014, contracts/pads-ui.md §10). [onAddTrack] is "+ Track"'s "Audio track".
+    /** "+ Track"'s "Drum track": a drum track with its first pattern, shown in the sequencer (spec FR-008). */
+    val onAddDrumTrack: () -> Unit = {},
+    /** A drum track's header button and its menu's "Drum sequencer" (spec FR-010, FR-011). */
+    val onOpenPads: (TrackId) -> Unit = {},
+    /** A second tap, a double click, Enter and "Edit pattern": the sequencer on that pattern (spec FR-018). */
+    val onOpenPattern: (ClipId) -> Unit = {},
+    /** A drum track's "Add pattern" (spec FR-024). */
+    val onAddPattern: (TrackId) -> Unit = {},
+    /** A pattern clip's "Duplicate", in its menu and the toolbar's overflow (spec FR-019, FR-023). */
+    val onDuplicateClip: (ClipId) -> Unit = {},
+    /** The selected pattern clip's handle (spec FR-020): lifted, dragged to an end in beats, released, or let go without an edit. */
+    val onHandleDragStart: (ClipId) -> Unit = {},
+    val onHandleDrag: (ClipId, Beats) -> Unit = { _, _ -> },
+    val onHandleDragEnd: () -> Unit = {},
+    val onHandleDragCancel: () -> Unit = {},
+    /** "]" and "[" (spec FR-020): the selected pattern clip's end one bar line on or back. */
+    val onClipLonger: () -> Unit = {},
+    val onClipShorter: () -> Unit = {},
 ) {
     companion object {
         val None = TimelineCallbacks(

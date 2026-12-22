@@ -39,6 +39,11 @@ import kotlinx.coroutines.launch
  * included: a track's settings or the master's effects, feature 013); otherwise one named `viewModelScope` launch
  * ([leaveGuarded]) awaits the stop-and-leave answer and navigates only on "Stop and leave". A second request while one
  * is pending is ignored.
+ *
+ * Pads (feature 014, contracts/pads-ui.md §1) carries the transport bar as the Timeline does: between the two nothing
+ * stops and nothing is asked, and the question comes when a playing project is left from either for a destination
+ * without the bar. Pads has no Record, so entering it while a count-in or a take runs asks as well. This class is the
+ * one caller of [PlaybackGuard.padsVisible].
  */
 @Inject
 @ContributesIntoMap(AppScope::class)
@@ -103,6 +108,12 @@ class ShellViewModel(
     }
 
     /**
+     * Shows Pads: the Timeline's way in (a drum track's button, a pattern clip opened, "Drum track" in the "+ Track"
+     * menu; feature 014, spec FR-010, FR-018). What Pads shows is the request the Timeline left in the Pads view store.
+     */
+    fun openPads() = select(Destination.Pads)
+
+    /**
      * Opens [trackId]'s settings above the Timeline (compact windows), through the door [section] names (feature 013,
      * spec FR-058): at their top, or with the "Effects" section in view; ignored elsewhere.
      */
@@ -164,17 +175,25 @@ class ShellViewModel(
         val plan = outcome.plan as? DropPlan.NewProject ?: return
         if (guard.isPlaying && !guard.confirmLeave()) return
         if (!projectFromAudio.start(plan.files, outcome.skipped)) return
+        if (_uiState.value.selected == Destination.Pads) guard.padsVisible(false) // every way out of Pads says so
         guard.transportHostVisible(Destination.Timeline.hostsTransport)
         _uiState.value = ShellUiState(selected = Destination.Timeline)
     }
 
     private fun leaveGuarded(to: Destination, navigate: () -> Unit) {
         // The device changes hands before the destination does: the next screen's audio starts on an idle engine.
+        // Pads is told that it leaves while the transport is still open (the repeat ends there), and that it shows
+        // once the transport is the session's (feature 014).
         val go = {
+            val from = _uiState.value.selected
+            if (from == Destination.Pads && to != Destination.Pads) guard.padsVisible(false)
             guard.transportHostVisible(to.hostsTransport)
+            if (to == Destination.Pads && from != Destination.Pads) guard.padsVisible(true)
             navigate()
         }
-        val leavingPlayback = guard.isPlaying && !to.hostsTransport
+        // A playing project is left only towards a destination without the transport bar; a count-in or a take is left
+        // towards every destination but the Timeline, the one screen with Record (feature 014, spec FR-004).
+        val leavingPlayback = (guard.isPlaying && !to.hostsTransport) || (guard.capturing && to != Destination.Timeline)
         if (!leavingPlayback) {
             go()
             return

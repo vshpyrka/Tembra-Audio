@@ -24,4 +24,10 @@ enum class PerfCounter {
     // overload notices a screen showed (the session's count, spec FR-056).
     AUDIO_BROKEN_OUTPUT,
     AUDIO_OVERLOAD_NOTICES,
+    // Feature 014: the hits that could not sound at their frame, the repeat's wraps without a matching head and the
+    // largest count of drum voices, summed over the drum tracks, in one rendered block (ABI revision 12's health
+    // fields).
+    AUDIO_LATE_HITS,
+    AUDIO_INEXACT_PASSAGES,
+    AUDIO_DRUM_VOICES,
 }

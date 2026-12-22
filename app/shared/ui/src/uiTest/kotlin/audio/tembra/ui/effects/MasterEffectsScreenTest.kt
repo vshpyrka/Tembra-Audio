@@ -405,10 +405,10 @@ class MasterEffectsScreenTest {
         waitUntil(timeoutMillis = 5_000) {
             runOnUiThread { factory.audioHealth(underRuns) }
             underRuns += 3
-            onAllNodesWithText(EffectsCopy.overload).fetchSemanticsNodes().isNotEmpty()
+            onAllNodesWithText(EffectsCopy.overload(hasDrums = false)).fetchSemanticsNodes().isNotEmpty()
         }
         waitForIdle()
-        onAllNodesWithText(EffectsCopy.overload).assertCountEquals(1)
+        onAllNodesWithText(EffectsCopy.overload(hasDrums = false)).assertCountEquals(1)
         assertFalse(factory.overloaded, "the screen did not report that it showed the notice")
         // The sound keeps breaking up: the project had its notice.
         repeat(3) {
@@ -417,7 +417,7 @@ class MasterEffectsScreenTest {
             waitForIdle()
         }
         assertFalse(factory.overloaded, "the notice was raised a second time for the same project")
-        onAllNodesWithText(EffectsCopy.overload).assertCountEquals(1)
+        onAllNodesWithText(EffectsCopy.overload(hasDrums = false)).assertCountEquals(1)
     }
 
     private companion object {

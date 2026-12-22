@@ -101,7 +101,7 @@ internal fun TembraNavDisplay(
                 DestinationContent(key.destination, onOpenTrackSettings, inlineTrackSettings, onInlineTrackSettingsTaken, onOpenMasterEffects, onSelectDestination, onShowShortcuts)
             }
             entry<TrackSettingsKey> { key ->
-                TrackSettingsEntry(key = key, onBack = onBack, onInline = onTrackSettingsInline)
+                TrackSettingsEntry(key = key, onBack = onBack, onInline = onTrackSettingsInline, onOpenPads = { onSelectDestination(Destination.Pads) })
             }
             entry<MasterEffectsKey> {
                 MasterEffectsScreen(onBack = onBack)

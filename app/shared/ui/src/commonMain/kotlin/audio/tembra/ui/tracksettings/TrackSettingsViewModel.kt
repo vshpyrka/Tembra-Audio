@@ -2,11 +2,13 @@ package audio.tembra.ui.tracksettings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import audio.tembra.core.drums.PadsRequest
 import audio.tembra.core.effects.EffectId
 import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.project.DeleteTrack
 import audio.tembra.core.project.GainDb
 import audio.tembra.core.project.InstrumentLabel
+import audio.tembra.core.project.isDrum
 import audio.tembra.core.project.ProjectNames
 import audio.tembra.core.project.RenameTrack
 import audio.tembra.core.project.Pan
@@ -26,6 +28,8 @@ import audio.tembra.ui.effects.RackLayout
 import audio.tembra.ui.effects.RackMessage
 import audio.tembra.ui.effects.RackUi
 import audio.tembra.ui.effects.RackViewStore
+import audio.tembra.ui.pads.PadsCopy
+import audio.tembra.ui.pads.PadsViewStore
 import audio.tembra.ui.session.EffectTelemetry
 import audio.tembra.ui.session.SpectrumTelemetry
 import audio.tembra.data.metronome.MetronomePreferences
@@ -58,7 +62,12 @@ import kotlinx.coroutines.flow.update
 @Inject
 @ContributesIntoMap(AppScope::class)
 @ViewModelKey
-class TrackSettingsViewModel(private val session: ProjectSession, store: RackViewStore, preferences: MetronomePreferences) : ViewModel() {
+class TrackSettingsViewModel(
+    private val session: ProjectSession,
+    store: RackViewStore,
+    preferences: MetronomePreferences,
+    private val pads: PadsViewStore,
+) : ViewModel() {
 
     private val view = MutableStateFlow(TrackSettingsViewState())
     private val transport = NestedTransport(session, viewModelScope)
@@ -181,6 +190,19 @@ class TrackSettingsViewModel(private val session: ProjectSession, store: RackVie
 
     fun setSoloed(soloed: Boolean) = track { session.edit(SetSoloed(it, soloed)) }
 
+    /**
+     * A drum track's kit row (feature 014, spec FR-011): leaves the track for the sequencer to show. True when the
+     * host should now show Pads; false for an audio track and while a count-in or a take runs (spec FR-013), when
+     * nothing is left there.
+     */
+    fun leaveForPads(): Boolean {
+        val id = view.value.trackId ?: return false
+        val state = session.state.value
+        if (state.recording.takeRunning || state.project?.findTrack(id)?.isDrum != true) return false
+        pads.ask(PadsRequest.Track(id))
+        return true
+    }
+
     fun requestDelete() = view.update { it.copy(confirmDelete = true) }
 
     fun dismissDelete() = view.update { it.copy(confirmDelete = false) }
@@ -239,6 +261,8 @@ class TrackSettingsViewModel(private val session: ProjectSession, store: RackVie
             soloed = track.soloed,
             nameDraft = view.nameDraft,
             confirmDelete = view.confirmDelete,
+            kitName = track.drums?.let { PadsCopy.kitName(it.kit) },
+            canOpenPads = historyOpen,
         )
     }
 
