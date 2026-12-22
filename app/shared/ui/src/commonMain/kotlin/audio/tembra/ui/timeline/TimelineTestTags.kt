@@ -75,4 +75,14 @@ object TimelineTestTags {
     const val DENIED_ACTION = PerfAnchors.SNACKBAR_MICROPHONE_SETTINGS
     const val STOP_RECORDING_CONFIRM = PerfAnchors.DIALOG_STOP_RECORDING_CONFIRM
     const val STOP_RECORDING_CANCEL = "dialog.stopRecording.cancel"
+
+    // Feature 014 (contracts/pads-ui.md §10): a drum track's header button, its pattern clips in lane order across the
+    // tracks, the selected one's handle and a pattern clip's menu (rows `edit`, `duplicate`, `split`, `delete`).
+    fun pads(index: Int): String = PerfAnchors.timelinePadsButton(index)
+    fun patternClip(index: Int): String = if (index == 0) PerfAnchors.TIMELINE_PATTERN_CLIP_FIRST else PerfAnchors.timelinePatternClip(index)
+    const val PATTERN_HANDLE = PerfAnchors.TIMELINE_PATTERN_HANDLE
+    const val PATTERN_MENU = "timeline.patternClip.menu"
+    const val ADD_TRACK_MENU = "timeline.addTrack"
+    const val OVERFLOW_EDIT_PATTERN = PerfAnchors.TIMELINE_OVERFLOW_EDIT_PATTERN
+    const val OVERFLOW_DUPLICATE = PerfAnchors.TIMELINE_OVERFLOW_DUPLICATE
 }

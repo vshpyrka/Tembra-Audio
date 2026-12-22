@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.height
 import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.metronome.TimeSignature
 import audio.tembra.core.project.Beats
+import audio.tembra.core.project.ClipId
 import audio.tembra.core.project.GainDb
 import audio.tembra.core.project.GridSize
 import audio.tembra.core.project.InstrumentLabel
@@ -129,6 +130,13 @@ class TimelineScreenTest {
         },
         onRecord = { calls += "record" },
         onSeek = { calls += "seek" },
+        // Feature 014: the two kinds of track and the ways into the sequencer.
+        onAddTrack = { calls += "addAudioTrack" },
+        onAddDrumTrack = { calls += "addDrumTrack" },
+        onOpenPads = { calls += "pads(${it.value})" },
+        onOpenPattern = { calls += "openPattern(${it.value})" },
+        onDuplicateClip = { calls += "duplicate(${it.value})" },
+        onAddPattern = { calls += "addPattern(${it.value})" },
         // Feature 012: the mixer's open state, strips and anchors as the ViewModel would hold them.
         onMixerToggle = {
             calls += "mixerToggle"
@@ -483,6 +491,101 @@ class TimelineScreenTest {
         setScreen(demoState().copy(playback = PlaybackState.Playing, positionBeats = Beats(8.0), positionSeconds = 8.0 * 60.0 / 124.0), TimelineLayout.Compact)
         onNodeWithTag(PerfAnchors.TRANSPORT_PLAY).assertContentDescriptionEquals("Pause")
         onNodeWithTag(TimelineTestTags.PLAYHEAD).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "3.1"))
+    }
+
+    // --- Drum tracks (feature 014, User Story 2; T063) ------------------------------------------------------------------
+
+    /** The demo with a drum track below it: "Drums 2" with one pattern clip of two bars from the start. */
+    private fun drumState(): TimelineUiState {
+        val base = demoState()
+        val drums = PatternClipFixtures.drumTrack(PatternClipFixtures.clip(), name = "Drums 2", colorIndex = 4)
+        return base.copy(tracks = (base.tracks + drums).toPersistentList())
+    }
+
+    @Test
+    fun plusTrackOpensAMenuWithAudioTrackAndDrumTrack() = runComposeUiTest {
+        setScreen(demoState(), TimelineLayout.Compact)
+        mainClock.autoAdvance = true
+        onNodeWithTag(TimelineTestTags.ADD_TRACK).performClick()
+        assertTrue(calls.isEmpty(), "the button adds nothing by itself: $calls")
+        onNodeWithTag(PerfAnchors.TIMELINE_ADD_TRACK_AUDIO).assertTextEquals("Audio track")
+        onNodeWithTag(PerfAnchors.TIMELINE_ADD_TRACK_DRUM).assertTextEquals("Drum track").performClick()
+        assertEquals(listOf("addDrumTrack"), calls)
+        onNodeWithTag(PerfAnchors.TIMELINE_ADD_TRACK_DRUM).assertDoesNotExist()
+        onNodeWithTag(TimelineTestTags.ADD_TRACK).performClick()
+        onNodeWithTag(PerfAnchors.TIMELINE_ADD_TRACK_AUDIO).performClick()
+        assertEquals(listOf("addDrumTrack", "addAudioTrack"), calls)
+    }
+
+    @Test
+    fun theEmptyProjectsInvitationOffersTheSameTwoTracks() = runComposeUiTest {
+        setScreen(TimelineUiState(loaded = true, isFirstContentReady = true), TimelineLayout.Compact)
+        mainClock.autoAdvance = true
+        onNodeWithTag("${TimelineTestTags.EMPTY}.addTrack").performClick()
+        onNodeWithTag(PerfAnchors.TIMELINE_ADD_TRACK_AUDIO).assertTextEquals("Audio track")
+        onNodeWithTag(PerfAnchors.TIMELINE_ADD_TRACK_DRUM).assertTextEquals("Drum track").performClick()
+        assertEquals(listOf("addDrumTrack"), calls)
+    }
+
+    @Test
+    fun aDrumTracksRowCarriesThePadsButtonItsPatternClipAndItsOwnMenu() = runComposeUiTest {
+        setScreen(drumState(), TimelineLayout.Compact)
+        mainClock.autoAdvance = true
+        onNodeWithTag(TimelineTestTags.arm(2)).assertDoesNotExist()
+        onNodeWithTag(TimelineTestTags.patternClip(0)).assertContentDescriptionEquals("Pattern 1, pattern, Drums 2, bar 1, 2 bars")
+        onNodeWithTag(TimelineTestTags.pads(2)).performClick()
+        onNodeWithTag(TimelineTestTags.trackMenu(2)).performClick()
+        onNodeWithTag("${TimelineTestTags.TRACK_MENU}.addAudio").assertDoesNotExist()
+        onNodeWithTag(PerfAnchors.TIMELINE_TRACK_MENU_PADS).performClick()
+        onNodeWithTag(TimelineTestTags.trackMenu(2)).performClick()
+        onNodeWithTag(PerfAnchors.TIMELINE_TRACK_MENU_ADD_PATTERN).performClick()
+        assertEquals(listOf("pads(d1)", "pads(d1)", "addPattern(d1)"), calls)
+    }
+
+    @Test
+    fun theOverflowOffersEditPatternWhileAPatternClipIsSelected() = runComposeUiTest {
+        setScreen(drumState().copy(selection = Selection.ClipSelected(PatternClipFixtures.drumTrackId, ClipId("p1"))), TimelineLayout.Compact)
+        mainClock.autoAdvance = true
+        onNodeWithTag(TimelineTestTags.PATTERN_HANDLE).assertExists()
+        onNodeWithTag(TimelineTestTags.OVERFLOW_BUTTON).performClick()
+        onNodeWithTag(TimelineTestTags.OVERFLOW_FOLLOW_TEMPO).assertDoesNotExist()
+        onNodeWithTag(PerfAnchors.TIMELINE_OVERFLOW_EDIT_PATTERN).assertTextEquals("Edit pattern").assertIsEnabled().performClick()
+        assertEquals(listOf("openPattern(p1)"), calls)
+    }
+
+    @Test
+    fun theOverflowOffersDuplicateAfterEditPatternWhileAPatternClipIsSelected() = runComposeUiTest {
+        setScreen(drumState().copy(selection = Selection.ClipSelected(PatternClipFixtures.drumTrackId, ClipId("p1"))), TimelineLayout.Compact)
+        mainClock.autoAdvance = true
+        onNodeWithTag(TimelineTestTags.OVERFLOW_BUTTON).performClick()
+        val edit = onNodeWithTag(PerfAnchors.TIMELINE_OVERFLOW_EDIT_PATTERN).fetchSemanticsNode().boundsInRoot
+        val duplicate = onNodeWithTag(PerfAnchors.TIMELINE_OVERFLOW_DUPLICATE).assertTextEquals("Duplicate").assertIsEnabled().fetchSemanticsNode().boundsInRoot
+        assertTrue(duplicate.top >= edit.bottom - 0.5f, "Duplicate at $duplicate does not follow Edit pattern at $edit")
+        onNodeWithTag(PerfAnchors.TIMELINE_OVERFLOW_DUPLICATE).performClick()
+        assertEquals(listOf("duplicate(p1)"), calls)
+    }
+
+    @Test
+    fun withoutASelectedPatternClipTheOverflowHasNoEditPattern() = runComposeUiTest {
+        setScreen(drumState().copy(selection = Selection.TrackSelected(PatternClipFixtures.drumTrackId)), TimelineLayout.Expanded, width = 900.dp)
+        mainClock.autoAdvance = true
+        onNodeWithTag(TimelineTestTags.PATTERN_HANDLE).assertDoesNotExist()
+        onNodeWithTag(TimelineTestTags.OVERFLOW_BUTTON).performClick()
+        onNodeWithTag(TimelineTestTags.OVERFLOW_SNAP).assertExists()
+        onNodeWithTag(PerfAnchors.TIMELINE_OVERFLOW_EDIT_PATTERN).assertDoesNotExist()
+        onNodeWithTag(PerfAnchors.TIMELINE_OVERFLOW_DUPLICATE).assertDoesNotExist()
+    }
+
+    @Test
+    fun whileATakeRunsEditPatternIsUnavailable() = runComposeUiTest {
+        val state = drumState().copy(selection = Selection.ClipSelected(PatternClipFixtures.drumTrackId, ClipId("p1")), takeRunning = true)
+        setScreen(state, TimelineLayout.Compact)
+        mainClock.autoAdvance = true
+        onNodeWithTag(TimelineTestTags.PATTERN_HANDLE).assertDoesNotExist()
+        onNodeWithTag(TimelineTestTags.pads(2)).assertIsNotEnabled()
+        onNodeWithTag(TimelineTestTags.OVERFLOW_BUTTON).performClick()
+        onNodeWithTag(PerfAnchors.TIMELINE_OVERFLOW_EDIT_PATTERN).assertIsNotEnabled()
+        onNodeWithTag(PerfAnchors.TIMELINE_OVERFLOW_DUPLICATE).assertIsNotEnabled()
     }
 
     // --- Recording (feature 010, User Story 1; T048) ------------------------------------------------------------------

@@ -1,5 +1,6 @@
 package audio.tembra.ui.shortcuts
 
+import audio.tembra.core.drums.HitLevel
 import audio.tembra.ui.navigation.Destination
 
 /** Targets for every scope that record the action each call stands for (feature 011's dispatcher test). */
@@ -11,6 +12,7 @@ class RecordingTargets(private val record: (ShortcutAction) -> Unit) {
                     Destination.Timeline -> ShortcutAction.OpenTimeline
                     Destination.Tuner -> ShortcutAction.OpenTuner
                     Destination.Metronome -> ShortcutAction.OpenMetronome
+                    Destination.Pads -> ShortcutAction.OpenPads
                     Destination.Projects -> ShortcutAction.OpenProjects
                     Destination.Profile -> ShortcutAction.OpenProfile
                 },
@@ -47,6 +49,9 @@ class RecordingTargets(private val record: (ShortcutAction) -> Unit) {
         override fun toggleMonitor() = true.also { record(ShortcutAction.TimelineMonitor) }
         override fun toggleMixer() = true.also { record(ShortcutAction.TimelineMixer) }
         override fun trackEffects() = true.also { record(ShortcutAction.TrackEffects) }
+        override fun editPattern() = true.also { record(ShortcutAction.TimelineEditPattern) }
+        override fun resizePattern(bars: Int) = true.also { record(if (bars > 0) ShortcutAction.TimelinePatternLonger else ShortcutAction.TimelinePatternShorter) }
+        override fun duplicate() = true.also { record(ShortcutAction.TimelineDuplicate) }
     }
     private val metronome = object : MetronomeShortcuts {
         override fun startStop() = true.also { record(ShortcutAction.MetronomeStartStop) }
@@ -96,5 +101,26 @@ class RecordingTargets(private val record: (ShortcutAction) -> Unit) {
         override fun home() = true.also { record(ShortcutAction.EffectHome) }
     }
 
-    val all = ShortcutTargets(shell = shell, timeline = timeline, tuner = tuner, metronome = metronome, projects = projects, mixer = mixer, effects = effects)
+    private val pads = object : PadsShortcuts {
+        override fun moveCursor(direction: Int) = true.also { record(if (direction < 0) ShortcutAction.PadsCursorLeft else ShortcutAction.PadsCursorRight) }
+        override fun cursorToEnd(last: Boolean) = true.also { record(if (last) ShortcutAction.PadsCursorLast else ShortcutAction.PadsCursorFirst) }
+        override fun neighbourSound(direction: Int) = true.also { record(if (direction < 0) ShortcutAction.PadsSoundUp else ShortcutAction.PadsSoundDown) }
+        override fun tap() = true.also { record(ShortcutAction.PadsTapStep) }
+        override fun setLevel(level: HitLevel?) = true.also {
+            record(
+                when (level) {
+                    HitLevel.Soft -> ShortcutAction.PadsSoft
+                    HitLevel.Normal -> ShortcutAction.PadsNormal
+                    HitLevel.Accent -> ShortcutAction.PadsAccent
+                    null -> ShortcutAction.PadsRemoveHit
+                },
+            )
+        }
+        override fun turnBar(direction: Int) = true.also { record(if (direction < 0) ShortcutAction.PadsBarBack else ShortcutAction.PadsBarForward) }
+        override fun toggleLoop() = true.also { record(ShortcutAction.PadsLoop) }
+        override fun toggleMute() = true.also { record(ShortcutAction.PadsMute) }
+        override fun toggleSolo() = true.also { record(ShortcutAction.PadsSolo) }
+    }
+
+    val all = ShortcutTargets(shell = shell, timeline = timeline, tuner = tuner, metronome = metronome, projects = projects, mixer = mixer, effects = effects, pads = pads)
 }

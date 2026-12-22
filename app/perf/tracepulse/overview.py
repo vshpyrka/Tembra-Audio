@@ -18,7 +18,8 @@ from .gate import decide
 from .store import Store, split_series_key
 from .text import plain_series
 
-JOURNEY_ORDER: List[str] = ["startup", "tuner", "metronome", "timeline", "recording", "mixer", "effects", "effects-load", "stress", "windowing"]
+JOURNEY_ORDER: List[str] = ["startup", "tuner", "metronome", "timeline", "recording", "mixer", "effects", "effects-load", "pads", "pads-load",
+                            "stress", "windowing"]
 
 _STATE_RANK = {"worse": 0, "changed": 1, "better": 2}
 

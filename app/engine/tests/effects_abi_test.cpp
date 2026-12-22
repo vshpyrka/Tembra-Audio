@@ -379,13 +379,13 @@ TEST_CASE("the readings struct and the effects' constants are the contract's", "
     static_assert(offsetof(tembra_effect_levels, input_db) == 40, "eight input peaks follow the reductions");
     static_assert(offsetof(tembra_effect_levels, active_mask) == 72, "the active bits");
     static_assert(offsetof(tembra_effect_levels, _reserved) == 76, "a reserved word closes the struct");
-    static_assert(sizeof(tembra_audio_health) == 64, "revision 9 appends broken_output and a reserved word");
+    static_assert(sizeof(tembra_audio_health) == 72, "revision 9 appends broken_output; revision 12 takes the word after it and appends two more");
     static_assert(offsetof(tembra_audio_health, broken_output) == 56, "broken_output follows master_clips");
     static_assert(TEMBRA_RACK_MASTER_INDEX == TEMBRA_MIXER_MASTER_INDEX, "the master's rack is target 64, as the mixer's master");
     static_assert(TEMBRA_EFFECT_MAX_HANDLES == (TEMBRA_RACK_MASTER_INDEX + 1) * TEMBRA_RACK_MAX_EFFECTS, "65 racks of 8");
     static_assert(TEMBRA_EFFECT_MAX_PARAMS == 24u, "the equaliser's four bands of six");
     static_assert(TEMBRA_EFFECT_WATCH_SLOTS == 8u, "eight watch slots");
     static_assert(TEMBRA_EFFECT_DELAY == 5u, "the five kinds are 1..5");
-    REQUIRE(TEMBRA_ENGINE_ABI_VERSION == 11u);  // revision 10 adds the spectrum's read (effect_spectrum_test) and changes nothing here
-    REQUIRE(tembra_engine_abi_version() == 11u);
+    REQUIRE(TEMBRA_ENGINE_ABI_VERSION == 12u);  // revision 10 adds the spectrum's read (effect_spectrum_test) and changes nothing here; 12 is the drums'
+    REQUIRE(tembra_engine_abi_version() == 12u);
 }

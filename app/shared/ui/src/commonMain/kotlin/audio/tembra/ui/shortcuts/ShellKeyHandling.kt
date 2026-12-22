@@ -5,7 +5,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 
 /**
  * The shell's chords on its root (feature 011, contracts/keyboard-shortcuts.md rules 1, 5, 6): the primary modifier with
- * 1 to 5 opens the destinations in navigation order, with / the shortcut sheet. In the preview pass, so they work from
+ * 1 to 6 opens the destinations in navigation order, with / the shortcut sheet. In the preview pass, so they work from
  * any focused control, except while a text field has focus ([textInput]); where a menu serves the primary chords
  * ([ShortcutPlatform.menuServesPrimaryChords], the iPad) they are left to it. Escape is the platform's (pop-ups, sheets
  * and dialogs close on it; Android's Escape-as-back otherwise).

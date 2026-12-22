@@ -5,9 +5,10 @@ import XCTest
 /// animation signpost of the tempo change for the frame-health family. Section names are the signpost names of
 /// `app/shared/engine/perf-catalogue.txt`. Every measurement runs `iterationCount` iterations.
 enum Metrics {
-    /// Twenty, as a round needs (the collector refuses any other count). A driver check of a journey by hand may ask
-    /// for fewer through the runner's environment (`TEST_RUNNER_TEMBRA_PERF_ITERATIONS=1 xcodebuild test-without-building
-    /// …`); the pipeline never sets it.
+    /// Twenty, as a round needs (the collector refuses any other count), unless the runner's environment asks for
+    /// fewer (`TEST_RUNNER_TEMBRA_PERF_ITERATIONS=1 xcodebuild test-without-building …`): a driver check of a journey by
+    /// hand, or a part of a journey that `orchestrate_ios` runs in parts because its twenty iterations do not end inside
+    /// a test's hour on the iPhone 14 (`JOURNEY_PARTS`; the parts' measurements are joined into one journey of twenty).
     static let iterationCount: Int = {
         guard let text = ProcessInfo.processInfo.environment["TEMBRA_PERF_ITERATIONS"], let count = Int(text), count > 0 else { return 20 }
         return count
@@ -57,6 +58,17 @@ enum Metrics {
     static let effectsLoadSections = ["timeline.rackOpen", "timeline.curveDrag", "timeline.projectOpen", "transport.play",
                                       "timeline.playheadFrame", "timeline.projectSave"]
     static let effectsEngineSections = ["engine.settingApply"]
+    /// Feature 014 (contracts/perf-instrumentation.md "Required sections"): the pads family's, the two drum intervals
+    /// that end at the engine's word (`engine.padToSound`, `engine.editToSound`: opened and closed by the app's Kotlin,
+    /// so recorded under "ui" with the rest), the pattern clip's draw on the Timeline, and the timeline ones the journey
+    /// plays over. `pads.formChange` shows only on the iPad, where the grid form does; `engine.patternRender` is the host
+    /// timing test's alone: the callback never traces, so the journey has no engine section of its own.
+    static let padsSections = ["pads.open", "pads.stepToggle", "pads.stepPaint", "pads.stepFrame", "pads.kitChange",
+                               "pads.formChange", "timeline.patternClipDraw", "engine.padToSound", "engine.editToSound",
+                               "transport.play", "timeline.playheadFrame", "timeline.projectSave"]
+    /// Its load phase (name `padsLoad`) opens the load project and Pads and paints one row.
+    static let padsLoadSections = ["pads.open", "pads.stepPaint", "pads.stepFrame", "engine.editToSound",
+                                   "timeline.projectOpen", "transport.play", "timeline.projectSave"]
 
     static func section(_ name: String) -> XCTOSSignpostMetric {
         section(name, category: "ui")
@@ -85,6 +97,8 @@ enum Metrics {
         case "mixer": return mixerSections
         case "effects": return effectsSections
         case "effectsLoad": return effectsLoadSections
+        case "pads": return padsSections
+        case "padsLoad": return padsLoadSections
         default: return []
         }
     }

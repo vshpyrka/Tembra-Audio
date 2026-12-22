@@ -18,3 +18,12 @@ mixer        Laudio/tembra/ui/mixer/MixerSheetKt;
 # plots, handles and knobs live under it). The host lane's coverage check names this line until the profile is
 # regenerated with the journey (`uv run tracepulse profile generate --device pixel6`, T157).
 effects      Laudio/tembra/ui/effects/EffectRackSectionKt;
+# Feature 014: the Pads destination the pads journey opens (its forms, the step field and its painting), the view model
+# behind it, the sync that carries every edit to the engine, and the pattern the edits change. The host lane's coverage
+# check names these lines until the profile is regenerated with the journey
+# (`uv run tracepulse profile generate --device pixel6`, T147).
+pads         Laudio/tembra/ui/pads/PadsScreenContentKt;
+pads.field   Laudio/tembra/ui/pads/StepFieldKt;
+pads.model   Laudio/tembra/ui/pads/PadsViewModel;
+pads.sync    Laudio/tembra/ui/session/DrumsEngineSync;
+pads.pattern Laudio/tembra/core/drums/Pattern;

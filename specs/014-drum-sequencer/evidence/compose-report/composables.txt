@@ -1,0 +1,750 @@
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.App(
+  appGraph: AppGraph
+  developerView: DeveloperViewRequest? = @dynamic <expression>
+  tunerTestSignal: TestSignal? = @static null
+  tunerNoiseGate: TunerNoiseGateRequest? = @static null
+  metronomeDebug: MetronomeDebugRequest? = @static null
+  projectsSeed: ProjectsSeedRequest? = @static null
+  stressProject: StressProjectRequest? = @static null
+  stable effectsLoadProject: EffectsLoadProjectRequest? = @static null
+  stable padsLoadProject: PadsLoadProjectRequest? = @static null
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.designsystem.Fader(
+  stable value: Float
+  stable onValue: Function1<Float, Unit>
+  stable onSettled: Function0<Unit>
+  stable description: String
+  stable readout: String
+  stable modifier: Modifier? = @static <expression>
+  scale: FaderScale? = @static <expression>
+  stable interactionSource: MutableInteractionSource? = @static null
+  stable testTag: String? = @static null
+  stable section: PerfSection? = @static <expression>
+  stable form: FaderForm? = @static <expression>
+  stable enabled: Boolean = @static true
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable, [androidx.compose.ui.UiComposable]]") fun audio.tembra.ui.designsystem.TembraMenu(
+  stable expanded: Boolean
+  stable onDismiss: Function0<Unit>
+  items: List<MenuItemSpec>
+  stable onSelect: Function1<String, Unit>
+  stable modifier: Modifier? = @static <expression>
+  stable testTag: String? = @static null
+  stable offset: DpOffset = @dynamic <expression>
+  stable rowTagPrefix: String? = @dynamic testTag
+  stable anchor: Function2<Composer, Int, Unit>
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.designsystem.TembraMenuRow(
+  item: MenuItemSpec
+  stable onClick: Function0<Unit>
+  stable checkTag: String?
+  stable modifier: Modifier? = @static <expression>
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.mixer.MixerStrip(
+  stable strip: StripUi
+  stable form: StripForm
+  stable selected: Boolean
+  callbacks: TimelineCallbacks
+  feed: MeterFeed
+  stable modifier: Modifier? = @static <expression>
+  stable isFirst: Boolean = @static false
+  stable isLast: Boolean = @static false
+  stable canReorder: Boolean = @static true
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.mixer.StripBody(
+  stable strip: StripUi
+  stable form: StripForm
+  stable selected: Boolean
+  callbacks: TimelineCallbacks
+  feed: MeterFeed
+  reading: MeterReading
+  stable onResetClip: Function0<Unit>
+  stable onSelect: Function0<Unit>
+  stable text: Color
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.mixer.StripLabel(
+  stable text: String
+  stable style: TextStyle
+  stable color: Color
+  stable selected: Boolean
+  stable onSelect: Function0<Unit>
+  stable testTag: String
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.navigation.DestinationContent(
+  stable destination: Destination
+  stable onOpenTrackSettings: Function2<TrackId, SettingsSection, Unit>? = @static <expression>
+  stable inlineTrackSettings: TrackId? = @static null
+  stable onInlineTrackSettingsTaken: Function0<Unit>? = @static <expression>
+  stable onOpenMasterEffects: Function0<Unit>? = @static <expression>
+  stable onSelectDestination: Function1<Destination, Unit>? = @static <expression>
+  stable onShowShortcuts: Function0<Unit>? = @static <expression>
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.navigation.TembraNavDisplay(
+  backStack: List<NavKey>
+  stable layoutMode: LayoutMode
+  stable onBack: Function0<Unit>
+  stable modifier: Modifier? = @static <expression>
+  stable onOpenTrackSettings: Function2<TrackId, SettingsSection, Unit>? = @static <expression>
+  stable inlineTrackSettings: TrackId? = @static null
+  stable onTrackSettingsInline: Function0<Unit>? = @static <expression>
+  stable onInlineTrackSettingsTaken: Function0<Unit>? = @static <expression>
+  stable onOpenMasterEffects: Function0<Unit>? = @static <expression>
+  stable onSelectDestination: Function1<Destination, Unit>? = @static <expression>
+  stable onShowShortcuts: Function0<Unit>? = @static <expression>
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.navigation.TrackSettingsEntry(
+  key: TrackSettingsKey
+  stable onBack: Function0<Unit>
+  stable onInline: Function0<Unit>
+  stable modifier: Modifier? = @static <expression>
+  stable onOpenPads: Function0<Unit>? = @static <expression>
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.pads.BarChips(
+  stable bars: Int
+  stable barOnShow: Int
+  stable onBar: Function1<Int, Unit>
+  stable timing: PatternTiming
+  stable playing: Boolean
+  telemetry: TransportTelemetry
+  stable modifier: Modifier? = @static <expression>
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.pads.BarChip(
+  stable bar: Int
+  stable selected: Boolean
+  stable onBar: Function1<Int, Unit>
+  stable timing: PatternTiming
+  stable playing: Boolean
+  telemetry: TransportTelemetry
+  stable tick: LongState
+  unstable snapshot: TransportSnapshot
+)
+restartable skippable scheme("[Open(0), [Open(0)]]") fun audio.tembra.ui.pads.BarPage(
+  stable page: BarOnShow
+  stable modifier: Modifier? = @static <expression>
+  stable content: Function3<BarOnShow, Composer, Int, Unit>
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.pads.BeatsMenu(
+  stable beats: ImmutableList<BeatUi>
+  stable onBeat: Function1<String, Unit>
+  stable modifier: Modifier? = @static <expression>
+  stable enabled: Boolean = @static true
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.pads.ClearPatternButton(
+  stable onClear: Function0<Unit>
+  stable modifier: Modifier? = @static <expression>
+  stable enabled: Boolean = @static true
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable, [androidx.compose.ui.UiComposable]]") fun audio.tembra.ui.pads.FocusForm(
+  stable state: Sequencer
+  form: Focus
+  stable callbacks: PadsCallbacks
+  telemetry: TransportTelemetry
+  stable modifier: Modifier? = @static <expression>
+  presses: StepFieldPresses? = @static null
+  keys: PadsShortcuts? = @static null
+  stable soundControls: Function3<SoundUi, Composer, Int, Unit>? = @static <expression>
+)
+restartable skippable fun audio.tembra.ui.pads.FollowBar(
+  stable follow: Boolean
+  stable playing: Boolean
+  stable barOnShow: Int
+  stable timing: PatternTiming
+  telemetry: TransportTelemetry
+  presses: StepFieldPresses
+  stable onBar: Function1<Int, Unit>
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable, [androidx.compose.ui.UiComposable]]") fun audio.tembra.ui.pads.GridForm(
+  stable state: Sequencer
+  form: Grid
+  stable callbacks: PadsCallbacks
+  telemetry: TransportTelemetry
+  stable modifier: Modifier? = @static <expression>
+  presses: StepFieldPresses? = @static null
+  keys: PadsShortcuts? = @static null
+  stable soundControls: Function3<SoundUi, Composer, Int, Unit>? = @static <expression>
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.pads.GridHeaderRow(
+  unstable grid: StepGrid
+  stable columnWidth: Dp
+  stable modifier: Modifier? = @static <expression>
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.pads.KitPicker(
+  stable kit: KitUi
+  stable onKit: Function1<DrumKit, Unit>
+  stable modifier: Modifier? = @static <expression>
+  stable enabled: Boolean = @static true
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable, [androidx.compose.ui.UiComposable]]") fun audio.tembra.ui.pads.LevelMenu(
+  stable expanded: Boolean
+  target: StepMenuTarget?
+  stable current: HitLevel?
+  stable onLevel: Function1<HitLevel?, Unit>
+  stable onDismiss: Function0<Unit>
+  stable modifier: Modifier? = @static <expression>
+  stable anchor: Function2<Composer, Int, Unit>
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.pads.ModeSwitch(
+  stable mode: PadsMode
+  stable onMode: Function1<PadsMode, Unit>
+  stable modifier: Modifier? = @static <expression>
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable, [androidx.compose.ui.UiComposable]]") fun audio.tembra.ui.pads.PadsControlSheet(
+  stable title: String
+  stable onDismiss: Function0<Unit>
+  stable testTag: String
+  stable titleTag: String
+  stable content: Function2<Composer, Int, Unit>
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.pads.PadsEmptyState(
+  stable sentence: String
+  stable action: String
+  stable actionTag: String
+  stable onAction: Function0<Unit>
+  stable modifier: Modifier? = @static <expression>
+  stable enabled: Boolean = @static true
+)
+fun audio.tembra.ui.pads.padsKeyHandling(
+  stable <this>: Modifier
+  keys: PadsShortcuts
+  timeline: NestedTimelineShortcuts
+): Modifier
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.pads.PadsOverflowMenu(
+  stable slots: ImmutableList<PadsControlSlot>
+  stable modifier: Modifier? = @static <expression>
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.pads.PadsScreen(
+  stable modifier: Modifier? = @static <expression>
+  stable onOpenProjects: Function0<Unit>? = @static <expression>
+  viewModel: PadsViewModel? = @dynamic <expression>
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.pads.PadsScreenContent(
+  state: PadsUiState
+  stable callbacks: PadsCallbacks
+  transportCallbacks: TransportCallbacks
+  telemetry: TransportTelemetry
+  stable windowWidth: WindowWidth
+  stable shortWindow: Boolean
+  stable modifier: Modifier? = @static <expression>
+  stable snackbarHostState: SnackbarHostState? = @static <expression>
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.pads.PadsSequencer(
+  stable state: Sequencer
+  stable callbacks: PadsCallbacks
+  telemetry: TransportTelemetry
+  stable windowWidth: WindowWidth
+  stable shortWindow: Boolean
+  stable modifier: Modifier? = @static <expression>
+  stable controls: ImmutableList<PadsControlSlot>? = @static <expression>
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.pads.SoundControlsOf(
+  stable sound: SoundUi
+  stable tint: Color
+  stable levelInRow: Boolean
+  stable editable: Boolean
+  stable callbacks: PadsCallbacks
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.pads.PatternControls(
+  stable slots: ImmutableList<PadsControlSlot>
+  stable modifier: Modifier? = @static <expression>
+)
+fun audio.tembra.ui.pads.rememberPatternControls(
+  stable state: Sequencer
+  stable callbacks: PadsCallbacks
+): ImmutableList<PadsControlSlot>
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.pads.LoopControl(
+  stable checked: Boolean
+  stable onCheckedChange: Function1<Boolean, Unit>
+  stable modifier: Modifier? = @static <expression>
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.pads.FollowControl(
+  stable checked: Boolean
+  stable onCheckedChange: Function1<Boolean, Unit>
+  stable modifier: Modifier? = @static <expression>
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.pads.PatternLengthMenu(
+  stable bars: Int
+  stable onLength: Function1<Int, Unit>
+  stable modifier: Modifier? = @static <expression>
+  stable enabled: Boolean = @static true
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.pads.PatternOverview(
+  stable steps: BarSteps
+  stable selected: DrumSound
+  unstable grid: StepGrid
+  stable bar: Int
+  stable timing: PatternTiming
+  stable playing: Boolean
+  telemetry: TransportTelemetry
+  stable modifier: Modifier? = @static <expression>
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.pads.PatternPicker(
+  stable label: String
+  stable groups: ImmutableList<PatternGroupUi>
+  stable onSelect: Function1<ClipId, Unit>
+  stable onAdd: Function0<Unit>
+  stable onDuplicate: Function0<Unit>
+  stable modifier: Modifier? = @static <expression>
+  stable editable: Boolean = @static true
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.pads.PatternToolbar(
+  stable pattern: String
+  stable tempo: Tempo
+  stable canUndo: Boolean
+  stable canRedo: Boolean
+  stable editable: Boolean
+  stable windowWidth: WindowWidth
+  stable callbacks: PadsCallbacks
+  stable modifier: Modifier? = @static <expression>
+  stable overflow: ImmutableList<PadsControlSlot>? = @static <expression>
+  stable patterns: ImmutableList<PatternGroupUi>? = @static <expression>
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.pads.PlacementControl(
+  stable placement: PlacementUi
+  stable onShorter: Function0<Unit>
+  stable onLonger: Function0<Unit>
+  stable modifier: Modifier? = @static <expression>
+  stable enabled: Boolean = @static true
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.pads.SoundControls(
+  stable sound: SoundUi
+  stable tint: Color
+  stable levelInRow: Boolean
+  stable onMute: Function0<Unit>
+  stable onSolo: Function0<Unit>
+  stable onGain: Function1<Float, Unit>
+  stable onGainEnd: Function0<Unit>
+  stable onFill: Function1<@[ParameterName(name = 'every')] Int, Unit>
+  stable onClear: Function0<Unit>
+  stable modifier: Modifier? = @static <expression>
+  stable enabled: Boolean = @static true
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.pads.SoundLevel(
+  stable sound: SoundUi
+  stable onGain: Function1<Float, Unit>
+  stable onGainEnd: Function0<Unit>
+  stable modifier: Modifier
+  stable enabled: Boolean
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable, [androidx.compose.ui.UiComposable]]") fun audio.tembra.ui.pads.SoundMenu(
+  stable sound: SoundUi
+  stable onFill: Function1<@[ParameterName(name = 'every')] Int, Unit>
+  stable onClear: Function0<Unit>
+  stable modifier: Modifier? = @static <expression>
+  stable enabled: Boolean = @static true
+  stable level: Function2<Composer, Int, Unit>? = @static null
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.pads.SoundPad(
+  stable sound: SoundUi
+  stable selected: Boolean
+  stable timing: PatternTiming
+  stable playing: Boolean
+  telemetry: TransportTelemetry
+  stable onPress: Function1<DrumSound, Unit>
+  stable modifier: Modifier? = @static <expression>
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable, [androidx.compose.ui.UiComposable]]") fun audio.tembra.ui.pads.PadLabel(
+  stable modifier: Modifier? = @static <expression>
+  stable content: Function2<Composer, Int, Unit>
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.pads.SoundPadGrid(
+  stable sounds: ImmutableList<SoundUi>
+  stable selected: DrumSound
+  stable timing: PatternTiming
+  stable playing: Boolean
+  telemetry: TransportTelemetry
+  stable onPress: Function1<DrumSound, Unit>
+  stable modifier: Modifier? = @static <expression>
+  stable columns: Int = @static 4
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable, [androidx.compose.ui.UiComposable]]") fun audio.tembra.ui.pads.SoundRow(
+  stable sound: SoundUi
+  stable selected: Boolean
+  stable timing: PatternTiming
+  stable playing: Boolean
+  telemetry: TransportTelemetry
+  stable onPress: Function1<DrumSound, Unit>
+  stable modifier: Modifier? = @static <expression>
+  stable controls: Function2<Composer, Int, Unit>? = @static <expression>
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.pads.StepField(
+  stable steps: BarSteps
+  stable rows: ImmutableList<SoundUi>
+  unstable grid: StepGrid
+  stable columns: Int
+  stable bar: Int
+  stable bars: Int
+  stable timing: PatternTiming
+  stable playing: Boolean
+  telemetry: TransportTelemetry
+  stable callbacks: PadsCallbacks
+  stable modifier: Modifier? = @static <expression>
+  stable editable: Boolean = @static true
+  stable numbered: Boolean = @static true
+  stable paintAnyDirection: Boolean = @static true
+  stable beatsApart: Boolean = @static false
+  stable mode: PadsMode? = @static <expression>
+  presses: StepFieldPresses? = @static null
+  stable cursor: StepCursor? = @static null
+  stable selected: DrumSound? = @static null
+  keys: PadsShortcuts? = @static null
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.pads.StepNode(
+  stable sound: DrumSound
+  stable soundName: String
+  stable step: Int
+  stable code: Int
+  stable bar: Int
+  stable bars: Int
+  stable stepsPerBar: Int
+  stable editable: Boolean
+  stable callbacks: PadsCallbacks
+)
+fun audio.tembra.ui.pads.rememberStepHaptics()
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.pads.SwingStepper(
+  stable percent: Int
+  stable onSwing: Function1<Int, Unit>
+  stable onSwingEnd: Function0<Unit>
+  stable modifier: Modifier? = @static <expression>
+  stable enabled: Boolean = @static true
+  stable interactionSource: MutableInteractionSource? = @static null
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.timeline.TimelineScreen(
+  stable modifier: Modifier? = @static <expression>
+  viewModel: TimelineViewModel? = @dynamic <expression>
+  stable onOpenTrackSettings: Function2<TrackId, SettingsSection, Unit>? = @static <expression>
+  stable inlineTrackSettings: TrackId? = @static null
+  stable onInlineTrackSettingsTaken: Function0<Unit>? = @static <expression>
+  stable onOpenMasterEffects: Function0<Unit>? = @static <expression>
+  stable onOpenPads: Function0<Unit>? = @static <expression>
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.timeline.TimelineScreenContent(
+  stable state: TimelineUiState
+  callbacks: TimelineCallbacks
+  telemetry: TransportTelemetry
+  stable layout: TimelineLayout
+  stable snackbarHostState: SnackbarHostState
+  stable modifier: Modifier? = @static <expression>
+  inputTelemetry: InputTelemetry? = @dynamic <expression>
+  mixTelemetry: MixTelemetry? = @dynamic <expression>
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable, [androidx.compose.ui.UiComposable]]") fun audio.tembra.ui.timeline.components.AddTrackMenu(
+  stable expanded: Boolean
+  stable onDismiss: Function0<Unit>
+  stable onAudioTrack: Function0<Unit>
+  stable onDrumTrack: Function0<Unit>
+  stable modifier: Modifier? = @static <expression>
+  stable canAddDrumTrack: Boolean = @static true
+  stable anchor: Function2<Composer, Int, Unit>
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable, [androidx.compose.ui.UiComposable]]") fun audio.tembra.ui.timeline.components.ClipMenu(
+  stable expanded: Boolean
+  stable canSplit: Boolean
+  stable followsTempo: Boolean
+  stable canSetFollowsTempo: Boolean
+  stable onDismiss: Function0<Unit>
+  stable onSplit: Function0<Unit>
+  stable onToggleFollowsTempo: Function0<Unit>
+  stable onDelete: Function0<Unit>
+  stable modifier: Modifier? = @static <expression>
+  stable testTag: String? = @static null
+  stable offset: DpOffset = @dynamic <expression>
+  stable anchor: Function2<Composer, Int, Unit>
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable, [androidx.compose.ui.UiComposable]]") fun audio.tembra.ui.timeline.components.PatternClipMenu(
+  stable expanded: Boolean
+  stable canEdit: Boolean
+  stable canSplit: Boolean
+  stable onDismiss: Function0<Unit>
+  stable onEdit: Function0<Unit>
+  stable onDuplicate: Function0<Unit>
+  stable onSplit: Function0<Unit>
+  stable onDelete: Function0<Unit>
+  stable modifier: Modifier? = @static <expression>
+  stable offset: DpOffset = @dynamic <expression>
+  stable anchor: Function2<Composer, Int, Unit>
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.timeline.components.EmptyTimeline(
+  stable onAddTrack: Function0<Unit>
+  stable onAddAudio: Function0<Unit>
+  stable modifier: Modifier? = @static <expression>
+  stable onAddDrumTrack: Function0<Unit>? = @static <expression>
+  stable canAddDrumTrack: Boolean = @static true
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.timeline.components.MuteSoloButton(
+  stable letter: String
+  stable description: String
+  stable checked: Boolean
+  stable tint: Color
+  stable onCheckedChange: Function1<Boolean, Unit>
+  stable modifier: Modifier? = @static <expression>
+  stable size: Dp = @dynamic <expression>
+  stable interactionSource: MutableInteractionSource? = @static null
+  stable testTag: String? = @static null
+  stable checkedContent: Color? = @static null
+  stable enabled: Boolean = @static true
+  stable target: Dp = @dynamic size
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.timeline.components.OverviewStrip(
+  unstable viewport: TimelineViewport
+  stable tracks: ImmutableList<TrackUi>
+  stable playing: Boolean
+  stable positionBeats: Beats
+  telemetry: TransportTelemetry
+  stable onScrollTo: Function1<Beats, Unit>
+  stable onZoomTo: Function2<@[ParameterName(name = 'startBeats')] Beats, @[ParameterName(name = 'endBeats')] Beats, Unit>
+  stable onFit: Function0<Unit>? = @static <expression>
+  stable modifier: Modifier? = @static <expression>
+  stable height: Dp = @static <expression>
+  stable margin: Dp = @dynamic <expression>
+  stable gestureInsets: WindowInsets? = @dynamic <expression>
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.timeline.components.PadsButton(
+  stable trackTint: Color
+  stable onClick: Function0<Unit>
+  stable modifier: Modifier? = @static <expression>
+  stable size: Dp = @dynamic <expression>
+  stable enabled: Boolean = @static true
+  stable interactionSource: MutableInteractionSource? = @static null
+  stable testTag: String? = @static null
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.timeline.components.PatternClipHandle(
+  stable clipId: ClipId
+  stable endBeats: Beats
+  unstable viewport: TimelineViewport
+  stable height: Dp
+  stable onDragStart: Function1<ClipId, Unit>
+  stable onDrag: Function2<ClipId, Beats, Unit>
+  stable onDragEnd: Function0<Unit>
+  stable onDragCancel: Function0<Unit>
+  stable onScrollBy: Function1<Double, Unit>
+  stable modifier: Modifier? = @static <expression>
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.timeline.components.PatternClipNode(
+  stable clip: PatternClipUi
+  stable trackName: String
+  stable testTag: String
+  stable left: Double
+  stable right: Double
+  stable heightPx: Float
+  stable selected: Boolean
+  stable lifted: Boolean
+  stable canEdit: Boolean
+  stable canSplit: Boolean
+  stable menuOpen: Boolean
+  stable onMenu: Function1<Boolean, Unit>
+  stable onSelect: Function0<Unit>
+  stable onOpen: Function0<Unit>
+  stable onDuplicate: Function0<Unit>
+  stable onLonger: Function0<Unit>
+  stable onShorter: Function0<Unit>
+  stable onSplit: Function0<Unit>
+  stable onDelete: Function0<Unit>
+  stable onHover: Function1<Boolean, Unit>
+  stable gesture: Modifier
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.timeline.components.TimelineToolbar(
+  stable state: TimelineUiState
+  stable layout: TimelineLayout
+  stable onAddTrack: Function0<Unit>
+  stable onAddAudio: Function0<Unit>
+  stable onAddAudioAsNewTrack: Function0<Unit>
+  stable onSplit: Function0<Unit>
+  stable onUndo: Function0<Unit>
+  stable onRedo: Function0<Unit>
+  stable onTempo: Function0<Unit>
+  stable onSnapSheet: Function0<Unit>
+  stable onOverviewStripShown: Function1<@[ParameterName(name = 'shown')] Boolean, Unit>
+  stable onFullScreen: Function1<Boolean, Unit>
+  stable modifier: Modifier? = @static <expression>
+  stable onMonitorToggle: Function0<Unit>? = @static <expression>
+  stable onMixerToggle: Function0<Unit>? = @static <expression>
+  stable mixerFocusRequester: FocusRequester? = @static null
+  stable onToggleFollowsTempo: Function0<Unit>? = @static <expression>
+  stable onAddDrumTrack: Function0<Unit>? = @static <expression>
+  stable onEditPattern: Function0<Unit>? = @static <expression>
+  stable onDuplicatePattern: Function0<Unit>? = @static <expression>
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable, [Open(_)], [Open(_)], [Open(_)]]") fun audio.tembra.ui.timeline.components.CompactTail(
+  stable mixer: Function2<Composer, Int, Unit>
+  stable pill: Function2<Composer, Int, Unit>
+  stable overflow: Function2<Composer, Int, Unit>
+  unstable placement: MixerPlacement
+  stable modifier: Modifier? = @static <expression>
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.timeline.components.TrackHeader(
+  stable track: TrackUi
+  stable index: Int
+  stable selected: Boolean
+  stable expanded: Boolean
+  stable isFirst: Boolean
+  stable isLast: Boolean
+  stable onSelect: Function0<Unit>
+  stable onMute: Function1<Boolean, Unit>
+  stable onSolo: Function1<Boolean, Unit>
+  stable onGain: Function1<GainDb, Unit>
+  stable onExpand: Function1<Boolean, Unit>
+  stable onSettings: Function0<Unit>
+  stable onAddAudio: Function0<Unit>
+  stable onMoveUp: Function0<Unit>
+  stable onMoveDown: Function0<Unit>
+  stable onDelete: Function0<Unit>
+  stable onEffects: Function0<Unit>? = @static <expression>
+  stable onArm: Function1<Boolean, Unit>? = @static <expression>
+  stable onPads: Function0<Unit>? = @static <expression>
+  stable onAddPattern: Function0<Unit>? = @static <expression>
+  stable canOpenPads: Boolean = @static true
+  stable canReorder: Boolean = @static true
+  inputTelemetry: InputTelemetry? = @static null
+  stable onResetClip: Function0<Unit>? = @static <expression>
+  stable menuOpen: Boolean
+  stable onMenuOpen: Function1<Boolean, Unit>
+  stable modifier: Modifier? = @static <expression>
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.timeline.components.TrackHeaderCompact(
+  stable track: TrackUi
+  stable index: Int
+  stable selected: Boolean
+  stable isFirst: Boolean
+  stable isLast: Boolean
+  stable onSelect: Function0<Unit>
+  stable onMute: Function1<Boolean, Unit>
+  stable onSolo: Function1<Boolean, Unit>
+  stable onSettings: Function0<Unit>
+  stable onAddAudio: Function0<Unit>
+  stable onMoveUp: Function0<Unit>
+  stable onMoveDown: Function0<Unit>
+  stable onDelete: Function0<Unit>
+  stable onEffects: Function0<Unit>? = @static <expression>
+  stable onArm: Function1<Boolean, Unit>? = @static <expression>
+  stable onPads: Function0<Unit>? = @static <expression>
+  stable onAddPattern: Function0<Unit>? = @static <expression>
+  stable canOpenPads: Boolean = @static true
+  stable onRecord: Function0<Unit>? = @static <expression>
+  stable recordState: RecordButtonState? = @static <expression>
+  stable canReorder: Boolean = @static true
+  inputTelemetry: InputTelemetry? = @static null
+  stable onResetClip: Function0<Unit>? = @static <expression>
+  stable menuOpen: Boolean
+  stable onMenuOpen: Function1<Boolean, Unit>
+  stable modifier: Modifier? = @static <expression>
+  stable nameStart: Dp = @static <expression>
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.timeline.components.TrackLane(
+  stable track: TrackUi
+  stable index: Int
+  stable firstClipIndex: Int
+  unstable viewport: TimelineViewport
+  selection: Selection
+  stable signature: TimeSignature
+  stable height: Dp
+  stable onSelectClip: Function1<ClipId, Unit>
+  stable onClearSelection: Function0<Unit>
+  stable modifier: Modifier? = @static <expression>
+  stable grid: GridSize? = @dynamic <expression>
+  stable onZoomAround: Function2<@[ParameterName(name = 'centreX')] Double, @[ParameterName(name = 'factor')] Double, Unit>? = @static <expression>
+  stable onScrollBy: Function1<@[ParameterName(name = 'px')] Double, Unit>? = @static <expression>
+  stable drag: ClipDragUi? = @static null
+  stable rowPitch: Dp = @dynamic height
+  stable canSplit: Boolean = @static false
+  stable onClipDragStart: Function1<ClipId, Unit>? = @static <expression>
+  stable onClipDrag: Function3<ClipId, @[ParameterName(name = 'deltaBeats')] Double, @[ParameterName(name = 'deltaTracks')] Int, Unit>? = @static <expression>
+  stable onClipDragEnd: Function0<Unit>? = @static <expression>
+  stable onClipDragCancel: Function0<Unit>? = @static <expression>
+  stable onSplit: Function0<Unit>? = @static <expression>
+  stable onDeleteClip: Function1<ClipId, Unit>? = @static <expression>
+  stable canSetFollowsTempo: Boolean = @static true
+  stable onSetFollowsTempo: Function2<ClipId, Boolean, Unit>? = @static <expression>
+  unstable tempoMap: TempoMap? = @static null
+  stable liveTake: LiveTakeUi? = @static null
+  inputTelemetry: InputTelemetry? = @static null
+  stable menuClip: ClipId? = @static null
+  stable onMenuClip: Function1<ClipId?, Unit>? = @static <expression>
+  stable firstPatternIndex: Int = @static 0
+  stable onOpenPattern: Function1<ClipId, Unit>? = @static <expression>
+  stable onDuplicateClip: Function1<ClipId, Unit>? = @static <expression>
+  stable onPatternLonger: Function1<ClipId, Unit>? = @static <expression>
+  stable onPatternShorter: Function1<ClipId, Unit>? = @static <expression>
+  stable canEditPatterns: Boolean = @static true
+  stable handleDrag: HandleDrag? = @static null
+  stable onHandleDragStart: Function1<ClipId, Unit>? = @static <expression>
+  stable onHandleDrag: Function2<ClipId, Beats, Unit>? = @static <expression>
+  stable onHandleDragEnd: Function0<Unit>? = @static <expression>
+  stable onHandleDragCancel: Function0<Unit>? = @static <expression>
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.timeline.components.TrackList(
+  stable state: TimelineUiState
+  stable layout: TimelineLayout
+  callbacks: TimelineCallbacks
+  stable modifier: Modifier? = @static <expression>
+  inputTelemetry: InputTelemetry? = @dynamic <expression>
+  stable playheadMask: PlayheadMask? = @static null
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable, [androidx.compose.ui.UiComposable]]") fun audio.tembra.ui.timeline.components.TrackMenu(
+  stable expanded: Boolean
+  stable isFirst: Boolean
+  stable isLast: Boolean
+  stable onDismiss: Function0<Unit>
+  stable onSettings: Function0<Unit>
+  stable onEffects: Function0<Unit>
+  stable onAddAudio: Function0<Unit>
+  stable onMoveUp: Function0<Unit>
+  stable onMoveDown: Function0<Unit>
+  stable onDelete: Function0<Unit>
+  stable modifier: Modifier? = @static <expression>
+  stable testTag: String? = @static null
+  stable canReorder: Boolean = @static true
+  stable effectCount: Int = @static 0
+  stable offset: DpOffset = @dynamic <expression>
+  stable drum: Boolean = @static false
+  stable onPads: Function0<Unit>? = @static <expression>
+  stable onAddPattern: Function0<Unit>? = @static <expression>
+  stable canOpenPads: Boolean = @static true
+  stable anchor: Function2<Composer, Int, Unit>
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.timeline.components.TrackRow(
+  stable track: TrackUi
+  stable index: Int
+  stable firstClipIndex: Int
+  stable state: TimelineUiState
+  stable layout: TimelineLayout
+  callbacks: TimelineCallbacks
+  stable modifier: Modifier? = @static <expression>
+  inputTelemetry: InputTelemetry? = @dynamic <expression>
+  stable firstPatternIndex: Int = @static 0
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.tracksettings.TrackSettingsForm(
+  stable state: TrackSettingsUiState
+  callbacks: TrackSettingsCallbacks
+  stable rackLayout: RackLayout
+  stable modifier: Modifier? = @static <expression>
+  effectTelemetry: EffectTelemetry? = @dynamic <expression>
+  spectrumTelemetry: SpectrumTelemetry? = @dynamic <expression>
+  stable showHistory: Boolean = @static false
+  stable viewportHeight: Dp = @static <expression>
+  stable sectionModifier: Modifier? = @static <expression>
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.tracksettings.TrackSettingsInlineRow(
+  stable trackId: TrackId
+  stable onCollapse: Function0<Unit>
+  stable modifier: Modifier? = @static <expression>
+  stable section: Int = @static 0
+  stable onMessage: Function1<RackMessage, Unit>? = @static <expression>
+  stable onOpenPads: Function0<Unit>? = @static <expression>
+  viewModel: TrackSettingsViewModel? = @dynamic <expression>
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.tracksettings.TrackSettingsInlineContent(
+  stable state: TrackSettingsUiState
+  callbacks: TrackSettingsCallbacks
+  stable onCollapse: Function0<Unit>
+  stable modifier: Modifier? = @static <expression>
+  effectTelemetry: EffectTelemetry? = @dynamic <expression>
+  spectrumTelemetry: SpectrumTelemetry? = @dynamic <expression>
+)
+restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun audio.tembra.ui.tracksettings.TrackSettingsScreen(
+  stable trackId: TrackId
+  stable onBack: Function0<Unit>
+  stable modifier: Modifier? = @static <expression>
+  stable section: SettingsSection? = @static <expression>
+  stable onOpenPads: Function0<Unit>? = @static <expression>
+  viewModel: TrackSettingsViewModel? = @dynamic <expression>
+)

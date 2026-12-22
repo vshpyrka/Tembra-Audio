@@ -157,6 +157,62 @@ enum Anchors {
     /// A compressor's gain-reduction meter.
     static func effectsReduction(_ index: Int) -> String { "effects.reduction.\(index)" }
 
+    // Feature 014 (contracts/perf-instrumentation.md "Anchors", journeys `pads` and `pads-load`): the Pads item and
+    // screen, its empty states, toolbar and controls, and on Timeline the "+ Track" menu, a drum track's menu entries,
+    // the first pattern clip with its handle and the overflow's entries for a pattern clip.
+    static let navPads = "nav.item.pads"
+    static let padsRoot = "screen.pads"
+    static let padsOpenProjects = "pads.empty.openProjects"
+    static let padsAddDrumTrack = "pads.empty.addDrumTrack"
+    static let padsAddPattern = "pads.empty.addPattern"
+    static let padsPicker = "pads.toolbar.picker"
+    static let padsPickerAdd = "pads.picker.addPattern"
+    static let padsPickerDuplicate = "pads.picker.duplicate"
+    static let padsUndo = "pads.toolbar.undo"
+    static let padsRedo = "pads.toolbar.redo"
+    static let padsTempo = "pads.toolbar.tempo"
+    static let padsOverflow = "pads.toolbar.overflow"
+    static let padsKit = "pads.kit"
+    static let padsModeSteps = "pads.mode.steps"
+    static let padsModeLevel = "pads.mode.level"
+    static let padsLoop = "pads.loop"
+    static let padsFollow = "pads.follow"
+    static let padsSwing = "pads.swing"
+    static let padsLength = "pads.length"
+    static let padsBeats = "pads.beats"
+    static let padsClear = "pads.clearPattern"
+    static let padsPlacement = "pads.placement"
+    static let padsPlacementShorter = "pads.placement.shorter"
+    static let padsPlacementLonger = "pads.placement.longer"
+    static let padsOverview = "pads.overview"
+    static let padsSteps = "pads.steps"
+    static let timelineAddTrackAudio = "timeline.addTrack.audio"
+    static let timelineAddTrackDrum = "timeline.addTrack.drum"
+    static let timelineTrackMenuPads = "timeline.track.menu.pads"
+    static let timelineTrackMenuAddPattern = "timeline.track.menu.addPattern"
+    static let timelinePatternClipFirst = "timeline.patternClip.first"
+    static let timelinePatternHandle = "timeline.patternClip.handle"
+    static let timelineOverflowEditPattern = "timeline.toolbar.overflow.editPattern"
+    static let timelineOverflowDuplicate = "timeline.toolbar.overflow.duplicate"
+
+    // Feature 014: the families by name or place (`sound` and `kit` are wire names, places count from 0).
+    static func padsSound(_ sound: String) -> String { "pads.sound.\(sound)" }
+    static func padsSoundMute(_ sound: String) -> String { "pads.sound.mute.\(sound)" }
+    static func padsSoundSolo(_ sound: String) -> String { "pads.sound.solo.\(sound)" }
+    static func padsSoundLevel(_ sound: String) -> String { "pads.sound.level.\(sound)" }
+    static func padsSoundMenu(_ sound: String) -> String { "pads.sound.menu.\(sound)" }
+    static func padsSoundMenuEntry(_ sound: String, _ entry: String) -> String { "pads.sound.menu.\(sound).\(entry)" }
+    static func padsStep(_ sound: String, _ step: Int) -> String { "pads.step.\(sound).\(step)" }
+    static func padsStepMenuEntry(_ entry: String) -> String { "pads.step.menu.\(entry)" }
+    static func padsBar(_ bar: Int) -> String { "pads.bar.\(bar)" }
+    static func padsKitEntry(_ kit: String) -> String { "pads.kit.\(kit)" }
+    static func padsLengthEntry(_ bars: Int) -> String { "pads.length.\(bars)" }
+    static func padsBeat(_ index: Int) -> String { "pads.beats.\(index)" }
+    static func padsPickerEntry(_ index: Int) -> String { "pads.picker.\(index)" }
+    static func timelinePadsButton(_ track: Int) -> String { "timeline.track.pads.\(track)" }
+    static func timelinePatternClip(_ index: Int) -> String { "timeline.patternClip.\(index)" }
+    static func timelinePatternMenuEntry(_ entry: String) -> String { "timeline.patternClip.menu.\(entry)" }
+
     /// The `screen.timeline` value once every visible overview is built; "loading" before (not an anchor of its own).
     static let timelineReadyState = "ready"
 
@@ -207,14 +263,17 @@ extension XCUIApplication {
     }
 
     /// Turns the metronome click on or off. The transport's metronome button opens the metronome settings sheet, where the
-    /// click's switch is: tap the button, wait for the switch, tap it, drag the sheet down by its top edge and wait until
-    /// it is gone.
+    /// click's switch is: tap the button, wait for the switch, tap it, drag the sheet down by its header and wait until it
+    /// is gone. The drag starts in the header's row, at the switch's height and left of it, where the title and the row's
+    /// room are: since the sheet opens fully expanded only (9f1998db), its tagged node spans the whole window, so a point
+    /// near that node's top was the screen's top edge, where iOS pulled down the Notification Centre instead (feature 014,
+    /// the iPhone 14 round of 2026-12-15).
     func toggleMetronomeClick(file: StaticString = #filePath, line: UInt = #line) {
         tapAnchor(Anchors.transportMetronome, file: file, line: line)
-        waitForAnchor(Anchors.timelineMetronomeSwitch, file: file, line: line).tap()
-        let sheet = anchor(Anchors.timelineMetronomeSheet)
-        let top = sheet.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.02))
-        top.press(forDuration: 0.05, thenDragTo: top.withOffset(CGVector(dx: 0, dy: 600)))
+        let toggle = waitForAnchor(Anchors.timelineMetronomeSwitch, file: file, line: line)
+        toggle.tap()
+        let header = screenPoint(toggle.frame.minX - 60, toggle.frame.midY)
+        header.press(forDuration: 0.05, thenDragTo: header.withOffset(CGVector(dx: 0, dy: 600)))
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: anchor(Anchors.timelineMetronomeSwitch))
         XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: Anchors.timeout), .completed, "the metronome settings sheet did not close", file: file, line: line)
     }

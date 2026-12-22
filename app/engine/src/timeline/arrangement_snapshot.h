@@ -39,6 +39,11 @@ struct ClipState {
 
 struct ArrangementSnapshot {
     uint64_t version = 0;
+    /**
+     * Which of the renderer's arrangements this is, counted by TransportRenderer::setArrangement (feature 014, rule 1
+     * of revision 12): a drum table carries the serial of the arrangement it belongs to and waits for it.
+     */
+    uint32_t serial = 0;
     uint32_t trackCount = 0;
     uint32_t clipCount = 0;
     TrackState tracks[TEMBRA_MAX_TRACKS];

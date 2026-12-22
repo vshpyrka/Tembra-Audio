@@ -12,6 +12,14 @@ import audio.tembra.ui.resources.ic_close_24
 import audio.tembra.ui.resources.ic_compress_24
 import audio.tembra.ui.resources.ic_content_copy_24
 import audio.tembra.ui.resources.ic_content_cut_24
+import audio.tembra.ui.resources.ic_drum_clap_24
+import audio.tembra.ui.resources.ic_drum_closed_hat_24
+import audio.tembra.ui.resources.ic_drum_crash_24
+import audio.tembra.ui.resources.ic_drum_high_tom_24
+import audio.tembra.ui.resources.ic_drum_kick_24
+import audio.tembra.ui.resources.ic_drum_low_tom_24
+import audio.tembra.ui.resources.ic_drum_open_hat_24
+import audio.tembra.ui.resources.ic_drum_snare_24
 import audio.tembra.ui.resources.ic_equalizer_24
 import audio.tembra.ui.resources.ic_expand_less_24
 import audio.tembra.ui.resources.ic_expand_more_24
@@ -24,6 +32,7 @@ import audio.tembra.ui.resources.ic_folder_24
 import audio.tembra.ui.resources.ic_graphic_eq_24
 import audio.tembra.ui.resources.ic_headphones_24
 import audio.tembra.ui.resources.ic_grid_on_24
+import audio.tembra.ui.resources.ic_grid_view_24
 import audio.tembra.ui.resources.ic_hearing_24
 import audio.tembra.ui.resources.ic_instant_mix_24
 import audio.tembra.ui.resources.ic_library_music_24
@@ -75,7 +84,8 @@ import org.jetbrains.compose.resources.DrawableResource
  * grade 0, unfilled) copied from google/material-design-icons at commit 27e9ef1dbeedc13d682fece4a58e1eda4cb0961a
  * (Apache-2.0) and normalised by `tools/fetch-material-symbols.sh` (research R6 of feature 002). The `Note*` figures
  * are hand-authored by `tools/make-note-glyphs.py`, and the navigation's [Tuner] tuning fork and [Metronome] by
- * `tools/make-nav-glyphs.py` (2026-10-17): Material Symbols has neither glyph.
+ * `tools/make-nav-glyphs.py` (2026-10-17): Material Symbols has neither glyph. The eight `Drum*` glyphs of the drum
+ * sequencer's sounds are hand-drawn by `tools/make-drum-glyphs.py` (feature 014, research R23).
  * Screens use these names only (spec FR-016, FR-026); to add a glyph run the script and add a value.
  */
 enum class TembraIcon(internal val resource: DrawableResource) {
@@ -160,4 +170,15 @@ enum class TembraIcon(internal val resource: DrawableResource) {
     Waves(Res.drawable.ic_waves_24),
     Repeat(Res.drawable.ic_repeat_24),
     Power(Res.drawable.ic_power_settings_new_24),
+    // Feature 014 (the drum sequencer, research R23): the glyph of the Pads destination, the header's button and a
+    // pattern clip, and the eight sounds' glyphs in the kit's order, hand-drawn by `tools/make-drum-glyphs.py`.
+    GridView(Res.drawable.ic_grid_view_24),
+    DrumKick(Res.drawable.ic_drum_kick_24),
+    DrumSnare(Res.drawable.ic_drum_snare_24),
+    DrumClap(Res.drawable.ic_drum_clap_24),
+    DrumClosedHat(Res.drawable.ic_drum_closed_hat_24),
+    DrumOpenHat(Res.drawable.ic_drum_open_hat_24),
+    DrumLowTom(Res.drawable.ic_drum_low_tom_24),
+    DrumHighTom(Res.drawable.ic_drum_high_tom_24),
+    DrumCrash(Res.drawable.ic_drum_crash_24),
 }

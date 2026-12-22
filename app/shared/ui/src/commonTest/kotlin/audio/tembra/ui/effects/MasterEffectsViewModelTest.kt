@@ -249,7 +249,7 @@ class MasterEffectsViewModelTest {
         runCurrent()
 
         assertEquals(listOf<RackMessage>(RackMessage.Overloaded), seen)
-        assertEquals(EffectsCopy.overload, viewModel.messageText(seen.single()))
+        assertEquals(EffectsCopy.overload(hasDrums = false), viewModel.messageText(seen.single()))
         viewModel.overloadNoticeShown()
         runCurrent()
         assertFalse(session.state.value.effectsOverloaded)

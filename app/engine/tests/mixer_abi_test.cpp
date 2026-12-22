@@ -162,7 +162,7 @@ TEST_CASE("the ABI snapshot carries the documented capacities and the health str
     static_assert(TEMBRA_MIXER_MASTER_INDEX == 64u, "the master follows the 64 strips");
     static_assert(sizeof(tembra_mix_snapshot::peak) == TEMBRA_MAX_TRACKS * 2 * sizeof(float), "peak per track and side");
     static_assert(sizeof(tembra_mix_snapshot::rms) == TEMBRA_MAX_TRACKS * 2 * sizeof(float), "rms per track and side");
-    static_assert(sizeof(tembra_audio_health) == 64, "master_clips fills revision 7's padding; revision 9 appends broken_output and a reserved word");
+    static_assert(sizeof(tembra_audio_health) == 72, "master_clips fills revision 7's padding; revision 9 appends broken_output; revision 12 the three drum counters");
     static_assert(offsetof(tembra_audio_health, master_clips) == 52, "master_clips is revision 8's last field");
-    REQUIRE(TEMBRA_ENGINE_ABI_VERSION == 11u);
+    REQUIRE(TEMBRA_ENGINE_ABI_VERSION == 12u);
 }

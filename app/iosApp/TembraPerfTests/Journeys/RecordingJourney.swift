@@ -15,7 +15,9 @@ struct RecordingJourney {
         let ready = NSPredicate(format: "value == %@", Anchors.timelineReadyState)
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: root)], timeout: 10), .completed,
                        "the timeline's overviews were not ready within 10 s")
+        // "+ Track" is a menu since feature 014 (spec FR-007): "Audio track" is what the button did.
         app.tapAnchor(Anchors.timelineAddTrack)
+        app.tapAnchor(Anchors.timelineAddTrackAudio)
         let last = Self.demoTrackCount
         app.tapAnchor(Anchors.trackArm(last))
         // The microphone is granted before the round; an alert that still shows is answered without waiting for one.

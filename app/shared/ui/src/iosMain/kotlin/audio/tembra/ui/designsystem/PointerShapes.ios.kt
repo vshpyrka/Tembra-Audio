@@ -7,4 +7,5 @@ actual object PointerShapes {
     actual val grab: PointerIcon = PointerIcon.Default
     actual val grabbing: PointerIcon = PointerIcon.Default
     actual val busy: PointerIcon = PointerIcon.Default
+    actual val resizeHorizontal: PointerIcon = PointerIcon.Default
 }

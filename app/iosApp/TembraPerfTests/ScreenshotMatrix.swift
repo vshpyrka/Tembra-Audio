@@ -65,6 +65,12 @@ final class ScreenshotMatrix: XCTestCase {
         element.tap(); return true
     }
 
+    /// "+ Track", then "Audio track": the button opens a menu since feature 014 (spec FR-007).
+    private func addAudioTrack() {
+        if tapIfPresent(Anchors.timelineAddTrack) { tapIfPresent(Anchors.timelineAddTrackAudio, timeout: 2) }
+        sleep(1)
+    }
+
     /// Opens the toolbar's overflow menu and taps its row `timeline.toolbar.overflow.<row>`; false when either is missing.
     @discardableResult
     private func overflow(_ row: String) -> Bool {
@@ -234,7 +240,7 @@ final class ScreenshotMatrix: XCTestCase {
     /// Demo project open with a track added and armed (the track from an earlier state is reused after a relaunch).
     @discardableResult
     private func armNewTrack() -> Bool {
-        if !app.anchor(Anchors.trackArm(newTrack)).exists { tapIfPresent(Anchors.timelineAddTrack); sleep(1) }
+        if !app.anchor(Anchors.trackArm(newTrack)).exists { addAudioTrack() }
         // The added track sits below the four demo tracks: scroll the lanes until it is in the tree and on screen.
         for _ in 0..<3 where !app.anchor(Anchors.trackArm(newTrack)).isHittable { app.anchor(Anchors.timelineLaneFirst).swipeUp(); sleep(1) }
         guard tapIfPresent(Anchors.trackArm(newTrack)) else { return false }
@@ -266,7 +272,7 @@ final class ScreenshotMatrix: XCTestCase {
         tapIfPresent(Anchors.transportSkipStart, timeout: 2)
         if want("micDenied") && states == ["micDenied"] {
             // Run with the microphone revoked (simctl privacy): arming shows the denied snackbar; a system alert is declined.
-            if !app.anchor(Anchors.trackArm(newTrack)).exists { tapIfPresent(Anchors.timelineAddTrack); sleep(1) }
+            if !app.anchor(Anchors.trackArm(newTrack)).exists { addAudioTrack() }
             for _ in 0..<3 where !app.anchor(Anchors.trackArm(newTrack)).isHittable { app.anchor(Anchors.timelineLaneFirst).swipeUp(); sleep(1) }
             if tapIfPresent(Anchors.trackArm(newTrack)) {
                 let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
@@ -587,6 +593,181 @@ final class ScreenshotMatrix: XCTestCase {
             removeAllEffects()
         }
         closeTrackEffects()
+    }
+
+    // MARK: Feature 014 (Pads) states
+
+    /// Feature 014's set (contracts/pads-ui.md §11, spec FR-072), asked for as `TEMBRA_STATES=pads` or by name;
+    /// `padsLargestFont` is `testPadsLargestFont`'s.
+    private static let padsStates = ["padsEmpty", "padsFocus", "padsFocusLandscape", "padsFocusLevel", "padsGrid", "padsFocusTablet",
+                                     "padsTwoBars", "padsKitPicker", "padsBeats", "padsThreeFour", "padsSevenEight",
+                                     "timelineDrumCompact", "timelineDrumExpanded"]
+
+    private func wantPads(_ state: String) -> Bool { want(state) || states?.contains("pads") == true }
+
+    /// A phone's window: its shorter side under 600 points.
+    private var isPhone: Bool { min(app.frame.width, app.frame.height) < 600 }
+
+    /// The control `tag`: in Pads' controls row where the window has the room for it, or in the sheet its overflow entry
+    /// opens, which a tap on its scrim, above the sheet's title, closes after `use` (the pads journey's `withControl`).
+    private func withPadsControl(_ id: String, _ tag: String, _ use: () -> Void) {
+        if app.anchor("pads.control.\(id)").exists { use(); return }
+        guard tapIfPresent(Anchors.padsOverflow), tapIfPresent("pads.overflow.\(id)"), app.anchor(tag).waitForExistence(timeout: 3) else {
+            print("ScreenshotMatrix: no \(id) control"); return
+        }
+        use()
+        let title = app.anchor("pads.overflowSheet.title")
+        if title.exists {
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: title.frame.midX, dy: max(title.frame.minY / 2, 80))).tap()
+            _ = waitGone("pads.overflowSheet")
+        }
+    }
+
+    /// The project's time signature through the transport's metronome button and the sheet's signature menu (an
+    /// undoable project edit); the sheet is left with a relaunch, which reopens the same project on the Timeline.
+    private func projectSignature(_ id: String) {
+        guard tapIfPresent(Anchors.transportMetronome), tapIfPresent("timeline.metronomeSheet.signature"),
+              tapIfPresent("timeline.metronomeSheet.signature.\(id)") else { print("ScreenshotMatrix: the signature \(id) was not set"); return }
+        dismiss()
+    }
+
+    /// Swipes the Timeline's track list up through its middle (a lane takes horizontal drags only; the strip, whose
+    /// vertical drag zooms, is not touched) until `tag` lies on screen above the overview strip; false when it never does.
+    @discardableResult
+    private func revealInTrackList(_ tag: String) -> Bool {
+        for _ in 0..<3 where !onScreenInTrackList(tag) { app.anchor("timeline.tracks").swipeUp(); sleep(1) }
+        return onScreenInTrackList(tag)
+    }
+
+    /// Whether `tag` lies whole in the track list's part of the screen, above the overview strip that covers its end.
+    private func onScreenInTrackList(_ tag: String) -> Bool {
+        let tracks = app.anchor("timeline.tracks"), element = app.anchor(tag), strip = app.anchor(Anchors.timelineOverview)
+        guard tracks.exists, element.exists else { return false }
+        let bottom = strip.exists ? min(strip.frame.minY, tracks.frame.maxY) : tracks.frame.maxY
+        return element.frame.minY >= tracks.frame.minY && element.frame.maxY <= bottom
+    }
+
+    /// Every drum track of the open project removed through its header's menu and the dialog's confirmation, so the
+    /// demo is left as it was (a relaunch empties the undo history). The list is swiped to its end first, where a drum
+    /// track is added.
+    private func removeDrumTracks() {
+        for _ in 0..<4 {
+            for _ in 0..<3 where app.anchor("timeline.tracks").exists { app.anchor("timeline.tracks").swipeUp(); sleep(1) }
+            guard let index = (0..<12).first(where: { onScreenInTrackList(Anchors.timelinePadsButton($0)) }) else { return }
+            guard tapIfPresent("timeline.track.menu.\(index)"), tapIfPresent("timeline.track.menu.delete", timeout: 3),
+                  tapIfPresent("dialog.deleteTrack.confirm", timeout: 3) else { print("ScreenshotMatrix: the drum track \(index) was not removed"); return }
+            _ = waitGone("dialog.deleteTrack.confirm")
+        }
+    }
+
+    /// Pads from the Timeline, with the demo's drum track on show; false when its steps never show.
+    private func openPads() -> Bool {
+        tapIfPresent(Anchors.navPads) && app.anchor(Anchors.padsSteps).waitForExistence(timeout: 5)
+    }
+
+    /// The Pads states of spec FR-072 (feature 014, T146), in an order that never shortens a pattern: Pads without a
+    /// drum track, a drum track added; Beats with its menu open and its first beat chosen, which fills the pattern the
+    /// later pictures show; the form the window shows (`padsFocus` on a phone, `padsFocusTablet` on a tablet held
+    /// upright, `padsGrid` where the grid form shows, a tablet turned sideways for it) and, on a phone, Level; the kit
+    /// picker; the project at 3/4 and 7/8, then 4/4 again; "2 bars" with its chips; a phone sideways; the Timeline with
+    /// the pattern clip selected and its handle on show, at compact or expanded width. The drum track is removed again
+    /// and the signature put back.
+    func testPadsStates() {
+        guard Self.padsStates.contains(where: wantPads) else { return }
+        openDemo()
+        tapIfPresent(Anchors.transportSkipStart, timeout: 2)
+        removeDrumTracks()
+        guard tapIfPresent(Anchors.navPads), app.anchor(Anchors.padsAddDrumTrack).waitForExistence(timeout: 5) else {
+            print("ScreenshotMatrix: Pads did not show its empty state"); return
+        }
+        sleep(1)
+        if wantPads("padsEmpty") { shot("padsEmpty") }
+        guard tapIfPresent(Anchors.padsAddDrumTrack), app.anchor(Anchors.padsSteps).waitForExistence(timeout: 5) else {
+            print("ScreenshotMatrix: no drum track was added"); return
+        }
+        withPadsControl("beats", Anchors.padsBeats) {
+            guard tapIfPresent(Anchors.padsBeats), app.anchor(Anchors.padsBeat(0)).waitForExistence(timeout: 3) else { return }
+            sleep(1)
+            if wantPads("padsBeats") { shot("padsBeats") }
+            tapIfPresent(Anchors.padsBeat(0))
+            sleep(1)
+        }
+        let grid = app.anchor("pads.form.grid").exists
+        let form = grid ? "padsGrid" : isPhone ? "padsFocus" : "padsFocusTablet"
+        if wantPads(form) { shot(form) }
+        // A tablet held upright shows the focus form; held sideways, the 13-inch one shows the grid. Relaunched in
+        // landscape for the same reason as padsFocusLandscape below.
+        if !grid, !isPhone, wantPads("padsGrid") {
+            XCUIDevice.shared.orientation = .landscapeLeft; sleep(2)
+            dismiss()
+            if openPads(), app.anchor("pads.form.grid").waitForExistence(timeout: 3) { sleep(1); shot("padsGrid") }
+            else { print("ScreenshotMatrix: padsGrid: no grid form in this window held sideways") }
+            XCUIDevice.shared.orientation = .portrait; sleep(2)
+            dismiss()
+            guard openPads() else { print("ScreenshotMatrix: Pads did not show again"); return }
+        }
+        if !grid, isPhone, wantPads("padsFocusLevel"), tapIfPresent(Anchors.padsModeLevel) {
+            sleep(1); shot("padsFocusLevel"); tapIfPresent(Anchors.padsModeSteps)
+        }
+        if wantPads("padsKitPicker"), tapIfPresent(Anchors.padsKit), app.anchor(Anchors.padsKitEntry("studio")).waitForExistence(timeout: 3) {
+            sleep(1); shot("padsKitPicker")
+            dismiss()
+            guard openPads() else { print("ScreenshotMatrix: Pads did not show again"); return }
+        }
+        if wantPads("padsThreeFour") || wantPads("padsSevenEight") {
+            for (id, state) in [("3-4", "padsThreeFour"), ("7-8", "padsSevenEight")] {
+                projectSignature(id)
+                if openPads(), wantPads(state) { shot(state) }
+            }
+            projectSignature("4-4")
+            guard openPads() else { print("ScreenshotMatrix: Pads did not show again"); return }
+        }
+        withPadsControl("length", Anchors.padsLength) {
+            guard tapIfPresent(Anchors.padsLength), tapIfPresent(Anchors.padsLengthEntry(2), timeout: 3) else { return }
+            sleep(1)
+        }
+        if wantPads("padsTwoBars"), app.anchor(Anchors.padsBar(1)).waitForExistence(timeout: 3) { shot("padsTwoBars") }
+        if isPhone, wantPads("padsFocusLandscape") {
+            XCUIDevice.shared.orientation = .landscapeLeft; sleep(2)
+            // Compose keeps the portrait accessibility frames after a rotation, so the app is relaunched in landscape.
+            dismiss()
+            if openPads() { shot("padsFocusLandscape") } else { print("ScreenshotMatrix: padsFocusLandscape: Pads did not show") }
+            XCUIDevice.shared.orientation = .portrait; sleep(2)
+            dismiss()
+        }
+        if wantPads("timelineDrumCompact") || wantPads("timelineDrumExpanded") {
+            if !app.anchor(Anchors.timelineRoot).exists { tapIfPresent(Anchors.navTimeline); waitReady() }
+            let clip = app.anchor(Anchors.timelinePatternClipFirst)
+            if revealInTrackList(Anchors.timelinePatternClipFirst) {
+                app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: clip.frame.midX, dy: clip.frame.midY)).tap()
+                let width = app.frame.width
+                let state = width < 600 ? "timelineDrumCompact" : width >= 840 ? "timelineDrumExpanded" : nil
+                if let state, app.anchor(Anchors.timelinePatternHandle).waitForExistence(timeout: 3) { shot(state) }
+                else { print("ScreenshotMatrix: no Timeline drum state for this window (\(Int(width)) pt wide, or no handle)") }
+            } else { print("ScreenshotMatrix: the pattern clip did not come on screen") }
+        }
+        // The demo as it was.
+        dismiss()
+        removeDrumTracks()
+    }
+
+    /// The focus form (the grid on a wide window) at the largest accessibility text size (launch argument): a drum track
+    /// of its own with the first beat, removed again.
+    func testPadsLargestFont() {
+        guard wantPads("padsLargestFont") else { return }
+        app.terminate()
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch(); app.waitForAnchor(Anchors.startRoot)
+        openDemo()
+        removeDrumTracks()
+        if tapIfPresent(Anchors.navPads), tapIfPresent(Anchors.padsAddDrumTrack), app.anchor(Anchors.padsSteps).waitForExistence(timeout: 5) {
+            withPadsControl("beats", Anchors.padsBeats) {
+                if tapIfPresent(Anchors.padsBeats) { tapIfPresent(Anchors.padsBeat(0), timeout: 3); sleep(1) }
+            }
+            shot("padsLargestFont")
+        } else { print("ScreenshotMatrix: padsLargestFont: no drum track was added") }
+        dismiss()
+        removeDrumTracks()
     }
 
     /// The curve toolkit's gallery (contracts/curve-toolkit.md §C, tag `devtools.curveGallery`): a developer view, so a

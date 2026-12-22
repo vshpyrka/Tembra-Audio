@@ -15,8 +15,16 @@ import kotlinx.serialization.json.intOrNull
  * declaration order, unknown keys ignored, nulls omitted, defaults written, `-Infinity` allowed. [decode] reads the
  * format version first, refuses a newer document, migrates an older one, reports tempo and signature out of range by
  * name before the typed decode, then validates. The same [json] serialises the library index and the view state.
+ *
+ * Since feature 014 [encode] writes the lowest version that can hold the project (`ProjectDocument.versionOf`): 1
+ * without a drum track, byte for byte as before, and 2 with one (contracts/document-and-session.md §1.2). [decode]
+ * answers the document at [currentVersion], the newest this reader opens; it is a parameter so a test can stand in for
+ * the version from before the drum sequencer.
  */
-class ProjectDocumentCodec(private val migrations: ProjectDocumentMigrations = ProjectDocumentMigrations()) {
+class ProjectDocumentCodec(
+    private val migrations: ProjectDocumentMigrations = ProjectDocumentMigrations(),
+    private val currentVersion: Int = ProjectDocument.CURRENT_VERSION,
+) {
 
     @OptIn(ExperimentalSerializationApi::class)
     internal val json: Json = Json {
@@ -28,8 +36,9 @@ class ProjectDocumentCodec(private val migrations: ProjectDocumentMigrations = P
         allowSpecialFloatingPointValues = true
     }
 
-    /** The document text, ending with a newline so the file diffs cleanly. */
-    fun encode(document: ProjectDocument): String = json.encodeToString(ProjectDocument.serializer(), document) + "\n"
+    /** The document text at the version its project needs, ending with a newline so the file diffs cleanly. */
+    fun encode(document: ProjectDocument): String =
+        json.encodeToString(ProjectDocument.serializer(), document.copy(formatVersion = ProjectDocument.versionOf(document.project))) + "\n"
 
     fun decode(text: String): DecodeResult {
         val root = try {
@@ -39,9 +48,9 @@ class ProjectDocumentCodec(private val migrations: ProjectDocumentMigrations = P
         }
         val envelope = root as? JsonObject ?: return DecodeResult.Malformed("The document is not a JSON object")
         val version = (envelope["formatVersion"] as? JsonPrimitive)?.intOrNull ?: return DecodeResult.Malformed("formatVersion is missing")
-        if (version > ProjectDocument.CURRENT_VERSION) return DocumentTooNew(version)
-        val migrated = if (version < ProjectDocument.CURRENT_VERSION) {
-            migrations.migrate(envelope, fromVersion = version) ?: return DecodeResult.Malformed("No migration from format version $version")
+        if (version > currentVersion) return DocumentTooNew(version)
+        val migrated = if (version < currentVersion) {
+            migrations.migrate(envelope, fromVersion = version, toVersion = currentVersion) ?: return DecodeResult.Malformed("No migration from format version $version")
         } else {
             envelope
         }
@@ -61,7 +70,7 @@ class ProjectDocumentCodec(private val migrations: ProjectDocumentMigrations = P
         }
         val failures = ProjectValidator.validate(document.project)
         if (failures.isNotEmpty()) return DecodeResult.Invalid(failures)
-        return DecodeResult.Decoded(document.copy(formatVersion = ProjectDocument.CURRENT_VERSION))
+        return DecodeResult.Decoded(document.copy(formatVersion = currentVersion))
     }
 
     private fun clipsOf(project: JsonObject): List<JsonObject> =

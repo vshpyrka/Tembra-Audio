@@ -4,6 +4,7 @@ import audio.tembra.core.project.Project
 import audio.tembra.data.metronome.FakeMetronomePreferences
 import audio.tembra.data.projects.DemoProject
 import audio.tembra.data.projects.DemoProjectIds
+import audio.tembra.data.projects.FakeDrumKitSource
 import audio.tembra.data.projects.FakeProjectRepository
 import audio.tembra.data.projects.WaveformOverview
 import audio.tembra.data.timeline.FakeTimelinePreferences
@@ -47,6 +48,8 @@ internal class RackTestSession(
         audio = engine,
         metronome = engine,
         effects = engine,
+        drums = engine,
+        kits = FakeDrumKitSource(),
         preferences = FakeMetronomePreferences(),
         host = FakeBackgroundPlaybackHost(),
         recording = RecordingController(

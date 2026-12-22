@@ -7,15 +7,19 @@ import audio.tembra.core.effects.EffectRack
 import audio.tembra.core.effects.EffectType
 import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.metronome.TimeSignature
+import audio.tembra.core.project.AddDrumTrack
 import audio.tembra.core.project.AddEffect
+import audio.tembra.core.project.AddPatternClip
 import audio.tembra.core.project.AddTrack
 import audio.tembra.core.project.AdjustEffect
 import audio.tembra.core.project.DeleteClip
 import audio.tembra.core.project.DeleteTrack
+import audio.tembra.core.project.DuplicatePatternClip
 import audio.tembra.core.project.ImportClips
 import audio.tembra.core.project.MoveClip
 import audio.tembra.core.project.MoveEffect
 import audio.tembra.core.project.MoveTrack
+import audio.tembra.core.project.PaintHit
 import audio.tembra.core.project.Project
 import audio.tembra.core.project.ProjectEdit
 import audio.tembra.core.project.RecordTake
@@ -28,13 +32,22 @@ import audio.tembra.core.project.SetEffectOn
 import audio.tembra.core.project.SetEffectSettings
 import audio.tembra.core.project.SetFollowsTempo
 import audio.tembra.core.project.SetGain
+import audio.tembra.core.project.SetHit
 import audio.tembra.core.project.SetKey
+import audio.tembra.core.project.SetKit
 import audio.tembra.core.project.SetLabel
 import audio.tembra.core.project.SetMasterVolume
 import audio.tembra.core.project.SetMuted
 import audio.tembra.core.project.SetPan
+import audio.tembra.core.project.SetPattern
+import audio.tembra.core.project.SetPatternClipLength
+import audio.tembra.core.project.SetPatternLength
 import audio.tembra.core.project.SetRackOn
 import audio.tembra.core.project.SetSoloed
+import audio.tembra.core.project.SetSoundGain
+import audio.tembra.core.project.SetSoundMuted
+import audio.tembra.core.project.SetSoundSoloed
+import audio.tembra.core.project.SetSwing
 import audio.tembra.core.project.SetTempo
 import audio.tembra.core.project.SetTimeSignature
 import audio.tembra.core.project.SplitClip
@@ -131,6 +144,9 @@ class EffectsEngineSync(
             is SetTimeSignature -> if (before.timeSignature.unit != after.timeSignature.unit) pushNoteBeats(after)
             is SetTempo -> Unit
             is AddTrack, is MoveTrack, is DeleteTrack, is ImportClips, is SplitClip, is MoveClip, is DeleteClip, is RecordTake, is SetFollowsTempo -> Unit
+            // Feature 014: no drum edit touches a rack; a new drum track's rack is empty, as a new audio track's is.
+            is AddDrumTrack, is AddPatternClip, is DuplicatePatternClip, is SetPatternClipLength, is SetHit, is PaintHit, is SetPattern, is SetPatternLength,
+            is SetKit, is SetSwing, is SetSoundGain, is SetSoundMuted, is SetSoundSoloed -> Unit
             is SetGain, is SetPan, is SetMuted, is SetSoloed, is SetMasterVolume, is RenameTrack, is SetLabel, is RenameProject, is SetDescription,
             is SetKey, is SetCountIn -> Unit
         }

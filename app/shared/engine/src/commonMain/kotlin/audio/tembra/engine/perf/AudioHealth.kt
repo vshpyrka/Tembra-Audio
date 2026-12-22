@@ -32,4 +32,14 @@ data class AudioHealth(
     // ABI revision 9 (feature 013): the output guard's counter; zero from a revision-8 reader.
     /** Blocks whose output held a value that was not a number and was replaced by silence; 0 is the only healthy value. */
     val brokenOutput: Long = 0L,
+    // ABI revision 12 (feature 014): the drums' counters; zero from a revision-11 reader.
+    /** Hits that could not sound at their frame: their sound had no sample, or a segment held more than 32 for a track. */
+    val lateHits: Int = 0,
+    /** Wraps of the repeat at which a needed source had no matching head; 0 is the only healthy value. */
+    val inexactPassages: Int = 0,
+    /**
+     * The largest count of drum voices, summed over the drum tracks, that sounded in one rendered block since the
+     * transport opened.
+     */
+    val drumVoicesMax: Int = 0,
 )

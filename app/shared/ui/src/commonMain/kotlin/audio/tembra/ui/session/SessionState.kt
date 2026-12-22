@@ -33,9 +33,10 @@ data class SessionState(
     /** The recording session (feature 010): the armed track, the phase, the monitor and the growing take. */
     val recording: RecordingUi = RecordingUi(),
     /**
-     * The device could not keep up with the project's effects (feature 013, spec FR-056): the sound broke up three
-     * times within ten seconds while an effect sounded. True from then until the screen in front has shown its notice
-     * and said so (`ProjectSession.overloadNoticeShown`); once per opened project. The app switches nothing off.
+     * The device could not keep up with the project's effects (feature 013, spec FR-056) or, since feature 014, with
+     * its drums: the sound broke up three times within ten seconds while an effect sounded or the project had a drum
+     * track. True from then until the screen in front has shown its notice and said so
+     * (`ProjectSession.overloadNoticeShown`); once per opened project. The app switches nothing off.
      */
     val effectsOverloaded: Boolean = false,
     /**
@@ -45,6 +46,12 @@ data class SessionState(
      * at: while the count stands, its step is the latest.
      */
     val historyStep: Int = 0,
+    /**
+     * The four kits are in the engine (feature 014, spec FR-049): false before their one load and while it runs, true
+     * from its end for the app's life, whatever project is open. Until then no tap and no audition is sent, and Play
+     * of a project with a drum track waits.
+     */
+    val kitsReady: Boolean = false,
 ) {
     val isPlaying: Boolean get() = playback is PlaybackState.Playing || playback is PlaybackState.Starting
 }

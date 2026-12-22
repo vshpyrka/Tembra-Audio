@@ -27,6 +27,8 @@ internal fun TrackSettingsEntry(
     onBack: () -> Unit,
     onInline: () -> Unit,
     modifier: Modifier = Modifier,
+    /** A drum track's kit row (feature 014, spec FR-011): the shell shows Pads, which takes the screen's place. */
+    onOpenPads: () -> Unit = {},
 ) {
     val layoutMode = rememberLayoutMode()
     val moveInline by rememberUpdatedState(onInline)
@@ -35,6 +37,6 @@ internal fun TrackSettingsEntry(
         LaunchedEffect(inline, key.trackId) {
             if (inline) moveInline()
         }
-        TrackSettingsScreen(trackId = key.trackId, section = key.section, onBack = onBack)
+        TrackSettingsScreen(trackId = key.trackId, section = key.section, onBack = onBack, onOpenPads = onOpenPads)
     }
 }

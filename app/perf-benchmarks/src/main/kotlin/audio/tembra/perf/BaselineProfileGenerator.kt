@@ -8,6 +8,7 @@ import androidx.test.uiautomator.UiDevice
 import audio.tembra.perf.journeys.EffectsJourney
 import audio.tembra.perf.journeys.MetronomeJourney
 import audio.tembra.perf.journeys.MixerJourney
+import audio.tembra.perf.journeys.PadsJourney
 import audio.tembra.perf.journeys.RecordingJourney
 import audio.tembra.perf.journeys.StressJourney
 import audio.tembra.perf.journeys.TimelineJourney
@@ -75,6 +76,10 @@ class BaselineProfileGenerator {
         // phase runs the same code paths on a project a debug or measurement build alone can build. A new journey each
         // time: it first removes what a collection that was cut short left on the demo's racks.
         EffectsJourney().run(device)
+        // Feature 014: the pads journey's first phase (the step field, painting, the kits, the forms, the pattern clip
+        // on the Timeline); its load phase plays the same code on a project only a debug or measurement build builds. A
+        // new journey: it first removes a drum track that a collection cut short left on the demo.
+        PadsJourney().run(device)
         StressJourney().run(device)
     }
 }

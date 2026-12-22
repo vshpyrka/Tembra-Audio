@@ -1,5 +1,8 @@
 package audio.tembra.engine
 
+import audio.tembra.core.drums.DrumKit
+import audio.tembra.core.drums.DrumSound
+import audio.tembra.core.drums.HitLevel
 import audio.tembra.core.metronome.BeatUnit
 import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.metronome.TimeSignature
@@ -13,8 +16,14 @@ import audio.tembra.engine.cinterop.tembra_capture_read_peaks
 import audio.tembra.engine.cinterop.tembra_capture_reset_clip
 import audio.tembra.engine.cinterop.tembra_capture_set_input_latency_ns
 import audio.tembra.engine.cinterop.tembra_capture_snapshot
+import audio.tembra.engine.cinterop.tembra_drum_sound_load
+import audio.tembra.engine.cinterop.tembra_drum_state
+import audio.tembra.engine.cinterop.tembra_drum_table
+import audio.tembra.engine.cinterop.tembra_drum_trigger
+import audio.tembra.engine.cinterop.tembra_drums_read
 import audio.tembra.engine.cinterop.tembra_peak_bucket
 import audio.tembra.engine.cinterop.tembra_record_config
+import audio.tembra.engine.cinterop.tembra_repeat_rule
 import audio.tembra.engine.cinterop.tembra_storage_free_bytes
 import audio.tembra.engine.cinterop.tembra_take_info
 import audio.tembra.engine.cinterop.tembra_transport_arm
@@ -22,6 +31,7 @@ import audio.tembra.engine.cinterop.tembra_transport_disarm
 import audio.tembra.engine.cinterop.tembra_transport_record_cancel
 import audio.tembra.engine.cinterop.tembra_transport_record_start
 import audio.tembra.engine.cinterop.tembra_transport_record_stop
+import audio.tembra.engine.cinterop.tembra_transport_set_drums
 import audio.tembra.engine.cinterop.tembra_transport_set_monitor
 import audio.tembra.engine.cinterop.tembra_audio_health
 import audio.tembra.engine.cinterop.tembra_audio_info
@@ -41,6 +51,7 @@ import audio.tembra.engine.cinterop.tembra_transport_seek_beats
 import audio.tembra.engine.cinterop.tembra_transport_set_arrangement
 import audio.tembra.engine.cinterop.tembra_transport_set_master
 import audio.tembra.engine.cinterop.tembra_transport_set_metronome
+import audio.tembra.engine.cinterop.tembra_transport_set_repeat
 import audio.tembra.engine.cinterop.tembra_transport_set_tempo
 import audio.tembra.engine.cinterop.tembra_transport_set_track
 import audio.tembra.engine.cinterop.tembra_transport_snapshot
@@ -89,6 +100,7 @@ import audio.tembra.engine.cinterop.tembra_tuner_set_gate
 import audio.tembra.engine.cinterop.tembra_tuner_start
 import audio.tembra.engine.cinterop.tembra_tuner_start_test_signal
 import audio.tembra.engine.cinterop.tembra_tuner_stop
+import kotlinx.cinterop.UShortVar
 import kotlinx.coroutines.delay
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.FloatVar
@@ -163,6 +175,13 @@ actual class NativeAudioEngine internal constructor(
     private val mix = nativeHeap.alloc<tembra_mix_snapshot>()
     // Feature 013: the effects' readings, allocated once (read every frame while a compressor's card is open).
     private val effectLevels = nativeHeap.alloc<tembra_effect_levels>()
+
+    // Feature 014: one table and one state for the engine's life, as the arrangement above (52 KB, allocated once).
+    private val drumTable = nativeHeap.alloc<tembra_drum_table>()
+    private val drumState = nativeHeap.alloc<tembra_drum_state>()
+
+    /** Reused by every [setRepeat]: the rule as the engine's struct. */
+    private val repeatRule = nativeHeap.alloc<tembra_repeat_rule>()
 
     /** Guards [previewGeneration] against a start or stop racing the main-queue check. */
     private val previewLock = NSLock()
@@ -428,6 +447,9 @@ actual class NativeAudioEngine internal constructor(
             inputXruns = health.input_xruns.toInt(),
             masterClips = health.master_clips.toInt(),
             brokenOutput = health.broken_output.toLong(),
+            lateHits = health.late_hits.toInt(),
+            inexactPassages = health.inexact_passages.toInt(),
+            drumVoicesMax = health.drum_voices_max.toInt(),
         )
     }
 
@@ -538,6 +560,18 @@ actual class NativeAudioEngine internal constructor(
 
     override suspend fun seek(beats: Beats) {
         withContext(Dispatchers.IO) { tembra_transport_seek_beats(beats.value) }
+    }
+
+    override fun setRepeat(rule: RepeatRule?, atSpanEnd: Boolean) {
+        if (rule == null) {
+            tembra_transport_set_repeat(null, 0u)
+            return
+        }
+        repeatRule.clip_start_beats = rule.clipStartBeats
+        repeatRule.clip_end_beats = rule.clipEndBeats
+        repeatRule.period_beats = rule.periodBeats
+        repeatRule.offset_beats = rule.offsetBeats
+        tembra_transport_set_repeat(repeatRule.ptr, if (atSpanEnd) 1u else 0u)
     }
 
     override fun readTransport(into: TransportSnapshot) {
@@ -812,6 +846,72 @@ actual class NativeAudioEngine internal constructor(
             into.usePinned { tembra_effects_read_spectrum(slot.toUInt(), it.addressOf(0), into.size.toUInt()) } == 0
         if (!answered) into.fill(EffectsAudio.SPECTRUM_FLOOR_DB)
         return answered
+    }
+
+    // --- Drums (feature 014, contracts/engine-c-abi-v12.md "Kotlin seam") --------------------------------------------
+    // The load decodes and resamples, so it runs on the blocking dispatcher; the other three return without suspending.
+
+    /** The bytes are pinned for the call alone: the engine copies what it keeps. An empty array has no element to pin. */
+    override suspend fun loadDrumSound(kit: DrumKit, sound: DrumSound, wav: ByteArray): Boolean =
+        wav.isNotEmpty() && withContext(blocking) {
+            wav.usePinned { pinned ->
+                tembra_drum_sound_load(kit.ordinal.toUInt(), sound.ordinal.toUInt(), pinned.addressOf(0).reinterpret(), wav.size.toUInt())
+            } == 0
+        }
+
+    /**
+     * Every track entry is written, since a track that was a drum track in the last table may be none in this one; the
+     * clip count bounds the clips the engine reads.
+     */
+    override fun setDrums(table: DrumTable?, withNextArrangement: Boolean) {
+        val paired = if (withNextArrangement) 1u else 0u
+        if (table == null) {
+            tembra_transport_set_drums(null, paired)
+            return
+        }
+        drumTable.version = table.version.toUInt()
+        drumTable.clip_count = table.clips.size.toUInt()
+        drumTable.steps_per_bar = table.stepsPerBar.toUInt()
+        drumTable._reserved = 0u
+        drumTable.beats_per_step = table.beatsPerStep
+        for (index in 0 until DrumsAudio.MAX_TRACKS) drumTable.tracks[index].is_drum = 0u
+        for (track in table.tracks) {
+            val state = drumTable.tracks[track.index]
+            state.is_drum = 1u
+            state.token = track.token.toUInt()
+            state.kit = track.kit.toUInt()
+            state.swing = track.swing.toUInt()
+            state.audible_mask = track.audibleMask.toUInt()
+            val gains = state.gains
+            for (sound in 0 until DrumsAudio.SOUNDS) gains[sound] = track.gains[sound]
+        }
+        table.clips.forEachIndexed { index, clip ->
+            val state = drumTable.clips[index]
+            state.start_beats = clip.startBeats
+            state.length_beats = clip.lengthBeats
+            state.offset_beats = clip.offsetBeats
+            state.track = clip.track.toUInt()
+            state.bars = clip.bars.toUInt()
+            // `steps[4][20]` is one run of 80 words, bar after bar: the same order as the render's array.
+            val words = state.steps.reinterpret<UShortVar>()
+            for (word in 0 until DrumsAudio.STEP_WORDS) words[word] = clip.steps[word].toUShort()
+        }
+        tembra_transport_set_drums(drumTable.ptr, paired)
+    }
+
+    override fun triggerDrum(track: Int, sound: DrumSound, level: HitLevel) {
+        if (track < 0) return
+        tembra_drum_trigger(track.toUInt(), sound.ordinal.toUInt(), level.code.toUInt())
+    }
+
+    override fun readDrums(into: DrumsSnapshot) {
+        tembra_drums_read(drumState.ptr)
+        into.tableVersion = drumState.table_version.toInt()
+        into.triggersServed = drumState.triggers_served.toInt()
+        into.repeatArmed = drumState.repeat_armed != 0u
+        into.passes = drumState.passes.toInt()
+        into.spanStartBeats = drumState.span_start_beats
+        into.spanEndBeats = drumState.span_end_beats
     }
 
     override suspend fun inspect(path: String): AudioInfo? = withContext(Dispatchers.IO) {

@@ -1,5 +1,11 @@
 package audio.tembra.data.projects
 
+import audio.tembra.core.drums.DrumKit
+import audio.tembra.core.drums.Drums
+import audio.tembra.core.drums.KitRef
+import audio.tembra.core.drums.Pattern
+import audio.tembra.core.drums.PatternClip
+import audio.tembra.core.drums.SoundSetting
 import audio.tembra.core.effects.CompressorSettings
 import audio.tembra.core.effects.DelaySettings
 import audio.tembra.core.effects.DistortionCharacter
@@ -16,6 +22,7 @@ import audio.tembra.core.effects.EqSlope
 import audio.tembra.core.effects.NoteValue
 import audio.tembra.core.effects.ReverbSettings
 import audio.tembra.core.metronome.Tempo
+import audio.tembra.core.project.AddDrumTrack
 import audio.tembra.core.project.AudioAsset
 import audio.tembra.core.project.AudioAssetId
 import audio.tembra.core.project.AudioFormat
@@ -24,6 +31,7 @@ import audio.tembra.core.project.Clip
 import audio.tembra.core.project.ClipId
 import audio.tembra.core.project.ClipTemplate
 import audio.tembra.core.project.CountIn
+import audio.tembra.core.project.DeleteTrack
 import audio.tembra.core.project.EditResult
 import audio.tembra.core.project.GainDb
 import audio.tembra.core.project.InstrumentLabel
@@ -41,6 +49,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -49,6 +58,7 @@ class ProjectDocumentCodecTest {
 
     private val codec = ProjectDocumentCodec()
     private val demo = DemoProject.build(DemoProjectIds.fixed())
+    private val drumProject = DrumProjectFixture.build()
     private val pathLike = Regex("""(/[A-Za-z0-9_.\-]+){2,}|file:|content:|[A-Za-z]:\\""")
 
     private fun decoded(text: String): ProjectDocument = assertIs<DecodeResult.Decoded>(codec.decode(text)).document
@@ -82,8 +92,8 @@ class ProjectDocumentCodecTest {
 
     @Test
     fun aNewerDocumentIsRefusedAsTooNew() {
-        val text = codec.encode(ProjectDocument(project = demo)).replace("\"formatVersion\": 1", "\"formatVersion\": 2")
-        assertEquals(DocumentTooNew(2), codec.decode(text))
+        val text = codec.encode(ProjectDocument(project = demo)).replace("\"formatVersion\": 1", "\"formatVersion\": 3")
+        assertEquals(DocumentTooNew(3), codec.decode(text))
     }
 
     @Test
@@ -113,7 +123,12 @@ class ProjectDocumentCodecTest {
             listOf("id", "name", "description", "key", "tempo", "timeSignature", "masterVolume", "metronomeOn", "assets", "tracks", "countIn", "masterEffects"),
             Project.serializer().descriptor.names(),
         )
-        assertEquals(listOf("id", "name", "label", "colorIndex", "gainDb", "muted", "soloed", "clips", "pan", "effects"), Track.serializer().descriptor.names())
+        assertEquals(listOf("id", "name", "label", "colorIndex", "gainDb", "muted", "soloed", "clips", "pan", "effects", "drums"), Track.serializer().descriptor.names())
+        // Feature 014: a drum track's drums, a sound's settings, a pattern clip and its pattern (contracts/document-and-session.md §1.1).
+        assertEquals(listOf("kit", "swing", "sounds", "patternClips"), Drums.serializer().descriptor.names())
+        assertEquals(listOf("gainDb", "muted", "soloed"), SoundSetting.serializer().descriptor.names())
+        assertEquals(listOf("id", "startBeats", "lengthBeats", "offsetBars", "name", "pattern"), PatternClip.serializer().descriptor.names())
+        assertEquals(listOf("bars", "rows"), Pattern.serializer().descriptor.names())
         // Feature 013: the rack, an effect and each type's settings, in the wire order of contracts/effects-session.md.
         assertEquals(listOf("on", "chain"), EffectRack.serializer().descriptor.names())
         assertEquals(listOf("id", "type", "on", "settings"), Effect.serializer().descriptor.names())
@@ -310,8 +325,10 @@ class ProjectDocumentCodecTest {
         assertEquals(demo, project)
         assertEquals(EffectRack.Empty, project.masterEffects)
         assertTrue(project.tracks.all { it.effects == EffectRack.Empty })
-        // The format's version did not move: the fields have defaults, as `pan` and `countIn` had.
-        assertEquals(1, ProjectDocument.CURRENT_VERSION)
+        // The racks did not move the format's version: the fields have defaults, as `pan` and `countIn` had. Since
+        // feature 014 the current version is 2, and a project without a drum track is still written as version 1.
+        assertEquals(1, ProjectDocument.versionOf(demo))
+        assertTrue(full.startsWith("{\n  \"formatVersion\": 1,\n"), full.take(40))
         assertEquals(full, codec.encode(decoded(text)))
     }
 
@@ -341,6 +358,89 @@ class ProjectDocumentCodecTest {
         assertTrue("\"note\": \"1/8.\"" in text, text)
         assertTrue("\"sync\": true" in text, text)
         assertEquals(DelaySettings(note = NoteValue.DottedEighth), decoded(text).project.masterEffects.chain[0].settings)
+    }
+
+    // --- Feature 014: drum tracks and the version rule (contracts/document-and-session.md §1.2 to §1.4) ---------------
+
+    @Test
+    fun aProjectWithoutDrumsIsWrittenAtVersionOneWhateverTheDocumentSays() {
+        val text = codec.encode(ProjectDocument(project = demo))
+        assertTrue(text.startsWith("{\n  \"formatVersion\": 1,\n"), text.take(40))
+        assertFalse("\"drums\":" in text, "a project without a drum track wrote a drums key")
+        assertEquals(DemoProjectGolden.TEXT, codec.encode(ProjectDocument(formatVersion = 2, project = demo)))
+    }
+
+    @Test
+    fun aProjectWithADrumTrackIsWrittenAtVersionTwoAndRoundTrips() {
+        val text = codec.encode(ProjectDocument(project = drumProject))
+        assertTrue(text.startsWith("{\n  \"formatVersion\": 2,\n"), text.take(40))
+        val back = decoded(text)
+        assertEquals(2, back.formatVersion)
+        assertEquals(drumProject, back.project)
+        assertEquals(text, codec.encode(back))
+        assertEquals(text, codec.encode(ProjectDocument(formatVersion = 1, project = drumProject)))
+    }
+
+    @Test
+    fun theDrumDocumentMatchesItsGoldenTextAndReadsBackToIt() {
+        assertEquals(DrumProjectGolden.TEXT, codec.encode(ProjectDocument(project = drumProject)))
+        assertEquals(DrumProjectGolden.TEXT, codec.encode(decoded(DrumProjectGolden.TEXT)))
+        assertNull(pathLike.find(DrumProjectGolden.TEXT), "a path-like token appeared in the document")
+    }
+
+    @Test
+    fun aVersionTwoDocumentIsTooNewForTheVersionBeforeTheDrums() {
+        val before = ProjectDocumentCodec(currentVersion = 1)
+        assertEquals(DocumentTooNew(2), before.decode(DrumProjectGolden.TEXT))
+        // It still opens what it wrote itself, and a project whose drums are gone.
+        assertEquals(demo, assertIs<DecodeResult.Decoded>(before.decode(DemoProjectGolden.TEXT)).document.project)
+    }
+
+    @Test
+    fun aVersionOneTextWithDrumsIsReadWithItsDrums() {
+        val text = DrumProjectGolden.TEXT.replace("\"formatVersion\": 2", "\"formatVersion\": 1")
+        assertEquals(drumProject, decoded(text).project)
+    }
+
+    @Test
+    fun aKitThisVersionDoesNotKnowIsKeptThroughARoundTrip() {
+        val text = codec.encode(ProjectDocument(project = drumProject))
+        assertTrue("\"kit\": \"tape\"" in text, text)
+        val kit = assertNotNull(decoded(text).project.tracks[2].drums).kit
+        assertEquals(KitRef("tape"), kit)
+        assertNull(kit.kit)
+        assertEquals(DrumKit.Studio, kit.playing)
+        assertTrue("\"kit\": \"tape\"" in codec.encode(decoded(text)))
+    }
+
+    @Test
+    fun aProjectWhoseLastDrumTrackIsDeletedIsWrittenAtVersionOneAgain() {
+        val loopId = AudioAssetId("c".repeat(64))
+        val base = DataFixtures.project(tracks = listOf(DataFixtures.track(1, DataFixtures.clip(1, loopId))), assets = mapOf(loopId to DataFixtures.stereoAsset()))
+        val before = codec.encode(ProjectDocument(project = base))
+        val withDrums = assertIs<EditResult.Applied>(ProjectEditor.apply(base, AddDrumTrack(Beats.Zero, TrackId("drums-1"), ClipId("pattern-1")))).project
+        assertTrue(codec.encode(ProjectDocument(project = withDrums)).startsWith("{\n  \"formatVersion\": 2,\n"))
+        val without = assertIs<EditResult.Applied>(ProjectEditor.apply(withDrums, DeleteTrack(TrackId("drums-1")))).project
+        assertEquals(before, codec.encode(ProjectDocument(project = without)))
+        assertIs<DecodeResult.Decoded>(ProjectDocumentCodec(currentVersion = 1).decode(codec.encode(ProjectDocument(project = without))))
+    }
+
+    @Test
+    fun aRowWithAnUnknownStepIsMalformedAndAnUnknownSoundIsDropped() {
+        val text = DrumProjectGolden.TEXT
+        assertTrue("\"n.....n.s\"" in text, "the golden lost the row this test edits")
+        assertIs<DecodeResult.Malformed>(codec.decode(text.replace("\"n.....n.s\"", "\"n.....x.s\"")))
+        assertIs<DecodeResult.Malformed>(codec.decode(text.replace("\"n.....n.s\"", "\"n.....n.s............\"")))
+        // A later version's ninth sound: this one reads the rest and loses the row on save (rule 3 of the document contract).
+        val withCowbell = text.replace("\"kick\": [\n                    \"n.....n.s\"", "\"cowbell\": [\n                    \"n.n\"\n                  ],\n                  \"kick\": [\n                    \"n.....n.s\"")
+        assertTrue("cowbell" in withCowbell, "the golden's layout changed under this test")
+        assertEquals(drumProject, decoded(withCowbell).project)
+    }
+
+    @Test
+    fun aDrumDocumentThatBreaksARuleIsInvalidWithTheReason() {
+        val text = DrumProjectGolden.TEXT.replace("\"swing\": 33", "\"swing\": 101")
+        assertEquals(DecodeResult.Invalid(listOf(ValidationFailure.SwingOutOfRange(TrackId("drums-2"), 101))), codec.decode(text))
     }
 
     private fun SerialDescriptor.names(): List<String> = (0 until elementsCount).map { getElementName(it) }

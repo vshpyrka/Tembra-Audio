@@ -199,7 +199,23 @@ cards' menus whatever effects it finds on the demo's first track and on the mast
 first equaliser preset, and a pass that fails clears up after itself (on Android before it reports, by undoing its
 steps; on iOS after the class's last test, through the cards' menus, since XCTest lets a stopped test drive the app
 no further); the journey's taps wait for their control to stand still and check what they were for, see the note
-in `journeys/Anchors.kt`) and `stress` (since feature 012 on the 24-track stress
+in `journeys/Anchors.kt`), `pads` (feature 014, in two phases, the same steps on both platforms: the first, on the
+demo: Projects, the demo, Pads with its empty state, "Add drum track", eight of the kick's steps while stopped, the
+closed hat's pad and its row painted end to end, Play and eight passes of the repeat, four hits added and removed while
+it plays, each of the four kits, Level and three hits changed, Swing to 50 % and back (through the overflow on a
+phone), "2 bars" and the two bar chips, a beat from Beats, Loop off and on, then the Timeline while it plays: the
+pattern clip's handle two bars shorter and back, the clip duplicated, the copy opened with a double tap; pause, undo
+until the demo is as it was. Where the device shows the grid form (a tablet, a desktop window) the pass ends with one
+turn of the device and back. The second, recorded as the journey `pads-load`: the load project, feature 013's eight
+tracks with four full drum tracks, built on the launch's request, `tembra.pads.load=1` on Android and
+`--tembra-pads-load=1` on iOS, once per install; Pads on its first drum track, Play, and for thirty seconds the kick's
+row painted on and off every two seconds; pause, the strokes undone and the demo opened again outside the measurement.
+A build that builds no load project, the release baseline, skips the second phase. Its sections are `pads.*`,
+`timeline.patternClipDraw` and the engine's `engine.padToSound` and `engine.editToSound`; these two and
+`pads.kitChange` end at the engine's word, which measurement builds watch for (`DrumsAckWatcher`), and
+`engine.patternRender` is written by `drum_timing_test` alone; see
+`specs/014-drum-sequencer/contracts/perf-instrumentation.md`) and `stress`
+(since feature 012 on the 24-track stress
 project the measurement build builds on the journey's request, `tembra.stress.tracks=24` on Android and
 `--tembra-stress-tracks=24` on iOS, the demo's loops imported six times over through the import path, once per
 install; on the demo when the launch built none: the project plays with the click on while the lane scrolls for
@@ -229,6 +245,16 @@ effects journey's load phase stood still at its first Play, two to three hours i
 ended it, with a `cpu_resource` report of the service at 99 % of a core each time (the phone's reports:
 `xcrun devicectl device info files --device <udid> --domain-type systemCrashLogs`). The same phase alone, in a fresh
 invocation, passes in 21 minutes. No full round of ten journeys had finished in the four hours.
+
+A journey whose twenty iterations do not end inside a test's hour (`TembraPerf.xctestplan`) on the iPhone 14 runs
+them in parts (`orchestrate_ios.JOURNEY_PARTS`: the timeline journey and the pads journey's first phase, two parts
+each since 2026-12-16): its test in that many invocations, one after another, named `<journey>-part<k>` (bundle, log,
+attachments), each asked for its share of the iterations through the runner's environment
+(`TEST_RUNNER_TEMBRA_PERF_ITERATIONS`, written at the top of its log). Their measurements are joined in order into
+one test of twenty before collection (`collect_ios.join_parts`); a section some part has no measurement of is left
+out of the journey with a warning, and a part that fails twice ends the round as a journey does. On 2026-12-15 an
+iteration took about 225 s there for the timeline journey and 202 s for the pads journey's first phase (XCTest reads
+its signposts for 70 s after each pass), about 75 and 72 minutes for twenty with the first launch.
 
 Every invocation launches the test runner anew, and the phone may answer a launch with "Enter iPhone Passcode for
 XCTest: Enable UI Automation" (after an iOS update, and again some hours after the passcode was last entered:
@@ -404,7 +430,7 @@ got 50 % slower (first hint)" for a 2 → 3 µs step.
    `collect_android._JOURNEY_OF_CLASS` / `_REQUIRED`, `collect_ios._TEST_JOURNEYS` / `_REQUIRED_SECTIONS` and its `order`,
    `report._JOURNEY_ORDER`, `overview.JOURNEY_ORDER`, the two JSON schemas' journey enums, `PerfMetrics.sectionsOf` and
    `Metrics.sections(of:)`, and the pytest fixtures that enumerate journeys (feature 009 did this for
-   `timeline`, feature 010 for `recording`, feature 012 for `mixer` and feature 013 for `effects`; the list above is
+   `timeline`, feature 010 for `recording`, feature 012 for `mixer`, feature 013 for `effects` and feature 014 for `pads`; the list above is
    complete, and `test_catalogue.test_every_table_names_the_effects_journey` walks it). One journey definition, several
    registrations (feature 008, spec FR-002): the same journey class is also run by
    `BaselineProfileGenerator.journeys()` and gets its own test in `ProfileComparisonBenchmark` (named after
@@ -424,8 +450,8 @@ got 50 % slower (first hint)" for a 2 → 3 µs step.
    and `Metrics.sections(of:)` under the trace's name (`effectsLoad`). A phase is recorded as a journey of its own, so
    every series of it keeps its catalogue key; it is never named in `tracepulse.yml` or `--journeys`, it runs, is
    collected and is reported with its journey. A phase that reads the audio counters joins `catalogue.AUDIO_JOURNEYS`
-   and, on iOS, gets a test in `EffectsHealthPass` and an entry in `orchestrate_ios.EFFECTS_HEALTH_METHODS` (see
-   "Audio-thread health"). A phase that opens another project ends by reopening the demo, outside its measurement.
+   and, on iOS, gets a test in its journey's health-pass class (`EffectsHealthPass`, `PadsHealthPass`) and an entry
+   in `orchestrate_ios.HEALTH_PASS_TESTS` (see "Audio-thread health"). A phase that opens another project ends by reopening the demo, outside its measurement.
 
 ## Every feature instruments itself (FR-022, constitution)
 
@@ -571,7 +597,11 @@ never names the class), each one unmeasured pass
 of its phase that taps "write engine health" while the phase's project still plays, and pulls the file after each as
 `effects-engine-health.json` and `effects-load-engine-health.json`: one reading per phase, repeated for the phase's
 iterations as the stress journey's is. A pass that fails costs the round that phase's `audio.*` series and nothing
-else; a Release round, whose build has no such control, runs no pass.
+else; a Release round, whose build has no such control, runs no pass. The pads journey (feature 014) reads the same
+counters in both phases, with three of its own: `audio.late_hits` and `audio.inexact_passages`, which must read 0
+(SC-005, SC-008; flagged on any value above the baseline's zero), and `audio.drum_voices`, the most voices sounding at
+once (informational). Its phases are pulled the same way, by `PadsHealthPass/testPadsPhase` and `…/testPadsLoadPhase`,
+as `pads-engine-health.json` and `pads-load-engine-health.json`; `orchestrate_ios.HEALTH_PASS_TESTS` names every pass.
 
 On Android 13 and later the engine keeps a performance-hint session for the output callback's thread, with a target
 of 30 % of the burst (`engine/src/platform/android/callback_hint.h`; measured in

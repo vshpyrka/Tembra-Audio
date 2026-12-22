@@ -23,6 +23,7 @@ import audio.tembra.core.project.rack
 import audio.tembra.core.project.rackTargets
 import audio.tembra.data.metronome.FakeMetronomePreferences
 import audio.tembra.data.timeline.FakeTimelinePreferences
+import audio.tembra.ui.pads.PadsViewStore
 import audio.tembra.ui.platform.FakeAudioFilePicker
 import audio.tembra.ui.platform.FakeWindowCapabilities
 import audio.tembra.ui.platform.FakeWindowControls
@@ -73,10 +74,10 @@ class RackAgreementTest {
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(dispatcher)
-        screen = TrackSettingsViewModel(session, store, FakeMetronomePreferences())
-        inline = TrackSettingsViewModel(session, store, FakeMetronomePreferences())
+        screen = TrackSettingsViewModel(session, store, FakeMetronomePreferences(), PadsViewStore())
+        inline = TrackSettingsViewModel(session, store, FakeMetronomePreferences(), PadsViewStore())
         master = MasterEffectsViewModel(session, store, FakeMetronomePreferences())
-        timeline = TimelineViewModel(session, FakeAudioFilePicker(), FakeMetronomePreferences(), FakeTimelinePreferences(), FakeWindowControls(), FakeWindowCapabilities(), store)
+        timeline = TimelineViewModel(session, FakeAudioFilePicker(), FakeMetronomePreferences(), FakeTimelinePreferences(), FakeWindowControls(), FakeWindowCapabilities(), store, PadsViewStore())
     }
 
     @AfterTest

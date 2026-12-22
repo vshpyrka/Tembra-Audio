@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import audio.tembra.core.project.TrackId
 import audio.tembra.ui.tracksettings.SettingsSection
 import audio.tembra.ui.metronome.MetronomeScreen
+import audio.tembra.ui.pads.PadsScreen
 import audio.tembra.ui.profile.ProfileScreen
 import audio.tembra.ui.projects.ProjectsScreen
 import audio.tembra.ui.timeline.TimelineScreen
@@ -21,9 +22,16 @@ fun DestinationContent(
     onShowShortcuts: () -> Unit = {},
 ) {
     when (destination) {
-        Destination.Timeline -> TimelineScreen(onOpenTrackSettings = onOpenTrackSettings, inlineTrackSettings = inlineTrackSettings, onInlineTrackSettingsTaken = onInlineTrackSettingsTaken, onOpenMasterEffects = onOpenMasterEffects)
+        Destination.Timeline -> TimelineScreen(
+            onOpenTrackSettings = onOpenTrackSettings,
+            inlineTrackSettings = inlineTrackSettings,
+            onInlineTrackSettingsTaken = onInlineTrackSettingsTaken,
+            onOpenMasterEffects = onOpenMasterEffects,
+            onOpenPads = { onSelectDestination(Destination.Pads) },
+        )
         Destination.Tuner -> TunerScreen()
         Destination.Metronome -> MetronomeScreen()
+        Destination.Pads -> PadsScreen(onOpenProjects = { onSelectDestination(Destination.Projects) })
         Destination.Projects -> ProjectsScreen(onOpenTimeline = { onSelectDestination(Destination.Timeline) })
         Destination.Profile -> ProfileScreen(onShowShortcuts = onShowShortcuts)
     }

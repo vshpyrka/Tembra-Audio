@@ -1,5 +1,6 @@
 package audio.tembra.ui.shortcuts
 
+import audio.tembra.core.drums.HitLevel
 import audio.tembra.engine.perf.PerfSection
 import audio.tembra.engine.perf.PerfTrace
 import audio.tembra.ui.navigation.Destination
@@ -14,6 +15,7 @@ object ShortcutDispatcher {
         ShortcutAction.OpenTimeline -> open(targets, Destination.Timeline)
         ShortcutAction.OpenTuner -> open(targets, Destination.Tuner)
         ShortcutAction.OpenMetronome -> open(targets, Destination.Metronome)
+        ShortcutAction.OpenPads -> open(targets, Destination.Pads)
         ShortcutAction.OpenProjects -> open(targets, Destination.Projects)
         ShortcutAction.OpenProfile -> open(targets, Destination.Profile)
         ShortcutAction.ShowShortcuts -> targets.shell?.showShortcuts()
@@ -39,6 +41,10 @@ object ShortcutDispatcher {
         ShortcutAction.TimelineMonitor -> targets.timeline?.toggleMonitor()
         ShortcutAction.TimelineMixer -> targets.timeline?.toggleMixer()
         ShortcutAction.TrackEffects -> targets.timeline?.trackEffects()
+        ShortcutAction.TimelineEditPattern -> targets.timeline?.editPattern()
+        ShortcutAction.TimelinePatternLonger -> targets.timeline?.resizePattern(1)
+        ShortcutAction.TimelinePatternShorter -> targets.timeline?.resizePattern(-1)
+        ShortcutAction.TimelineDuplicate -> targets.timeline?.duplicate()
         ShortcutAction.MixerFaderUp -> targets.mixer?.faderStep(1)
         ShortcutAction.MixerFaderDown -> targets.mixer?.faderStep(-1)
         ShortcutAction.MixerKnobRight -> targets.mixer?.knobStep(1)
@@ -72,6 +78,22 @@ object ShortcutDispatcher {
         ShortcutAction.TunerPlayString7 -> targets.tuner?.playString(7)
         ShortcutAction.TunerStopTone -> targets.tuner?.stopTone()
         ShortcutAction.TunerToggleLoop -> targets.tuner?.toggleLoop()
+        ShortcutAction.PadsCursorLeft -> targets.pads?.moveCursor(-1)
+        ShortcutAction.PadsCursorRight -> targets.pads?.moveCursor(1)
+        ShortcutAction.PadsSoundUp -> targets.pads?.neighbourSound(-1)
+        ShortcutAction.PadsSoundDown -> targets.pads?.neighbourSound(1)
+        ShortcutAction.PadsCursorFirst -> targets.pads?.cursorToEnd(last = false)
+        ShortcutAction.PadsCursorLast -> targets.pads?.cursorToEnd(last = true)
+        ShortcutAction.PadsTapStep -> targets.pads?.tap()
+        ShortcutAction.PadsSoft -> targets.pads?.setLevel(HitLevel.Soft)
+        ShortcutAction.PadsNormal -> targets.pads?.setLevel(HitLevel.Normal)
+        ShortcutAction.PadsAccent -> targets.pads?.setLevel(HitLevel.Accent)
+        ShortcutAction.PadsRemoveHit -> targets.pads?.setLevel(null)
+        ShortcutAction.PadsBarBack -> targets.pads?.turnBar(-1)
+        ShortcutAction.PadsBarForward -> targets.pads?.turnBar(1)
+        ShortcutAction.PadsLoop -> targets.pads?.toggleLoop()
+        ShortcutAction.PadsMute -> targets.pads?.toggleMute()
+        ShortcutAction.PadsSolo -> targets.pads?.toggleSolo()
         ShortcutAction.ProjectsFocusSearch -> targets.projects?.focusSearch()
         ShortcutAction.ProjectsNewProject -> targets.projects?.newProject()
     } ?: false

@@ -9,12 +9,15 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpRect
+import audio.tembra.ui.designsystem.enterKeyboardMode
 import audio.tembra.ui.theme.LocalTembraMotion
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
@@ -74,6 +77,7 @@ class ClickSoundPickerTest {
     private var onSurface = Color.Unspecified
     private var onSurfaceVariant = Color.Unspecified
     private var pixelDensity = 1f
+    private var inputModes: InputModeManager? = null
     private var primaryInk = Color.Unspecified
 
     private val ids = listOf("classic-wood", "808-rim", "digital-beep", "cowbell", "mechanical", "custom")
@@ -429,6 +433,7 @@ class ClickSoundPickerTest {
                 secondary = TembraTheme.colors.secondary
                 primaryInk = TembraTheme.colors.primary
                 pixelDensity = LocalDensity.current.density
+                inputModes = LocalInputModeManager.current
                 val motion = if (reduceMotion) TembraTheme.motion.copy(reduceMotion = true) else TembraTheme.motion
                 CompositionLocalProvider(LocalTembraMotion provides motion) {
                     Box(Modifier.width(560.dp).background(TembraTheme.colors.surface)) {
@@ -542,6 +547,8 @@ class ClickSoundPickerTest {
     @Test
     fun theFocusRingDrawsOverTheSelectionPlate() = runComposeUiTest {
         setGlidingTiles(BuiltInClickSound.Cowbell)
+        // A tile takes the focus only in keyboard mode: in touch mode Android leaves a clickable unfocusable.
+        if (!enterKeyboardMode(inputModes)) return@runComposeUiTest
         onNodeWithTag("sound.cowbell").requestFocus()
         repeat(3) { mainClock.advanceTimeByFrame() }
         val image = onNodeWithTag("sound.cowbell").captureToImage()

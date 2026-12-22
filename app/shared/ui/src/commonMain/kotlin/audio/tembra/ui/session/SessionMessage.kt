@@ -31,4 +31,8 @@ sealed interface SessionMessage {
 
     /** "No microphone is available on this device": arming on a device with no input at all (feature 011, FR-002). */
     data object NoMicrophone : SessionMessage
+
+    // Feature 014 (contracts/drum-sounds-and-timing.md §3).
+    /** [count] of the kits' 32 sounds could not be loaded and are silent; sent once, after the one load. */
+    data class DrumSoundsFailed(val count: Int) : SessionMessage
 }

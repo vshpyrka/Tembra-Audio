@@ -14,7 +14,8 @@ struct ShortcutCommands: Commands {
                 button(command)
             }
         }
-        // SwiftUI builds menus from a fixed list: one slot per scope (Everywhere and the four destinations).
+        // SwiftUI builds menus from a fixed list: five slots, one per scope with a Command chord. Three are used since
+        // feature 014: Everywhere, the Timeline (⌘D duplicates the selected pattern clip) and Projects.
         menu(0)
         menu(1)
         menu(2)

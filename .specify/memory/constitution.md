@@ -58,7 +58,14 @@ rule prevents recomposition storms that would defeat the engine's low latency.
   on real audio hardware, window resizing or pointer input by a test on a real device or
   emulator.
 - Kotlin tests MUST NOT link the real engine; they use the fake `AudioEngine`. The engine has its
-  own test target that runs without an audio device.
+  own test target that runs without an audio device. The one exception is `:shared:engine`'s
+  device and simulator tests (the `androidDeviceTest` and `iosTest` source sets), whose subject
+  the fake cannot stand in for: the bridge's own tests (the `NativeAudioEngine…Test` classes),
+  which show that a call, its arguments, its error codes and its records cross JNI and cinterop
+  intact and that a call which must not block its caller does not, and the end-to-end tests of
+  behaviour that depends on real audio hardware, which the rule above sends to a device or
+  emulator. Neither kind replaces the engine's own tests: DSP, scheduling and timing arithmetic
+  MUST be proven there first.
 - A pull request that lowers coverage of a touched module, or adds a public function with no
   test exercising it, MUST NOT be merged.
 
@@ -95,12 +102,24 @@ only works with fingers on a 6-inch screen is half a product.
   real-time view and MUST never be the authority for what the project contains.
 - Everything musical MUST be stored in beats (clip starts, lengths, automation points, loop
   positions, markers) and converted to samples through the tempo map at render time.
+- One kind of position is stored as a count of a fixed note value in place of beats (amended
+  2026-12-08, feature 014): a place inside a drum pattern is a pair of whole numbers, the bar
+  within the pattern and the step within that bar, a step being one sixteenth note, and a
+  pattern clip's offset into its pattern is a whole number of bars. These counts are musical
+  time. They MUST be converted to beats through the time signature, and from beats to samples
+  through the tempo map, at render time, and they MUST NOT be stored in samples or seconds. A
+  pattern clip's start and length are stored in beats like every clip's. No other position
+  may be stored as such a count without an amendment.
 - Document edits MUST be pure functions from state to state; undo/redo MUST be a history of
   immutable snapshots. The project file format MUST be versioned and forward-compatible
   (unknown keys ignored, explicit migrations).
 
 Rationale: tempo changes, time-stretch and collaboration all break if positions are stored in
-samples; a pure editor makes undo, autosave and sync mechanical.
+samples; a pure editor makes undo, autosave and sync mechanical. A drum pattern's steps are
+counted because the beat follows the time signature's lower figure (a sixteenth note is a
+quarter of a beat in x/4 and half a beat in x/8) and a hit stays on the same step of its bar
+when the signature changes: a stored beat value could keep that only by rewriting every
+pattern at each change of signature.
 
 ### VI. Simplicity
 
@@ -196,7 +215,9 @@ specifications technology-free and the test-first loop of Principle III intact.
   (`:androidApp` and the Xcode app `iosApp`) only. No `:shared:*` module and no engine code
   depends on Firebase.
 - Design source of truth: `design/stitch/DESIGN.md` and `theme.json`. Primary DAW destinations are
-  Timeline, Tuner, Pads and Projects; the navigation also carries Metronome and Profile. Effects
+  Timeline, Tuner, Pads and Projects; the navigation also carries Metronome and Profile. Pads
+  joins the navigation with feature 014 as the fourth of six items: Timeline, Tuner, Metronome,
+  Pads, Projects, Profile (amended 2026-12-07; the Pads paragraph below states what it is). Effects
   is not a destination (amended 2026-11-11, feature 013, by the owner's decision in that feature's
   clarification session): a track's effects are part of that track's settings, and the master's
   effects open on a screen reached from the mixer's master strip. Until then Effects was listed
@@ -226,6 +247,20 @@ specifications technology-free and the test-first loop of Principle III intact.
   bar metronome toggle MUST drive that same click from the project tempo map, it takes over the
   tempo and time signature from the project, and it MUST NOT duplicate the sound set, the models
   or the scheduler.
+- The Pads destination is the drum sequencer of the open project (amended 2026-12-07, feature
+  014, by the owner's decisions in that feature's clarification session). It has no tempo, time
+  signature or content of its own: a project gains drum tracks, whose pattern clips lie on the
+  timeline beside the audio clips, and Pads edits those patterns; no beat is kept outside a
+  project. It takes the tempo, the time signature, the transport and the click from the project
+  and MUST NOT duplicate their models. It carries Timeline's transport bar, as this constitution
+  requires of every DAW screen, driving the same transport, without Record: recording and arming
+  belong to Timeline. Moving between Timeline and Pads MUST NOT stop playback. Drum sounds are
+  scheduled by the engine under Principle I. A pattern's hits are stored as bar and step counts,
+  and the pattern clips that hold them in beats, under Principle V (amended 2026-12-08: until
+  then this paragraph said the hits themselves were stored in beats, which the principle now
+  states otherwise). Until the amendment of 2026-12-07 Pads was named among the primary
+  destinations and described nowhere. The concept screens' "Record to Timeline", a beat made
+  apart from the project and then recorded into it, is not followed.
 - Product name is "Tembra Audio".
 
 ## Development Workflow & Quality Gates
@@ -235,7 +270,8 @@ specifications technology-free and the test-first loop of Principle III intact.
   MUST NOT contain technology choices; plans MUST cite this constitution's principles in their
   Constitution Check and justify any deviation.
 - Build order is fixed: project scaffold, navigation shell, tuner, metronome, audio spine with
-  transport and timeline (one feature), recording, mixer, effects, automation, loops and speed,
+  transport and timeline (one feature), recording, mixer, effects, drum sequencer, automation,
+  loops and speed,
   collaboration. A plan MUST NOT pull later work forward without amending this order here. The
   tuner precedes the audio spine (amended 2026-09-26): it is the first feature to capture audio
   and produce sound, and its input and output paths MUST obey Principle I so the audio spine can
@@ -266,20 +302,36 @@ specifications technology-free and the test-first loop of Principle III intact.
   and confirmed in that feature's clarification session that automation follows as its own
   feature, which records and plays changes of the settings the effects introduce and draws its
   lanes with the same curve toolkit. The step this order called "effects and automation" is
-  therefore two consecutive steps, effects (feature 013) and automation (feature 014); nothing is
-  pulled forward, and loops and speed and collaboration follow automation in that order. Clips
+  therefore two consecutive steps, effects (feature 013) and automation (feature 014, and
+  feature 015 since 2026-12-07); nothing is pulled forward, and loops and speed and
+  collaboration follow automation in that order. Clips
   follow the project tempo (amended 2026-12-04, feature 009): the owner found the demo project's
   clips overlapping and out of time after a tempo change and pulled one part of loops and speed
   forward into the timeline, the time-stretch that keeps a clip on its bars at its own pitch, with
   a switch per clip; `specs/009-timeline-arranger` is amended in place. The rest of loops and speed
   (the loop library, loop regions, playback speed) keeps its place and automation stays the next
-  feature. These
+  feature. The drum sequencer follows effects (amended 2026-12-07, feature 014): the owner asked
+  for a drum sequencer that opens in the app and is a track of the timeline, a step this order
+  did not name although Pads has been a primary destination from the first version. It is a new
+  step between effects and automation: the drum sequencer is feature 014 and automation becomes
+  feature 015, so automation is no longer the next feature; loops and speed and collaboration
+  follow automation as before. One narrow part of loops and speed is pulled forward with it, by
+  the owner's decision in that feature's clarification session: playback that repeats the bars
+  of the pattern on show, on the Pads destination only, behind a "Loop" switch there, so that a
+  beat is built against the recording. Timeline gains no loop region and no loop control, and
+  the rest of loops and speed (the loop library, loop regions, playback speed) keeps its place.
+  These
   amendments invalidate no spec or plan: `specs/011-large-screens-desktop/spec.md` is written to
   this order; `specs/010-timeline-recording/spec.md` is written to this order but names the mixer
   "feature 011" and is read as "feature 012"; `specs/009-timeline-arranger/spec.md` names the
   mixer "feature 010" and recording "feature 011" and is read with the two swapped;
   `specs/013-track-effects/spec.md` is written to this order, and where specs 009, 010 and 012
-  name "effects and automation" as one feature they are read as features 013 and 014; the order
+  name "effects and automation" as one feature they are read as features 013 and 015 (014 until
+  2026-12-07); `specs/013-track-effects/spec.md` and its plan name automation "feature 014" and
+  "the next feature" and are read as feature 015, after the drum sequencer;
+  `specs/014-drum-sequencer/spec.md` is written to this order and names the requirements of
+  specs 002, 009, 010 and 011 that it amends, among them the navigation's five destinations
+  (002 FR-002) and their five shortcut numbers (011 FR-017), which become six; the order
   quoted in earlier specs is historical.
 - Every feature instruments itself (amended 2026-10-08): every feature after the performance
   pipeline (feature 007) that adds a user-facing interaction or an engine path MUST add, in the
@@ -320,4 +372,4 @@ specifications technology-free and the test-first loop of Principle III intact.
 - `CLAUDE.md` is the runtime guidance file for agents working in this repository; it MUST point
   at this constitution and MUST NOT restate rules in a way that drifts from it.
 
-**Version**: 1.4.0 | **Ratified**: 2026-09-19 | **Last Amended**: 2026-12-07
+**Version**: 1.6.1 | **Ratified**: 2026-09-19 | **Last Amended**: 2026-12-08

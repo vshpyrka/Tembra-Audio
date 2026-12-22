@@ -6,6 +6,8 @@ import audio.tembra.ui.drop.DropCopy
 import audio.tembra.ui.drop.SkippedItem
 import audio.tembra.ui.effects.EffectsCopy
 import audio.tembra.ui.effects.RackMessage
+import audio.tembra.ui.pads.PadsCopy
+import audio.tembra.ui.session.SessionMessage
 
 /** One-shot messages the timeline shows in its snackbar (contracts/project-session.md "Messages", spec FR-044, FR-005). */
 sealed interface TimelineMessage {
@@ -42,6 +44,10 @@ sealed interface TimelineMessage {
     /** A rack's [message] in its [words] ("Distortion removed"), shown by the Timeline for the inline settings; a removal carries "Undo". */
     data class Rack(val message: RackMessage, val words: String) : TimelineMessage
 
+    // Feature 014 (contracts/drum-sounds-and-timing.md §3).
+    /** "2 drum sounds could not be loaded": they are silent in every kit that holds them. */
+    data class DrumSoundsFailed(val count: Int) : TimelineMessage
+
     val text: String
         get() = when (this) {
             is ImportRefused -> TimelineCopy.filesRefused(refusals)
@@ -60,6 +66,7 @@ sealed interface TimelineMessage {
             is TakeEnded -> TimelineCopy.takeEnded(reason)
             NoMicrophone -> TimelineCopy.noMicrophone
             is Rack -> words
+            is DrumSoundsFailed -> PadsCopy.soundsFailed(count)
         }
 
     /** The snackbar's action label, or null for messages without one. */
@@ -71,7 +78,7 @@ sealed interface TimelineMessage {
                 is RackMessage.Undone, is RackMessage.Redone, RackMessage.Overloaded -> null
             }
             is ImportRefused, StartFailed, is DocumentUnavailable, is AssetsMissing, SaveFailed, ProjectTooLarge, is EditRejected, PickFailed,
-            is NoAudioFound, CustomSoundFromMetronome, MonitorNeedsHeadphones, RecordRefused, is TakeEnded, NoMicrophone -> null
+            is NoAudioFound, CustomSoundFromMetronome, MonitorNeedsHeadphones, RecordRefused, is TakeEnded, NoMicrophone, is DrumSoundsFailed -> null
         }
 
     /**
@@ -81,4 +88,26 @@ sealed interface TimelineMessage {
      */
     val passed: (suspend () -> Unit)?
         get() = ((this as? Rack)?.message as? RackMessage.Removed)?.passed
+
+    companion object {
+        /**
+         * The session's one-shot [message] as a screen words it (feature 014): Timeline shows it with its action, and Pads,
+         * which is in front of the same session, shows its sentence.
+         */
+        fun of(message: SessionMessage): TimelineMessage = when (message) {
+            is SessionMessage.ImportRefused -> TimelineMessage.ImportRefused(message.files)
+            SessionMessage.StartFailed -> TimelineMessage.StartFailed
+            is SessionMessage.DocumentUnavailable -> TimelineMessage.DocumentUnavailable(message.reason)
+            is SessionMessage.AssetsMissing -> TimelineMessage.AssetsMissing(message.count)
+            SessionMessage.SaveFailed -> TimelineMessage.SaveFailed
+            SessionMessage.ProjectTooLarge -> TimelineMessage.ProjectTooLarge
+            is SessionMessage.EditRejected -> TimelineMessage.EditRejected(message.reason)
+            is SessionMessage.MicrophoneDenied -> TimelineMessage.MicrophoneDenied(message.openSettings)
+            SessionMessage.MonitorNeedsHeadphones -> TimelineMessage.MonitorNeedsHeadphones
+            SessionMessage.RecordRefused -> TimelineMessage.RecordRefused
+            SessionMessage.NoMicrophone -> TimelineMessage.NoMicrophone
+            is SessionMessage.TakeEnded -> TimelineMessage.TakeEnded(message.reason)
+            is SessionMessage.DrumSoundsFailed -> TimelineMessage.DrumSoundsFailed(message.count)
+        }
+    }
 }

@@ -4,9 +4,9 @@ import audio.tembra.engine.AudioEngine
 import audio.tembra.engine.CaptureSnapshot
 
 /**
- * Publishes the engine's [AudioHealth] as the seventeen `PerfCounter` values through the facade (spec FR-015 of
+ * Publishes the engine's [AudioHealth] as the twenty `PerfCounter` values through the facade (spec FR-015 of
  * feature 007; the transport's three since feature 009, the capture's four since feature 010, the mixer's two since
- * feature 012, the effects' two since feature 013, contracts/perf-instrumentation.md). A plain function with no
+ * feature 012, the effects' two since feature 013, the drums' three since feature 014, contracts/perf-instrumentation.md). A plain function with no
  * coroutine of its own: the app's telemetry ticker calls it once per second in measurement builds, and a round's trace
  * (Android) or end-of-journey readout (iOS) turns the counters into the `audio.*` series. The alignment and the
  * monitoring delay come from the capture snapshot (the latencies in use); both read 0 while nothing is armed. The
@@ -41,6 +41,9 @@ object AudioHealthPublisher {
         trace.counter(PerfCounter.AUDIO_METER_FRAMES_DROPPED, meterFramesDropped)
         trace.counter(PerfCounter.AUDIO_BROKEN_OUTPUT, health.brokenOutput)
         trace.counter(PerfCounter.AUDIO_OVERLOAD_NOTICES, overloadNotices)
+        trace.counter(PerfCounter.AUDIO_LATE_HITS, health.lateHits.toLong())
+        trace.counter(PerfCounter.AUDIO_INEXACT_PASSAGES, health.inexactPassages.toLong())
+        trace.counter(PerfCounter.AUDIO_DRUM_VOICES, health.drumVoicesMax.toLong())
         return true
     }
 }

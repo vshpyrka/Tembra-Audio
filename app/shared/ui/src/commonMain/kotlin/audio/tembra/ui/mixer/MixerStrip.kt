@@ -137,6 +137,11 @@ internal fun MixerStrip(
             testTag = TimelineTestTags.TRACK_MENU,
             canReorder = canReorder,
             effectCount = strip.effectCount,
+            // A drum track's strip opens the drum track's menu (feature 014, spec FR-010); no way into the sequencer while a take runs.
+            drum = strip.drum,
+            onPads = { callbacks.onOpenPads(strip.id) },
+            onAddPattern = { callbacks.onAddPattern(strip.id) },
+            canOpenPads = canReorder,
             offset = menuOffset,
         ) {
             Box(Modifier.pointerMenuAnchor(menuAnchor))

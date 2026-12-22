@@ -35,6 +35,8 @@ internal fun TrackRow(
     callbacks: TimelineCallbacks,
     modifier: Modifier = Modifier,
     inputTelemetry: InputTelemetry = InputTelemetry { _, _ -> },
+    /** The index of the track's first pattern clip among every pattern clip of the project, for the clips' tags (feature 014). */
+    firstPatternIndex: Int = 0,
 ) {
     val spacing = TembraTheme.spacing
     val tempoMap = TempoMap(state.tempo, state.timeSignature)
@@ -71,6 +73,9 @@ internal fun TrackRow(
                 onMoveDown = { callbacks.onMoveTrack(track.id, 1) },
                 onDelete = { callbacks.onDeleteTrack(track.id) },
                 onArm = { callbacks.onArm(track.id) },
+                onPads = { callbacks.onOpenPads(track.id) },
+                onAddPattern = { callbacks.onAddPattern(track.id) },
+                canOpenPads = state.canOpenPads,
                 canReorder = state.canMoveOrDeleteTrack,
                 inputTelemetry = inputTelemetry,
                 onResetClip = { callbacks.onResetClip(track.id) },
@@ -101,6 +106,23 @@ internal fun TrackRow(
                 onDeleteClip = callbacks.onDeleteClip,
                 canSetFollowsTempo = !state.takeRunning,
                 onSetFollowsTempo = callbacks.onSetFollowsTempo,
+                firstPatternIndex = firstPatternIndex,
+                onOpenPattern = callbacks.onOpenPattern,
+                onDuplicateClip = callbacks.onDuplicateClip,
+                onPatternLonger = {
+                    callbacks.onSelectClip(track.id, it)
+                    callbacks.onClipLonger()
+                },
+                onPatternShorter = {
+                    callbacks.onSelectClip(track.id, it)
+                    callbacks.onClipShorter()
+                },
+                canEditPatterns = state.canOpenPads,
+                handleDrag = state.handleDrag,
+                onHandleDragStart = callbacks.onHandleDragStart,
+                onHandleDrag = callbacks.onHandleDrag,
+                onHandleDragEnd = callbacks.onHandleDragEnd,
+                onHandleDragCancel = callbacks.onHandleDragCancel,
                 menuClip = menuClip,
                 onMenuClip = onMenuClip,
                 modifier = Modifier.weight(1f),
@@ -127,6 +149,9 @@ internal fun TrackRow(
                 onMoveDown = { callbacks.onMoveTrack(track.id, 1) },
                 onDelete = { callbacks.onDeleteTrack(track.id) },
                 onArm = { callbacks.onArm(track.id) },
+                onPads = { callbacks.onOpenPads(track.id) },
+                onAddPattern = { callbacks.onAddPattern(track.id) },
+                canOpenPads = state.canOpenPads,
                 onRecord = callbacks.onRecord,
                 recordState = state.recordPhase,
                 canReorder = state.canMoveOrDeleteTrack,
@@ -161,6 +186,23 @@ internal fun TrackRow(
                 onDeleteClip = callbacks.onDeleteClip,
                 canSetFollowsTempo = !state.takeRunning,
                 onSetFollowsTempo = callbacks.onSetFollowsTempo,
+                firstPatternIndex = firstPatternIndex,
+                onOpenPattern = callbacks.onOpenPattern,
+                onDuplicateClip = callbacks.onDuplicateClip,
+                onPatternLonger = {
+                    callbacks.onSelectClip(track.id, it)
+                    callbacks.onClipLonger()
+                },
+                onPatternShorter = {
+                    callbacks.onSelectClip(track.id, it)
+                    callbacks.onClipShorter()
+                },
+                canEditPatterns = state.canOpenPads,
+                handleDrag = state.handleDrag,
+                onHandleDragStart = callbacks.onHandleDragStart,
+                onHandleDrag = callbacks.onHandleDrag,
+                onHandleDragEnd = callbacks.onHandleDragEnd,
+                onHandleDragCancel = callbacks.onHandleDragCancel,
                 tempoMap = tempoMap,
                 liveTake = liveTake,
                 inputTelemetry = inputTelemetry,

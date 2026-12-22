@@ -59,6 +59,79 @@ class ShellViewModelTest {
         assertEquals(listOf(true, false, false, true), guard.hostVisibility)
     }
 
+    /**
+     * Feature 014 (contracts/pads-ui.md §1): Pads hosts the transport as the Timeline does, so the device never changes
+     * hands between the two; the session learns that Pads shows after the transport is its own, and that Pads left
+     * before the device goes to another screen.
+     */
+    @Test
+    fun padsKeepsTheTransportAndTellsTheSessionWhenItShowsAndWhenItLeaves() = runTest {
+        val guard = FakePlaybackGuard()
+        val shell = ShellViewModel(guard, FakeSessionActivity(), NoOpenedFiles, FakeProjectFromAudio(), windows)
+        shell.select(Destination.Pads)
+        assertEquals(Destination.Pads, shell.uiState.value.selected)
+        assertEquals(listOf(DestinationKey(Destination.Timeline), DestinationKey(Destination.Pads)), shell.uiState.value.backStack)
+        shell.select(Destination.Timeline)
+        shell.select(Destination.Pads)
+        shell.select(Destination.Tuner)
+        shell.select(Destination.Pads)
+        assertEquals(
+            listOf(
+                "host(true)", // the new shell's own start on the Timeline
+                "host(true)", "pads(true)", // Timeline → Pads
+                "pads(false)", "host(true)", // Pads → Timeline
+                "host(true)", "pads(true)", // Timeline → Pads
+                "pads(false)", "host(false)", // Pads → Tuner: the repeat ends while the transport is still open
+                "host(true)", "pads(true)", // Tuner → Pads: the transport first, then the disarm and the kits
+            ),
+            guard.calls,
+        )
+        assertFalse(false in guard.hostVisibility.take(4), "the device never changes hands between the Timeline and Pads")
+    }
+
+    @Test
+    fun backOnPadsSelectsTheTimelineAndIsConsumed() = runTest {
+        val guard = FakePlaybackGuard()
+        val shell = ShellViewModel(guard, FakeSessionActivity(), NoOpenedFiles, FakeProjectFromAudio(), windows)
+        shell.select(Destination.Pads)
+        assertTrue(shell.back())
+        assertEquals(Destination.Timeline, shell.uiState.value.selected)
+        assertEquals(listOf(true, false), guard.padsVisibility)
+        assertFalse(shell.back())
+    }
+
+    /** The Timeline's way in: a drum track's button, a pattern clip opened, "Drum track" in the "+ Track" menu. */
+    @Test
+    fun openPadsShowsPadsAlsoFromAScreenNestedAboveTheTimeline() = runTest {
+        val guard = FakePlaybackGuard()
+        val shell = ShellViewModel(guard, FakeSessionActivity(), NoOpenedFiles, FakeProjectFromAudio(), windows)
+        shell.openPads()
+        assertEquals(Destination.Pads, shell.uiState.value.selected)
+        assertEquals(listOf(true), guard.padsVisibility)
+        shell.openPads()
+        assertEquals(listOf(true), guard.padsVisibility, "Pads already shows: nothing changes")
+
+        shell.select(Destination.Timeline)
+        shell.openTrackSettings(TrackId("t1"))
+        shell.openPads()
+        assertEquals(Destination.Pads, shell.uiState.value.selected)
+        assertNull(shell.uiState.value.nested)
+        assertEquals(listOf(true, false, true), guard.padsVisibility)
+    }
+
+    /** Only navigation says that Pads shows: a shell that starts, or a selection of another screen, says nothing. */
+    @Test
+    fun noOtherNavigationSpeaksOfPads() = runTest {
+        val guard = FakePlaybackGuard()
+        val shell = ShellViewModel(guard, FakeSessionActivity(), NoOpenedFiles, FakeProjectFromAudio(), windows)
+        shell.select(Destination.Tuner)
+        shell.select(Destination.Projects)
+        shell.back()
+        shell.openMasterEffects()
+        shell.back()
+        assertEquals(emptyList(), guard.padsVisibility)
+    }
+
     @Test
     fun selectShowsTheDestination() = runTest {
         viewModel.select(Destination.Tuner)

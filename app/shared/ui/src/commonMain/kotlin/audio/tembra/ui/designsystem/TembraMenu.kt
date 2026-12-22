@@ -50,7 +50,8 @@ import audio.tembra.ui.shortcuts.RegisterOverlay
  * `primary` focus ring on keyboard focus); choosing a row calls [onSelect] with its id and the caller closes the
  * menu through [onDismiss]. Disabled rows stay listed in `onSurfaceVariant` at the disabled alpha and select nothing.
  * A choice row ([MenuItemSpec.selected] not null) reads selected or not; the current one is drawn in `primary` with a
- * trailing check (`<testTag>.<id>.check`). The menu carries [testTag] and each row `<testTag>.<id>`.
+ * trailing check (`<testTag>.<id>.check`). The menu carries [testTag] and each row `<testTag>.<id>`; a caller whose
+ * rows are named after something else than the list (a kit's rows after the picker's pill) gives [rowTagPrefix].
  *
  * [offset] is where a pointer opened the menu, counted from the anchor's bottom-left ([menuOffsetAt] turns a pointer
  * position into it): a menu opened by a secondary click has a corner at the pointer (feature 011, FR-012). The list
@@ -72,6 +73,7 @@ fun TembraMenu(
     modifier: Modifier = Modifier,
     testTag: String? = null,
     offset: DpOffset = DpOffset.Zero,
+    rowTagPrefix: String? = testTag,
     anchor: @Composable () -> Unit,
 ) {
     val colors = TembraTheme.colors
@@ -98,7 +100,7 @@ fun TembraMenu(
                 containerColor = colors.surfaceContainerHighest,
             ) {
                 for (item in items) {
-                    val rowTag = testTag?.let { "$it.${item.id}" }
+                    val rowTag = rowTagPrefix?.let { "$it.${item.id}" }
                     TembraMenuRow(
                         item = item,
                         onClick = {

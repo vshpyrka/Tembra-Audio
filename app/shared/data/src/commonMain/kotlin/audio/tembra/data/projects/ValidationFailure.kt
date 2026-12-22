@@ -1,5 +1,8 @@
 package audio.tembra.data.projects
 
+import audio.tembra.core.drums.DrumSound
+import audio.tembra.core.drums.Pattern
+import audio.tembra.core.drums.Swing
 import audio.tembra.core.effects.EffectId
 import audio.tembra.core.effects.EffectRack
 import audio.tembra.core.effects.EqSettings
@@ -7,6 +10,7 @@ import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.project.AudioAssetId
 import audio.tembra.core.project.ClipId
+import audio.tembra.core.project.GainDb
 import audio.tembra.core.project.Pan
 import audio.tembra.core.project.ProjectLimits
 import audio.tembra.core.project.ProjectNames
@@ -82,5 +86,40 @@ sealed interface ValidationFailure {
     /** Feature 013 (spec FR-024): an equaliser has exactly four bands. */
     data class EqBandCount(val effectId: EffectId, val count: Int) : ValidationFailure {
         override val message: String get() = "Equaliser ${effectId.value} has $count bands, not ${EqSettings.BANDS}"
+    }
+
+    /** Feature 014 (spec FR-007): a drum track holds pattern clips and no audio clip. */
+    data class DrumTrackHasAudioClips(val trackId: TrackId) : ValidationFailure {
+        override val message: String get() = "Drum track ${trackId.value} holds audio clips"
+    }
+
+    /** Feature 014 (spec FR-048): a drum track has one setting for each of its eight sounds. */
+    data class SoundSettingsIncomplete(val trackId: TrackId, val count: Int) : ValidationFailure {
+        override val message: String get() = "Drum track ${trackId.value} has settings for $count sounds, not ${DrumSound.entries.size}"
+    }
+
+    /** Feature 014 (spec FR-050): a drum track's swing lies within 0..100 percent. */
+    data class SwingOutOfRange(val trackId: TrackId, val percent: Int) : ValidationFailure {
+        override val message: String get() = "Drum track ${trackId.value} has a swing of $percent, outside 0..${Swing.MAX}"
+    }
+
+    /** Feature 014 (spec FR-048): a sound's level is silence to +6 dB. */
+    data class SoundGainOutOfRange(val trackId: TrackId, val sound: DrumSound, val gainDb: Float) : ValidationFailure {
+        override val message: String get() = "The ${sound.wireName} of drum track ${trackId.value} has a level of $gainDb dB, above ${GainDb.MAX} or not a number"
+    }
+
+    /** Feature 014 (spec FR-025): a pattern is one, two or four bars long. */
+    data class PatternBarsInvalid(val clipId: ClipId, val bars: Int) : ValidationFailure {
+        override val message: String get() = "The pattern of clip ${clipId.value} is $bars bars long, not one of ${Pattern.LENGTHS.joinToString()}"
+    }
+
+    /** Feature 014: a pattern clip with a negative start, a length that is not positive or an offset outside its pattern. */
+    data class PatternClipOutOfRange(val clipId: ClipId) : ValidationFailure {
+        override val message: String get() = "Pattern clip ${clipId.value} has a start, a length or an offset out of range"
+    }
+
+    /** Feature 014 (spec FR-014): the engine's drum table holds 256 pattern clips. */
+    data class TooManyPatternClips(val count: Int) : ValidationFailure {
+        override val message: String get() = "$count pattern clips is more than the ${ProjectLimits.MAX_PATTERN_CLIPS} the engine holds"
     }
 }

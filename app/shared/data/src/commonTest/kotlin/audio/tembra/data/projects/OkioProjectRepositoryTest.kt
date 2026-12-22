@@ -1,5 +1,11 @@
 package audio.tembra.data.projects
 
+import audio.tembra.core.drums.DrumSound
+import audio.tembra.core.drums.HitLevel
+import audio.tembra.core.drums.KitRef
+import audio.tembra.core.drums.Pattern
+import audio.tembra.core.drums.StepAddress
+import audio.tembra.core.drums.Swing
 import audio.tembra.core.effects.CompressorSettings
 import audio.tembra.core.effects.DelaySettings
 import audio.tembra.core.effects.Effect
@@ -24,6 +30,7 @@ import audio.tembra.engine.FakeAudioEngine
 import audio.tembra.engine.TakeInfo
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
+import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -44,6 +51,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -293,6 +301,34 @@ class OkioProjectRepositoryTest {
         assertEquals(4, index.entries.size)
         assertTrue(index.entries.all { it.origin == ProjectOrigin.User })
         assertNull(repository.duplicate(ProjectId("nope")))
+    }
+
+    /**
+     * Feature 014 (spec FR-074; contracts/document-and-session.md §6): a card counts a drum track as a track and
+     * measures the project to the end of its pattern clips, and a duplicate gives pattern clips new ids with the rest.
+     */
+    @Test
+    fun drumTracksCountOnTheCardAndADuplicateGivesPatternClipsNewIds() = runTest {
+        val repository = repository()
+        val created = repository.create("Beat")
+        val pattern = Pattern.empty(bars = 2).with(StepAddress(DrumSound.Kick, 1, 4), HitLevel.Accent)
+        val clips = arrayOf(DataFixtures.patternClip(1, length = 8.0, pattern = pattern), DataFixtures.patternClip(2, start = 16.0, length = 16.0, offsetBars = 1, pattern = pattern))
+        val project = created.copy(tracks = persistentListOf(DataFixtures.drumTrack(1, *clips, kit = KitRef("tape"), swing = Swing(40))))
+        repository.save(project)
+        assertEquals(project, readDocument(folders.folder(created.id).document))
+        val entry = repository.library().first().entries.single()
+        assertEquals(1, entry.trackCount)
+        assertEquals(16.0, entry.lengthSeconds)
+        val copy = assertIs<Project>(repository.duplicate(created.id))
+        val original = assertNotNull(project.tracks[0].drums)
+        val copied = assertNotNull(copy.tracks[0].drums)
+        assertNotEquals(project.tracks[0].id, copy.tracks[0].id)
+        val newIds = copied.patternClips.map { it.id }
+        assertEquals(2, newIds.toSet().size)
+        assertTrue(newIds.none { it in original.patternClips.map { clip -> clip.id } })
+        assertEquals(original, copied.copy(patternClips = copied.patternClips.mapIndexed { index, clip -> clip.copy(id = original.patternClips[index].id) }.toPersistentList()))
+        assertEquals(copy, readDocument(folders.folder(copy.id).document))
+        assertEquals(listOf(16.0, 16.0), repository.library().first().entries.map { it.lengthSeconds })
     }
 
     @Test

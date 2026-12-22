@@ -44,6 +44,13 @@ data class TrackSettingsUiState(
      * through "Effects" or the key "E". A host keys its effect on it, so the section is scrolled to once per request.
      */
     val showSection: Int = 0,
+    /**
+     * Feature 014 (spec FR-011): a drum track's kit as its row reads it, "Studio" or "Unknown kit: tape"; null for an
+     * audio track, whose form has no such row.
+     */
+    val kitName: String? = null,
+    /** The kit row opens the sequencer; false while a count-in or a take runs (spec FR-013). */
+    val canOpenPads: Boolean = true,
 ) {
     /** What the name field shows: the draft while typing, the document's name otherwise. */
     val nameField: String get() = nameDraft ?: name
