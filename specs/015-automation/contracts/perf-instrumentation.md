@@ -3,9 +3,9 @@
 What this feature adds to the tracing catalogue, the counters, the anchors and the journeys, and
 how it is measured (constitution, Development Workflow: every feature instruments itself; the
 spec's section "Performance instrumentation declared by this feature"; SC-006, SC-007, SC-015;
-research R13, R31). The pipeline is feature 007's (`app/perf/README.md`, § "Adding a journey with a
-load phase"); the pattern followed is feature 014's `pads` journey. Counts are on 014's figures
-(research R1).
+research R13, R31). The pipeline is feature 007's (`app/perf/README.md`, § "Adding a journey, a
+section, a counter", whose point 4 is a further phase of a journey); the pattern followed is
+feature 014's `pads` journey. Counts are on 014's figures (research R1).
 
 ## Catalogue (`shared/engine/perf-catalogue.txt`)
 
@@ -78,7 +78,7 @@ spec declares:
 5. Step it four times with the point bar.
 6. Drag the bend handle up and down.
 7. Mark both points with a held touch and a drag sideways, and move them.
-8. Open the list and choose Pan (`automation.laneOpen`); add four points; close the lane.
+8. Open the list and choose Pan; add four points; close the lane.
 9. Open the mixer; choose "Record moves" in the first fader's menu; ride the fader over two bars
    and release (`automation.writeFrame`); pause (`automation.passEnd`).
 10. Tap "Show"; play across the written stretch (`automation.laneFrame`); move the fader by hand;

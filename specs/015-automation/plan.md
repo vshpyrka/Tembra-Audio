@@ -98,16 +98,17 @@ three C functions, seven edits.
 
 **Post-design re-check (after Phase 1)**: the data model and the seven contracts were written
 against the table above and change no row. Five places where the design had to read the spec rather
-than repeat it are recorded for `/speckit-analyze` (research R35): SC-004's two bounds on a
-recorded pass can disagree, and the count per bar wins; FR-048's "not by a glide" meets FR-047's
-exception for a delay's time and a reverb's pre-delay, which keep 013's 60 ms glide after a seek
-while playing; FR-058's element per point is a node per point that stands 12 dp clear of its
-neighbour, with every point reached by the keys; FR-008's menu key does not exist on Apple
-keyboards; FR-024's point bar needs two rows in the 200 dp header column. None blocks the gate. The
-plan's own dependency is stated where the first task meets it: 014's code is not in this branch,
-and the figures taken from its contracts (ABI revision 12, health at 72 bytes, format version 2, 57
-sections, 20 counters, 77 catalogue lines) are checked against the merged code before anything
-else. The gate passes.
+than repeat it were recorded for `/speckit-analyze` (research R35), which settled each in the
+plan's reading on 2026-12-22, so that the spec now says them (its Clarifications, the session after
+the analysis): SC-004's two bounds on a recorded pass can disagree, and the count per bar wins;
+FR-048's "not by a glide" meets FR-047's exception for a delay's time and a reverb's pre-delay,
+which keep 013's 60 ms glide after a seek while playing; FR-058's element per point is a node per
+point that stands 12 dp clear of its neighbour, with every point reached by the keys; FR-008's menu
+key does not exist on Apple keyboards; FR-024's point bar needs two rows in the 200 dp header
+column. None blocks the gate. The plan's own dependency is stated where the first task meets it:
+014's code is not in this branch, and the figures taken from its contracts (ABI revision 12, health
+at 72 bytes, format version 2, 57 sections, 20 counters, 77 catalogue lines) are checked against
+the merged code before anything else. The gate passes.
 
 ## Project Structure
 
@@ -169,7 +170,7 @@ app/
 │   ├── curve/                              Bend, BendPair, ThinPoints, MutableCurve (+bendTo)
 │   ├── effects/                            Effect (+automation), EffectSerializer,
 │   │                                       EffectSetting (+usedBy)
-│   ├── timeline/                           RowGeometry, RowKind
+│   ├── timeline/                           RowGeometry, RowKind, LaneLayout
 │   └── project/                            Track, Project (+holders), 7 edits, SetGain, SetPan,
 │                                           SetMasterVolume, AdjustEffect, SetEffectSettings
 │                                           (hand-over), ProjectEditor, ProjectChange,
@@ -195,9 +196,9 @@ app/
 │   │                                       LaneKeyHandling, LaneHeader, LaneStrip, LaneColumn,
 │   │                                       PointBar, SettingList, ControlMenu, ControlMenuRegions,
 │   │                                       AutomationMarkModifier, AutomationCopy,
-│   │                                       AutomationTestTags, PointReadout
+│   │                                       AutomationTestTags, AutomationUiMapper, PointReadout
 │   ├── session/                            ProjectSession (+recorder, notice, telemetry),
-│   │                                       AutomationEngineSync, AutomationMapper,
+│   │                                       AutomationEngineSync, AutomationMapper, WorkingCurve,
 │   │                                       AutomationRecorder, AutomationTelemetry, LiveValue,
 │   │                                       LiveSettings, AutomationNotice, AutomationAckWatcher,
 │   │                                       SessionState, EffectsEngineSync (handles read)
@@ -205,13 +206,15 @@ app/
 │   │                                       TimelineCallbacks, TimelineKeyHandling, TimelineCopy,
 │   │                                       TimelineScreen(Content); components/: TrackList (Master
 │   │                                       row), TrackRow (heights), TrackLane (dimmed), TrackMenu,
-│   │                                       TrackHeader(Compact), TimelineToolbar
+│   │                                       TrackHeader(Compact), TimelineToolbar, GainReadout
 │   ├── mixer/, tracksettings/, effects/    marks, menus and live values on MixerStrip, MasterStrip,
-│   │                                       MasterVolumeSlider, GainSlider, PanSlider, KnobField,
-│   │                                       EffectCard, EffectPlot; `moved` at every hand's call
-│   ├── designsystem/                       Fader, Knob, PanKnob, GainReadout (+live),
+│   │                                       GainSlider, PanSlider, KnobField, EffectCard,
+│   │                                       EffectPlot, transport/MasterVolumeSlider; `moved` at
+│   │                                       every hand's call
+│   ├── designsystem/                       Fader, Knob, PanKnob (+live),
 │   │                                       OnSecondaryClick (regions)
-│   ├── curve/                              CurveHandle → drawCurveHandle; the gallery's two pages
+│   ├── curve/                              CurveHandleDraw (drawCurveHandle, out of CurveHandle);
+│   │                                       the gallery's two pages
 │   ├── shortcuts/                          ShortcutAction, catalogue, sheet group "Automation"
 │   ├── projects/                           AutomationLoadProject(+Seeder, +Request)
 │   ├── theme/                              TembraSpacing (lane sizes), TembraIcon (missing glyphs)
@@ -225,7 +228,8 @@ app/
 │                                           PerfMetrics, BaselineProfileGenerator,
 │                                           ProfileComparisonBenchmark, ScreenshotMatrix
 ├── perf/                                   tracepulse (the registration points of README
-│                                           § Adding a journey, its schema), tests
+│                                           § Adding a journey, a section, a counter; its schema),
+│                                           tests
 ├── tools/                                  automation_oracle.py, make-automation-fixtures.py,
 │                                           measure-automation.py, tests/
 └── README.md                               module map, commands
@@ -246,7 +250,7 @@ core, where the editor's arithmetic needs them; no module is added.
 | Violation | Why Needed | Simpler Alternative Rejected Because |
 |---|---|---|
 | 1. A lane's points are drawn by one node and handled by one pointer handler, not by the toolkit's `CurveHandle` composable per point (`compose-component-design`: an element is a component) | A curve may hold 4 000 points, and a lane lets a drag through unless it starts on a selected point (FR-021), where a `CurveHandle` claims every drag on its 44 dp box and returns home on a double tap | A `CurveHandle` per point lays out and attaches input for thousands of nodes on every scroll frame, against SC-006, and would take the timeline's scroll wherever a point lies. The handle's drawing is shared instead (`drawCurveHandle`) |
-| 2. A point has a semantics node of its own only when it stands 12 dp clear of the previous one (FR-058 asks for an element per point) | Thousands of adjustable nodes inside a few hundred dp cannot be told apart by touch exploration and cost a layout each | A node per point without a limit: the accessibility tree of a dense curve would hold 4 000 overlapping targets. Every point is still reached by the keys and by zooming in; flagged for analysis (R35) |
+| 2. A point has a semantics node of its own only when it stands 12 dp clear of the previous one (FR-058 asks for an element per point) | Thousands of adjustable nodes inside a few hundred dp cannot be told apart by touch exploration and cost a layout each | A node per point without a limit: the accessibility tree of a dense curve would hold 4 000 overlapping targets. Every point is still reached by the keys and by zooming in; FR-058 allows it since the analysis of 2026-12-22 (R35) |
 | 3. A pass's moves are held beside the document until the pass ends (Principle V: the document is the one source of truth; an edit is a pure function of it) | FR-036 makes a pass one undo step, FR-041 exempts a setting that is being written from the hand-over, and FR-033's return can be computed only at the release | An edit per move, joined into one step: each would switch the curve off (FR-041) or need a flag that says "not this time" on every value edit, and the history would hold a half-written curve at any moment an undo arrives. The working curve never reaches a file |
 | 4. The recorder reads the transport when a move arrives and once a frame while a stretch is open, outside a draw or layout lambda (Principle II) | A move must be placed where the engine takes it (FR-032), and a wrap of the repeat must end a stretch (FR-037); neither is a drawing | Placing moves from the 10 Hz position would be wrong by up to 100 ms, against SC-004's 20 ms. The reads write no UI state: the growing curve is read by the lane's draw lambda from the recorder's arrays |
 | 5. `Track.automation` and `Project.masterAutomation` are nullable holders, and the format version follows the content (`kotlin-api-design` prefers a value that is always present) | A project without automation must save byte for byte as before (the golden files, 009's contract), and an earlier version must refuse a project with curves instead of dropping them (FR-060) | An always-present holder changes every document and both golden files; one fixed version 3 makes every project unreadable by the previous release for no content |
@@ -296,7 +300,8 @@ core, where the editor's arithmetic needs them; no module is added.
 - **With the owner**: the look of the lane, the points, the marks and the point bar at the first
   build (the rule on visual changes: nothing existing is restyled, and the new parts are shown
   before they are settled); SC-001, SC-002's minute and SC-010's search with five people who have
-  not seen the screen; the five readings of research R35 at `/speckit-analyze`.
+  not seen the screen; the four readings the analysis of 2026-12-22 chose by itself (research R35),
+  confirmed or reversed.
 - **Stitch**: the lane's states are uploaded to the Tembra Audio Stitch project and `DESIGN.md`
   gains the lane's parts only after the owner has accepted the look on a build (FR-063);
   `design/stitch` is re-pulled then.

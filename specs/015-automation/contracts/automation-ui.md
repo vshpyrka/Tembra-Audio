@@ -43,9 +43,10 @@ a track for a drag, a drop or the selection (FR-006).
 `LaneStrip`, from the leading edge: the setting button (the setting's name and its live value;
 opens `SettingList`), the automation switch, "Record moves", the menu ("Select all", "Clear
 automation"), Close. While points are selected `PointBar` takes the place of everything after the
-setting button. Every control has a touch area of 44 dp; where the strip is narrower than its
-content the setting button's name is shortened with its beginning and its end kept, never a
-control.
+setting button. Every control has a touch area of 44 dp and a hover state, and every control that
+shows a glyph or a switch in place of its name carries a `TembraTooltip` with the name of §5
+(FR-011; constitution, Principle IV); where the strip is narrower than its content the setting
+button's name is shortened with its beginning and its end kept, never a control.
 
 ## 3. Drawing the lane
 
@@ -58,12 +59,12 @@ test is made beside it. One static check, a test over the sources of `ui.automat
 |---|---|
 | Reference | The default's line (dotted, `outlineVariant`); the labels of the top, the bottom and the default in the setting's unit at the leading edge |
 | No curve | A dashed line at the setting's value across the lane, with the help line "Tap the line to add a point" beside it until the first point is added (FR-059) |
-| Tint | The curve closed to the default's line for a setting that settles, else to the foot; the track's colour at the plot's tint alpha |
+| Tint | The curve closed to the lane's foot; for the two centred settings, pan and an equaliser band's gain (`SettingScale.centred`), closed to the default's line (FR-014); the track's colour at the plot's tint alpha; no tint while automation is off or the setting is unused |
 | Curve | 2 dp, the track's colour, flat before the first point and after the last (FR-014); grey (`onSurfaceVariant`) when automation is off or the setting is unused |
 | Points | 8 dp discs in one draw call; the selected, the hovered and the keyboard's point by `drawCurveHandle` (the toolkit) at its selected size |
 | Bend handle | Beside a selected point and beside the point the keys are on (FR-027): on each stretch that is at least 44 dp long between points of different values, a smaller ring at the stretch's middle |
 | Marked stretch | A band over the selected points' span |
-| Readout | For a touched or hovered point: the value in its unit and the place ("9.1", "9.1.3" between beats), placed clear of the finger by `ReadoutPlace`, with a guide line up to the ruler (FR-023) |
+| Readout | For a pressed, dragged, selected or hovered point (FR-023), and under the pointer wherever it hovers over the lane (FR-056): the value in its unit and the place ("9.1", "9.1.3" between beats), placed clear of the finger by `ReadoutPlace`, with a guide line up to the ruler (FR-023) |
 | Writing | The stretch being written in the record colour, growing at display rate; the part of the old curve it replaces in grey (FR-035) |
 
 The curve's value at the playhead in the header (FR-016) and the growing stretch are read in the
@@ -79,15 +80,16 @@ slop, and what it leaves scrolls or zooms the timeline (FR-021).
 | Start | Touch | Mouse, trackpad, stylus button |
 |---|---|---|
 | A selected point | The drag moves it at once | The same |
-| An unselected point | Tap: selects. Drag: left to the timeline. Held still (the long-press time): selects it and the drag then moves it | Press and drag: moves it at once. Double click: removes it. Secondary click: "Delete" |
+| An unselected point | Tap: selects. Drag: left to the timeline. Held still (the long-press time): selects it and the drag then moves it | Press and drag: moves it at once. Click with Shift held: extends the selection to it. Double click: removes it. Secondary click: a menu with "Delete" |
 | A bend handle | The drag moves it up and down. Double tap: straight | The same; double click: straight |
-| The line, within 22 dp, away from a point | Tap: adds a point there on the line and selects it | Click: adds. Press and drag: adds and moves it. Secondary click: "Add point here" |
-| Elsewhere in the lane | Tap: clears the selection. Drag: left to the timeline. Held still, then a drag sideways: marks the points it passes | Press and drag: marks. Hover over a point: its readout |
+| The line, within 22 dp, away from a point | Tap: adds a point there on the line and selects it | Click: adds. Press and drag: adds and moves it. Secondary click: the lane's menu, led by "Add point here" |
+| Elsewhere in the lane | Tap: clears the selection. Drag: left to the timeline. Held still, then a drag sideways: marks the points it passes | Press and drag: marks. Secondary click: the lane's menu, led by "Add point here", which adds on the line at the pointer's place. Hover: the value and the place under the pointer; over a point, that point's readout and the point drawn larger |
 | A selected point, double tap | Removes it | |
 | Two fingers, the wheel, a trackpad's scroll or pinch | Left to the timeline | Left to the timeline |
 
-- A point is found before the line, a selected point before an unselected one, the nearest first,
-  all within 22 dp of the touch.
+- A point is found before the line, both within 22 dp of the touch. A tap takes the nearest point,
+  selected or not (FR-020). A drag that starts within reach of a selected point moves the
+  selection, also where an unselected point is nearer (FR-021, FR-022).
 - A drag uses `dragByPointer`; near the lane's leading or trailing edge it scrolls the timeline as
   a clip's drag does; Escape cancels it and puts the points back.
 - Each move is one `MoveAutomationPoints` made from the curve as it was at the touch, placed by
@@ -110,15 +112,17 @@ slop, and what it leaves scrolls or zooms the timeline (FR-021).
 | The readout between them | One point: its value and place. Several: "4 points" | Read as text |
 
 Holding a button repeats it after 400 ms, then every 80 ms; the whole run is one undo step. The bar
-is unavailable while a take or a count-in runs.
+is unavailable while a take or a count-in runs. Its five buttons show glyphs: each has a hover
+state and a `TembraTooltip` with its name.
 
 | `LaneHeader` control | Does |
 |---|---|
 | Setting button | Shows "Volume" and "−6.0 dB" (the live value, drawn); opens `SettingList` |
 | Automation switch | `SetAutomationOn`; unavailable without a curve |
 | "Record moves" | Arms or disarms the shown setting; lit in the record colour when armed; unavailable during a take or a count-in |
-| Menu | "Select all" (unavailable without points), "Clear automation" (acts at once; the snackbar "Automation cleared" with "Undo") |
+| Menu | "Select all" (unavailable without points), "Clear automation" (unavailable without a curve; acts at once; the snackbar "Automation cleared" with "Undo"); opened by a secondary click on the lane it is led by "Add point here" |
 | Close | Closes the lane |
+| Hover and tooltips | Every control has a hover state; the switch ("Automation"), "Record moves", the menu ("More") and Close ("Hide automation"; on the Master row "Hide master automation") carry a `TembraTooltip` with that name, which is also their name for a screen reader (FR-011) |
 
 A lane of a setting its effect is not using shows one line under the header's name: "Not in use:
 this band is a cut" or "Not in use: the delay follows the tempo" (FR-050).
@@ -128,8 +132,9 @@ this band is a cut" or "Not in use: the delay follows the tempo" (FR-050).
 A `TembraMenu` anchored to the setting button:
 
 1. "Volume", "Pan" (the master: "Master volume"), each with its mark.
-2. "Automated": every other setting of the row that has a curve, named in full ("Band 3 ·
-   Frequency", "Reverb · Mix"), when there are any.
+2. "Automated": every other setting of the row that has a curve, named with its effect ("Reverb ·
+   Mix", "Parametric EQ · Band 3 · Frequency", a second equaliser's "Parametric EQ 2 · Band 1 ·
+   Gain"), when there are any.
 3. The row's effects in rack order ("Parametric EQ", a second one "Parametric EQ 2"); choosing one
    opens its settings as the menu's second list, as the effect card's presets open; one effect is
    open at a time. An equaliser lists "Band 1 · Frequency" to "Band 4 · Width".
@@ -143,7 +148,7 @@ not listed.
 | Node | Role and name | Actions |
 |---|---|---|
 | The lane | A group: "Track 1, Volume automation, 4 points, on" ("off", "not in use", "no points") | "Add point at playhead" |
-| A point (one node each, see below) | Adjustable: "Track 1, Volume, point 2 of 4, −6.0 dB, bar 9 beat 1" (SC-013: track, setting, number, value, place); its range and value are the scale's travel | Adjust (one step); "Move earlier", "Move later", "Add point after", "Delete" |
+| A point (one node each, see below) | Adjustable: "Track 1, Volume automation, point 2 of 4, bar 9 beat 1, minus 6 decibels" (FR-058, SC-013: track, setting, number, place, value; the value in the scale's `words`); its range and value are the scale's travel | Click: selects it, as a tap does. Adjust (one step); "Move earlier", "Move later", "Add point after", "Select up to here" (the selection extended to this point, so that a run is marked without a drag), "Delete" |
 | A bend handle | Adjustable, named with its two points (FR-058): "Bend between point 2 and point 3, 30 %" | Adjust; "Make straight" |
 | The header's setting button | "Volume, −6.0 dB, choose a setting" | Click |
 | The switch, "Record moves", the menu, Close | Their words with their state ("Automation, on", "Record moves, armed") | Click |
@@ -173,6 +178,7 @@ focus target; the point the keys are on is `AutomationViewStore.cursor`, drawn w
 | Up, Down; Page Up, Page Down | The point's value one step or one page; on a bend handle, the bend |
 | Shift + Left, Right | The point one grid step earlier or later (a sixteenth note with Snap off) |
 | Enter, Space | Selects the cursor's point; on a bend handle, makes it straight |
+| Shift + Enter, Space | Extends the selection from the selected points to the cursor's point, so that a run is marked without a drag (FR-058) |
 | Delete, Backspace | Removes the selected points, else the cursor's point |
 | The platform's select-all | Selects every point |
 | Escape | Cancels a drag; else clears the selection; else closes the lane |
@@ -186,7 +192,7 @@ keyboard without one reaches the same commands through the lane's header.
 | Way in | Result |
 |---|---|
 | Track menu "Automation" (after "Effects") | The track's lane opens on the setting it showed last, else Volume. The entry reads "Automation · N" with N curves and "Hide automation" while the lane is open; the "…" button carries a dot while N is above zero (FR-007) |
-| A control's menu "Show automation" | A request in the store; the screen it came from steps back (a nested screen calls the shell's `back`, the inline form closes, the mixer sheet drops to half height, the mixer window stays); Timeline opens the lane on that setting, scrolls its row and the playhead's place into view, and clears the request. Playback is not touched (FR-010) |
+| A control's menu "Show automation" | A request in the store; the screen it came from steps back (a nested screen calls the shell's `back`, the inline form closes, the mixer sheet drops to half height or, where it has one height only (a phone held sideways, 012 FR-020), closes, the mixer window stays); Timeline opens the lane on that setting, scrolls its row and the playhead's place into view, and clears the request. Playback is not touched (FR-010) |
 | Toolbar overflow "Master automation", at every width | The Master row with its lane on the master volume or the setting it showed last, scrolled into view; the entry reads "Master automation · N" with N curves and "Hide master automation" while the row is open; offered in a project without tracks too (FR-006, FR-009) |
 | A notice's "Show" | As "Show automation", with the written stretch brought into view |
 | "U" | The selected track's lane |
@@ -248,11 +254,13 @@ most 4,000 points" (FR-020).
 | Track menu | "Automation", "Automation · 3", "Hide automation" |
 | Overflow | "Master automation", "Master automation · 2", "Hide master automation" |
 | Control menu | "Show automation", "Record moves", "Turn automation off", "Turn automation on", "Clear automation" |
-| Lane menu | "Select all", "Clear automation" |
+| Lane menu | "Select all", "Clear automation"; from a secondary click also "Add point here" |
+| A point's menu (secondary click) | "Delete" |
+| Lane header, names and tooltips | "Automation" (the switch), "Record moves", "More" (the menu), "Hide automation" (Close; on the Master row "Hide master automation") |
 | Empty lane | "Tap the line to add a point" |
 | List | "Automated", "No effects on this track" |
 | A setting not in use | "Not in use: this band is a cut", "Not in use: the delay follows the tempo" |
-| Notices | "Automation off: Volume, Track 1" + "Turn on"; "Automation off: Volume and Pan, Track 1"; "Automation off: 3 settings"; "Recorded: Tone, Track 1" + "Show"; "Recorded: 3 settings"; "Automation cleared" + "Undo"; "A curve holds at most 4,000 points" |
+| Notices | "Automation off: Volume, Track 1" + "Turn on"; "Automation off: Volume and Pan, Track 1"; "Automation off: 3 settings"; "Recorded: Tone, Track 1" + "Show"; "Recorded: Tone and Mix, Track 1"; "Recorded: 3 settings"; "Automation cleared" + "Undo"; "A curve holds at most 4,000 points" |
 | Undo, redo elsewhere | "Undone: Volume automation, Track 1", "Redone: …" |
 | Settings | "Volume", "Pan", "Master volume", "Band 3 · Frequency", "Reverb · Mix", "Parametric EQ 2 · Band 1 · Gain" |
 | Shortcut sheet, group "Automation" | "Show or hide automation" (U), "Add point at playhead" (N), and the lane's keys |
@@ -264,7 +272,7 @@ most 4,000 points" (FR-020).
 | `TIMELINE_TRACK_MENU_AUTOMATION`, `TIMELINE_OVERFLOW_MASTER_AUTOMATION` | `timeline.track.menu.automation`, `timeline.toolbar.overflow.masterAutomation` |
 | `automationLane(row)`; the master's `AUTOMATION_LANE_MASTER` | `automation.lane.0`, `automation.lane.master` |
 | `automationSetting(row)`, `automationSwitch(row)`, `automationRecord(row)`, `automationMenu(row)`, `automationClose(row)` | `automation.lane.0.setting`, `.switch`, `.record`, `.menu`, `.close` |
-| `automationLaneMenuEntry(entry)` | `automation.lane.menu.selectAll`, `.clear` |
+| `automationLaneMenuEntry(entry)` | `automation.lane.menu.selectAll`, `.clear`, `.addPoint` |
 | `automationListEntry(key)`, `automationListEffect(n)` | `automation.list.volume`, `automation.list.effect.0.mix`, `automation.list.effect.0` |
 | `automationPoint(row, n)`, `automationBend(row, n)` | `automation.lane.0.point.2`, `automation.lane.0.bend.1` |
 | `AUTOMATION_BAR_LOWER`, `_RAISE`, `_EARLIER`, `_LATER`, `_DELETE` | `automation.bar.lower`, `.raise`, `.earlier`, `.later`, `.delete` |
@@ -309,8 +317,9 @@ Added to `ScreenshotMatrix.kt` and `ScreenshotMatrix.swift`, stored under
 | `AutomationLaneGestureTest` | Every row of §4 for touch and for a mouse; SC-002: a thousand scripted scrolls and pinches that start on the lane, on the line and on unselected points change no point |
 | `AutomationLaneDrawTest` | The drawn line passes through `valueAt` at sampled places (half a pixel); grey when off; the layers of §3 by pixel probes at two zooms |
 | `AutomationLaneSemanticsTest` | §7: the names, the actions, the 12 dp rule, no announcement during playback |
-| `AutomationLaneKeysTest` | §8 key by key; the Tab order; Escape's three meanings |
-| `PointBarTest`, `LaneHeaderTest`, `SettingListTest` | §5 and §6; the hold-to-repeat run is one step; the 44 dp areas |
+| `AutomationLaneKeysTest` | §8 key by key; the Tab order; Escape's three meanings; declared per lane with `supportsKeyboardInputMode`, as the mixer's key tests are |
+| `PointBarTest`, `LaneHeaderTest`, `SettingListTest` | §5 and §6; the hold-to-repeat run is one step; the 44 dp areas; each control's hover state through an injected `MutableInteractionSource`, and its tooltip |
+| `TooltipCoverageTest` (existing, `androidDeviceTest`) | Its walk gains a Timeline with an open lane and with a point selected: no control of the header or of the point bar is without a name on show or a tooltip |
 | `ControlMenuTest` | §10 on a fader, a knob and a slider: the held touch, the move that closes the menu, the secondary click inside a strip and a card, the marks without a layout change, the grip |
 | `LiveControlTest` | A fader, a knob and a readout draw the live value while playing and the composed one while stopped; a drag starts from the value on show |
 | `TimelineAutomationTest` | §9: every way in and out; one lane at a time under 600 dp; the Master row; the request from a nested screen; a resize keeps the lane; the locks during a take |

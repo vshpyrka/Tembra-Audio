@@ -186,6 +186,59 @@ Earlier specifications left work to this feature and are amended by it:
   added later without changing what is built; mute alone, and mute with the effects' switches, were
   the alternatives (FR-002, FR-003, FR-065).
 
+### Session 2026-12-22, after the analysis
+
+The cross-artifact analysis of the same day found places where the plan had read this specification
+rather than repeated it, places where two requirements could not both hold, and things the plan had
+added. They are settled here by the analysis's recommended readings, at the owner's instruction,
+and the requirements named are amended in place.
+
+- Q: SC-004 bounds a recorded pass twice, within 1 % of the travel and to sixteen points a bar;
+  which holds when a bar's moves cannot be kept within 1 % in sixteen points, and can 20 ms hold on
+  a device that plays in longer blocks? → A: The sixteen points hold, and such a bar may leave the
+  1 %. The timing is within 20 ms, or within one of the device's blocks where a block is longer
+  than that (SC-004).
+- Q: FR-048 forbids a glide from another place's value after a jump, and FR-047 keeps feature 013's
+  glide for a setting whose quick change has a sound of its own; which holds after a jump? → A:
+  FR-047's exception. A delay's time and a reverb's pre-delay glide as under a hand when the
+  playhead jumps during playback, and are exact from the first sound when playback starts (FR-048).
+- Q: Must every point be an element of its own for a screen reader, also where hundreds lie within
+  a finger's width? → A: A point is an element of its own where it stands at least 12 dp after the
+  previous one that is; closer points share that element until the user zooms in, and every point
+  is still reached with the keys (FR-058).
+- Q: FR-008 names the keyboard's menu key, which some keyboards do not have; what then? → A: The
+  key opens the menu where the keyboard has one; the lane's header gives the same commands to a
+  keyboard without it (FR-008).
+- Q: How does the point bar stand under the lane's controls in the header column, which is narrower
+  than its five buttons? → A: In two rows (FR-024).
+- Q: Does a window 840 dp wide but shorter than 480 dp put the lane's controls in the header
+  column? → A: No. The header column needs 480 dp of height as well; a shorter window has the strip
+  of the shorter windows (FR-053).
+- Q: Does Tab stop on every point of a lane? → A: No. The lane is one stop after its header; inside
+  it the arrows walk the points in the order of time (FR-055).
+- Q: How is a run of several points selected without a drag, as FR-058 and SC-013 ask? → A: With
+  the keys, Shift with Enter or Space extends the selection to the point in focus; with a pointer,
+  a click on a point with Shift held; with a screen reader, a point's action "Select up to here"
+  (FR-055, FR-056, FR-058).
+- Q: Is the area between a volume curve and the 0 dB line tinted, as FR-014's words allowed, or the
+  area under the curve? → A: Under the curve, down to the lane's foot, for every setting but the
+  two that swing to both sides of a centre: pan and an equaliser band's gain are tinted between the
+  curve and the centre's line (FR-014).
+- Q: Does closing a lane, which a small window does by itself when another lane opens, disarm the
+  setting the lane showed? → A: No. Arming ends only as FR-031 lists.
+- Q: Does a pass end when the app goes to the background? → A: No. Playback continues there and the
+  pass with it; a control that was held is released by the system as by a lifting finger (FR-036,
+  Edge Cases).
+- Q: Does "Turn on" still work when other edits were made after the hand's change? → A: Yes. It is
+  the automation switch of the settings the message names, as one undo step, for as long as the
+  message is shown (FR-041).
+- Q: A pass cannot be "thinned further" when the points outside the written stretch already fill
+  the curve; what then? → A: That setting is left unwritten and the message of FR-020 says why
+  (Edge Cases).
+- Q: SC-007's load project gives every curve 64 points, and the drag of a hundred selected points
+  of SC-006 needs a longer one; which is it? → A: One of the 33 curves, the eighth track's volume,
+  has 400 points (SC-007).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Fade a track by drawing its volume (Priority: P1)
@@ -522,15 +575,15 @@ with a lane open and a point being dragged.
 2. **Given** a pointer over the lane, **Then** the value and the place under it are shown, the
    point under it is drawn larger, a secondary click on a point opens its menu and one on the
    lane opens the lane's menu.
-3. **Given** the keyboard alone and a track selected, **When** the user presses "U", **Then**
-   the track's lane opens; Tab reaches the lane's header and then its points; "N" adds a point
-   at the playhead; the arrow keys move between points and change the focused point's value,
-   Shift with Left and Right moves it by a grid step, and Delete removes it.
+3. **Given** the keyboard alone and a track selected, **When** the user presses "U", **Then** the
+   track's lane opens; Tab reaches the lane's header and then the lane; "N" adds a point at the
+   playhead; the arrow keys move between points and change the focused point's value, Shift with
+   Left and Right moves it by a grid step, and Delete removes it.
 4. **Given** a screen reader with focus on a point, **Then** it is announced as an adjustable
    control with its track, its setting, its number among the points, its place and its value
    ("Track 1, Volume automation, point 2 of 4, bar 9 beat 1, minus 6 decibels"), the reader's
    adjust gestures change the value step by step, and its actions offer "Move earlier", "Move
-   later", "Add point after" and "Delete".
+   later", "Add point after", "Select up to here" and "Delete".
 5. **Given** a window 840 dp wide or more and at least 480 dp tall, **Then** several tracks may
    have their lanes open at once, each lane's controls stand in its track's header in the
    header column, and the lanes scroll and zoom with the clips.
@@ -605,8 +658,10 @@ ten minutes with a lane open while a point is dragged.
   project longer, and playback that runs past the end follows it.
 - A point at the very start of the song: the timeline's empty lead-in before 0:00 (009 FR-016)
   leaves room to touch it.
-- The limit of points on one curve is reached (FR-020): a tap adds nothing and a message says
-  that a curve holds 4,000 points; a recorded pass that would exceed it is thinned further.
+- The limit of points on one curve is reached (FR-020): a tap adds nothing and a message says that
+  a curve holds 4,000 points; a recorded pass that would exceed it is thinned further, and where
+  the points outside the written stretch already fill the curve that setting is left unwritten and
+  the same message says why.
 - A control is armed and its effect is removed, its track deleted or the project closed: the arm
   is gone.
 - An armed control is held when playback pauses, stops, reaches the end or the playhead jumps:
@@ -652,7 +707,8 @@ ten minutes with a lane open while a point is dragged.
 - A take is recorded on a track whose lane is open: the lane stays open and cannot be edited
   until the take ends; the growing take is drawn behind the curve as any clip is.
 - The app goes to the background or the screen locks while curves play: playback continues with
-  them (009 FR-008).
+  them (009 FR-008). A pass that is being written goes on until playback ends; a control that was
+  held is released by the system as by a lifting finger.
 - The largest font size: the readout, the bar and the lane's labels stay whole; the lane does
   not grow in height because of them.
 - A device with a 120 Hz display: a point's drag, the growing curve of a recording and the
@@ -709,7 +765,8 @@ ten minutes with a lane open while a point is dragged.
 - **FR-008**: Every fader, slider and knob of a setting of FR-002, wherever it is shown (a mixer
   strip's fader and pan knob, the master strip's fader, the transport bar's master volume, the gain
   and pan controls of the expanded header and of the track's settings, an effect's knobs), MUST
-  offer a menu, opened by a touch held still, by a secondary click and by the keyboard's menu key,
+  offer a menu, opened by a touch held still, by a secondary click and by the keyboard's menu key
+  where the keyboard has one (the lane's header gives the same commands to a keyboard without it),
   with: "Show automation" (FR-010), "Record moves" (FR-031) and, when the setting has a curve,
   "Turn automation off" or "Turn automation on" (FR-042) and "Clear automation" (FR-044). If the
   finger moves after the menu has opened and before it lifts, the menu MUST close and the control
@@ -757,12 +814,12 @@ ten minutes with a lane open while a point is dragged.
 - **FR-014**: A setting without a curve MUST be drawn as a dashed line across the lane at the
   setting's present value. A setting with a curve MUST be drawn as a solid line through its points,
   flat from the lane's start to the first point and flat from the last point on, with the area
-  between the line and the lane's foot faintly tinted (for a setting whose default lies inside its
-  range, such as pan or a band's gain, between the line and the default's reference line), and with
-  every point as a round handle. A curve whose automation is off (FR-042) MUST be drawn grey and
-  without the tint. The look is the design system's plot, curve, reference line and handle
-  (`DESIGN.md`, "Effects"); the plan sets a point's drawn size at rest, smaller than a selected
-  handle.
+  between the line and the lane's foot faintly tinted (for the two settings that swing to both
+  sides of a centre, pan and an equaliser band's gain, the area between the line and the centre's
+  reference line), and with every point as a round handle. A curve whose automation is off (FR-042)
+  MUST be drawn grey and without the tint. The look is the design system's plot, curve, reference
+  line and handle (`DESIGN.md`, "Effects"); the plan sets a point's drawn size at rest, smaller
+  than a selected handle.
 - **FR-015**: Everything a lane draws and everything it measures (the curve, the points, the bend
   handles, the reference lines, the curve that grows during a recording, the point nearest a touch,
   the value at a place, the split of a stretch) MUST be made through feature 013's curve toolkit
@@ -819,7 +876,7 @@ ten minutes with a lane open while a point is dragged.
   Holding a button repeats it. With several points selected the bar shows their number in place of
   the value, and its buttons act on all of them. Each button MUST be at least 44 dp in each
   direction. In windows narrower than 840 dp the bar takes the place of the lane's header controls
-  while points are selected; in the header column it stands under them.
+  while points are selected; in the header column it stands under them, in two rows.
 - **FR-025**: Delete in the point bar, a double tap on a selected point and the Delete key MUST
   remove the selected points at once, without a confirmation; the line then runs straight between
   the neighbours that remain. Removing a curve's last point removes the curve: the setting keeps
@@ -863,9 +920,9 @@ ten minutes with a lane open while a point is dragged.
   record colour. Choosing it again disarms the setting. Several settings MAY be armed at once.
   Arming MUST NOT change the sound, the project or the undo history, MUST NOT be saved, and ends
   when a pass has written the setting (FR-036), when a count-in starts (FR-038), when the setting's
-  effect or track is removed and when the project is closed. There MUST be no recording modes to
-  choose from and no switch that arms every setting at once (confirmed in the clarification session
-  of 2026-12-22).
+  effect or track is removed and when the project is closed; closing the setting's lane does not
+  end it. There MUST be no recording modes to choose from and no switch that arms every setting at
+  once (confirmed in the clarification session of 2026-12-22).
 - **FR-032**: While the project plays, every move of an armed setting's control, by touch, by a
   pointer, by the keys or by the wheel, MUST be written into that setting's curve from the moment
   the control is touched until it is released (for the keys and the wheel: from the first step
@@ -930,11 +987,12 @@ ten minutes with a lane open while a point is dragged.
   value), made while that setting is not being written (FR-032), MUST apply as it always does and
   stay; MUST switch that setting's automation off with its curve kept (FR-042); and MUST show a
   message that names the setting ("Automation off: Volume, Track 1"; for more than two settings
-  their number) with a "Turn on" action. The change and the switching off are one undo step. A
-  touch that changes nothing switches nothing off, and where one action sets several settings only
-  those it changed are switched off. A control MUST never be unavailable, spring back or move
-  against the finger because its setting is automated (confirmed in the clarification session of
-  2026-12-22).
+  their number) with a "Turn on" action, which switches the named settings' automation on again as
+  one undo step for as long as the message is shown, whatever was edited meanwhile. The change and
+  the switching off are one undo step. A touch that changes nothing switches nothing off, and where
+  one action sets several settings only those it changed are switched off. A control MUST never be
+  unavailable, spring back or move against the finger because its setting is automated (confirmed
+  in the clarification session of 2026-12-22).
 - **FR-042**: Every setting with a curve MUST have an **automation switch**, on at first: in the
   lane's header, in the control's menu and as the "Turn on" of FR-041. While it is off the curve is
   kept, drawn grey, and plays nothing, and the setting is a plain setting at the value it had when
@@ -969,7 +1027,9 @@ ten minutes with a lane open while a point is dragged.
 - **FR-048**: When playback starts, when the playhead is moved during playback and at each passage
   of the repeat on Pads, every setting whose automation is on MUST have its curve's value for the
   new place from the first sound heard there, reached with the smoothing of FR-047 and not by a
-  glide from another place's value.
+  glide from another place's value. The settings FR-047 excepts (a delay's time, a reverb's
+  pre-delay) glide as feature 013 defines when the playhead jumps during playback, and are exact
+  from the first sound when playback starts.
 - **FR-049**: A point's place MUST be kept in beats (constitution, Principle V). When the project's
   tempo changes, every point MUST stay on its bar and beat, as a clip's start does, and a change of
   the time signature MUST move a point no more than it moves a clip.
@@ -996,32 +1056,36 @@ ten minutes with a lane open while a point is dragged.
   before the setting's, so that the ruler, the header, the lane and the transport bar are in view
   together. On a phone held upright, at the default font size, the ruler, the open lane with both
   strips and at least one other track MUST be visible above the transport bar. In windows 840 dp or
-  wider the lane's controls MUST stand in the track's header in the header column (009 FR-055),
-  under the track's own. A point's touch area MUST be at least 44 dp in each direction around a
-  smaller drawn point. Nothing MUST clip, overlap or hide behind a bar at any width, at the largest
-  font size included, and a lane MUST NOT grow taller with the font. The user cannot change a
-  lane's height in this feature.
+  wider that are at least 480 dp tall the lane's controls MUST stand in the track's header in the
+  header column (009 FR-055), under the track's own; a wider window that is shorter than 480 dp has
+  the strip of the shorter windows. A point's touch area MUST be at least 44 dp in each direction
+  around a smaller drawn point. Nothing MUST clip, overlap or hide behind a bar at any width, at
+  the largest font size included, and a lane MUST NOT grow taller with the font. The user cannot
+  change a lane's height in this feature.
 - **FR-054**: The lane MUST work in every window that feature 011 supports. An open lane, the
   setting it shows and its selection MUST survive a resize, a rotation and a fold, subject to
   FR-005; a drag in progress MUST continue, or end with the point's value and place kept as one
   undo step.
 - **FR-055**: On Timeline the key "U" MUST open or close the lane of the selected track, and "N"
   MUST add a point at the playhead, on the line, in that lane. Tab MUST go from the lane's header
-  to its points in the order of time. With a point in focus: Left and Right move the focus to the
-  point before and after; Up and Down change its value by one step and Page Up and Page Down by one
-  page (013 FR-019); Shift with Left and Right moves it one grid step earlier or later; Delete and
-  Backspace remove it; the platform's select-all selects every point; Escape clears the selection
-  and, with nothing selected, closes the lane. A bend handle in focus answers Up and Down. The
-  keyboard's menu key opens the menu of a focused control (FR-008). The shortcut sheet (011 FR-022)
-  MUST list these in an "Automation" group under Timeline.
+  to the lane, which is one stop; inside it the points are walked in the order of time. With a
+  point in focus: Left and Right move the focus to the point before and after; Enter and Space
+  select it, and with Shift extend the selection to it; Up and Down change its value by one step
+  and Page Up and Page Down by one page (013 FR-019); Shift with Left and Right moves it one grid
+  step earlier or later; Delete and Backspace remove it; the platform's select-all selects every
+  point; Escape clears the selection and, with nothing selected, closes the lane. A bend handle in
+  focus answers Up and Down. The keyboard's menu key, where the keyboard has one, opens the menu of
+  a focused control (FR-008). The shortcut sheet (011 FR-022) MUST list these in an "Automation"
+  group under Timeline.
 - **FR-056**: With a pointer (011 FR-012 to FR-016): a press on a point and a drag MUST move it at
   once, without a long press; a click on the line MUST add a point, and a press on the line and a
   drag MUST add one and move it in the same movement; a press on the lane away from the line and a
-  drag MUST mark a stretch (FR-028); a double click on a point MUST remove it; a secondary click on
-  a point MUST open a menu with "Delete", and one on the lane the lane's menu with "Add point
-  here"; the wheel and the trackpad scroll and zoom the timeline as everywhere; Escape during a
-  drag MUST put the point back. Hovering MUST show the value and the place under the pointer and
-  draw the point under it larger.
+  drag MUST mark a stretch (FR-028), and a click on a point with Shift held MUST extend the
+  selection to that point; a double click on a point MUST remove it; a secondary click on a point
+  MUST open a menu with "Delete", and one on the lane the lane's menu with "Add point here"; the
+  wheel and the trackpad scroll and zoom the timeline as everywhere; Escape during a drag MUST put
+  the point back. Hovering MUST show the value and the place under the pointer and draw the point
+  under it larger.
 - **FR-057**: A lane MUST open and close by its row growing and shrinking over the design system's
   standard transition time, the clips dimming and the other rows moving in the same time. A point's
   growth on selection, the readout, the point bar, a curve turning grey and a control gliding to
@@ -1034,10 +1098,12 @@ ten minutes with a lane open while a point is dragged.
   header's controls MUST be buttons and a switch with names and states. Every point MUST be an
   adjustable element named with its number among the points, its place and its value, whose adjust
   gestures change the value by a step and whose actions are "Move earlier", "Move later", "Add
-  point after" and "Delete"; a bend MUST be an adjustable element named with its two points. The
-  marks of FR-039 MUST be part of their controls' names ("automated", "automation off", "armed").
-  The messages of FR-020, FR-030, FR-036, FR-041 and FR-044 MUST be announced. Everything a drag
-  does in a lane MUST also be possible without a drag.
+  point after", "Select up to here" and "Delete"; a point that stands closer than 12 dp to the one
+  before it at the present zoom MAY share that point's element until the user zooms in, and every
+  point MUST still be reached with the keys (FR-055); a bend MUST be an adjustable element named
+  with its two points. The marks of FR-039 MUST be part of their controls' names ("automated",
+  "automation off", "armed"). The messages of FR-020, FR-030, FR-036, FR-041 and FR-044 MUST be
+  announced. Everything a drag does in a lane MUST also be possible without a drag.
 - **FR-059**: An open lane without points MUST show one line of help beside its dashed line ("Tap
   the line to add a point"), which leaves when the first point is added. The feature MUST NOT add
   tutorials, coach marks or dialogs.
@@ -1160,9 +1226,10 @@ ten minutes with a lane open while a point is dragged.
   % of the control's travel for the others, on straight and on bent stretches, and the same project
   rendered on the two platforms agrees within 0.1 dB.
 - **SC-004**: A recorded pass plays as it was performed: after the thinning the curve is within 1 %
-  of the control's travel of the recorded moves at every place and no more than 20 ms early or
-  late, a steady sweep of a control over two bars is kept in eight points or fewer, and no pass
-  keeps more than sixteen points for a bar.
+  of the control's travel of the recorded moves at every place and no more than 20 ms early or late
+  (one of the device's blocks, where a block is longer than 20 ms), a steady sweep of a control
+  over two bars is kept in eight points or fewer, and no pass keeps more than sixteen points for a
+  bar; where a bar's moves cannot be kept within 1 % in sixteen points, the sixteen points hold.
 - **SC-005**: A sudden change is heard within 1 ms of its place on every device and at every block
   size the devices use, and playback that starts inside a fade has the fade's level within 0.5 dB
   in its first 10 ms; no click, step or zipper noise is heard or found on recordings of a
@@ -1173,9 +1240,10 @@ ten minutes with a lane open while a point is dragged.
   gate and within one frame of the display (16.7 ms at 60 Hz, 8.3 ms at 120 Hz) on the reference
   devices.
 - **SC-007**: The load project (the load project of feature 013 with a curve of 64 points on the
-  volume, on the pan and on two effect settings of every track and on the master volume: 33 curves)
-  plays for ten minutes on both reference devices with a lane open while a point is dragged, with
-  zero underruns, zero starvation, no audible dropout and a peak callback load below 70 %.
+  volume, on the pan and on two effect settings of every track and on the master volume: 33 curves,
+  one of which, the eighth track's volume, has 400 points for the drag of SC-006) plays for ten
+  minutes on both reference devices with a lane open while a point is dragged, with zero underruns,
+  zero starvation, no audible dropout and a peak callback load below 70 %.
 - **SC-008**: Every automation edit survives undo, redo, save and reopen: a project with curves,
   saved and reopened on the same or on the other platform, has the same curves exactly, and 200
   randomised edits (points, bends, passes, switches, clears, effects moved and removed) followed by

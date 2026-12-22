@@ -77,6 +77,8 @@ On a phone and a simulator, release builds, the demo project:
 3. Drag the first point to the bottom. Its readout follows; the place label reads bar and beat.
 4. Open the mixer at half height and play across the two points (listen). The fader moves with the
    playhead, its readout counts, and the level rises as drawn; the fader carries the filled dot.
+   Move the fader by hand: it stays where it is put, its mark becomes a ring and the curve turns
+   grey; the switch in the lane's header turns the automation on again.
 5. Undo three times (the lane empties, then the dashed line returns), redo; close the lane ("…"
    carries a dot; the menu reads "Automation · 1").
 6. Leave to Projects, reopen the project and play: the fade is there and the lane is closed.
@@ -91,7 +93,8 @@ Automated: `AutomationEditorTest`, `AutomationDocumentTest`, `TimelineAutomation
 2. Play, turn the knob up over two bars and release, pause (listen while turning: the sound follows
    the knob as it does without automation).
 3. The notice "Recorded: Tone, Track 1" shows; tap "Show": Timeline is in front with the lane on
-   Tone and the written stretch in view. The knob is no longer armed and carries the dot.
+   Tone and the written stretch in view. The knob is no longer armed and carries the dot; played
+   again, it turns with its curve.
 4. Count the points: a steady two-bar sweep has at most eight. Play the passage (listen): it sounds
    as it was played.
 5. Undo once: the whole pass is gone and Tone is as it was.
@@ -188,14 +191,17 @@ master).
 
 1. With a mouse alone (a desktop emulator, the iPad simulator): open a lane from the track's
    secondary-click menu, click the line twice, press and drag a point, hover for a readout, press
-   and drag on empty lane to mark, double click to delete, secondary click for "Add point here".
+   and drag on empty lane to mark, click a point and click a later one with Shift held to mark the
+   run without a drag, double click to delete, secondary click on the lane for "Add point here" and
+   on a point for "Delete".
 2. With the keyboard alone: "U", "N" twice with the playhead moved between, Tab to the lane, Left
-   and Right, Up and Down, Shift with the arrows, Delete, Escape twice. The shortcut sheet shows
-   the "Automation" group.
+   and Right, Up and Down, Shift with the arrows, Space and then Shift with Space two points on to
+   mark a run, Delete, Escape twice. The shortcut sheet shows the "Automation" group.
 3. TalkBack on the Pixel 6 Pro and VoiceOver on the iPhone 14: the lane reads "Track 1, Volume
-   automation, 4 points, on"; each point reads its number, value and place; adjust one point's
-   value, "Move later", "Add point after"; a fader reads "automated". Nothing is announced by
-   itself while the project plays.
+   automation, 4 points, on"; each point reads its number, place and value ("Track 1, Volume
+   automation, point 2 of 4, bar 9 beat 1, minus 6 decibels"); adjust one point's value, "Move
+   later", "Add point after", and mark a run with "Select up to here" on a later point; a fader
+   reads "automated". Nothing is announced by itself while the project plays.
 4. Resize a desktop window across 600 dp and 840 dp with a lane open and a point held: the lane
    stays, the held point stays under the pointer, a second lane closes when the window drops under
    600 dp.
@@ -213,14 +219,26 @@ Automated: `AutomationLaneKeysTest`, `AutomationLaneSemanticsTest`, `ControlMenu
 3. Change the tempo from 124 to 160 to 90 with a lane open: every point stays on its bar.
 4. The load project (`adb shell am start -n com.tembraaudio/audio.tembra.android.MainActivity --es
    tembra.automation.load 1`; on iOS `--tembra-automation-load=1`): play for ten minutes with a
-   lane open while a point is dragged now and then, on the Pixel 6 Pro and the iPhone 14 (release
-   builds), then once on the Redmi. Zero underruns and starvation, `automationLate` 0,
-   `automationCurvesMax` 33, peak callback load under 70 % on the two reference devices (SC-007);
-   the Redmi's figures are recorded, not gated.
+   lane open while a point is dragged now and then, on the Pixel 6 Pro and the iPhone 14
+   (measurement builds, the `perf` build type and the `Perf` configuration: the only release-like
+   builds that carry the load project), one of the ten minutes with the screen locked, then once on
+   the Redmi. Zero underruns and starvation, `automationLate` 0, `automationCurvesMax` 33, peak
+   callback load under 70 % on the two reference devices (SC-007); the Redmi's figures are
+   recorded, not gated.
 
 ## 14. Measurements (loopback; announce before starting)
 
-With the load project's test tone track soloed and the device's output recorded:
+The measurement project is made by hand on each device and kept for the runs: 120 BPM in 4/4 and
+one track on which the sine that `python3 tools/measure-automation.py --tone tone.wav` writes (two
+bars, four seconds, of 440 Hz at −12 dBFS) is placed three times, at bar 2, at bar 6 and at bar 12.
+The track's volume curve is placed with Snap on and the point bar, so that every place and value is
+exact: two points at bar 2 beat 2, on 0 dB and on −24 dB (the sudden change one beat after the
+first clip's start, for `--step`); two points at bar 5, on −24 dB and on 0 dB, a point at bar 6 on
+0 dB and one at bar 8 on −24 dB (the fade over the second clip, for `--ramp`); two points at bar
+11, on −24 dB and on −∞, a point at bar 12 on −∞ and one at bar 13 on +6 dB (silence to +6 dB in
+two seconds under the third clip, the sweep of 012's check, for `--zipper`). Each recording holds
+one clip, played from the bar before it, with the device's output recorded as feature 012's
+loopback check records it (012 quickstart §8):
 
 | Measure | Command | Bound |
 |---|---|---|

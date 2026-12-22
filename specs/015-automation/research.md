@@ -253,8 +253,8 @@ given whole instead of as a difference because the session replaces the last sna
 before. `moved` has to be told and cannot be found by comparing: a double tap that returns a knob
 to its default while the stored value already is the default changes nothing in the settings, yet
 it must take the setting from its curve (the control showed the curve's value). The caller knows
-what the hand touched: a knob its setting, an equaliser's handle its two, a preset the settings
-whose value on show differs from the preset's.
+what the hand touched and what it changed: a knob its setting, an equaliser's handle those of its
+two that the drag changed, a preset the settings whose value on show differs from the preset's.
 
 **Alternatives**: points with identifiers (longer documents; nothing else needs them); a move given
 as a difference (accumulates over a coalesced run); one wrapper edit "by hand" around any other
@@ -517,8 +517,8 @@ two kept points never leaves a dropped sample by more than the tolerance. The re
 stretch, in beats and travel, with a tolerance of 0.009 (SC-004's 1 % with a margin), and keeps
 straight stretches only. Then, for any bar of the stretch that keeps more than sixteen points, it
 doubles the tolerance for that bar until sixteen remain. A curve that a pass would take past 4 000
-points is thinned the same way until it fits; when the old curve alone is full, the setting is left
-unwritten and the limit's message says so.
+points is thinned the same way until it fits; when the points outside the written stretches already
+fill the curve, the setting is left unwritten and the limit's message says so.
 
 **Rationale**: the kept points are recorded samples, so none is early or late; the value's error is
 bounded by the tolerance by construction; a sweep that is steady to within 1 % of the travel is two
@@ -725,10 +725,11 @@ control for the menu (the menu is the caller's, as a strip's track menu is).
 
 **Decision**: the command writes a request into the store (the target, and for "Show" after a pass
 the written stretch) and the screen it came from steps back: a track's settings screen and the
-master effects screen call the shell's `back`, the inline form and the mixer sheet close or drop to
-half height through the callbacks they already have. Timeline, which observes the store, opens the
-lane, scrolls the row and the place into view (`scrollTo`, and `zoomTo` for a stretch) and
-acknowledges the request. Playback is not touched.
+master effects screen call the shell's `back`, the inline form closes and the mixer sheet drops to
+half height, or closes where it has one height only (a phone held sideways), through the callbacks
+they already have. Timeline, which observes the store, opens the lane, scrolls the row and the
+place into view (`scrollTo`, and `zoomTo` for a stretch) and acknowledges the request. Playback is
+not touched.
 
 **Rationale**: `NestedScreenRequest` leads from Timeline outwards only; a request in the shared
 store needs no new navigation key and survives the screen change. A request that is state with an
@@ -765,7 +766,7 @@ that settles uses 014's `StepHaptics`. Colours are the design system's: the curv
 the track's colour as an effect's plot, grey for off (`onSurfaceVariant`), the record colour for
 armed and for a growing curve (the colour the Record button and a take use). New tokens are sizes
 only: the lane's heights, the lane strip, the point at rest (8 dp), the reach (22 dp), the inset
-(12 dp), the node spacing (12 dp).
+(12 dp), the node spacing (12 dp), the shortest stretch that shows a bend handle (44 dp).
 
 **Rationale**: nothing existing is restyled (the owner's rule of 2026-11-10); the lane's look is
 the plot's.
@@ -852,18 +853,38 @@ serializer and a nullable field, both of which the code has), the engine needs `
 
 ## R35. What this plan found in the specification
 
-For `/speckit-analyze`, none blocking:
+Settled on 2026-12-22: `/speckit-analyze` ran, the recommended reading of each was taken at the
+owner's instruction, and the specification now says so in place (its Clarifications, the session
+after the analysis). Nothing here is open.
 
 1. **SC-004** bounds a pass twice: within 1 % of the travel, and at most sixteen points a bar. A
    performance with more than eight reversals in a bar cannot meet both; R17 lets the count win
-   there.
+   there, and SC-004 now says so; its 20 ms is one block where a device's block is longer.
 2. **FR-048** asks that no setting glide from another place's value after a jump, and **FR-047**
    keeps 013's glide for a delay's time. After a seek while playing, a delay's time and a reverb's
    pre-delay glide for 60 ms as they do under a hand; from a stopped transport they are exact from
    the first sound (a jumped start resets the racks). R10 reads FR-047's exception as covering
-   FR-048.
+   FR-048, and FR-048 now names it.
 3. **FR-058** makes every point an element of its own. Points closer than 12 dp at the present zoom
-   share a node (R22); every point is reached by the keys and by zooming in.
-4. **FR-008** names the keyboard's menu key; Apple's keyboards have none (R27).
+   share a node (R22); every point is reached by the keys and by zooming in. FR-058 now allows it.
+4. **FR-008** names the keyboard's menu key; Apple's keyboards have none (R27). FR-008 now says
+   "where the keyboard has one".
 5. **FR-024** puts the point bar under the lane's controls in the header column; five 44 dp buttons
-   need two rows there, and the bar is always in place (R21).
+   need two rows there, and the bar is always in place (R21). FR-024 now says two rows.
+6. **FR-053** gave the header column to every window 840 dp wide; `TimelineLayout` and the
+   acceptance scenarios need 480 dp of height as well, and FR-053 now says so.
+7. **FR-055** sent Tab to every point; the lane is one stop and the arrows walk its points (R27),
+   and FR-055 now says so.
+8. **FR-058** asks that everything a drag does can be done without one, and a run of points could
+   only be marked by a drag: Shift with Enter or Space, a click with Shift held and the action
+   "Select up to here" were added (FR-055, FR-056, FR-058).
+
+Where the plan had gone past the specification, the plan gave way: a handle of an equaliser's plot
+names only the settings its drag changed (FR-041); closing a lane disarms nothing (FR-031); a pass
+does not end when the app leaves the foreground (FR-036); "Turn on" works whatever was edited since
+(FR-041); the tint runs to the foot for every setting but pan and a band's gain (FR-014). One
+addition was kept and written into the specification's edge cases: a pass onto a curve whose other
+points already fill it is left unwritten. Four of these were the analysis's own choice, not put to
+the owner one by one (the tint under a volume curve, a pass in the background, "Turn on" after
+later edits, the full curve), and the task list brings them before the owner (T061 for the tint,
+T159 for all four).

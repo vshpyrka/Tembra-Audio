@@ -130,11 +130,12 @@ Rules:
    follows one), and `ProjectSession.edit` returns early when an edit leaves the project as it was
    (014).
 7. **`moved`.** The caller of `AdjustEffect` and `SetEffectSettings` names the settings the hand
-   changed: a knob its own; a handle of an equaliser's plot its band's frequency and gain (and
-   width for its wheel); a preset and "Reset to default" every setting whose value on show (the
-   curve's at the playhead when it follows one, else the stored one) differs from the new one
-   (FR-061). A double tap that returns a control to its default names its setting whenever the
-   value on show is not the default, even when the stored value already is.
+   changed: a knob its own; a handle of an equaliser's plot those of its band's frequency and gain
+   whose value on show the drag changed, so that a drag to the side leaves the gain's curve on
+   (FR-041), and the width for its wheel; a preset and "Reset to default" every setting whose value
+   on show (the curve's at the playhead when it follows one, else the stored one) differs from the
+   new one (FR-061). A double tap that returns a control to its default names its setting whenever
+   the value on show is not the default, even when the stored value already is.
 8. **`at`.** The session passes the playhead's place (the audible position while playing, else the
    stopped playhead) to `SetAutomationOn`, `ClearAutomation` and `RemoveAutomationPoints`.
 
@@ -150,9 +151,9 @@ armed (the view store), the project plays, no take or count-in runs, and a hand 
 | A step from the keys or the wheel, with no grip | Begins a stretch with the first step, as a grip does; ends it 500 ms after the last | The same |
 | The playhead jumps while a stretch is open (a seek, a wrap of the repeat) | Ends the stretch at the place playback left, without a return; begins a new one at the new place with the control's value | None |
 | Release | Ends the stretch: thins it (§8), adds the return of FR-033, splices it into the setting's working curve with `AutomationSplice`; removes the setting from `held` | `setAutomation(working curve)`: the setting follows it from the released value on |
-| The pass ends (playback pauses, stops or reaches its end; the app leaves the foreground) | Ends open stretches as a release does. If anything was written: one `RecordAutomation` with every write of the pass, in the order they ended; disarms the written settings; posts `AutomationNotice.Recorded`. Clears the working curves | `setAutomation` for each written setting, from the edit |
+| The pass ends (playback pauses, stops or reaches its end; not when the app leaves the foreground, where playback and the pass go on, FR-036) | Ends open stretches as a release does. If anything was written: one `RecordAutomation` with every write of the pass, in the order they ended; disarms the written settings; posts `AutomationNotice.Recorded`. Clears the working curves | `setAutomation` for each written setting, from the edit |
 | A count-in starts | Disarms every setting; an open pass ends first | |
-| The armed setting is disarmed, its lane closes, its track or effect is removed | An open stretch of it is dropped unwritten; finished stretches of this pass stay and are committed at its end | `setAutomation` of what the document holds |
+| The armed setting is disarmed, or its track or effect is removed (closing its lane disarms nothing, FR-031) | An open stretch of it is dropped unwritten; finished stretches of this pass stay and are committed at its end | `setAutomation` of what the document holds |
 
 Rules:
 
@@ -170,8 +171,8 @@ Rules:
    (16 ms) to see a wrap of the repeat; seeks come from the session itself. It runs in the
    session's scope, on the main dispatcher, and is cancelled when the last stretch ends.
 6. **A full curve.** A setting whose curve would pass 4 000 points is thinned further until it
-   fits; when the old curve alone is full, the setting is left unwritten and
-   `AutomationNotice.CurveFull` is posted.
+   fits; when the points outside the written stretches already fill the curve, the setting is left
+   unwritten and `AutomationNotice.CurveFull` is posted.
 7. **Tests** drive the recorder with `FakeAudioEngine`, a scripted transport and a test dispatcher:
    no test needs a device's audio.
 
@@ -179,8 +180,8 @@ Rules:
 
 | Member | Meaning |
 |---|---|
-| `SessionState.automationNotice: AutomationNotice?` | One notice at a time, state that stays until the screen in front has shown it and called `automationNoticeShown()`; a newer notice replaces an unshown one. `HandedOver(targets, step)`: "Automation off: Volume, Track 1" with "Turn on" (two settings are both named, more than two are counted: "Automation off: 3 settings"). `Recorded(targets, from, to, step)`: "Recorded: Tone, Track 1" with "Show", counted the same way; "Show" opens the lane of the first. `CurveFull(target)`: FR-020's message |
-| `turnAutomationOn(notice)` | Applies `SetAutomationOn(on = true)` to the notice's settings as one step when `historyStep` still equals the notice's `step`; otherwise it does nothing |
+| `SessionState.automationNotice: AutomationNotice?` | One notice at a time, state that stays until the screen in front has shown it and called `automationNoticeShown()`; a newer notice replaces an unshown one. `HandedOver(targets, step)`: "Automation off: Volume, Track 1" with "Turn on" (two settings are both named, more than two are counted: "Automation off: 3 settings"). `Recorded(targets, from, to, step)`: "Recorded: Tone, Track 1" with "Show", counted the same way; "Show" opens the lane of the first. `CurveFull(target)`: FR-020's message. `step` is the history's step at the time and only tells two notices of the same settings apart |
+| `turnAutomationOn(notice)` | Applies `SetAutomationOn(on = true)` as one step to those of the notice's settings that still have a curve that is off, whatever was edited since (FR-041); a setting whose curve is gone or on again is left as it is |
 | `automationValues: AutomationTelemetry` | `valueOf(target): LiveValue?` and `settingsOf(rack, effect): LiveSettings?` (data-model §4.3): the curve's value at the audible place, read in draw lambdas only |
 | `recorder` commands | `grip(target)`, `release(target)`, called by the controls' wrapper; arming itself is the view store's |
 
@@ -210,11 +211,11 @@ switches a setting's automation off (FR-038). Undo and redo are refused then, as
 | Test (`commonTest`) | Holds |
 |---|---|
 | `AutomationEditorTest` | Every edit's result and every refusal; a point added on a bent stretch leaves every value unchanged; the last point removed takes the value at `at` |
-| `AutomationHandOverTest` | SC-009: 200 random changes by hand (faders, pans, the master, knobs, presets, "Reset to default", a double tap to a default that is already stored) always leave the changed settings off and every other curve as it was, and undo restores value and switch together |
-| `AutomationRandomEditsTest` | SC-008: 200 random automation edits and their undos return the first document exactly; saved and reopened it is equal |
+| `AutomationHandOverTest` | SC-009: 200 random changes by hand (faders, pans, the master, knobs, a plot's handle dragged to the side, presets, "Reset to default", a double tap to a default that is already stored) always leave the changed settings off and every other curve as it was, and undo restores value and switch together |
+| `AutomationRandomEditsTest` | SC-008: 200 random automation edits (points, bends, passes, switches, clears, effects moved and removed) and their undos return the first document exactly; saved and reopened it is equal |
 | `AutomationClipIndependenceTest` | SC-011: 100 random clip edits leave every curve as it was; a tempo of 124, then 160, then 90 leaves every point's beats |
 | `AutomationSpliceTest` | A write on no curve, before, inside, across and after the old points; the cut of a bent stretch; two writes in one pass; a pass over a repeated passage |
 | `AutomationEngineSyncTest`, `AutomationMapperTest` | The table of §5 call by call on `FakeAudioEngine`; rule 2's order; unused settings and held ones are absent; indices follow a moved track |
-| `AutomationRecorderTest` | Every row of §6; one undo step; the places of §8 with a scripted transport; a wrap ends and restarts a stretch; a count-in disarms |
+| `AutomationRecorderTest` | Every row of §6; one undo step; the places of §8 with a scripted transport; a wrap ends and restarts a stretch; a count-in disarms and a closed lane does not; two controls held at once; the pass goes on in the background |
 | `PointPlacementTest`, `ThinPointsTest` | The table of cases; SC-004's bounds on recorded sweeps |
 | `ProjectChangeAutomationTest`, `AutomationCopyTest` | The names of undone steps and every string |

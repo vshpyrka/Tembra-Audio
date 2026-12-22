@@ -119,19 +119,21 @@ seven heights.
 
 | Quantity | Rule | Bound |
 |---|---|---|
-| The place of a move | The place the engine is rendering when it takes the value: the last block's frame plus the frames since that block's time, through the tempo map | One block; SC-004's 20 ms holds for blocks up to 960 frames |
+| The place of a move | The place the engine is rendering when it takes the value: the last block's frame plus the frames since that block's time, through the tempo map | One block: within SC-004's 20 ms for blocks up to 960 frames, and one block where a device's block is longer, as SC-004 says |
 | The value of a move | The control's own value, which the engine applies as it applies a hand's | Exact |
 | Thinning (`ThinPoints.within`) | Kept points are recorded samples; between two kept points no dropped sample is further from the straight line than 0.009 of the travel | SC-004: within 1 % of the travel |
-| Points per bar | At most sixteen; a bar that keeps more is thinned with a doubled tolerance until it fits | SC-004; this bound wins over the 1 % where both cannot hold (research R35) |
+| Points per bar | At most sixteen; a bar that keeps more is thinned with a doubled tolerance until it fits | SC-004, which lets this bound win over the 1 % where both cannot hold |
 | A steady two-bar sweep | Two to eight points | SC-004 |
 | The return (FR-033) | A straight stretch from the released value to the old curve's value a sixteenth note later, when the old curve has points after the release; else the released value holds | Exact |
 
 ## 7. On devices
 
-`tools/measure-automation.py` reads loopback recordings of the load project's test tone
-(quickstart): `--ramp ramp.wav --from-db 0 --to-db -24 --bars 2 --bpm 120` compares the level along
-a fade with the expected curve (SC-003: within 0.5 dB); `--step step.wav --bpm 120` gives the time
-from a clip's first sample to a sudden change placed a beat later, against that beat's length
-(SC-005: within 1 ms; both events are in the same recording, so the device's latency does not
-enter); `--zipper sweep.wav --hz 440` gives the largest step in the level of a tone under a moving
-volume. Its synthetic-file tests run with the tools' unit tests.
+`tools/measure-automation.py` reads loopback recordings of the measurement project of quickstart
+§14, which is made by hand from the sine that the tool's own `--tone tone.wav` writes (two bars at
+120 BPM, four seconds, of 440 Hz at −12 dBFS, the same bytes on every run): `--ramp ramp.wav
+--from-db 0 --to-db -24 --bars 2 --bpm 120` compares the level along a fade with the expected curve
+(SC-003: within 0.5 dB); `--step step.wav --bpm 120` gives the time from a clip's first sample to a
+sudden change placed a beat later, against that beat's length (SC-005: within 1 ms; both events are
+in the same recording, so the device's latency does not enter); `--zipper sweep.wav --hz 440` gives
+the largest step in the level of a tone under a moving volume. Its synthetic-file tests run with
+the tools' unit tests.

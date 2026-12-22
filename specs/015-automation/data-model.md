@@ -66,8 +66,8 @@ type does not have).
 
 `SettingScale` (interface, `core.automation`): `range`, `default`, `law: TravelLaw`,
 `travelOf(value)`, `valueAt(travel)`, `step(value, steps)`, `page(value, pages)`, `format(value)`,
-`words(value)`, `settlesOnDefault`. `TravelLaw` is `Linear`, `Logarithmic`, `RatioCubic` or
-`Fader`.
+`words(value)`, `settlesOnDefault`, `centred`. `TravelLaw` is `Linear`, `Logarithmic`, `RatioCubic`
+or `Fader`.
 
 | Setting | Scale | Unit of a point's value | Range | Default | Step / page | Settles |
 |---|---|---|---|---|---|---|
@@ -79,6 +79,11 @@ type does not have).
 | Compressor: threshold, ratio, attack, release, knee, make-up | the same | the same | 013's | 013's | 013's | no |
 | Reverb: decay, pre-delay, damping, mix | the same | the same | 013's | 013's | 013's | no |
 | Delay: free time (`timeMs`), feedback, damping, mix | the same | the same | 013's | 013's | 013's | no |
+
+`centred` is true for the two settings that swing to both sides of their default, the track's pan
+and an equaliser band's gain, and false for every other, the volume included: a lane tints a
+centred setting between its curve and the default's line and every other down to the lane's foot
+(FR-014).
 
 The largest number of curves a project can hold is 64 × (2 + 8 × 12) + 1 + 8 × 12 = 6 369: every
 track with volume, pan and eight equalisers, and the master.
@@ -113,7 +118,7 @@ never gains a curve is written byte for byte as before this feature.
 
 | Rule | Where it is held | Result |
 |---|---|---|
-| 4 000 points in a curve (FR-020) | `AddAutomationPoint`, `RecordAutomation` | `EditRejection.AutomationPointLimit`. The recorder never sends such a pass: it thins a setting's stretches further until the curve fits, and leaves the setting unwritten, with the limit's message, when the old curve alone is full |
+| 4 000 points in a curve (FR-020) | `AddAutomationPoint`, `RecordAutomation` | `EditRejection.AutomationPointLimit`. The recorder never sends such a pass: it thins a setting's stretches further until the curve fits, and leaves the setting unwritten, with the limit's message, when the points outside the written stretches already fill the curve |
 | The setting resolves | every automation edit | `EditRejection.UnknownAutomationSetting` (an unknown track or effect is reported as today: `UnknownTrack`, `UnknownEffect`) |
 | A curve exists | `SetAutomationOn`, `ClearAutomation`, moves, removals, bends | `EditRejection.NoAutomation` |
 | Order of places, at most two at one place, values in range, bend in 0…1 | `MoveAutomationPoints`, `SetAutomationBend`, `RecordAutomation` | `EditRejection.AutomationOutOfRange` |
@@ -156,7 +161,7 @@ Existing edits that hand a setting over (FR-041):
 | Edit | Change |
 |---|---|
 | `SetGain`, `SetPan`, `SetMasterVolume` | When the setting's curve is on, it is switched off in the same result |
-| `AdjustEffect`, `SetEffectSettings` | A new field `moved: PersistentSet<SettingKey> = persistentSetOf()`, the settings the change was made on; each one's curve, when on, is switched off in the same result |
+| `AdjustEffect`, `SetEffectSettings` | A new field `moved: PersistentSet<SettingKey> = persistentSetOf()`, the settings the hand changed (contract `document-and-session.md` §5, rule 7); each one's curve, when on, is switched off in the same result |
 
 No other existing edit touches a curve. `DeleteTrack`, `RemoveEffect` and their undo carry the
 curves with what they remove; `MoveEffect`, `SetEffectOn`, `SetRackOn`, `SetMuted`, `SetSoloed`
@@ -231,8 +236,8 @@ The contract `engine-c-abi-v13.md` gives the C structs with their sizes and the 
 
 Rules held by the store: one lane at a time where the window is narrower than 600 dp or shorter
 than 480 dp (the lane opened last stays); a selection, a cursor and an armed setting whose target
-stops resolving are dropped; closing a lane drops its selection and cursor and disarms the setting
-it showed (FR-031); a project that is opened starts empty.
+stops resolving are dropped; closing a lane drops its selection and cursor and leaves its setting
+armed (FR-031); a project that is opened starts empty.
 
 ### 4.2 What a screen is given
 
@@ -253,7 +258,7 @@ FR-006), and `TrackUi` gains `automationCount: Int` (its curves, FR-007) and `la
 
 | Type | Fields | Notes |
 |---|---|---|
-| `AutomationNotice` (sealed) | `HandedOver(targets: ImmutableList<AutomationTarget>, step: Int)`, `Recorded(targets, from: Beats, to: Beats, step: Int)`, `CurveFull(target)` | `SessionState.automationNotice`, state that the screen in front shows and acknowledges, as `effectsOverloaded` is. `step` is `SessionState.historyStep` at the time |
+| `AutomationNotice` (sealed) | `HandedOver(targets: ImmutableList<AutomationTarget>, step: Int)`, `Recorded(targets, from: Beats, to: Beats, step: Int)`, `CurveFull(target)` | `SessionState.automationNotice`, state that the screen in front shows and acknowledges, as `effectsOverloaded` is. `step` is `SessionState.historyStep` at the time, which tells two notices of the same settings apart |
 | `Stretch` (recorder, private) | `target`, `from: Beats`, the samples (`beats`, `travel`) in two growing arrays, `gripped: Boolean` | One per written setting while it is held |
 | `WorkingCurve` (recorder) | `target`, `curve: AutomationCurve` | The document's curve with this pass's finished stretches spliced in; what the engine and the lane follow until the pass ends |
 | `LiveValue` | `fun interface { fun read(frameNanos: Long): Float }` | From `AutomationTelemetry.valueOf(target)`; `null` for a setting that follows no curve |
@@ -332,7 +337,7 @@ a notice's "Show") → another setting of the same row (the list) → closed (Cl
 | Writing | The playhead jumps | Writing: the stretch ends where playback left, a new one begins |
 | Writing | Release (keys: 500 ms after the last step) | Armed: the stretch is thinned, the working curve is published |
 | Armed or writing | Playback pauses, stops or ends | Idle: one `RecordAutomation`, the notice. Without a stretch: armed stays |
-| Armed | "Record moves" again; the lane closes; a count-in starts; the setting is removed | Idle, nothing written |
+| Armed | "Record moves" again; a count-in starts; the setting is removed; the project is closed | Idle, nothing written |
 
 **A point**: unselected → selected (tap, long press, a marked stretch, "Select all", the keys) →
 moving (drag, steps, the point bar) → selected → unselected (a tap elsewhere, Escape) or removed
