@@ -3,6 +3,7 @@ package audio.tembra.ui.session
 import audio.tembra.core.automation.AutomationTarget
 import audio.tembra.core.drums.DrumSound
 import audio.tembra.core.drums.HitLevel
+import audio.tembra.core.drums.RepeatSpan
 import audio.tembra.core.effects.EffectId
 import audio.tembra.core.effects.EffectType
 import audio.tembra.core.metronome.MetronomeSettings
@@ -83,6 +84,7 @@ import audio.tembra.core.project.SetTimeSignature
 import audio.tembra.core.project.SplitClip
 import audio.tembra.core.project.TrackId
 import audio.tembra.core.project.anyEffectSounding
+import audio.tembra.core.project.stepGrid
 import audio.tembra.core.project.tempoMap
 import audio.tembra.core.recording.RecordingState
 import audio.tembra.data.metronome.MetronomePreferences
@@ -115,6 +117,7 @@ import audio.tembra.engine.perf.AudioHealth
 import audio.tembra.engine.perf.PerfBuild
 import audio.tembra.engine.perf.PerfSection
 import audio.tembra.engine.perf.PerfTrace
+import audio.tembra.ui.automation.WritingSource
 import audio.tembra.ui.drop.DropCopy
 import audio.tembra.ui.drop.SkippedItem
 import audio.tembra.ui.platform.BackgroundPlaybackHost
@@ -125,6 +128,8 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.Named
 import dev.zacsweers.metro.SingleIn
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.toPersistentSet
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -202,6 +207,8 @@ class ProjectSession(
     private val preferences: MetronomePreferences,
     private val host: BackgroundPlaybackHost,
     private val recording: RecordingController,
+    /** Which settings are armed for recording moves (feature 015): the view store's, read and ended by the recorder. */
+    private val armed: ArmedSettings,
     @Named("session") private val scope: CoroutineScope,
     /** Optional bindings: the graph provides none of them, tests pass a scripted reader and the test dispatchers. */
     overviewReader: OverviewReader = SystemOverviewReader,
@@ -257,9 +264,14 @@ class ProjectSession(
     /**
      * Draw-phase handle for the settings that follow a curve (feature 015, research R19): the curve's value at the
      * audible place, for a control (`valueOf`) and for an effect's plot (`settingsOf`). Nothing is read back from the
-     * engine but the place, once a frame for every reader.
+     * engine but the place, once a frame for every reader. While a pass is recorded the readers are given the project
+     * with the pass laid over it: a held setting's control shows the hand's value, a written one its working curve.
      */
-    val automationValues: AutomationTelemetry = AutomationTelemetry(project = { history?.present }, place = { frameNanos -> audiblePlace(frameNanos) })
+    val automationValues: AutomationTelemetry = AutomationTelemetry(
+        project = { history?.present?.let(recorder::shown) },
+        place = { frameNanos -> audiblePlace(frameNanos) },
+        written = { target -> armed.isArmed(target) || recorder.touches(target) },
+    )
 
     /**
      * Draw-phase handle for the live spectrum of what enters a watched equaliser (feature 013, spec FR-073, FR-076):
@@ -356,8 +368,18 @@ class ProjectSession(
         audio = automation,
         handles = { if (effectsBinding) emptyMap() else effectsSync.handles },
         sendPlain = ::pushPlain,
+        held = { recorder.held },
     )
     private val automationFrame = TransportSnapshot()
+
+    // Recording moves (feature 015, contracts/document-and-session.md §6). The recorder is given the moves of armed
+    // settings before the editor ([edit]), the jumps of the playhead ([dispatch]) and the end of playback
+    // ([stopEngine]); while its pass is open the engine and the controls are given the document with the pass laid over
+    // it ([AutomationRecorder.shown]). Its one job, the watch, runs in this session's scope while a stretch is open.
+    private val recorder = AutomationRecorder(scope, armed, RecorderHost(), clock)
+
+    /** The place of the seek that was asked for last and has not been made: the recorder writes there until it is. */
+    private var seekingTo: Beats? = null
 
     // The repeat (feature 014, contracts/document-and-session.md §4.3): which pattern clip Pads holds on repeat, and
     // the rule the open transport was given for it.
@@ -376,7 +398,7 @@ class ProjectSession(
         scope.launch(CoroutineName("observeMetronomePreferences")) { observeMetronomePreferences() }
         scope.launch(CoroutineName("observeHostStopRequests")) { observeHostStopRequests() }
         scope.launch(CoroutineName("observeSeekRequests")) { observeSeekRequests() }
-        scope.launch(CoroutineName("observeRecording")) { recording.state.collect { ui -> _state.update { it.copy(recording = ui) } } }
+        scope.launch(CoroutineName("observeRecording")) { observeRecording() }
         recording.start(this)
         autosave.start()
     }
@@ -419,6 +441,15 @@ class ProjectSession(
         // Feature 014, spec FR-013: no edit of the drum sequencer is made while a count-in or a take runs. As for the
         // edits feature 010 makes unavailable, the screens offer none then; this holds the rule for every caller.
         if (edit is DrumEdit && capturing) return null
+        // Feature 015, contracts/document-and-session.md §6: a move of a setting that is being recorded is the
+        // recorder's. It has gone to the engine by the setting's own setter and never reaches the editor or the
+        // history; what else the edit changes goes on.
+        val rest = recorder.take(edit) ?: return null
+        return applied(current, rest)
+    }
+
+    /** [edit] through the editor, into the history of [current], to the engine and to the save that follows. */
+    private fun applied(current: EditHistory, edit: ProjectEdit): EditRejection? {
         if (edit is DeleteTrack) recording.trackDeleted(edit.id)
         return when (val result = ProjectEditor.apply(current.present, edit)) {
             is EditResult.Rejected -> result.reason
@@ -430,7 +461,9 @@ class ProjectSession(
                 val next = if (coalesces(edit, lastEdit)) current.copy(present = result.project) else current.push(result.project)
                 lastEdit = edit
                 history = next
-                applyToEngine(current.present, result.project, edit)
+                // The engine is given what is heard: the same two documents unless a pass is being recorded.
+                recorder.documentChanged()
+                applyToEngine(recorder.shown(current.present), recorder.shown(result.project), edit)
                 topUpSources(result.project)
                 settle(next)
                 if (kitsJob == null && result.project.hasDrums) loadKitsOnce() // the first drum track was added
@@ -650,6 +683,65 @@ class ProjectSession(
 
     /** The engine's transport state for the 10 Hz mirror (semantics and tests); the per-frame readers use [transportTelemetry]. */
     fun readTransport(into: TransportSnapshot) = audio.readTransport(into)
+
+    // --- Recording moves (feature 015, contracts/document-and-session.md §6 and §7) -------------------------------------
+
+    /**
+     * A finger or a pointer went down on the control of the setting at [target]. While the setting is armed, the
+     * project plays and no count-in or take runs, its moves are written into its curve from here to [release];
+     * otherwise nothing begins and the control's moves are ordinary edits.
+     */
+    fun grip(target: AutomationTarget) = recorder.grip(target)
+
+    /** The last finger or pointer left the control of the setting at [target]: what was being written to it ends here. */
+    fun release(target: AutomationTarget) = recorder.release(target)
+
+    /** What the lane of [target] draws of the stretch being written to it, read in its draw block (spec FR-035). */
+    fun writing(target: AutomationTarget): WritingSource = recorder.writing(target)
+
+    /**
+     * The screen in front has shown [SessionState.automationNotice]: the notice is taken down. A call while there is
+     * none (a second screen that saw it in the same frame) does nothing.
+     */
+    fun automationNoticeShown() {
+        if (_state.value.automationNotice != null) _state.update { it.copy(automationNotice = null) }
+    }
+
+    /** What the recorder asks of its session ([AutomationRecorder.Host]); every member runs on the session's thread. */
+    private inner class RecorderHost : AutomationRecorder.Host {
+        override val document: Project? get() = history?.present
+
+        override val writable: Boolean get() = _state.value.playback == PlaybackState.Playing && !capturing
+
+        override fun readTransport(into: TransportSnapshot) = audio.readTransport(into)
+
+        override fun repeatSpan(beats: Double): RepeatSpan? {
+            val project = history?.present ?: return null
+            return repeatSync.clip(project)?.let { RepeatSpan.at(beats, it, project.stepGrid) }
+        }
+
+        override fun sendValue(shown: Project, target: AutomationTarget) = pushPlain(shown, target)
+
+        override fun sendCurve(shown: Project, target: AutomationTarget) = automationSync.follow(shown, target)
+
+        override fun commit(pass: RecordAutomation): EditRejection? {
+            closeEditGroup() // the pass is a step of its own, whatever was dragged before it
+            return edit(pass).also { closeEditGroup() }
+        }
+
+        override fun recorded(targets: ImmutableList<AutomationTarget>, from: Beats, to: Beats) {
+            _state.update { it.copy(automationNotice = AutomationNotice.Recorded(targets, from, to, step = it.historyStep)) }
+        }
+
+        override fun curveFull(target: AutomationTarget) {
+            _state.update { it.copy(automationNotice = AutomationNotice.CurveFull(target)) }
+        }
+
+        override fun passChanged() {
+            val curves = history?.present?.let(recorder::workingCurves) ?: persistentMapOf()
+            if (curves != _state.value.passCurves) _state.update { it.copy(passCurves = curves) }
+        }
+    }
 
     // --- The mixer (feature 012, contracts/mixer-session.md) -----------------------------------------------------------
 
@@ -1116,6 +1208,8 @@ class ProjectSession(
         drumsSync.unbind()
         automationSync.unbind()
         automationSync.forget()
+        recorder.forget() // nothing of a pass outlives its project, and nothing stays armed for the next one
+        armed.disarmAll()
         repeatSync.unbind()
         repeatSync.forget()
         lastUnderRuns = UNDER_RUNS_UNKNOWN
@@ -1311,6 +1405,10 @@ class ProjectSession(
         val restored = next.copy(present = project)
         lastEdit = null
         history = restored
+        recorder.documentChanged()
+        // What is heard: the documents themselves unless a pass is being recorded (feature 015).
+        val heard = recorder.shown(project)
+        val heardBefore = recorder.shown(before)
         tempoJob?.cancel() // the step sends the tempo it restores
         val tempoWaited = tempoJob != null
         tempoJob = null
@@ -1318,16 +1416,16 @@ class ProjectSession(
             audio.setTempo(project.tempo, project.timeSignature)
             bridge.apply(settings, project.tempo, project.timeSignature)
         }
-        if (project.masterVolume != before.masterVolume) audio.setMaster(project.masterVolume.toLinear())
+        if (heard.masterVolume != heardBefore.masterVolume) audio.setMaster(heard.masterVolume.toLinear())
         // A step may have changed the drums, the tracks' order or both. Only a new order needs the automation table in
         // the arrangement's own block; otherwise it goes last, after every stored value the step restored (rule 2).
         val reordered = !sameTrackOrder(before, project)
-        pushArrangement(project) {
+        pushArrangement(heard) {
             drumsSync.restore(project)
-            if (reordered) automationSync.table(project, paired = true)
+            if (reordered) automationSync.table(heard, paired = true)
         }
-        inStep { restore(before, project) }
-        automationSync.table(project, paired = false) // also the curves of an effect that came back with another handle
+        inStep { restore(heardBefore, heard) }
+        automationSync.table(heard, paired = false) // also the curves of an effect that came back with another handle
         topUpSources(project)
         settle(restored)
         return ProjectChange.between(before, project)
@@ -1413,7 +1511,12 @@ class ProjectSession(
                 _messages.trySend(SessionMessage.StartFailed)
             }
             PlaybackTransition.Pause -> stopEngine(before)
-            is PlaybackTransition.Seek -> seekRequests.trySend(transition.beats)
+            is PlaybackTransition.Seek -> {
+                // Feature 015, spec FR-037: a jump while a move is written ends its stretch where playback left.
+                if (before == PlaybackState.Playing) recorder.jump(transition.beats)
+                seekingTo = transition.beats
+                seekRequests.trySend(transition.beats)
+            }
             PlaybackTransition.None -> Unit
         }
     }
@@ -1495,6 +1598,8 @@ class ProjectSession(
      * [PlaybackState.Starting] the engine has not taken the stored position yet, so that position stays.
      */
     private fun stopEngine(before: PlaybackState) {
+        // Feature 015, spec FR-036: the pass ends with playback, while the transport still reads where it is.
+        recorder.passEnded()
         audio.pause()
         host.release()
         val position = if (before is PlaybackState.Starting) before.positionBeats else readEnginePosition()
@@ -1583,6 +1688,24 @@ class ProjectSession(
             // While another screen holds the device the stored position moves alone; the bind pushes it on return.
             // Under the transport mutex, so a scrub never overtakes the bind's own seek.
             transportMutex.withLock { if (transportOpen) PerfTrace.section(PerfSection.TRANSPORT_SEEK) { audio.seek(beats) } }
+            // The transport reads the new place from here on; a later seek that waits keeps the recorder at its own.
+            if (beats == seekingTo) {
+                seekingTo = null
+                recorder.landed()
+            }
+        }
+    }
+
+    /**
+     * The recording session's state, mirrored into this one's. The start of a count-in or a take ends a pass that is
+     * being recorded and disarms every setting (feature 015, spec FR-038), before any screen sees the take.
+     */
+    private suspend fun observeRecording() {
+        var running = false
+        recording.state.collect { ui ->
+            if (ui.takeRunning && !running) recorder.countInStarted()
+            running = ui.takeRunning
+            _state.update { it.copy(recording = ui) }
         }
     }
 

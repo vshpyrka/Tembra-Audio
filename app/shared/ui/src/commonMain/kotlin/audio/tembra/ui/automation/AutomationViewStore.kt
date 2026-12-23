@@ -1,7 +1,9 @@
 package audio.tembra.ui.automation
 
+import audio.tembra.core.automation.AutomationTarget
 import audio.tembra.core.project.Project
 import audio.tembra.core.project.ProjectId
+import audio.tembra.ui.session.ArmedSettings
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -20,11 +22,12 @@ import kotlinx.coroutines.flow.updateAndGet
  * that is opened starts empty.
  *
  * Main thread only: [state] and [update] are called from ViewModels and their automation controllers. The store
- * launches nothing and knows nothing of the session; whoever reads it says which project is open.
+ * launches nothing and knows nothing of the session; whoever reads it says which project is open. What is armed is
+ * also read by the session's recorder, through [ArmedSettings], which ends it where a pass or a count-in does.
  */
 @Inject
 @SingleIn(AppScope::class)
-class AutomationViewStore {
+class AutomationViewStore : ArmedSettings {
     /** The project [states] describes; null until the state is first asked for. */
     var projectId: ProjectId? = null
         private set
@@ -58,4 +61,12 @@ class AutomationViewStore {
      * [AutomationViewState] or a `copy`. A result equal to the state it was given changes nothing.
      */
     fun update(transform: (AutomationViewState) -> AutomationViewState) = _states.update(transform)
+
+    // --- What the session's recorder asks (contracts/document-and-session.md §6) ---------------------------------------
+
+    override fun isArmed(target: AutomationTarget): Boolean = target in _states.value.armed
+
+    override fun disarm(targets: Collection<AutomationTarget>) = update { it.disarmed(targets) }
+
+    override fun disarmAll() = update { it.disarmed(it.armed) }
 }

@@ -1,5 +1,7 @@
 package audio.tembra.ui.session
 
+import audio.tembra.core.automation.AutomationCurve
+import audio.tembra.core.automation.AutomationTarget
 import audio.tembra.core.project.AudioAssetId
 import audio.tembra.core.project.Beats
 import audio.tembra.core.project.PlaybackState
@@ -52,6 +54,18 @@ data class SessionState(
      * of a project with a drum track waits.
      */
     val kitsReady: Boolean = false,
+    /**
+     * What the session has to say about automation (feature 015, contracts/document-and-session.md §7): one notice
+     * at a time, which stays until the screen in front has shown it and said so
+     * (`ProjectSession.automationNoticeShown`); a newer notice takes the place of one not yet shown.
+     */
+    val automationNotice: AutomationNotice? = null,
+    /**
+     * The working curve of each setting the pass that is being recorded has written (feature 015, spec FR-035;
+     * contracts/document-and-session.md §6 rule 3): what its lane draws in place of [project]'s curve until the pass
+     * ends and becomes one step of the history. Empty outside a pass; never saved.
+     */
+    val passCurves: PersistentMap<AutomationTarget, AutomationCurve> = persistentMapOf(),
 ) {
     val isPlaying: Boolean get() = playback is PlaybackState.Playing || playback is PlaybackState.Starting
 }

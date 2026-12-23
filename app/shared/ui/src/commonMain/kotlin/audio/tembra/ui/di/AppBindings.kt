@@ -25,6 +25,7 @@ import audio.tembra.engine.EffectsAudio
 import audio.tembra.engine.MetronomeAudio
 import audio.tembra.engine.TimelineAudio
 import audio.tembra.engine.TunerAudio
+import audio.tembra.ui.automation.AutomationViewStore
 import audio.tembra.ui.drop.ProjectFromAudio
 import audio.tembra.ui.drop.SessionProjectFromAudio
 import audio.tembra.ui.projects.ComposeDrumKitSource
@@ -35,6 +36,7 @@ import audio.tembra.ui.session.ImportTarget
 import audio.tembra.ui.projects.ComposeDemoAudioSource
 import audio.tembra.ui.session.AppStartup
 import audio.tembra.ui.session.PlaybackGuard
+import audio.tembra.ui.session.ArmedSettings
 import audio.tembra.ui.session.ProjectSession
 import audio.tembra.ui.session.SessionActivity
 import audio.tembra.ui.tuner.ComposeResourceReader
@@ -199,6 +201,13 @@ object AppBindings {
     /** The shell shows the busy pointer while the session imports (feature 011, spec FR-015a). */
     @Provides
     fun provideSessionActivity(session: ProjectSession): SessionActivity = session
+
+    /**
+     * The settings armed for recording moves (feature 015, contracts/document-and-session.md §6): the view store's,
+     * which the session's recorder reads and ends where a pass or a count-in does.
+     */
+    @Provides
+    fun provideArmedSettings(store: AutomationViewStore): ArmedSettings = store
 
     /** Drop-in recordings or the synthesized tone (research R5). */
     @Provides

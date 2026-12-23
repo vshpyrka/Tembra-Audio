@@ -46,6 +46,12 @@ class AutomationController(
         onMovePoints = ::movePoints,
         onSettle = ::settle,
         onSetOn = ::setOn,
+        onShow = ::show,
+        onArm = ::arm,
+        onGrip = ::grip,
+        onRelease = ::release,
+        onNoticeAction = ::noticeAction,
+        onNoticeShown = ::noticeShown,
     )
 
     // --- Lanes -------------------------------------------------------------------------------------------------------
@@ -149,6 +155,58 @@ class AutomationController(
         if (curve.on == on) return
         settle()
         session.edit(SetAutomationOn(target, on, session.audiblePosition()))
+    }
+
+    // --- Recording moves, Show and the notice (contracts/automation-ui.md §9 to §11) --------------------------------------
+
+    /**
+     * "Record moves" for the setting at [target] (spec FR-031): while it is armed and the project plays, the moves of
+     * its control are written into its curve by the session's recorder, which reads the store. Belongs to the setting,
+     * not to a lane. Refused while a count-in or a take runs (spec FR-038) and for a setting the project does not have.
+     */
+    fun arm(target: AutomationTarget, armed: Boolean) {
+        val project = project() ?: return
+        if (locked() || project.scale(target) == null) return
+        store.state(project)
+        store.update { it.arming(target, armed) }
+    }
+
+    /**
+     * The first finger or pointer went down on the control of [target]: the session's recorder begins to write its
+     * moves when the setting is armed and the project plays, and does nothing otherwise.
+     */
+    fun grip(target: AutomationTarget) = session.grip(target)
+
+    /** The last finger or pointer left the control of [target]. */
+    fun release(target: AutomationTarget) = session.release(target)
+
+    /**
+     * "Show automation" (spec FR-010): a request Timeline acts on, opening the lane on [target] with its row and the
+     * playhead's place in view. Neither the project nor playback is touched.
+     */
+    fun show(target: AutomationTarget) = ask(ShowRequest(target))
+
+    /**
+     * The action of [notice]'s message. "Show" of a recorded pass asks for the first setting it wrote with the written
+     * stretch in view (spec FR-036 d). A full curve's notice has none.
+     */
+    fun noticeAction(notice: AutomationNotice) {
+        when (notice) {
+            is AutomationNotice.Recorded -> notice.targets.firstOrNull()?.let { ask(ShowRequest(it, notice.from, notice.to)) }
+            // "Turn on" comes with the notice that offers it (spec FR-041).
+            is AutomationNotice.HandedOver -> Unit
+            is AutomationNotice.CurveFull -> Unit
+        }
+    }
+
+    /** The screen in front has shown the session's notice. */
+    fun noticeShown() = session.automationNoticeShown()
+
+    private fun ask(request: ShowRequest) {
+        val project = project() ?: return
+        if (project.scale(request.target) == null) return
+        store.state(project)
+        store.update { it.copy(request = request) }
     }
 
     private fun project(): Project? = session.state.value.project

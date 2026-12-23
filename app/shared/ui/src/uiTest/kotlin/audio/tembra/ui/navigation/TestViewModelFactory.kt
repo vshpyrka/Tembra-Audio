@@ -75,6 +75,7 @@ class TestViewModelFactory : MetroViewModelFactory() {
             repository = repository,
             scope = scope,
         ),
+        armed = automationStore,
         scope = scope,
     )
 

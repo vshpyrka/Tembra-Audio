@@ -11,14 +11,17 @@ import audio.tembra.core.automation.withAutomation
 import audio.tembra.core.effects.EffectId
 import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.project.Beats
+import audio.tembra.core.project.GainDb
 import audio.tembra.core.project.GridSize
 import audio.tembra.core.project.Pan
 import audio.tembra.core.project.Project
+import audio.tembra.core.project.SetGain
 import audio.tembra.ui.session.AutomationNotice
 import audio.tembra.ui.session.AutomationProjects
 import audio.tembra.ui.session.AutomationProjects.with
 import audio.tembra.ui.session.DrumsTestSession
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -28,6 +31,8 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -62,7 +67,7 @@ class AutomationControllerTest {
     }
 
     private fun test(project: Project = AutomationProjects.automated(), block: suspend TestScope.(Bed) -> Unit) = runTest(dispatcher) {
-        val t = DrumsTestSession(dispatcher, project)
+        val t = DrumsTestSession(dispatcher, project, armed = store)
         try {
             t.open(this, project)
             block(Bed(t, AutomationController(t.session, store, grid = { grid }, report = { reported += it })))
@@ -342,13 +347,7 @@ class AutomationControllerTest {
 
     @Test
     fun whileATakeRunsNoPointIsAddedOrMovedAndTheLanesAndTheSwitchStayAvailable() = test(threePoints()) { bed ->
-        bed.t.session.arm(AutomationProjects.keys)
-        runCurrent()
-        bed.t.session.record()
-        runCurrent()
-        advanceTimeBy(TAKE_STARTS_MS)
-        runCurrent()
-        assertTrue(bed.t.session.state.value.recording.takeRunning)
+        bed.startTake(this)
 
         val before = bed.project()
         bed.controller.addPoint(volume, Beats(2.0))
@@ -364,6 +363,85 @@ class AutomationControllerTest {
         assertEquals(false, bed.curve(pan)?.on)
         bed.controller.closeLane(drums)
         assertTrue(store.state(bed.project()).lanes.isEmpty())
+    }
+
+    // --- Arming, Show and the notice (T066; contracts/automation-ui.md §9 to §11) ---------------------------------------
+
+    @Test
+    fun aSettingIsArmedAndDisarmedInTheStoreAndOneTheProjectDoesNotHaveIsNot() = test { bed ->
+        val before = bed.project()
+        val from = bed.t.engine.calls.size
+
+        bed.controller.arm(volume, true)
+        bed.controller.arm(AutomationProjects.drive, true)
+        assertEquals(persistentSetOf<AutomationTarget>(volume, AutomationProjects.drive), store.state(bed.project()).armed)
+        assertTrue(store.isArmed(volume), "what the session's recorder reads")
+
+        bed.controller.arm(volume, false)
+        assertEquals(persistentSetOf<AutomationTarget>(AutomationProjects.drive), store.state(bed.project()).armed)
+
+        bed.controller.arm(AutomationTarget.EffectKnob(drums, EffectId("gone"), SettingKey("mix")), true)
+        assertEquals(persistentSetOf<AutomationTarget>(AutomationProjects.drive), store.state(bed.project()).armed)
+        assertSame(before, bed.project(), "arming is no edit")
+        assertEquals(emptyList(), bed.t.engine.calls.drop(from), "and nothing of it reaches the engine")
+    }
+
+    /** Spec FR-038, contracts/document-and-session.md §9: the start of a count-in disarms, and nothing is armed while it or a take runs. */
+    @Test
+    fun whileATakeRunsNoSettingIsArmed() = test { bed ->
+        bed.controller.arm(volume, true)
+        bed.controller.arm(pan, true)
+        bed.startTake(this)
+
+        assertTrue(store.state(bed.project()).armed.isEmpty(), "the count-in disarmed what was armed")
+        bed.controller.arm(volume, true)
+        assertTrue(store.state(bed.project()).armed.isEmpty(), "and \"Record moves\" is refused")
+    }
+
+    /** Spec FR-010: "Show automation" leaves a request for Timeline and touches neither the project nor playback. */
+    @Test
+    fun showLeavesARequestForTimeline() = test { bed ->
+        val before = bed.project()
+        val from = bed.t.engine.calls.size
+
+        bed.controller.show(pan)
+
+        assertEquals(ShowRequest(pan), store.state(bed.project()).request)
+        assertSame(before, bed.project())
+        assertEquals(emptyList(), bed.t.engine.calls.drop(from))
+        assertTrue(store.state(bed.project()).lanes.isEmpty(), "Timeline opens the lane when it acts on the request")
+
+        bed.controller.show(AutomationTarget.EffectKnob(drums, EffectId("gone"), SettingKey("mix")))
+        assertEquals(ShowRequest(pan), store.state(bed.project()).request, "a setting the project does not have is not asked for")
+    }
+
+    @Test
+    fun theActionOfARecordedNoticeAsksForItsFirstSettingWithTheWrittenStretch() = test { bed ->
+        val recorded = AutomationNotice.Recorded(persistentListOf(AutomationProjects.drive, pan), Beats(2.0), Beats(6.5), step = 3)
+
+        bed.controller.noticeAction(recorded)
+        assertEquals(ShowRequest(AutomationProjects.drive, Beats(2.0), Beats(6.5)), store.state(bed.project()).request)
+
+        store.update { it.copy(request = null) }
+        bed.controller.noticeAction(AutomationNotice.CurveFull(volume))
+        assertNull(store.state(bed.project()).request, "a full curve's notice has no action")
+    }
+
+    @Test
+    fun aNoticeTheScreenHasShownIsAcknowledgedToTheSession() = test { bed ->
+        // A pass the session records with the controller's own store: one move of the armed fader while the project plays.
+        bed.controller.arm(volume, true)
+        bed.t.engine.nextTransport.sampleRate = SAMPLE_RATE
+        bed.t.session.play()
+        runCurrent()
+        assertNull(bed.t.session.edit(SetGain(AutomationProjects.drums, GainDb(-12f))))
+        bed.t.session.pause()
+        runCurrent()
+        assertIs<AutomationNotice.Recorded>(bed.t.session.state.value.automationNotice)
+        assertFalse(store.isArmed(volume), "the pass disarmed what it wrote, in this store")
+
+        bed.controller.noticeShown()
+        assertNull(bed.t.session.state.value.automationNotice)
     }
 
     // --- The callbacks -----------------------------------------------------------------------------------------------
@@ -385,6 +463,25 @@ class AutomationControllerTest {
         assertNull(store.state(bed.project()).selection)
         callbacks.onCloseLane(drums)
         assertTrue(store.state(bed.project()).lanes.isEmpty())
+        callbacks.onArm(pan, true)
+        assertTrue(store.isArmed(pan))
+        callbacks.onShow(pan)
+        assertEquals(ShowRequest(pan), store.state(bed.project()).request)
+        callbacks.onNoticeAction(AutomationNotice.Recorded(persistentListOf(volume), Beats(1.0), Beats(2.0), step = 1))
+        assertEquals(ShowRequest(volume, Beats(1.0), Beats(2.0)), store.state(bed.project()).request)
+        callbacks.onNoticeShown()
+        assertNull(bed.t.session.state.value.automationNotice)
+    }
+
+    /** Arms the keys' track and presses Record: a count-in runs, which is a running take to every screen. */
+    private fun Bed.startTake(test: TestScope) {
+        t.session.arm(AutomationProjects.keys)
+        test.runCurrent()
+        t.session.record()
+        test.runCurrent()
+        test.advanceTimeBy(TAKE_STARTS_MS)
+        test.runCurrent()
+        assertTrue(t.session.state.value.recording.takeRunning)
     }
 
     private fun Bed.valueOf(target: AutomationTarget, index: Int): Float = checkNotNull(curve(target)).points[index].value
@@ -397,5 +494,6 @@ class AutomationControllerTest {
     private companion object {
         /** One tick of the recording mirror, after which the session's state carries the count-in. */
         const val TAKE_STARTS_MS = 101L
+        const val SAMPLE_RATE = 48_000
     }
 }

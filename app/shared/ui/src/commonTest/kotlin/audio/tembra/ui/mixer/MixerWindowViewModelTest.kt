@@ -65,6 +65,7 @@ class MixerWindowViewModelTest {
     private val engine = FakeAudioEngine()
     private val repository = FakeProjectRepository(initial = listOf(demo))
     private val capabilities = FakeWindowCapabilities(multipleWindows = true)
+    private val automationStore = AutomationViewStore()
     private val session = ProjectSession(
         repository = repository,
         audio = engine,
@@ -87,6 +88,7 @@ class MixerWindowViewModelTest {
             tokens = { "take-1" },
             mirrorIntervalMs = 100,
         ),
+        armed = automationStore,
         scope = scope,
         overviewReader = { overview },
         ioDispatcher = dispatcher,
@@ -108,7 +110,7 @@ class MixerWindowViewModelTest {
         runCurrent()
         AppStartup(session, repository, scope).start()
         advanceUntilIdle()
-        val viewModel = MixerWindowViewModel(session, capabilities, AutomationViewStore())
+        val viewModel = MixerWindowViewModel(session, capabilities, automationStore)
         runCurrent()
         return viewModel
     }

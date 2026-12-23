@@ -62,6 +62,20 @@ data class AutomationViewState(
         )
     }
 
+    /** "Record moves" on or off for [target] (spec FR-031); the same state when it is so already. */
+    fun arming(target: AutomationTarget, armed: Boolean): AutomationViewState = when {
+        armed == (target in this.armed) -> this
+        armed -> copy(armed = this.armed.adding(target))
+        else -> copy(armed = this.armed.removing(target))
+    }
+
+    /** None of [targets] armed any more; the same state when none of them was. */
+    fun disarmed(targets: Collection<AutomationTarget>): AutomationViewState {
+        var left = armed
+        for (target in targets) left = left.removing(target)
+        return if (left.size == armed.size) this else copy(armed = left)
+    }
+
     /**
      * This state with what [project] no longer has taken out (data-model.md §4.1): the lane of a row that is gone, the
      * remembered setting of such a row and one that names nothing any more (its lane shows the volume again), a

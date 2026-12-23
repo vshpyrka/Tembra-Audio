@@ -46,7 +46,6 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import okio.Buffer
-import audio.tembra.ui.automation.AutomationViewStore
 
 /**
  * The Timeline's state holder over a project with a drum track (feature 014, T061; spec FR-007 to FR-013, FR-018,
@@ -81,7 +80,7 @@ class TimelineViewModelDrumsTest {
         bed.open(this, project)
         viewModel = TimelineViewModel(
             bed.session, picker, FakeMetronomePreferences(), FakeTimelinePreferences(), FakeWindowControls(), FakeWindowCapabilities(), RackViewStore(), store,
-            AutomationViewStore(),
+            bed.armed,
         )
         viewModel.screenVisible(true)
         viewModel.viewportMeasured(widthPx = 1000.0, densityScale = 2.0)

@@ -1,0 +1,223 @@
+package audio.tembra.ui.automation
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.DpOffset
+import audio.tembra.core.automation.AutomationTarget
+import audio.tembra.ui.designsystem.MenuItemSpec
+import audio.tembra.ui.designsystem.TembraMenu
+import audio.tembra.ui.designsystem.menuOffsetAt
+import audio.tembra.ui.designsystem.onSecondaryClick
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+
+/**
+ * A fader, a slider or a knob of an automatable setting, with what automation adds around it (feature 015, spec
+ * FR-008, FR-031, FR-039; research R25; contracts/automation-ui.md §10). The control itself is the [content] slot and
+ * is called exactly as without automation; nothing here is one of its parameters.
+ *
+ * - **The menu**: "Show automation" and "Record moves", ticked while the setting is armed. It opens on a touch held
+ *   still for the long-press time, on a secondary click and, inside a strip or a card that takes every secondary press
+ *   itself, through that owner's [ControlMenuRegions].
+ * - **Nothing is taken from the control's drag.** The held touch is watched in the initial pass and consumes no press
+ *   and no move: a finger that moves past the slop of an axis before the menu opened opens none, and one that moves
+ *   after it opened closes it, and either way the control's own drag begins at its slop as always. One thing is
+ *   taken: the lift of a touch that opened the menu and never moved, so that the control does not read it as a tap
+ *   (a slider would jump to the touched place under a menu its user only asked for). While the setting is armed and
+ *   the project [playing] a held touch is a hand that performs, and opens no menu.
+ * - **The grip**: while the setting is armed, the first finger or pointer down on the control and the last one up are
+ *   reported ([AutomationCallbacks.onGrip], [AutomationCallbacks.onRelease]); the session's recorder writes what the
+ *   control does between the two. A control that leaves the screen under a hand reports the release.
+ * - **The mark** of the setting's automation and the ring of an armed one are drawn over the control by
+ *   [automationMark], at [markAlignment] inside the wrapper's bounds: nothing is measured or placed for them.
+ *
+ * [locked] while a count-in or a take runs: "Record moves" is listed and unavailable (spec FR-038).
+ *
+ * `compose-component-design`: [modifier] goes to the root, once; the wrapper's root is the menu's own box, which
+ * measures [content] with the constraints it is given and takes its size, so a control keeps its place and its bounds.
+ * `compose-state-and-effects`: whether the menu is open is this component's own state and nobody else's.
+ */
+@Composable
+internal fun ControlMenu(
+    automation: ControlAutomationUi,
+    callbacks: AutomationCallbacks,
+    modifier: Modifier = Modifier,
+    playing: Boolean = false,
+    locked: Boolean = false,
+    markAlignment: Alignment = Alignment.TopStart,
+    content: @Composable () -> Unit,
+) {
+    val target = automation.target
+    val density = LocalDensity.current
+    val state = remember { ControlMenuState() }
+    val regions = LocalControlMenuRegions.current
+    val region = remember(state, density) { ControlMenuRegions.Region { position -> state.openAt(with(density) { menuOffsetAt(position, state.height) }) } }
+    DisposableEffect(regions, region) {
+        regions?.add(region)
+        onDispose { regions?.remove(region) }
+    }
+    val armed by rememberUpdatedState(automation.armed)
+    val performing by rememberUpdatedState(automation.armed && playing)
+    val current by rememberUpdatedState(callbacks)
+    val items = remember(automation.armed, locked) {
+        listOf(
+            MenuItemSpec(ENTRY_SHOW, AutomationCopy.showAutomation),
+            MenuItemSpec(ENTRY_RECORD, AutomationCopy.recordMoves, enabled = !locked, selected = automation.armed),
+        )
+    }
+    TembraMenu(
+        expanded = state.open,
+        onDismiss = { state.open = false },
+        items = items,
+        onSelect = { entry ->
+            when (entry) {
+                ENTRY_SHOW -> callbacks.onShow(target)
+                ENTRY_RECORD -> callbacks.onArm(target, !automation.armed)
+            }
+        },
+        modifier = modifier
+            .automationMark(automation.mark, automation.armed, markAlignment)
+            .onGloballyPositioned {
+                region.coordinates = it
+                state.height = it.size.height
+            }
+            .controlTouches(
+                target = target,
+                state = state,
+                armed = { armed },
+                performing = { performing },
+                onGrip = { current.onGrip(target) },
+                onRelease = { current.onRelease(target) },
+            )
+            // Inside a strip or a card the owner takes the press and asks its regions; elsewhere the control takes it.
+            .then(if (regions == null) Modifier.onSecondaryClick(target) { state.openAt(with(density) { menuOffsetAt(it, state.height) }) } else Modifier),
+        rowTagPrefix = ROW_TAGS,
+        offset = state.offset,
+        anchor = content,
+    )
+}
+
+/** Whether one control's menu is open and where, and the control's height in pixels, which the menu's place is counted from. */
+@Stable
+private class ControlMenuState {
+    var open by mutableStateOf(false)
+    var offset by mutableStateOf(DpOffset.Zero)
+
+    /** Layout's, not composition's: written when the control is placed and read when its menu opens. */
+    var height = 0
+
+    fun openAt(at: DpOffset) {
+        offset = at
+        open = true
+    }
+}
+
+/**
+ * The two things watched on a control's touches, in the initial pass: the touch held still that opens the menu, and
+ * the grip of an armed setting from the first pointer down to the last one up. No press and no move is consumed; the
+ * lift of a touch that opened the menu without moving is, so that it is no tap on the control.
+ *
+ * A mouse opens no menu by holding (its secondary button does), and only its primary button is a grip.
+ */
+private fun Modifier.controlTouches(
+    target: AutomationTarget,
+    state: ControlMenuState,
+    armed: () -> Boolean,
+    performing: () -> Boolean,
+    onGrip: () -> Unit,
+    onRelease: () -> Unit,
+): Modifier = pointerInput(target, state) {
+    val slop = viewConfiguration.touchSlop
+    val longPress = viewConfiguration.longPressTimeoutMillis
+    coroutineScope {
+        var gripped = false
+        try {
+            var hold: Job? = null
+            awaitPointerEventScope {
+                var pressed = 0
+                var origin = Offset.Zero
+                var moved = false
+                // The menu this touch opened by being held: the one a move of the same touch closes again.
+                var held = false
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val now = event.changes.count { it.pressed }
+                    val change = event.changes.firstOrNull { it.pressed }
+                    when {
+                        pressed == 0 && change != null -> {
+                            val touch = change.type != PointerType.Mouse
+                            origin = change.position
+                            moved = false
+                            held = false
+                            if ((touch || event.buttons.isPrimaryPressed) && armed()) {
+                                gripped = true
+                                onGrip()
+                            }
+                            hold?.cancel()
+                            hold = if (touch && !performing()) {
+                                launch {
+                                    delay(longPress)
+                                    held = true
+                                    state.openAt(menuOffsetAt(origin, size.height))
+                                }
+                            } else {
+                                null
+                            }
+                        }
+                        change != null -> if (!moved && (now > 1 || strayed(change.position, origin, slop))) {
+                            // A second finger or a move: this touch is the control's drag, not a held one.
+                            moved = true
+                            hold?.cancel()
+                            hold = null
+                            if (held) state.open = false
+                        }
+                        pressed > 0 -> {
+                            hold?.cancel()
+                            hold = null
+                            if (held && !moved) event.changes.forEach { it.consume() }
+                            if (gripped) {
+                                gripped = false
+                                onRelease()
+                            }
+                        }
+                    }
+                    pressed = now
+                }
+            }
+        } finally {
+            // The control left the screen, or its setting became another, under a hand that held it.
+            if (gripped) onRelease()
+        }
+    }
+}
+
+/**
+ * Whether a finger at [at] has left [from] by more than [slop] along either axis: a control's own drag begins at the
+ * slop of its axis (a fader's and a knob's upward, a slider's along its track), so that is when a touch stops being
+ * a held one.
+ */
+private fun strayed(at: Offset, from: Offset, slop: Float): Boolean = abs(at.x - from.x) > slop || abs(at.y - from.y) > slop
+
+private const val ENTRY_SHOW = "show"
+private const val ENTRY_RECORD = "record"
+
+/** What the rows' tags begin with: `automation.control.menu`, taken from the entries' own builder. */
+private val ROW_TAGS = AutomationTestTags.controlMenuEntry("").removeSuffix(".")

@@ -150,6 +150,7 @@ class TimelineViewModelTest {
             tokens = { "take-1" },
             mirrorIntervalMs = 100,
         ),
+        armed = automationStore,
         scope = scope,
         overviewReader = { overview },
         ioDispatcher = dispatcher,

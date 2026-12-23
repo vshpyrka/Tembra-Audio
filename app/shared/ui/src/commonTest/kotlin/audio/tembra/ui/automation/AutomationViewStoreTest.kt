@@ -169,6 +169,57 @@ class AutomationViewStoreTest {
         assertEquals(persistentListOf<RackTarget>(drums), store.state(project).lanes)
     }
 
+    // --- What is armed (FR-031; T066) ------------------------------------------------------------------------------------
+
+    @Test
+    fun aSettingIsArmedAndDisarmedByItself() {
+        store.state(project)
+        assertFalse(store.isArmed(AutomationProjects.drive))
+
+        store.update { it.arming(AutomationProjects.drive, armed = true).arming(AutomationProjects.drumsPan, armed = true) }
+        assertTrue(store.isArmed(AutomationProjects.drive))
+        assertTrue(store.isArmed(AutomationProjects.drumsPan))
+        assertFalse(store.isArmed(AutomationProjects.drumsVolume))
+        val armed = store.states.value
+        store.update { it.arming(AutomationProjects.drive, armed = true) }
+        assertSame(armed, store.states.value, "arming what is armed changes nothing")
+
+        store.update { it.arming(AutomationProjects.drive, armed = false) }
+        assertEquals(persistentSetOf<AutomationTarget>(AutomationProjects.drumsPan), store.state(project).armed)
+    }
+
+    /** Spec FR-031: arming belongs to the setting, not to the lane that shows it. */
+    @Test
+    fun closingALaneLeavesItsSettingArmed() {
+        store.state(project)
+        store.update { it.opened(drums).showing(drums, AutomationProjects.drive).arming(AutomationProjects.drive, armed = true) }
+        store.update { it.closed(drums) }
+        assertTrue(store.isArmed(AutomationProjects.drive), "the lane closed and its setting is still armed")
+        store.update { it.opened(drums).showing(drums, AutomationProjects.drumsPan) }
+        assertTrue(store.isArmed(AutomationProjects.drive), "and so it is while the lane shows another setting")
+    }
+
+    /** What the session's recorder asks of the store (contracts/document-and-session.md §6): a pass disarms what it wrote, a count-in everything. */
+    @Test
+    fun aPassDisarmsWhatItWroteAndACountInOrAClosedProjectEverything() {
+        store.state(project)
+        store.update {
+            it.arming(AutomationProjects.drive, armed = true).arming(AutomationProjects.drumsPan, armed = true).arming(AutomationProjects.master, armed = true)
+        }
+
+        store.disarm(listOf(AutomationProjects.drive, AutomationProjects.drumsVolume))
+        assertEquals(persistentSetOf(AutomationProjects.drumsPan, AutomationProjects.master), store.state(project).armed, "the written setting alone; one that was not armed is no change")
+        val left = store.states.value
+        store.disarm(emptyList())
+        assertSame(left, store.states.value)
+
+        store.disarmAll()
+        assertTrue(store.state(project).armed.isEmpty())
+        val none = store.states.value
+        store.disarmAll()
+        assertSame(none, store.states.value, "nothing armed, nothing changed")
+    }
+
     @Test
     fun aRequestIsClearedOnceItWasActedOn() {
         store.state(project)

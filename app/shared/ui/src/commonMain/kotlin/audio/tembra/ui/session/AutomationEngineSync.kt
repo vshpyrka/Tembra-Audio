@@ -78,6 +78,8 @@ import audio.tembra.engine.EnginePoints
  *   the tracks ([table] with `paired`, sent just before it, so both are the callback's in one block), after the
  *   racks changed, on undo and redo and when a transport opens. A table equal to what the engine holds is not sent.
  * - **The transport closed** (rule 4): nothing is sent until the next [bind].
+ * - **While a pass is recorded** (§6) the session gives this class the document with the pass laid over it, and the
+ *   recorder asks for single settings by [follow]. A setting a hand holds ([held]) plays no curve, whatever is asked.
  *
  * `kotlin-concurrency-and-flow`: a plain class with no coroutine of its own. Every call is synchronous and bounded on
  * the engine, which copies what it is given under a mutex its callback never takes. Not thread-safe: the session calls
@@ -89,6 +91,8 @@ class AutomationEngineSync(
     private val handles: () -> Map<EffectId, Int>,
     /** Sends the stored value of a setting by its own setter. */
     private val sendPlain: (Project, AutomationTarget) -> Unit,
+    /** The settings a hand is writing now (the recorder's `held`): none of them follows a curve in the engine meanwhile. */
+    private val held: () -> Set<AutomationTarget> = { emptySet() },
 ) {
     private val mapper = AutomationMapper()
 
@@ -154,17 +158,28 @@ class AutomationEngineSync(
     fun table(project: Project, paired: Boolean) {
         if (!bound) return
         val playing = LinkedHashMap<AutomationTarget, EngineCurve>()
-        mapper.forEachPlaying(project, handles(), NO_HANDS) { target, curve -> playing[target] = curve }
+        mapper.forEachPlaying(project, handles(), held()) { target, curve -> playing[target] = curve }
         if (playing == sent) return
         audio.setAutomationTable(playing.values.toList(), withNextArrangement = paired)
         sent.clear()
         sent.putAll(playing)
     }
 
+    /**
+     * The curve of [target] as [shown] has it, with no value sent (the recorder's calls, §6): none while a hand holds
+     * the setting, its working curve from the release on, the document's own once the pass has ended.
+     */
+    fun follow(shown: Project, target: AutomationTarget) {
+        if (bound) one(shown, target)
+    }
+
+    /** The curve the engine is to play for [target] in [project]; none for a setting a hand holds. */
+    private fun playing(project: Project, target: AutomationTarget): EngineCurve? = if (target in held()) null else mapper.curve(project, target, handles())
+
     /** One of automation's own edits of [target]: the curve as it is now, or the stored value and then the curve's end. */
     private fun own(before: Project, after: Project, target: AutomationTarget) {
         val was = sent[target]
-        val now = mapper.curve(after, target, handles())
+        val now = playing(after, target)
         if (now != null) return send(target, now, was)
         // A curve that was not playing (off, or of a setting its effect does not use) can still have given its value.
         if (was != null || before.plain(target) != after.plain(target)) sendPlain(after, target)
@@ -174,7 +189,7 @@ class AutomationEngineSync(
     /** The curve of [target] as it is now, with no value sent: a hand has set it. */
     private fun one(after: Project, target: AutomationTarget) {
         val was = sent[target]
-        val now = mapper.curve(after, target, handles())
+        val now = playing(after, target)
         if (now != null) send(target, now, was) else if (was != null) remove(target, was)
     }
 
@@ -211,8 +226,4 @@ class AutomationEngineSync(
         sent.remove(target)
     }
 
-    private companion object {
-        /** No setting is being written by a hand: the recorder's settings join here with its task. */
-        val NO_HANDS: Set<AutomationTarget> = emptySet()
-    }
 }

@@ -67,7 +67,7 @@ class TimelineViewModelAutomationTest {
 
     /** The session with [project] open and Timeline on show over it; both are left before the test returns, also when it fails. */
     private fun test(project: Project = AutomationProjects.automated(), block: suspend TestScope.(DrumsTestSession) -> Unit) = runTest(dispatcher) {
-        val bed = DrumsTestSession(dispatcher, project, collectMessages = false)
+        val bed = DrumsTestSession(dispatcher, project, collectMessages = false, armed = store)
         bed.open(this, project)
         viewModel = TimelineViewModel(
             bed.session, FakeAudioFilePicker(), FakeMetronomePreferences(), FakeTimelinePreferences(), FakeWindowControls(), FakeWindowCapabilities(), RackViewStore(), PadsViewStore(),

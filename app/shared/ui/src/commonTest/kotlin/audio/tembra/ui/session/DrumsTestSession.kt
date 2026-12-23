@@ -8,6 +8,7 @@ import audio.tembra.data.projects.FakeProjectRepository
 import audio.tembra.data.projects.WaveformOverview
 import audio.tembra.data.timeline.FakeTimelinePreferences
 import audio.tembra.engine.FakeAudioEngine
+import audio.tembra.ui.automation.AutomationViewStore
 import audio.tembra.ui.platform.FakeAudioRouteMonitor
 import audio.tembra.ui.platform.FakeBackgroundPlaybackHost
 import audio.tembra.ui.platform.FakeMicrophonePermission
@@ -37,6 +38,8 @@ internal class DrumsTestSession(
     val kits: DrumKitSource = FakeDrumKitSource(),
     /** False when the screen under test takes the session's messages itself: a message goes to one collector. */
     private val collectMessages: Boolean = true,
+    /** The view store whose armed settings the session's recorder reads (feature 015); a test with a store of its own passes it. */
+    val armed: AutomationViewStore = AutomationViewStore(),
 ) {
     val scope = CoroutineScope(SupervisorJob() + dispatcher)
     val engine = FakeAudioEngine()
@@ -67,6 +70,7 @@ internal class DrumsTestSession(
             tokens = { "take-1" },
             mirrorIntervalMs = 100,
         ),
+        armed = armed,
         scope = scope,
         overviewReader = { WaveformOverview(channels = 1, frames = 512, completedBaseBuckets = 2, levels = emptyList()) },
         ioDispatcher = dispatcher,

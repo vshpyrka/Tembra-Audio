@@ -1,0 +1,480 @@
+package audio.tembra.ui.automation
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.rightClick
+import androidx.compose.ui.unit.dp
+import audio.tembra.core.automation.AutomationTarget
+import audio.tembra.core.project.GainDb
+import audio.tembra.core.project.TrackId
+import audio.tembra.ui.designsystem.Fader
+import audio.tembra.ui.designsystem.Knob
+import audio.tembra.ui.designsystem.distanceTo
+import audio.tembra.ui.designsystem.onSecondaryClick
+import audio.tembra.ui.testing.runComposeUiTest
+import audio.tembra.ui.theme.TembraTheme
+import audio.tembra.ui.tracksettings.GainSlider
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/**
+ * `ControlMenu` around a fader, a knob and a slider (feature 015, T065; contracts/automation-ui.md §10; spec FR-008,
+ * FR-031, FR-038, FR-039): the menu a held touch and a secondary click open, what a moving finger does to it, the
+ * regions through which a strip or a card hands a secondary press to the control under it, the ring of an armed
+ * setting, and the grip an armed control reports. The control under the wrapper is the real one, called as it is
+ * called without automation: what it does with a finger is part of what is held here.
+ */
+@OptIn(ExperimentalTestApi::class)
+class ControlMenuTest {
+
+    private enum class Kind { FADER, KNOB, SLIDER }
+
+    private val target: AutomationTarget = AutomationTarget.TrackVolume(TrackId("t1"))
+    private val calls = mutableListOf<String>()
+    private val callbacks = AutomationCallbacks.None.copy(
+        onShow = { calls += "show($it)" },
+        onArm = { setting, armed -> calls += "arm($setting, $armed)" },
+        onGrip = { calls += "grip($it)" },
+        onRelease = { calls += "release($it)" },
+    )
+
+    private var kind by mutableStateOf(Kind.FADER)
+    private var automation by mutableStateOf(ControlAutomationUi(target))
+    private var playing by mutableStateOf(false)
+    private var locked by mutableStateOf(false)
+
+    /** The control's own value, as its caller would hold it, and how often the control reported one. */
+    private var value by mutableFloatStateOf(0.5f)
+    private var moves = 0
+
+    private var longPress = 0L
+    private var slop = 0f
+    private var record = Color.Unspecified
+
+    /** One control of [of] in its wrapper; [inOwner] puts it in an owner that takes every secondary press, as a strip does. */
+    private fun ComposeUiTest.setControl(of: Kind, inOwner: Boolean = false) {
+        kind = of
+        setContent {
+            TembraTheme {
+                longPress = LocalViewConfiguration.current.longPressTimeoutMillis
+                slop = LocalViewConfiguration.current.touchSlop
+                record = TembraTheme.daw.record
+                Box(Modifier.size(280.dp, 420.dp).background(TembraTheme.colors.surface).padding(24.dp)) {
+                    if (inOwner) {
+                        val regions = rememberControlMenuRegions()
+                        CompositionLocalProvider(LocalControlMenuRegions provides regions) {
+                            Column(Modifier.testTag(OWNER).controlMenuRegions(regions).onSecondaryClick(Unit, regions) { calls += "owner" }) {
+                                Box(Modifier.size(160.dp, 48.dp).testTag(ELSEWHERE))
+                                Wrapped()
+                            }
+                        }
+                    } else {
+                        Wrapped()
+                    }
+                }
+            }
+        }
+        waitForIdle()
+    }
+
+    /** The control of [kind] in its wrapper: each kind is a subtree of its own, so nothing one remembered is the next one's. */
+    @Composable
+    private fun Wrapped() = key(kind) {
+        ControlMenu(automation = automation, callbacks = callbacks, modifier = Modifier.testTag(WRAPPER), playing = playing, locked = locked) {
+            when (kind) {
+                Kind.FADER -> Fader(
+                    value = value,
+                    onValue = {
+                        value = it
+                        moves++
+                    },
+                    onSettled = {},
+                    description = "Volume",
+                    readout = "",
+                    modifier = Modifier.height(260.dp),
+                    testTag = CONTROL,
+                    section = null,
+                )
+                Kind.KNOB -> Knob(
+                    travel = value,
+                    onTravel = {
+                        value = it
+                        moves++
+                    },
+                    onSettled = {},
+                    description = "Tone",
+                    readout = "",
+                    testTag = CONTROL,
+                )
+                Kind.SLIDER -> GainSlider(
+                    gain = GainDb(value * SLIDER_DB),
+                    onGain = {
+                        value = it.value / SLIDER_DB
+                        moves++
+                    },
+                    modifier = Modifier.width(220.dp),
+                    testTag = CONTROL,
+                )
+            }
+        }
+    }
+
+    /** Another kind of control in the same place, with the test's own value and counts as at the start. */
+    private fun ComposeUiTest.change(to: Kind) {
+        kind = to
+        value = 0.5f
+        moves = 0
+        calls.clear()
+        waitForIdle()
+    }
+
+    private fun ComposeUiTest.assertMenuOpen(what: String) {
+        assertTrue(onAllNodesWithTagCount(SHOW) == 1 && onAllNodesWithTagCount(RECORD) == 1, "the control's menu is not open $what")
+    }
+
+    private fun ComposeUiTest.assertMenuClosed(what: String) {
+        assertTrue(onAllNodesWithTagCount(SHOW) == 0 && onAllNodesWithTagCount(RECORD) == 0, "the control's menu is open $what")
+    }
+
+    private fun ComposeUiTest.onAllNodesWithTagCount(tag: String): Int = onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().size
+
+    /** A finger goes down on the control's middle and stays there for the long-press time and a little more. */
+    private fun ComposeUiTest.hold() {
+        onNodeWithTag(CONTROL).performTouchInput { down(center) }
+        mainClock.advanceTimeBy(longPress + HOLD_SLACK_MS)
+        waitForIdle()
+    }
+
+    private fun ComposeUiTest.lift() {
+        onNodeWithTag(CONTROL).performTouchInput { up() }
+        waitForIdle()
+    }
+
+    // --- The held touch ------------------------------------------------------------------------------------------------
+
+    @Test
+    fun aTouchHeldStillOpensTheMenuOnAFaderAKnobAndASlider() = runComposeUiTest {
+        setControl(Kind.FADER)
+        for (each in Kind.entries) {
+            change(each)
+            assertMenuClosed("before any touch on the $kind")
+            onNodeWithTag(CONTROL).performTouchInput { down(center) }
+            mainClock.advanceTimeBy(longPress / 2)
+            waitForIdle()
+            assertMenuClosed("half the long-press time into a touch on the $kind")
+
+            mainClock.advanceTimeBy(longPress / 2 + HOLD_SLACK_MS)
+            waitForIdle()
+            assertMenuOpen("after a touch held still on the $kind")
+            onNodeWithTag(SHOW).assertTextEquals(AutomationCopy.showAutomation)
+            onNodeWithTag(RECORD).assertTextEquals(AutomationCopy.recordMoves)
+
+            lift()
+            assertMenuOpen("after the held touch on the $kind lifted")
+            onNodeWithTag(SHOW).performClick()
+            waitForIdle()
+            assertEquals(listOf("show($target)"), calls, "on the $kind")
+            assertMenuClosed("after an entry was chosen on the $kind")
+        }
+    }
+
+    @Test
+    fun aTouchThatLiftsOrMovesBeforeTheTimeOpensNoMenu() = runComposeUiTest {
+        setControl(Kind.FADER)
+        onNodeWithTag(CONTROL).performTouchInput { down(center) }
+        mainClock.advanceTimeBy(longPress / 2)
+        lift()
+        mainClock.advanceTimeBy(longPress)
+        waitForIdle()
+        assertMenuClosed("after a short touch")
+
+        val before = value
+        onNodeWithTag(CONTROL).performTouchInput {
+            down(center)
+            moveBy(Offset(0f, -(slop * 3)))
+        }
+        mainClock.advanceTimeBy(longPress + HOLD_SLACK_MS)
+        waitForIdle()
+        assertMenuClosed("under a finger that drags the fader")
+        assertTrue(value != before && moves > 0, "the fader did not follow the finger: nothing is taken from the control")
+        lift()
+    }
+
+    /** Contracts/automation-ui.md §10: the held touch consumes nothing, so the control's own drag starts at its slop as always. */
+    @Test
+    fun aFingerThatMovesAfterTheMenuOpenedClosesItAndTheControlFollows() = runComposeUiTest {
+        setControl(Kind.FADER)
+        for (each in listOf(Kind.FADER, Kind.KNOB)) {
+            change(each)
+            hold()
+            assertMenuOpen("after the held touch on the $kind")
+            assertEquals(0, moves, "the held touch moved the $kind")
+
+            val before = value
+            onNodeWithTag(CONTROL).performTouchInput {
+                moveBy(Offset(0f, -(slop * 2)))
+                moveBy(Offset(0f, -(slop * 2)))
+            }
+            waitForIdle()
+            assertMenuClosed("under a finger that moved on the $kind")
+            assertTrue(value != before && moves > 0, "the $kind did not follow the finger after its menu closed")
+            lift()
+            assertTrue(calls.isEmpty(), "a move chose an entry: $calls")
+        }
+    }
+
+    /**
+     * A touch that opened the menu and never moved is no tap on the control: a slider jumps to a tapped place, and
+     * would do so under a menu its user only asked for. A short touch at the same place is the tap it always was.
+     */
+    @Test
+    fun theLiftOfATouchThatOpenedTheMenuIsNoTapOnTheSlider() = runComposeUiTest {
+        setControl(Kind.SLIDER)
+        val before = value
+        onNodeWithTag(CONTROL).performTouchInput { down(Offset(width * FAR_ALONG, centerY)) }
+        mainClock.advanceTimeBy(longPress + HOLD_SLACK_MS)
+        waitForIdle()
+        assertMenuOpen("after a touch held still on the slider's track")
+        lift()
+        assertEquals(before, value, "the lift of the held touch moved the slider")
+        assertEquals(0, moves, "the lift of the held touch was read as a tap")
+
+        onNodeWithTag(SHOW).performClick()
+        waitForIdle()
+        onNodeWithTag(CONTROL).performTouchInput { click(Offset(width * FAR_ALONG, centerY)) }
+        waitForIdle()
+        assertTrue(moves > 0 && value != before, "a short touch on the slider's track is no longer a tap")
+    }
+
+    @Test
+    fun whileTheSettingIsArmedAndTheProjectPlaysAHeldTouchOpensNoMenu() = runComposeUiTest {
+        automation = ControlAutomationUi(target, armed = true)
+        playing = true
+        setControl(Kind.KNOB)
+        hold()
+        assertMenuClosed("under a hand that performs")
+        lift()
+
+        // Armed and stopped, and playing and not armed: the menu is the way to arm and to disarm.
+        playing = false
+        waitForIdle()
+        hold()
+        assertMenuOpen("on an armed control while the project is stopped")
+        lift()
+    }
+
+    // --- The secondary click -------------------------------------------------------------------------------------------
+
+    @Test
+    fun aSecondaryClickOnAControlOutsideAStripOpensItsMenuAndMovesNothing() = runComposeUiTest {
+        setControl(Kind.FADER)
+        onNodeWithTag(CONTROL).performMouseInput { rightClick(center) }
+        waitForIdle()
+        assertMenuOpen("after a secondary click")
+        assertEquals(0, moves, "the secondary click moved the fader")
+    }
+
+    /** Research R25: the owner keeps taking every secondary press in the initial pass and asks its regions first. */
+    @Test
+    fun insideAnOwnerThatTakesSecondaryPressesTheControlsMenuOpensOnTheControlAndTheOwnersElsewhere() = runComposeUiTest {
+        setControl(Kind.KNOB, inOwner = true)
+        onNodeWithTag(CONTROL).performMouseInput { rightClick(center) }
+        waitForIdle()
+        assertMenuOpen("after a secondary click on the control inside its owner")
+        assertTrue(calls.isEmpty(), "the owner's menu opened with the control's: $calls")
+        assertEquals(0, moves, "the secondary click turned the knob")
+
+        onNodeWithTag(RECORD).performClick()
+        waitForIdle()
+        calls.clear()
+        onNodeWithTag(ELSEWHERE).performMouseInput { rightClick(center) }
+        waitForIdle()
+        assertEquals(listOf("owner"), calls)
+        assertMenuClosed("after a secondary click beside the control")
+    }
+
+    // --- "Record moves" ------------------------------------------------------------------------------------------------
+
+    @Test
+    fun recordMovesArmsAndIsTickedWhileArmed() = runComposeUiTest {
+        setControl(Kind.KNOB)
+        hold()
+        lift()
+        onNodeWithTag("$RECORD.check", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithTag(RECORD).performClick()
+        waitForIdle()
+        assertEquals(listOf("arm($target, true)"), calls)
+
+        automation = ControlAutomationUi(target, armed = true)
+        calls.clear()
+        waitForIdle()
+        hold()
+        lift()
+        onNodeWithTag("$RECORD.check", useUnmergedTree = true).assertExists()
+        onNodeWithTag(RECORD).performClick()
+        waitForIdle()
+        assertTrue("arm($target, false)" in calls, "choosing it again did not disarm: $calls")
+    }
+
+    /** Spec FR-038: no setting is armed while a count-in or a take runs; "Show automation" stays. */
+    @Test
+    fun whileATakeRunsRecordMovesIsUnavailable() = runComposeUiTest {
+        locked = true
+        setControl(Kind.KNOB)
+        hold()
+        lift()
+        onNodeWithTag(RECORD).assertIsNotEnabled()
+        onNodeWithTag(RECORD).performClick()
+        waitForIdle()
+        assertTrue(calls.none { it.startsWith("arm") }, "a setting was armed during a take: $calls")
+        onNodeWithTag(SHOW).performClick()
+        waitForIdle()
+        assertEquals(listOf("show($target)"), calls)
+    }
+
+    // --- The ring of an armed setting (FR-039) ---------------------------------------------------------------------------
+
+    @Test
+    fun anArmedControlIsRingedInTheRecordColourAndKeepsItsBounds() = runComposeUiTest {
+        setControl(Kind.FADER)
+        val control = onNodeWithTag(CONTROL).getUnclippedBoundsInRoot()
+        val wrapper = onNodeWithTag(WRAPPER).getUnclippedBoundsInRoot()
+        assertEquals(control, wrapper, "the wrapper is not its control's size")
+        val plain = edgeOf(WRAPPER)
+
+        automation = ControlAutomationUi(target, armed = true)
+        waitForIdle()
+        assertEquals(control, onNodeWithTag(CONTROL).getUnclippedBoundsInRoot(), "arming moved or resized the control")
+        assertEquals(wrapper, onNodeWithTag(WRAPPER).getUnclippedBoundsInRoot(), "arming moved or resized the wrapper")
+        val ringed = edgeOf(WRAPPER)
+        assertTrue(ringed.distanceTo(record) < NEAR, "no ring in the record colour around an armed control: $ringed for $record")
+        assertTrue(plain.distanceTo(record) > NEAR, "a control that is not armed is ringed: $plain")
+    }
+
+    /** The pixel in the middle of the node's top edge, a pixel in: on the ring's line, away from its rounded corners. */
+    private fun ComposeUiTest.edgeOf(tag: String): Color {
+        val pixels = onNodeWithTag(tag).captureToImage().toPixelMap()
+        return pixels[pixels.width / 2, 1]
+    }
+
+    // --- The grip --------------------------------------------------------------------------------------------------------
+
+    @Test
+    fun anArmedControlReportsItsFirstPointerDownAndItsLastUpAndTakesNothing() = runComposeUiTest {
+        automation = ControlAutomationUi(target, armed = true)
+        playing = true
+        setControl(Kind.FADER)
+        val before = value
+
+        onNodeWithTag(CONTROL).performTouchInput { down(0, center) }
+        waitForIdle()
+        assertEquals(listOf("grip($target)"), calls)
+
+        onNodeWithTag(CONTROL).performTouchInput {
+            moveBy(0, Offset(0f, -(slop * 2)))
+            moveBy(0, Offset(0f, -(slop * 2)))
+        }
+        waitForIdle()
+        assertTrue(value != before && moves > 0, "the grip watch took the finger from the fader")
+
+        // A second finger joins and the first leaves: the control is still held.
+        onNodeWithTag(CONTROL).performTouchInput { down(1, center + Offset(4f, 4f)) }
+        onNodeWithTag(CONTROL).performTouchInput { up(0) }
+        waitForIdle()
+        assertEquals(listOf("grip($target)"), calls, "a second finger is no second grip, and the first one's lift no release")
+
+        onNodeWithTag(CONTROL).performTouchInput { up(1) }
+        waitForIdle()
+        assertEquals(listOf("grip($target)", "release($target)"), calls)
+    }
+
+    @Test
+    fun aControlThatIsNotArmedReportsNoGrip() = runComposeUiTest {
+        setControl(Kind.KNOB)
+        onNodeWithTag(CONTROL).performTouchInput {
+            down(center)
+            moveBy(Offset(0f, -(slop * 3)))
+            up()
+        }
+        waitForIdle()
+        assertTrue(calls.isEmpty(), "a control that is not armed reported $calls")
+        assertTrue(moves > 0, "the knob did not turn")
+    }
+
+    @Test
+    fun aControlThatLeavesTheScreenUnderAHandReportsTheRelease() = runComposeUiTest {
+        automation = ControlAutomationUi(target, armed = true)
+        kind = Kind.KNOB
+        var shown by mutableStateOf(true)
+        setContent {
+            TembraTheme {
+                Box(Modifier.size(280.dp, 420.dp).padding(24.dp)) {
+                    if (shown) Wrapped()
+                }
+            }
+        }
+        waitForIdle()
+        onNodeWithTag(CONTROL).performTouchInput { down(center) }
+        waitForIdle()
+        assertEquals(listOf("grip($target)"), calls)
+
+        shown = false
+        waitForIdle()
+        assertEquals(listOf("grip($target)", "release($target)"), calls)
+        // The finger is still down, on a control that is gone: lifted, so that the test leaves no pointer behind.
+        onRoot().performTouchInput { up() }
+    }
+
+    private companion object {
+        const val WRAPPER = "test.control.wrapper"
+        const val CONTROL = "test.control"
+        const val OWNER = "test.owner"
+        const val ELSEWHERE = "test.owner.elsewhere"
+        val SHOW = AutomationTestTags.controlMenuEntry("show")
+        val RECORD = AutomationTestTags.controlMenuEntry("record")
+
+        /** What a held touch waits beyond the long-press time before the menu is looked for. */
+        const val HOLD_SLACK_MS = 100L
+
+        /** How far along the slider's track a touch lands that is away from the handle of a value in the middle. */
+        const val FAR_ALONG = 0.85f
+
+        /** The slider's lowest value, which the test's 0…1 value is scaled by. */
+        const val SLIDER_DB = -40f
+
+        /** How near the record colour a pixel of the ring is, and how far from it one that is not. */
+        const val NEAR = 0.2f
+    }
+}

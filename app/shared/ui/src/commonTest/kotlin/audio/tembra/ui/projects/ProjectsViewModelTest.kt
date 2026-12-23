@@ -1,6 +1,7 @@
 package audio.tembra.ui.projects
 
 import audio.tembra.data.projects.FakeDrumKitSource
+import audio.tembra.ui.automation.AutomationViewStore
 import audio.tembra.ui.session.RecordingController
 import audio.tembra.ui.platform.MicrophonePermissionStatus
 import audio.tembra.ui.platform.FakeMicrophonePermission
@@ -82,6 +83,7 @@ class ProjectsViewModelTest {
             tokens = { "take-1" },
             mirrorIntervalMs = 100,
         ),
+        armed = AutomationViewStore(),
         scope = scope,
         overviewReader = { WaveformOverview(1, 512, 2, emptyList()) },
         ioDispatcher = dispatcher,

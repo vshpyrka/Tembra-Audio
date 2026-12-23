@@ -16,6 +16,7 @@ import audio.tembra.data.timeline.FakeTimelinePreferences
 import audio.tembra.engine.EffectLevels
 import audio.tembra.engine.EffectsAudio
 import audio.tembra.engine.FakeAudioEngine
+import audio.tembra.ui.automation.AutomationViewStore
 import audio.tembra.ui.platform.FakeAudioRouteMonitor
 import audio.tembra.ui.platform.FakeBackgroundPlaybackHost
 import audio.tembra.ui.platform.FakeMicrophonePermission
@@ -104,6 +105,7 @@ class ProjectSessionSpectrumTest {
             tokens = { "take-1" },
             mirrorIntervalMs = 100,
         ),
+        armed = AutomationViewStore(),
         scope = scope,
         overviewReader = { WaveformOverview(channels = 1, frames = 512, completedBaseBuckets = 2, levels = emptyList()) },
         ioDispatcher = background,

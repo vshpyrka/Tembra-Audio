@@ -1,6 +1,7 @@
 package audio.tembra.ui.tracksettings
 
 import audio.tembra.data.projects.FakeDrumKitSource
+import audio.tembra.ui.automation.AutomationViewStore
 import audio.tembra.ui.pads.PadsViewStore
 import audio.tembra.ui.session.RecordingController
 import audio.tembra.ui.platform.MicrophonePermissionStatus
@@ -97,6 +98,7 @@ class TrackSettingsViewModelTest {
             tokens = { "take-1" },
             mirrorIntervalMs = 100,
         ),
+        armed = AutomationViewStore(),
         scope = scope,
         overviewReader = { overview },
         ioDispatcher = dispatcher,

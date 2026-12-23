@@ -50,6 +50,7 @@ import audio.tembra.data.projects.ImportRefusal
 import audio.tembra.data.projects.ImportResult
 import audio.tembra.data.projects.OverviewStatus
 import audio.tembra.data.projects.PickedFile
+import audio.tembra.ui.automation.AutomationViewStore
 import audio.tembra.ui.drop.SkipReason
 import audio.tembra.ui.drop.SkippedItem
 import audio.tembra.ui.drop.SessionProjectFromAudio
@@ -146,6 +147,7 @@ class ProjectSessionTest {
             tokens = { "take-1" },
             mirrorIntervalMs = 100,
         ),
+        armed = AutomationViewStore(),
         scope = scope,
         overviewReader = { overview },
         ioDispatcher = dispatcher,

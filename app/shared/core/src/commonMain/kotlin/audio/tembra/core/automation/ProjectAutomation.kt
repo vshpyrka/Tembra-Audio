@@ -80,9 +80,10 @@ fun Project.followed(target: AutomationTarget): AutomationCurve? {
  * This project with [value] stored as the plain value of the setting at [target] (data-model.md §1.5): a value a
  * curve had when it was switched off or cleared. It is held to the setting's range; a pan and the master volume are
  * whole numbers in the document and take the nearest one, a gain and an effect's setting keep the number. An address
- * that does not resolve leaves the project as it is.
+ * that does not resolve leaves the project as it is. Also how the session lays the value a hand holds a setting at over
+ * the document while a pass is being recorded (contracts/document-and-session.md §6), which is never saved.
  */
-internal fun Project.withPlain(target: AutomationTarget, value: Float): Project = when (target) {
+fun Project.withPlain(target: AutomationTarget, value: Float): Project = when (target) {
     is AutomationTarget.TrackVolume -> withTrack(target.track) { it.copy(gainDb = GainDb.clamped(value)) }
     is AutomationTarget.TrackPan -> withTrack(target.track) { it.copy(pan = Pan(PanScale.held(value).roundToInt())) }
     AutomationTarget.MasterVolume -> copy(masterVolume = Percent.clamped(MasterVolumeScale.held(value).roundToInt()))
