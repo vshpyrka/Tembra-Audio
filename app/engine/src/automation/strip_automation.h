@@ -12,6 +12,10 @@
 //    strip writes does not depend on the block size, and it is exact at every step's end.
 //  - Whatever is not continuous with what was written last is taken up by a correction on each side (correction.h).
 //  - A strip that rendered nothing in the stretch before is asleep: it starts from the exact value.
+//  - Rule 13: wherever the follower writes a value it has read from a curve, it looks whether a sudden change lies
+//    between the stretch it wrote last and this one, and counts the ones whose place is more than 48 frames behind the
+//    sample the value is written for (lateChanges). The steps bound that at one frame, so the count is zero unless a
+//    step is not what rule 8 says; a new entry, a jump of the place and a sleep begin the count again.
 //
 // Callback-only. No allocation, lock or trace; per stretch a bounded look at each curve (curve_eval.h), per step one
 // evaluation of each moving curve, and the pan law's sine and cosine only when the pan's value changed.
@@ -87,6 +91,16 @@ public:
      */
     uint32_t step(uint32_t remaining, GainRamp& left, GainRamp* right);
 
+    /**
+     * Rule 13: the sudden changes this follower first wrote more than 48 frames after their place since the last call.
+     * The renderer adds them to automation_late after each stretch.
+     */
+    uint32_t takeLate() {
+        const uint32_t late = late_;
+        late_ = 0;
+        return late;
+    }
+
     // --- Test seams -------------------------------------------------------------------------------------------------------
 
     /** The values given to the strip at rest so far (targets and snaps). */
@@ -96,14 +110,25 @@ public:
     /** The runs of the pan law for a position between the centre and a side, in steps. */
     uint32_t lawRuns() const { return lawRuns_; }
     bool stepping() const { return stepping_; }
+#ifdef TEMBRA_BUILD_TESTS
+    /**
+     * Rule 13's seam: the follower is held back for the next [frames] samples of its steps. They run on the ramps as
+     * they stand and nothing is aimed, so what its curves do on the way is written that much later. No build but the
+     * tests' has it.
+     */
+    void holdBackForTest(uint32_t frames) { heldBack_ = frames; }
+#endif
 
 private:
     void sides(float pan);
-    void exactAt(double place, bool before, float& left, float& right);
+    void exactAt(int64_t frame, float& left, float& right);
+    void exactBefore(double place, float& left, float& right);
+    void sidesOf(float gain, float pan, float& left, float& right);
     void restValues(const Span& span, float& gain, float& pan);
     void aim(GainRamp& left, GainRamp* right);
     void correctFrom(GainRamp& left, GainRamp* right);
     Plan give(Give how, float gain, float pan);
+    void wrote(const AutomationCurve* curve, CurveCursor& cursor, uint32_t stretch);
 
     const AutomationCurve* volume_ = nullptr;
     const AutomationCurve* pan_ = nullptr;
@@ -149,6 +174,10 @@ private:
     uint32_t given_ = 0;
     uint32_t steps_ = 0;
     uint32_t lawRuns_ = 0;
+    uint32_t late_ = 0;            // rule 13: counted since takeLate()
+#ifdef TEMBRA_BUILD_TESTS
+    uint32_t heldBack_ = 0;        // the seam: samples of steps still to run without an aim
+#endif
 };
 
 }  // namespace tembra::automation

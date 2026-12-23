@@ -368,6 +368,7 @@ void TransportRenderer::stripMono(uint32_t track, uint32_t channels, uint32_t fr
     automation::StripAutomation& follower = followers_[track];
     if (follower.follows()) {
         strips_[track].process(clipScratch_.data(), channels, stripScratch_.data(), frames, follower, stretch_);
+        countLate(follower.takeLate());  // rule 13
     } else {
         strips_[track].process(clipScratch_.data(), channels, stripScratch_.data(), frames);
         follower.passed(stretch_.clock + frames);  // heard: an entry that arrives now finds a strip that is awake (rule 11)
@@ -378,6 +379,7 @@ void TransportRenderer::stripStereo(uint32_t track, bool balance, uint32_t frame
     automation::StripAutomation& follower = followers_[track];
     if (follower.follows()) {
         strips_[track].processStereo(preFader_.data(), balance, stripScratch_.data(), frames, follower, stretch_);
+        countLate(follower.takeLate());
     } else {
         strips_[track].processStereo(preFader_.data(), balance, stripScratch_.data(), frames);
         follower.passed(stretch_.clock + frames);
@@ -389,6 +391,7 @@ void TransportRenderer::runRack(uint32_t target, float* stereo, uint32_t frames)
     // of each call's first frame from it.
     if (automationTable_->counts[target] != 0) {
         racks_[target].process(stereo, frames, stretch_);
+        countLate(racks_[target].takeLate());  // rule 13: what its effects' feeds counted in these frames
     } else {
         racks_[target].process(stereo, frames);
     }
@@ -654,6 +657,7 @@ void TransportRenderer::finishBus(float* out, uint32_t frames) {
     if (masterFollower_.follows()) {
         // Feature 015, rule 7: the master is a strip with one side, and its volume entry moves its gain.
         bus_.finish(out, frames, masterFollower_, stretch_);
+        countLate(masterFollower_.takeLate());
     } else {
         bus_.finish(out, frames);
         masterFollower_.passed(stretch_.clock + frames);

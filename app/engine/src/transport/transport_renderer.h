@@ -139,6 +139,11 @@ public:
     /** Test seams, while no callback runs: the gain the strip of [track] holds on one side after the last block, and the master's. */
     float stripGainForTest(uint32_t track, bool right = false) const { return right ? strips_[track].currentRightGain() : strips_[track].currentGain(); }
     float masterGainForTest() const { return bus_.currentMaster(); }
+    /**
+     * Rule 13's seam, while no callback runs: the follower of [target] is held back for the next [frames] samples of
+     * its steps (StripAutomation::holdBackForTest), so that a sudden change on the way is written that much late.
+     */
+    void holdFollowerBackForTest(uint32_t target, uint32_t frames) { (target < TEMBRA_MAX_TRACKS ? followers_[target] : masterFollower_).holdBackForTest(frames); }
 #endif
 
     /** The click voice the transport drives (research R4); set before the callback can see this renderer. */
@@ -293,6 +298,10 @@ private:
     void stripMono(uint32_t track, uint32_t channels, uint32_t frames);
     void stripStereo(uint32_t track, bool balance, uint32_t frames);
     void runRack(uint32_t target, float* stereo, uint32_t frames);
+    /** Rule 13: [late] sudden changes a follower first wrote more than 48 frames after their place join automation_late. */
+    void countLate(uint32_t late) {
+        if (late != 0) automationLate_.store(automationLate_.load(std::memory_order_relaxed) + late, std::memory_order_relaxed);
+    }
     void finishBus(float* out, uint32_t frames);
     void recomputeClipFrames();
     void requestSources(int64_t position);

@@ -1,4 +1,4 @@
-// An effect's feed (feature 015; contracts/engine-c-abi-v13.md, renderer rules 2, 6, 9, 10, 11 and 12): for each of an
+// An effect's feed (feature 015; contracts/engine-c-abi-v13.md, renderer rules 2, 6, 9 to 13): for each of an
 // effect's 24 settings the entry that feeds it, or none, with its cursor and its correction. One lives in every slot
 // of the effect pool, beside the effect, and is the callback's alone. The renderer fills it when it takes a table;
 // the rack gives it each stretch its effect is about to process; the effect asks it at its control ticks.
@@ -16,6 +16,10 @@
 //    at the smoother's value at the tick, so an effect that sounded before its first entry came is taken up without a
 //    step and an effect that starts from reset() (it was given the exact value, and took it at once) needs none.
 //  - An effect its rack passed over is asleep, is given nothing, and starts from the exact value (rule 11).
+//  - Rule 13: wherever the feed gives a value it has read from a curve, it looks whether a sudden change lies between
+//    the stretch it gave last and this one, and counts the ones whose place is more than 48 frames behind the frame the
+//    value is given at (lateChanges). A tick's period reaches 32 frames ahead, so the count is zero unless a tick did
+//    not ask; a new entry, a jump of the place and a sleep begin the count again.
 //
 // Rest or move is asked over the stretch widened by one control period on each side: a tick's period reaches up to 32
 // frames beyond its stretch, and asked so, an effect is given the same values at the same frames whatever the block
@@ -96,6 +100,10 @@ public:
         returned_ = false;
         attached_ = false;
         heard_ = UINT64_MAX;
+        late_ = 0;
+#ifdef TEMBRA_BUILD_TESTS
+        heldBack_ = 0;
+#endif
     }
 
     // --- The rack --------------------------------------------------------------------------------------------------------
@@ -134,10 +142,13 @@ public:
         frame_ = span.frame;
         bool apply = returned_ || woke;
         returned_ = false;
+        if (woke || jumped) {
+            // Rule 13: what lies behind an effect that slept, or whose place jumped, was never its feed's to give.
+            for (uint32_t bits = fed_; bits != 0; bits &= bits - 1) entries_[lowest(bits)].cursor.seen = kUnseen;
+        }
         uint32_t moving = 0;
         const double from = edgeOf(span.frame - kStride, span.framesPerBeat);
         const double to = edgeOf(span.frame + static_cast<int64_t>(frames) + kStride, span.framesPerBeat);
-        const double here = placeOf(span.frame, span.framesPerBeat);
         for (uint32_t bits = fed_; bits != 0; bits &= bits - 1) {
             const uint32_t param = lowest(bits);
             const uint32_t bit = 1u << param;
@@ -155,19 +166,21 @@ public:
                     // that starts from reset() takes it at once, and the tick then finds nothing to correct; one that
                     // sounds takes it as a setter's value, and the tick takes it up from wherever it has come to.
                     if (woke) entry.correction.clear();
-                    entry.cursor.written = clamped(param, automation::valueAt(*entry.curve, entry.cursor, here));
+                    entry.cursor.written = clamped(param, valueAtFrame(*entry.curve, entry.cursor, span.frame, span.framesPerBeat));
+                    wrote(entry, span.frame);
                     valued_ |= bit;
                 }
                 continue;
             }
             // Rule 6: at rest, the stored number of the point the cursor stands at; stopped, the value of the place.
-            const float value = clamped(param, span.still ? automation::valueAt(*entry.curve, entry.cursor, here) : entry.curve->points()[entry.cursor.stretch].value);
+            const float value = clamped(param, span.still ? valueAtFrame(*entry.curve, entry.cursor, span.frame, span.framesPerBeat) : entry.curve->points()[entry.cursor.stretch].value);
             entry.correction.clear();
             entry.cursor.written = value;
             valued_ |= bit;
             if (!(value == entry.given) || woke) {
                 entry.given = value;
                 apply = true;
+                wrote(entry, span.frame);  // the value of the stretch the cursor stands in, given from this frame on
             }
         }
         check_ &= moving;
@@ -192,9 +205,9 @@ public:
     // --- The effect, in process() ----------------------------------------------------------------------------------------
 
     /** True while a curve moves setting [index] in the stretch being processed: the effect asks at its ticks. */
-    bool moves(uint32_t index) const { return ((moving_ >> index) & 1u) != 0; }
+    bool moves(uint32_t index) const { return ((moving_ >> index) & 1u) != 0 && !heldBack(); }
     /** True while any setting moves. */
-    bool moving() const { return moving_ != 0; }
+    bool moving() const { return moving_ != 0 && !heldBack(); }
 
     /**
      * Rule 10, at a control tick, for a setting whose smoother holds [current]: the exact value at the end of the
@@ -208,7 +221,8 @@ public:
             // Rule 9: the setting began to move, its entry is another object or its place jumped. What its smoother
             // holds is taken up from where it is, unless it is already on the curve.
             check_ &= ~bit;
-            const float now = clamped(index, automation::valueAt(*entry.curve, entry.cursor, placeOf(frame_, framesPerBeat_)));
+            const float now = clamped(index, valueAtFrame(*entry.curve, entry.cursor, frame_, framesPerBeat_));
+            wrote(entry, frame_);  // rule 13: a setting that begins to move is given what its curve did since its rest
             if (near(current, now)) {
                 entry.correction.clear();
             } else {
@@ -217,7 +231,8 @@ public:
         }
         // A sudden change inside the period is not continuous with what was written last.
         const bool sudden = nextJump(*entry.curve, entry.cursor, edgeOf(frame_, framesPerBeat_), edgeOf(end, framesPerBeat_)) != kNoJump;
-        const float exact = automation::valueAt(*entry.curve, entry.cursor, placeOf(end, framesPerBeat_));
+        const float exact = valueAtFrame(*entry.curve, entry.cursor, end, framesPerBeat_);
+        wrote(entry, frame_);
         if (sudden) entry.correction.start(current - exact, correctionFrames_);
         entry.correction.advance(static_cast<uint32_t>(kStride));
         const float value = clamped(index, exact + entry.correction.value);
@@ -234,7 +249,8 @@ public:
     float targetAt(uint32_t index) {
         Entry& entry = entries_[index];
         check_ &= ~(1u << index);
-        const float value = clamped(index, automation::valueAt(*entry.curve, entry.cursor, placeOf(frame_ + kStride, framesPerBeat_)));
+        const float value = clamped(index, valueAtFrame(*entry.curve, entry.cursor, frame_ + kStride, framesPerBeat_));
+        wrote(entry, frame_);
         entry.cursor.written = value;
         valued_ |= 1u << index;
         entry.given = kNothing;
@@ -244,7 +260,29 @@ public:
     /** The effect rendered [frames] of the stretch since begin() or the last call: its next tick is that much later. */
     void advance(uint32_t frames) {
         if (!still_) frame_ += static_cast<int64_t>(frames);
+#ifdef TEMBRA_BUILD_TESTS
+        heldBack_ = frames >= heldBack_ ? 0 : heldBack_ - frames;
+#endif
     }
+
+    /**
+     * Rule 13: the sudden changes this feed first gave more than 48 frames after their place since the last call. The
+     * rack hands them on to the renderer, which adds them to automation_late.
+     */
+    uint32_t takeLate() {
+        const uint32_t late = late_;
+        late_ = 0;
+        return late;
+    }
+
+#ifdef TEMBRA_BUILD_TESTS
+    /**
+     * Rule 13's seam: the feed is held back for the next [frames] frames its effect renders. No setting moves for the
+     * effect meanwhile (its ticks step as without a feed), so what the curves do on the way is given that much later.
+     * No build but the tests' has it.
+     */
+    void holdBackForTest(uint32_t frames) { heldBack_ = frames; }
+#endif
 
 private:
     struct Entry {
@@ -255,6 +293,15 @@ private:
     };
 
     static constexpr float kNothing = std::numeric_limits<float>::quiet_NaN();
+
+#ifdef TEMBRA_BUILD_TESTS
+    bool heldBack() const { return heldBack_ != 0; }
+#else
+    static constexpr bool heldBack() { return false; }
+#endif
+
+    /** Rule 13: the value just read from [entry]'s curve at its cursor's place is given at [frame]. */
+    void wrote(Entry& entry, int64_t frame) { late_ += lateChanges(*entry.curve, entry.cursor, entry.cursor.stretch, frame, framesPerBeat_); }
 
     static uint32_t lowest(uint32_t bits) {
         uint32_t index = 0;
@@ -281,6 +328,9 @@ private:
         valued_ = 0;
         returned_ = false;
         heard_ = UINT64_MAX;
+#ifdef TEMBRA_BUILD_TESTS
+        heldBack_ = 0;
+#endif
     }
 
     uint32_t handle_ = 0;
@@ -290,6 +340,10 @@ private:
     uint32_t valued_ = 0;    // bit n: its entry's cursor.written holds a value the effect was given or is about to be
     uint32_t kind_ = 0;
     uint32_t correctionFrames_ = 480;
+    uint32_t late_ = 0;      // rule 13: counted since takeLate()
+#ifdef TEMBRA_BUILD_TESTS
+    uint32_t heldBack_ = 0;  // the seam: frames the effect still renders without being fed
+#endif
     bool returned_ = false;  // an entry went since the effect was last given its settings
     bool attached_ = false;
     bool still_ = false;

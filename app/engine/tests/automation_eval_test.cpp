@@ -3,7 +3,9 @@
 // wrote into fixtures/automation_fixtures.h, for the four laws, the eleven bends, a sudden change, the two ends and a
 // stretch between equal values. A value at rest is the stored number, bit for bit; the fader's law answers a linear
 // gain; the cursor walks forward with the place and is found again by a binary search of at most 12 steps; and
-// movesIn and nextJump tell a follower whether a stretch of places holds one value and where a step must end.
+// movesIn and nextJump tell a follower whether a stretch of places holds one value and where a step must end; and
+// lateChanges counts the sudden changes a follower writes for the first time more than 48 frames after their place
+// (rule 13); valueAtFrame reads a curve at a frame, where a point that lies on the frame is in force.
 #include <catch2/catch_test_macros.hpp>
 
 #include <cmath>
@@ -254,4 +256,132 @@ TEST_CASE("valueBefore is the earlier point's value at a sudden change and value
     CHECK(bitsOf(valueBefore(curve, cursor, 4.5)) == bitsOf(valueAt(curve, cursor, 4.5)));
     CHECK(std::fabs(valueAt(curve, cursor, 1.5) - 0.4f) < 1e-6f);
     CHECK(std::fabs(valueAt(curve, cursor, 4.5) - 0.6f) < 1e-6f);
+}
+
+TEST_CASE("lateChanges counts the sudden changes first written more than 48 frames after their place", "[automation][eval][late]") {
+    // Rule 13, at 32 768 frames a beat, where a frame's place and a place's frame are exact: before the first point, a
+    // flat stretch, a sudden change at frame 32 768, a ramp, two points at one place with one value at 65 536 (no
+    // change), and a sudden change at 98 304.
+    const double fpb = 32768.0;
+    using tembra::autofx::linearPoint;
+    const std::vector<tembra_automation_point> points{
+        linearPoint(0.5, 0.2f), linearPoint(1.0, 0.2f), linearPoint(1.0, 0.6f), linearPoint(2.0, 0.8f),
+        linearPoint(2.0, 0.8f), linearPoint(3.0, 0.8f), linearPoint(3.0, 0.3f),
+    };
+    const AutomationCurve curve(tembra::autofx::masterVolume(static_cast<uint32_t>(points.size())), points.data());
+    const auto at = [&](CurveCursor& cursor, int64_t readFrame, int64_t writtenFrame) {
+        (void)valueAt(curve, cursor, static_cast<double>(readFrame) / fpb);
+        return lateChanges(curve, cursor, cursor.stretch, writtenFrame, fpb);
+    };
+
+    SECTION("a cursor that has written nothing only takes its place: what lies behind it is not its to write") {
+        CurveCursor cursor;
+        CHECK(cursor.seen == kUnseen);
+        CHECK(at(cursor, 40000, 40000) == 0);  // 7 232 frames after the change at beat 1: a new entry, a jump, a wake
+        CHECK(cursor.seen == 2);
+        CHECK(at(cursor, 40032, 40032) == 0);  // and nothing is crossed while the place moves on in its stretch
+    }
+    SECTION("a change written within 48 frames of its place is on time, one frame more is late") {
+        for (const int64_t written : {32768, 32768 + 1, 32768 + 48}) {
+            CurveCursor cursor;
+            CHECK(at(cursor, 32000, 32000) == 0);
+            CAPTURE(written);
+            CHECK(at(cursor, written, written) == 0);
+            CHECK(cursor.seen == 2);
+        }
+        CurveCursor cursor;
+        CHECK(at(cursor, 32000, 32000) == 0);
+        CHECK(at(cursor, 32768 + 49, 32768 + 49) == 1);
+        CHECK(at(cursor, 32768 + 81, 32768 + 81) == 0);  // counted once: it is written now
+    }
+    SECTION("the frame that counts is the one the value is written for, not the place it was read at") {
+        // A step that begins before the change and is aimed at a place after it writes the change early, never late.
+        CurveCursor cursor;
+        CHECK(at(cursor, 32000, 32000) == 0);
+        CHECK(at(cursor, 32768 + 100, 32768 - 20) == 0);
+    }
+    SECTION("the value before a sudden change is its earlier point's stretch: the change is still to be written") {
+        CurveCursor cursor;
+        CHECK(at(cursor, 32000, 32000) == 0);
+        CHECK(valueBefore(curve, cursor, 1.0) == 0.2f);
+        CHECK(cursor.stretch == 2);
+        CHECK(stretchBefore(curve, cursor, 1.0) == 1);
+        CHECK(lateChanges(curve, cursor, stretchBefore(curve, cursor, 1.0), 32700, fpb) == 0);
+        CHECK(cursor.seen == 1);
+        CHECK(at(cursor, 32768 + 60, 32768 + 60) == 1);  // and it is late when the value after it comes 60 frames on
+        // Away from a sudden change the value before a place is the value at it.
+        CHECK(valueBefore(curve, cursor, 1.5) == valueAt(curve, cursor, 1.5));
+        CHECK(stretchBefore(curve, cursor, 1.5) == cursor.stretch);
+    }
+    SECTION("two points at one place with one value are no change") {
+        CurveCursor cursor;
+        CHECK(at(cursor, 40000, 40000) == 0);
+        CHECK(at(cursor, 65536 + 500, 65536 + 500) == 0);
+        CHECK(cursor.seen == 4);
+    }
+    SECTION("each change passed in one write is counted by its own place, the oldest four points first") {
+        CurveCursor cursor;
+        CHECK(at(cursor, 20000, 20000) == 0);  // in the lead-in's flat stretch
+        // From there to after the last change in one write: the changes at beats 1 and 3 are both passed, and the
+        // look reads the four points nearest to where the follower was, which hold the first.
+        CHECK(at(cursor, 98304 + 10, 98304 + 10) == 1);
+        CHECK(cursor.seen == 6);
+        CurveCursor near;
+        CHECK(at(near, 40000, 40000) == 0);
+        CHECK(at(near, 98304 + 10, 98304 + 10) == 0);    // the change at beat 3, ten frames ago
+        CurveCursor far;
+        CHECK(at(far, 40000, 40000) == 0);
+        CHECK(at(far, 98304 + 4000, 98304 + 4000) == 1);  // the same, four thousand frames ago
+    }
+    SECTION("a cursor never goes back over what it has written") {
+        CurveCursor cursor;
+        CHECK(at(cursor, 40000, 40000) == 0);
+        CHECK(at(cursor, 32000, 32000) == 0);  // a look behind (movesIn's way begins a grid step back)
+        CHECK(cursor.seen == 2);
+        CHECK(at(cursor, 40100, 40100) == 0);  // the change at beat 1 is not written a second time
+    }
+    SECTION("a place before zero is written when the playhead reaches zero") {
+        // Frames before zero lie before every point (rule 3), so a change at a place before zero has no frame of its
+        // own: it is measured from frame 0.
+        const std::vector<tembra_automation_point> early{linearPoint(-2.0, 0.2f), linearPoint(-1.0, 0.2f), linearPoint(-1.0, 0.7f), linearPoint(4.0, 0.7f)};
+        const AutomationCurve lead(tembra::autofx::masterVolume(static_cast<uint32_t>(early.size())), early.data());
+        CurveCursor cursor;
+        (void)valueAt(lead, cursor, -std::numeric_limits<double>::infinity());
+        CHECK(lateChanges(lead, cursor, cursor.stretch, -64, fpb) == 0);
+        (void)valueAt(lead, cursor, 0.0);
+        CHECK(lateChanges(lead, cursor, cursor.stretch, 0, fpb) == 0);
+        CHECK(cursor.seen == 2);
+    }
+}
+
+TEST_CASE("valueAtFrame is the value at the frame's place, and a point that lies on the frame is in force there", "[automation][eval][place]") {
+    using tembra::autofx::linearPoint;
+    // A ramp into a sudden change at beat 3.25 and a ramp out of it.
+    const std::vector<tembra_automation_point> points{linearPoint(0.0, 0.1f), linearPoint(3.25, 0.4f), linearPoint(3.25, 0.9f), linearPoint(8.0, 0.2f)};
+    const AutomationCurve curve(tembra::autofx::masterVolume(static_cast<uint32_t>(points.size())), points.data());
+
+    SECTION("at 120 BPM every frame's place is what the division says: the same bits as valueAt") {
+        const double fpb = 24000.0;
+        CurveCursor a;
+        CurveCursor b;
+        for (const int64_t frame : {-480, 0, 1, 31, 32, 77999, 78000, 78001, 78032, 191999, 192000, 250000}) {
+            CAPTURE(frame);
+            CHECK(bitsOf(valueAtFrame(curve, a, frame, fpb)) == bitsOf(valueAt(curve, b, placeOf(frame, fpb))));
+            CHECK(a.stretch == b.stretch);
+        }
+        CHECK(valueAtFrame(curve, a, 78000, fpb) == 0.9f);  // beat 3.25: the change is in force on its frame
+        CHECK(valueAtFrame(curve, a, -480, fpb) == 0.1f);   // frames before zero lie before every point
+    }
+    SECTION("at 130 BPM frame 72 000 is beat 3.25, though 72 000 over the frames of a beat is a hair less") {
+        const double fpb = 60.0 / 130.0 * 48000.0;
+        REQUIRE(3.25 * fpb == 72000.0);
+        REQUIRE(placeOf(72000, fpb) < 3.25);
+        CurveCursor cursor;
+        CHECK(std::fabs(valueAt(curve, cursor, placeOf(72000, fpb)) - 0.4f) < 1e-6f);  // by the division: still before the change
+        CHECK(valueAtFrame(curve, cursor, 72000, fpb) == 0.9f);                        // by the frame: the change's own value
+        CHECK(cursor.stretch == 2);
+        CHECK(valueAtFrame(curve, cursor, 71999, fpb) < 0.4f);                         // the frame before is before it
+        CHECK(valueAtFrame(curve, cursor, 72001, fpb) < 0.9f);
+        CHECK(valueAtFrame(curve, cursor, 72001, fpb) > 0.89f);
+    }
 }

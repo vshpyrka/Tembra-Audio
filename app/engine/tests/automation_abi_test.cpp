@@ -107,6 +107,34 @@ TEST_CASE("tembra_audio_health is 80 bytes: the first 72 as they were, then auto
     CHECK(health.automation_late == 0);
 }
 
+TEST_CASE("a late sudden change is counted in the health record, and the next transport starts at zero", "[automation][abi][late]") {
+    // Rule 13 from end to end: the master's follower is held back through the tests' seam for 96 samples in which its
+    // volume has a sudden change (at frame 24 010 of a transport at 120 BPM), the renderer counts it, and
+    // tembra_engine_audio_health reads it.
+    AutomationSession session(2);
+    const double place = 24010.0 / 24000.0;
+    const tembra_automation_curve master = masterVolume(3);
+    const std::vector<tembra_automation_point> points{linearPoint(0.0, 1.0f), linearPoint(place, 1.0f), linearPoint(place, 0.5f)};
+    REQUIRE(tembra_automation_set(&master, points.data()) == TEMBRA_OK);
+    REQUIRE(tembra_transport_play() == TEMBRA_OK);
+    session.pull(24000, 250);
+    CHECK(session.health().automation_late == 0);
+    tembra::TransportRenderer* renderer = tembra::EngineCore::instance().transportRendererForTest();
+    REQUIRE(renderer != nullptr);
+    renderer->holdFollowerBackForTest(TEMBRA_MIXER_MASTER_INDEX, 96);
+    session.pull(1000, 250);
+    CHECK(session.health().automation_late == 1);
+    session.pull(24000, 250);
+    CHECK(session.health().automation_late == 1);  // counted once, and kept while the transport is open
+    // Without the seam the same change is written on its sample.
+    tembra_transport_close();
+    session.open(2);
+    REQUIRE(tembra_automation_set(&master, points.data()) == TEMBRA_OK);
+    REQUIRE(tembra_transport_play() == TEMBRA_OK);
+    session.pull(26000, 250);
+    CHECK(session.health().automation_late == 0);
+}
+
 TEST_CASE("set and replace need an open transport, and the read gives zeros without one", "[automation][abi]") {
     const std::vector<tembra_automation_point> points = twoPoints();
     const tembra_automation_curve master = masterVolume(2);

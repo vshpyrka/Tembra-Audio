@@ -376,7 +376,11 @@ edited by hand).
   last, between equal values) the value is the point's stored number, bit for bit. Each follower has a `CurveCursor`:
   it walks forward with the place and is found again by a binary search (at most 12 halvings for 4 000 points) after
   a jump or a new entry. `movesIn` and `nextJump` look at most four points ahead; a denser stretch simply counts as
-  moving.
+  moving. A follower reads a curve at a frame with `valueAtFrame`, which finds the stretch with the same millionth of
+  a frame of slack: a point that lies on a frame is in force on that frame, although the frame divided by the frames
+  of a beat can come out one step of a double before the point (frame 72 000 at 130 BPM is beat 3.25 to the last bit,
+  and its quotient is a hair less). Without that a sudden change on such a frame would be written as one step of 32
+  frames on a strip and at once in an effect, and a playhead standing on it would rest on the value before.
 - **The table** (`automation_host.*`, `automation_table.h`): `set` replaces one setting's curve, `replace` all of
   them; every call builds new objects and publishes a new table, and the callback applies a table only when the
   arrangement it renders has the table's serial or a later one (the drums' rule). Taking it compares the old and the
@@ -414,10 +418,25 @@ edited by hand).
   a pad tap sound with the values the controls show; a pause's 5 ms tail is rendered with the values of its own
   frames; frames before zero (a count-in) lie before every point; a seek while playing, the repeat's wrap and a tempo
   change (the playhead keeps its beat, so every point keeps its beat) are jumps of the place.
-- **The counters** join `tembra_audio_health` (80 bytes): `automation_late`, zero by construction since a strip's
-  sudden change is written on its frame and an effect's within one control period, and `automation_curves_max`, the
-  most entries in a table the callback applied since the transport opened. Closing the transport frees every curve
-  and empties the table, the followers and the feeds.
+- **The counters** join `tembra_audio_health` (80 bytes): `automation_late` and `automation_curves_max`, the most
+  entries in a table the callback applied since the transport opened. Closing the transport frees every curve and
+  empties the table, the followers and the feeds.
+- **`automation_late`** (rule 13) is measured where a follower writes: each cursor keeps the stretch of the last
+  value its follower wrote (`CurveCursor::seen`), and at every value a follower writes from a curve (a strip's step
+  and the correction that takes up a sudden change, `StripAutomation::exactAt`; an effect's tick and the settings it
+  is given at rest, `EffectFeed::wrote`) `lateChanges` looks whether a sudden change, two points at one place with
+  two values, lies between that stretch and the one the value is from. Such a change is written there for the first
+  time, and it is counted when its place is more than 48 frames before the sample the value is written for. A strip's
+  steps bound that at one frame and an effect's ticks write a change before its place, so the count stays at zero
+  unless a step or a tick is not what rules 8 and 10 say. A cursor that is new (another entry: so a table that
+  arrives with a sudden change behind the playhead), a jump of the place (a seek, the repeat's wrap, a tempo change,
+  play and stop) and a follower that slept begin again without counting, and two points at one place with one value
+  are no change. The work is one comparison a value written, and a look at no more than four points when a point was
+  passed; where a follower passed more in one write the count is at least right. The followers hand their counts to
+  the renderer after each stretch (`takeLate`, a rack for its effects' feeds), which adds them to the health record's
+  number. Only the tests' build can make it count: `holdBackForTest` on a follower or a feed (under
+  `TEMBRA_BUILD_TESTS`) lets a number of samples pass without a step or a tick being asked, and
+  `automation_timing_test` reads exactly the changes that were passed more than 48 frames before the hold ended.
 - A project without automation takes none of these branches: a strip, a rack and the master without an entry get the
   call they always got, and the render is bit for bit revision 12's (`automation_timing_test`'s first case; its
   checksums in `tests/fixtures/revision12_checksums.h` were recorded before any automation code existed and are never
@@ -426,7 +445,8 @@ edited by hand).
   effects are. `strip_automation.cpp` is in `TEMBRA_RT_SOURCES`; the header-only real-time files (`curve_eval.h`,
   `travel_laws.h`, `correction.h`, `span.h`, `effect_feed.h`) are poisoned through the units that include them (that
   one, the renderer, the effects); `automation_host.cpp` and `automation_abi.cpp` are host code.
-- Tests: `automation_eval_test` (the 57 fixture curves through three cursors, the laws, the cursor's search),
+- Tests: `automation_eval_test` (the 57 fixture curves through three cursors, the laws, the cursor's search, a
+  frame's value where a point lies on the frame, the late count by itself),
   `automation_abi_test` (revision 13, the sizes 32, 24, 16 and 80, every refusal, the state), `automation_table_test`
   (a table and its arrangement, changed entries, plain values behind curves, a stale handle, the retire rule),
   `automation_strip_test` (the follower alone: the fixtures at every step's end, segmentation, a sudden change on its
@@ -434,7 +454,9 @@ edited by hand).
   `automation_effect_test` (the feed alone with an effect that writes down its ticks, then one setting of each of the
   five effects, flat curves and block sizes), `automation_timing_test` (revision 12's bits without automation; with
   curves the four block sizes, a start inside a ramp, a seek, the repeat's wrap, stopped, a pause's tail, a count-in,
-  a tempo change, the late counter) and `automation_realtime_test` (the allocation hook around every render call with
+  a tempo change; the late counter at zero, counting under the seam for a strip, the master and an effect, and not
+  counting a table that arrived late, a seek or a sleep; a sudden change on a frame whose quotient rounds below it at
+  130 BPM) and `automation_realtime_test` (the allocation hook around every render call with
   a full table of 6 400 entries, and a flat curve's cost). `tests/automation_harness.h` builds curves in a line and
   holds the two stages, the renderer alone with a pool and a host of its own (`AutomationRig`) and the engine behind
   the ABI on the fake device (`AutomationSession`). `automation_render_timing_test` (the `engine.automationRender`

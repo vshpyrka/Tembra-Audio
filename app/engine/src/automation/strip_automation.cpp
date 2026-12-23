@@ -1,5 +1,5 @@
-// The strips' follower of automation curves (feature 015; contracts/engine-c-abi-v13.md, renderer rules 5 to 9, 11 and
-// 12). Real-time code, in the trace poison's list: nothing here allocates, locks, logs or traces.
+// The strips' follower of automation curves (feature 015; contracts/engine-c-abi-v13.md, renderer rules 5 to 9 and 11
+// to 13). Real-time code, in the trace poison's list: nothing here allocates, locks, logs or traces.
 #include "automation/strip_automation.h"
 
 #include <algorithm>
@@ -33,6 +33,10 @@ void StripAutomation::reset() {
     given_ = 0;
     steps_ = 0;
     lawRuns_ = 0;
+    late_ = 0;
+#ifdef TEMBRA_BUILD_TESTS
+    heldBack_ = 0;
+#endif
 }
 
 void StripAutomation::setVolume(const AutomationCurve* curve) {
@@ -83,16 +87,45 @@ void StripAutomation::sides(float pan) {
     ++lawRuns_;
 }
 
-void StripAutomation::exactAt(double place, bool before, float& left, float& right) {
-    float gain = plainGain_;
-    float pan = plainPan_;
-    if (volume_ != nullptr) gain = before ? valueBefore(*volume_, volumeCursor_, place) : valueAt(*volume_, volumeCursor_, place);
-    if (pan_ != nullptr) pan = before ? valueBefore(*pan_, panCursor_, place) : valueAt(*pan_, panCursor_, place);
+void StripAutomation::wrote(const AutomationCurve* curve, CurveCursor& cursor, uint32_t stretch) {
+    // Rule 13: the value just read from [curve] is written for the sample at frame_. A sudden change between the
+    // stretch written last and this one is written here for the first time, and late when it lies far behind.
+    if (curve != nullptr) late_ += lateChanges(*curve, cursor, stretch, frame_, framesPerBeat_);
+}
+
+void StripAutomation::sidesOf(float gain, float pan, float& left, float& right) {
     sides(pan);
     // The strip's own arithmetic (TrackStrip::targets): the fader times the side gain, nothing when it is not audible.
     const float fader = plainAudible_ ? gain : 0.0f;
     left = fader * sideLeft_;
     right = fader * sideRight_;
+}
+
+void StripAutomation::exactAt(int64_t frame, float& left, float& right) {
+    // The curves' values at a frame: a point that lies on the frame is in force there (valueAtFrame).
+    float gain = plainGain_;
+    float pan = plainPan_;
+    if (volume_ != nullptr) gain = valueAtFrame(*volume_, volumeCursor_, frame, framesPerBeat_);
+    if (pan_ != nullptr) pan = valueAtFrame(*pan_, panCursor_, frame, framesPerBeat_);
+    wrote(volume_, volumeCursor_, volumeCursor_.stretch);
+    wrote(pan_, panCursor_, panCursor_.stretch);
+    sidesOf(gain, pan, left, right);
+}
+
+void StripAutomation::exactBefore(double place, float& left, float& right) {
+    // Rule 8: the values a step that ends at the sudden change at [place] lands on. The value before a sudden change
+    // is the stretch before it: the change itself is not written yet (rule 13).
+    float gain = plainGain_;
+    float pan = plainPan_;
+    if (volume_ != nullptr) {
+        gain = valueBefore(*volume_, volumeCursor_, place);
+        wrote(volume_, volumeCursor_, stretchBefore(*volume_, volumeCursor_, place));
+    }
+    if (pan_ != nullptr) {
+        pan = valueBefore(*pan_, panCursor_, place);
+        wrote(pan_, panCursor_, stretchBefore(*pan_, panCursor_, place));
+    }
+    sidesOf(gain, pan, left, right);
 }
 
 void StripAutomation::restValues(const Span& span, float& gain, float& pan) {
@@ -101,9 +134,8 @@ void StripAutomation::restValues(const Span& span, float& gain, float& pan) {
     if (span.still) {
         // Rule 12: the values at the place the transport stands at, worked out once for as long as it stands there.
         if (!stillKnown_ || stillFrame_ != span.frame) {
-            const double place = placeOf(span.frame, span.framesPerBeat);
-            stillGain_ = volume_ != nullptr ? valueAt(*volume_, volumeCursor_, place) : plainGain_;
-            stillPan_ = pan_ != nullptr ? valueAt(*pan_, panCursor_, place) : plainPan_;
+            stillGain_ = volume_ != nullptr ? valueAtFrame(*volume_, volumeCursor_, span.frame, span.framesPerBeat) : plainGain_;
+            stillPan_ = pan_ != nullptr ? valueAtFrame(*pan_, panCursor_, span.frame, span.framesPerBeat) : plainPan_;
             stillFrame_ = span.frame;
             stillKnown_ = true;
         }
@@ -123,6 +155,9 @@ StripAutomation::Plan StripAutomation::give(Give how, float gain, float pan) {
     givenAudible_ = plainAudible_;
     givenLaw_ = stereoLaw_;
     ++given_;
+    // At rest the values are those of the stretches the cursors stand in (restValues), written from this stretch on.
+    wrote(volume_, volumeCursor_, volumeCursor_.stretch);
+    wrote(pan_, panCursor_, panCursor_.stretch);
     Plan plan;
     plan.give = how;
     plan.gain = gain;
@@ -135,7 +170,7 @@ void StripAutomation::correctFrom(GainRamp& left, GainRamp* right) {
     // Rule 9: the last value written minus the exact value now, on each side.
     float exactLeft = 0.0f;
     float exactRight = 0.0f;
-    exactAt(placeOf(frame_, framesPerBeat_), false, exactLeft, exactRight);
+    exactAt(frame_, exactLeft, exactRight);
     correctionLeft_.start(left.current() - exactLeft, correctionFrames_);
     if (right != nullptr) correctionRight_.start(right->current() - exactRight, correctionFrames_);
 }
@@ -144,8 +179,15 @@ StripAutomation::Plan StripAutomation::begin(const Span& span, uint32_t frames, 
     const bool asleep = heard_ != span.clock;  // rule 11: it rendered nothing in the stretch before
     // The place is not where the last stretch left it (a seek, the repeat's wrap, a tempo that moved the frames), the
     // transport started or stopped, the source's law changed, or an entry or a heard plain value did.
-    const bool disturbed = disturbed_ || span.frame != nextFrame_ || span.framesPerBeat != framesPerBeat_ || span.still != still_ || stereoLaw != stereoLaw_;
+    const bool jumped = span.frame != nextFrame_ || span.framesPerBeat != framesPerBeat_ || span.still != still_;
+    const bool disturbed = disturbed_ || jumped || stereoLaw != stereoLaw_;
     disturbed_ = false;
+    if (asleep || jumped) {
+        // Rule 13: what lies behind a follower that slept, or whose place jumped, was never its to write. (Another
+        // entry begins again by itself: its cursor is new.)
+        volumeCursor_.seen = kUnseen;
+        panCursor_.seen = kUnseen;
+    }
     heard_ = span.clock + frames;
     nextFrame_ = span.still ? span.frame : span.frame + static_cast<int64_t>(frames);
     if (span.framesPerBeat != framesPerBeat_) stillKnown_ = false;
@@ -174,7 +216,7 @@ StripAutomation::Plan StripAutomation::begin(const Span& span, uint32_t frames, 
         if (moves) {
             float exactLeft = 0.0f;
             float exactRight = 0.0f;
-            exactAt(placeOf(frame_, framesPerBeat_), false, exactLeft, exactRight);
+            exactAt(frame_, exactLeft, exactRight);
             left.snap(exactLeft);
             if (right != nullptr) right->snap(exactRight);
             stepping_ = true;
@@ -258,10 +300,10 @@ void StripAutomation::aim(GainRamp& left, GainRamp* right) {
         // The step ends at the frame of the change's place, on the value before it.
         const int64_t at = static_cast<int64_t>(std::ceil(jump * framesPerBeat_ - kFrameSlack));
         end = std::clamp(at, frame_ + 1, end);
-        exactAt(jump, true, exactLeft, exactRight);
+        exactBefore(jump, exactLeft, exactRight);
         jumpAtEnd_ = true;
     } else {
-        exactAt(placeOf(end, framesPerBeat_), false, exactLeft, exactRight);
+        exactAt(end, exactLeft, exactRight);
     }
     const uint32_t length = static_cast<uint32_t>(end - frame_);
     left.rampTo(exactLeft + correctionLeft_.after(length), length);
@@ -271,6 +313,17 @@ void StripAutomation::aim(GainRamp& left, GainRamp* right) {
 }
 
 uint32_t StripAutomation::step(uint32_t remaining, GainRamp& left, GainRamp* right) {
+#ifdef TEMBRA_BUILD_TESTS
+    if (heldBack_ != 0) {
+        // Rule 13's seam: these samples run on the ramps as they stand, and the next aim finds the place this much on.
+        const uint32_t held = std::min(remaining, heldBack_);
+        heldBack_ -= held;
+        frame_ += held;
+        correctionLeft_.advance(held);
+        correctionRight_.advance(held);
+        return held;
+    }
+#endif
     if (frame_ >= stepEnd_) aim(left, right);
     const uint32_t run = static_cast<uint32_t>(std::min<int64_t>(static_cast<int64_t>(remaining), stepEnd_ - frame_));
     frame_ += run;

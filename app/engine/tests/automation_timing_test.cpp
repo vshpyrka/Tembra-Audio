@@ -4,7 +4,8 @@
 // (fixtures/revision12_checksums.h) were recorded from the untouched renderer on 2026-12-22, before any automation
 // code existed, and must never be re-recorded to make a change of the renderer pass. The cases after it are rules 3
 // and 11 to 13 with curves in the project (T021): the block sizes, a start inside a ramp, a seek and the repeat's wrap,
-// the stopped playhead, a pause's tail, a count-in, a tempo change, a point beyond the last clip, and the late counter.
+// the stopped playhead, a pause's tail, a count-in, a tempo change, a point beyond the last clip, and the late counter:
+// that it stays at zero, and, with a follower held back through the tests' seam, that it counts (rule 13).
 // Where a source would starve after a jump (the harness's streamer needs a few blocks), the cases read the gains the
 // strips and the master hold after each block of 32 frames, the transport's own grid, through the renderer's test seams.
 #include <catch2/catch_test_macros.hpp>
@@ -703,4 +704,290 @@ TEST_CASE("automation_late stays zero, and a table that arrives with a sudden ch
     CHECK(std::fabs(after[kCorrection] - 0.25f * 0.3f) < 2e-6f);
     CHECK(rig.renderer().automationLate() == 0);
     CHECK(rig.state().applied == rig.state().published);
+}
+
+// --- automation_late counts (rule 13) ------------------------------------------------------------------------------------
+
+namespace {
+
+/** The places of [frames] at the rig's tempo as sudden changes of a plain scale: from 0.25 up, another value after each. */
+std::vector<tembra_automation_point> suddenAt(std::initializer_list<int64_t> frames, float low = 0.0f, float high = 1.0f) {
+    static constexpr float kShares[] = {0.25f, 0.5f, 0.75f, 0.4f, 0.9f};
+    const auto value = [low, high](size_t i) { return low + (high - low) * kShares[i % 5]; };
+    std::vector<tembra_automation_point> points{linearPoint(0.0, value(0), low, high)};
+    size_t i = 0;
+    for (const int64_t frame : frames) {
+        const double beats = static_cast<double>(frame) / kBeat;
+        points.push_back(linearPoint(beats, value(i), low, high));
+        points.push_back(linearPoint(beats, value(i + 1), low, high));
+        ++i;
+    }
+    return points;
+}
+
+/** A rig with one long tone of 0.25 on track 0. */
+struct ToneRig : AutomationRig {
+    ToneRig() {
+        tembra::ClipSource* tone = h.addSource(kLongSource, constant(0.25f));
+        h.arrange({{0, tone, 0.0, 0, kLongSource}}, 2);
+    }
+};
+
+/**
+ * Plays a tone whose fader has sudden changes at the frames [changes] up to frame 24 000, holds the strip's follower
+ * back for [held] samples and plays a thousand frames on: what automation_late reads then. [heard] takes those
+ * thousand frames.
+ */
+uint32_t lateOfStrip(std::initializer_list<int64_t> changes, uint32_t held, std::vector<float>* heard = nullptr) {
+    ToneRig rig;
+    rig.set(plainVolume(0), suddenAt(changes));
+    rig.play();
+    (void)rig.render(24000, 250);
+    REQUIRE(rig.renderer().automationLate() == 0);
+    if (held != 0) rig.renderer().holdFollowerBackForTest(0, held);
+    const std::vector<float> out = rig.render(1000, 250);
+    REQUIRE(rig.renderer().starvation() == 0);
+    if (heard != nullptr) *heard = out;
+    return rig.renderer().automationLate();
+}
+
+/** A distortion that is its output level alone (see the block sizes' case), first in track 0's rack. */
+uint32_t levelEffect(AutomationRig& rig) {
+    using namespace tembra::fx;
+    std::vector<float> values(paramCount(TEMBRA_EFFECT_DISTORTION));
+    for (uint32_t i = 0; i < values.size(); ++i) values[i] = paramRange(TEMBRA_EFFECT_DISTORTION, i).fallback;
+    values[distortion::kDrive] = 0.0f;
+    values[distortion::kToneHz] = 20000.0f;
+    values[distortion::kMix] = 0.0f;
+    uint32_t handle = 0;
+    REQUIRE(rig.pool->create(TEMBRA_EFFECT_DISTORTION, values.data(), static_cast<uint32_t>(values.size()), handle) == TEMBRA_OK);
+    REQUIRE(rig.pool->setRack(0, &handle, 1) == TEMBRA_OK);
+    return handle;
+}
+
+/** The curve of that effect's output level with sudden changes at [changes]. */
+void sendLevel(AutomationRig& rig, uint32_t handle, std::initializer_list<int64_t> changes) {
+    using namespace tembra::fx;
+    const ParamRange range = paramRange(TEMBRA_EFFECT_DISTORTION, distortion::kOutputDb);
+    rig.set(curve(0, TEMBRA_AUTOMATION_EFFECT, 0, handle, distortion::kOutputDb, TEMBRA_LAW_LINEAR, range.min, range.max), suddenAt(changes, range.min, range.max));
+}
+
+}  // namespace
+
+TEST_CASE("automation_late counts each sudden change a strip that is held back writes more than 48 frames after its place", "[automation][renderer][late]") {
+    // The counter can count. A follower is held back for 96 samples from frame 24 000 through the tests' seam: its
+    // ramps run on as they stand and its next step is aimed at frame 24 096. A sudden change it passed on the way is
+    // written there for the first time, as many frames late as its place lies behind.
+    SECTION("without the seam the change begins on its sample and nothing is counted") {
+        std::vector<float> heard;
+        CHECK(lateOfStrip({24010}, 0, &heard) == 0);
+        CHECK(heard[9] == 0.25f * 0.25f);
+        CHECK(heard[10] > 0.25f * 0.25f);
+    }
+    SECTION("one change, 86 frames late") {
+        std::vector<float> heard;
+        CHECK(lateOfStrip({24010}, 96, &heard) == 1);
+        for (size_t i = 0; i < 96; ++i) REQUIRE(heard[i] == 0.25f * 0.25f);  // the value before, for as long as it was held
+        CHECK(heard[96] > 0.25f * 0.25f);                                       // and the first value after the change
+    }
+    SECTION("two changes, 86 and 66 frames late, and a third within the bound") {
+        CHECK(lateOfStrip({24010, 24030}, 96) == 2);
+        CHECK(lateOfStrip({24010, 24030, 24070}, 96) == 2);
+        CHECK(lateOfStrip({24070}, 96) == 0);
+    }
+    SECTION("more than 48 frames: 49 are late, 47 are not") {
+        CHECK(lateOfStrip({24047}, 96) == 1);
+        CHECK(lateOfStrip({24049}, 96) == 0);
+    }
+    SECTION("a change the held follower did not pass is written on its sample") {
+        std::vector<float> heard;
+        CHECK(lateOfStrip({24200}, 96, &heard) == 0);
+        CHECK(heard[199] == 0.25f * 0.25f);
+        CHECK(heard[200] > 0.25f * 0.25f);
+    }
+    SECTION("the pan's change and the fader's at one place are two") {
+        ToneRig rig;
+        rig.set(plainVolume(0), suddenAt({24010}));
+        rig.set(pan(0, 0), suddenAt({24010}, -1.0f, 1.0f));
+        rig.play();
+        (void)rig.render(24000, 250);
+        rig.renderer().holdFollowerBackForTest(0, 96);
+        (void)rig.render(1000, 250);
+        CHECK(rig.renderer().automationLate() == 2);
+        (void)rig.render(24000, 250);
+        CHECK(rig.renderer().automationLate() == 2);  // counted once, and kept
+    }
+    SECTION("the master is a strip with one side") {
+        ToneRig rig;
+        rig.set(masterVolume(0), suddenAt({24010, 24030}));
+        rig.play();
+        (void)rig.render(24000, 250);
+        rig.renderer().holdFollowerBackForTest(TEMBRA_MIXER_MASTER_INDEX, 96);
+        (void)rig.render(1000, 250);
+        CHECK(rig.renderer().automationLate() == 2);
+    }
+    SECTION("a ramp passed by a held follower is no sudden change") {
+        ToneRig rig;
+        rig.set(plainVolume(0), {linearPoint(0.0, 0.25f), linearPoint(1.0, 0.25f), linearPoint(1.002, 0.75f)});
+        rig.play();
+        (void)rig.render(24000, 250);
+        rig.renderer().holdFollowerBackForTest(0, 96);
+        (void)rig.render(1000, 250);
+        CHECK(rig.renderer().automationLate() == 0);
+    }
+}
+
+TEST_CASE("automation_late counts a sudden change an effect's feed that is held back gives more than 48 frames after its place", "[automation][renderer][late][effects]") {
+    // The same through the other kind of follower: the feed is not asked at the ticks of 96 frames, and the change of
+    // the output level at frame 24 010 is given at the tick at 24 096. The count goes from the feed through its rack
+    // to the renderer.
+    const auto late = [](std::initializer_list<int64_t> changes, uint32_t held) {
+        ToneRig rig;
+        const uint32_t handle = levelEffect(rig);
+        sendLevel(rig, handle, changes);
+        rig.play();
+        (void)rig.render(24000, 250);
+        REQUIRE(rig.renderer().automationLate() == 0);
+        if (held != 0) rig.pool->slot(EffectPool::slotOf(handle)).feed.holdBackForTest(held);
+        (void)rig.render(1000, 250);
+        REQUIRE(rig.renderer().starvation() == 0);
+        return rig.renderer().automationLate();
+    };
+    CHECK(late({24010}, 0) == 0);
+    CHECK(late({24010}, 96) == 1);
+    CHECK(late({24010, 24030}, 96) == 2);
+    CHECK(late({24090}, 96) == 0);   // six frames behind the tick that gives it
+    CHECK(late({24200}, 96) == 0);   // not passed while held
+}
+
+TEST_CASE("the same lateness through a table that arrived behind the playhead, a seek or a sleep counts nothing", "[automation][renderer][late]") {
+    // Rule 13 counts what a sounding follower had before it in the applied table and wrote late. In each of these the
+    // first value after the change is written a hundred frames after its place, and by the rules: nothing is counted.
+    SECTION("a table that arrives with the change a hundred frames behind the playhead is a changed entry") {
+        ToneRig rig;
+        const uint32_t handle = levelEffect(rig);
+        rig.set(plainVolume(0), suddenAt({}));
+        sendLevel(rig, handle, {});
+        rig.play();
+        (void)rig.render(24110, 250);
+        rig.set(plainVolume(0), suddenAt({24010}));
+        sendLevel(rig, handle, {24010});
+        const float before = rig.renderer().stripGainForTest(0);
+        (void)rig.render(250, 250);
+        CHECK(before == 0.25f);
+        CHECK(rig.renderer().stripGainForTest(0) > 0.25f);  // on its way to the value after the change
+        (void)rig.render(2000, 250);
+        CHECK(rig.renderer().stripGainForTest(0) == 0.5f);
+        CHECK(rig.renderer().automationLate() == 0);
+    }
+    SECTION("so it is with the follower held back while the table arrives") {
+        ToneRig rig;
+        rig.set(plainVolume(0), {linearPoint(0.0, 0.25f), linearPoint(8.0, 0.75f)});  // moving: the strip is rendered in steps
+        rig.play();
+        (void)rig.render(24110, 250);
+        rig.renderer().holdFollowerBackForTest(0, 96);
+        rig.set(plainVolume(0), suddenAt({24010}));
+        (void)rig.render(2000, 250);
+        CHECK(rig.renderer().automationLate() == 0);
+    }
+    SECTION("a seek to a hundred frames after the change is a jump of the place") {
+        ToneRig rig;
+        const uint32_t handle = levelEffect(rig);
+        rig.set(plainVolume(0), suddenAt({48010}));
+        rig.set(masterVolume(0), suddenAt({48010}));
+        sendLevel(rig, handle, {48010});
+        rig.play();
+        (void)rig.render(12000, 250);
+        rig.h.seek(48110);
+        (void)rig.render(250, 250);
+        CHECK(rig.renderer().stripGainForTest(0) > 0.25f);  // sounding: taken up by a correction
+        (void)rig.render(4000, 250);
+        CHECK(rig.renderer().stripGainForTest(0) == 0.5f);
+        CHECK(rig.renderer().masterGainForTest() == 0.5f);
+        CHECK(rig.renderer().automationLate() == 0);
+    }
+    SECTION("a strip that slept through the change starts from the value after it") {
+        AutomationRig rig;
+        tembra::ClipSource* tone = rig.h.addSource(kLongSource, constant(0.25f));
+        rig.h.arrange({{0, tone, 24110.0 / kBeat, 0, kLongSource}}, 2);
+        rig.set(plainVolume(0), suddenAt({24010}));
+        rig.play();
+        const std::vector<float> out = rig.render(26000, 250);
+        CHECK(out[24109] == 0.0f);
+        CHECK(out[24110] == 0.25f * 0.5f);
+        CHECK(rig.renderer().automationLate() == 0);
+    }
+}
+
+// --- A sudden change on a frame whose place rounds below it (rules 8 to 10) -------------------------------------------
+
+TEST_CASE("a sudden change on a frame whose own place rounds to just before it is still taken up over 10 ms", "[automation][renderer][place]") {
+    // At 130 BPM a beat is 22 153.846... frames. Beat 3.25 is frame 72 000 to the last bit, but the place of frame
+    // 72 000, 72 000 / 22 153.846..., comes out one step of a double below 3.25: the frame the change is on lies
+    // before the change by its own place. (So it is for a point on a quarter of a beat in every eighth bar or so at
+    // 84, 124, 130, 170 and 174 BPM.) The change still belongs to that frame (rule 8) and is still a correction of
+    // 480 frames (rule 9), on a strip and in an effect (rule 10).
+    const tembra::TempoMap tempo = tempoOf(130.0);
+    const int64_t place = 72000;
+    REQUIRE(3.25 * tempo.framesPerBeat() == 72000.0);
+    REQUIRE(72000.0 / tempo.framesPerBeat() < 3.25);
+
+    SECTION("a strip") {
+        ToneRig rig;
+        rig.renderer().setTempo(tempo);
+        rig.set(plainVolume(0), {linearPoint(0.0, 0.25f), linearPoint(3.25, 0.25f), linearPoint(3.25, 0.75f)});
+        rig.h.play(tempo);
+        const std::vector<float> out = rig.render(73000, 250);
+        REQUIRE(rig.renderer().starvation() == 0);
+        CHECK(out[place - 1] == 0.25f * 0.25f);
+        for (uint32_t k = 0; k < kCorrection; ++k) {
+            const float line = 0.25f + 0.5f * static_cast<float>(k + 1) / static_cast<float>(kCorrection);
+            if (std::fabs(out[place + k] - 0.25f * line) > 2e-6f) FAIL("frame " << place + k << " holds " << out[place + k] / 0.25f << ", the correction's line " << line);
+        }
+        CHECK(out[place + kCorrection] == 0.25f * 0.75f);
+        CHECK(rig.renderer().automationLate() == 0);
+    }
+    SECTION("an effect") {
+        using namespace tembra::fx;
+        ToneRig rig;
+        rig.renderer().setTempo(tempo);
+        const uint32_t handle = levelEffect(rig);
+        const ParamRange range = paramRange(TEMBRA_EFFECT_DISTORTION, distortion::kOutputDb);
+        const auto db = [&range](double beats, float value) { return linearPoint(beats, value, range.min, range.max); };
+        rig.set(curve(0, TEMBRA_AUTOMATION_EFFECT, 0, handle, distortion::kOutputDb, TEMBRA_LAW_LINEAR, range.min, range.max), {db(0.0, -12.0f), db(3.25, -12.0f), db(3.25, -6.0f)});
+        rig.h.play(tempo);
+        const std::vector<float> out = rig.render(73000, 250);
+        REQUIRE(rig.renderer().starvation() == 0);
+        const auto levelAt = [&out](int64_t frame) { return 20.0 * std::log10(static_cast<double>(out[static_cast<size_t>(frame)]) / 0.25); };
+        CHECK(std::fabs(levelAt(place - 40) + 12.0) < 0.01);
+        // Frame 72 000 is a control tick (2 250 x 32). The level goes from -12 dB to -6 dB in a straight line over the
+        // 480 frames that begin with the tick before it, and no control period carries more than its share.
+        CHECK(std::fabs(levelAt(place - 32 + 240) + 9.0) < 0.5);
+        for (int64_t frame = place - 32; frame < place + 600; frame += 32) {
+            const double step = levelAt(frame + 32) - levelAt(frame);
+            if (step > 6.0 / 15.0 * 1.25) FAIL("the level rose by " << step << " dB in the control period from frame " << frame);
+        }
+        CHECK(std::fabs(levelAt(place - 32 + 480 + 32) + 6.0) < 0.01);
+        CHECK(rig.renderer().automationLate() == 0);
+    }
+    SECTION("a playhead that stands on that frame, and play from it") {
+        // Rule 12: what sounds through the strip while the transport stands there (the monitored input) has the value
+        // after the change, which is what the control shows at beat 3.25; and play from there begins on it (FR-048).
+        AutomationRig rig;
+        rig.renderer().setTempo(tempo);
+        tembra::ClipSource* silent = rig.h.addSource(kLongSource, constant(0.0f));
+        rig.h.arrange({{0, silent, 0.0, 0, kLongSource}}, 2);
+        rig.set(plainVolume(0), {linearPoint(0.0, 0.25f), linearPoint(3.25, 0.25f), linearPoint(3.25, 0.75f)});
+        rig.set(masterVolume(0), {linearPoint(0.0, 1.0f), linearPoint(3.25, 1.0f), linearPoint(3.25, 0.5f)});
+        rig.h.arm(1, 0);
+        rig.renderer().setArmedTrack(0);
+        rig.renderer().setMonitor(true);
+        rig.h.seek(place);
+        std::vector<float> out = withInput(rig, 4800, 256, 0.25f);
+        CHECK(out.back() == 0.25f * 0.75f * 0.5f);
+        rig.h.play(tempo);
+        out = withInput(rig, 960, 256, 0.25f);
+        for (size_t i = 0; i < out.size(); ++i) REQUIRE(out[i] == 0.25f * 0.75f * 0.5f);
+        CHECK(rig.renderer().automationLate() == 0);
+    }
 }

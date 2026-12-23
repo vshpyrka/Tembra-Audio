@@ -324,6 +324,7 @@ void EffectRack::renderChunk(float* stereo, uint32_t frames) {
         if (slot.gate.admit(stereo, frames, effect.ringSeconds())) {
             follow(current_.slot[i], slot, frames);  // feature 015: the effect's curves, for the frames it is about to process
             effect.process(stereo, frames);
+            if (slot.feed.attached()) late_ += slot.feed.takeLate();  // rule 13: what the stretch and its ticks counted
             slot.sounded.store(true, std::memory_order_relaxed);
             if (comingIn) fadeSend(stereo, frames, slot.presence, slot.reached, presence_, reached_, true);
             if (slot.gate.finish(stereo, frames)) effect.reset();

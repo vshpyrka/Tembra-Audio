@@ -92,6 +92,16 @@ public:
         span_ = nullptr;
     }
 
+    /**
+     * Rule 13: the sudden changes the feeds of this rack's effects first gave more than 48 frames after their place
+     * since the last call. The renderer adds them to automation_late after each stretch it gave with a span.
+     */
+    uint32_t takeLate() {
+        const uint32_t late = late_;
+        late_ = 0;
+        return late;
+    }
+
     /** [frames] pass without the rack in the sound: ramps settle, an effect that reaches zero is reset, a change of order completes. */
     void advance(uint32_t frames);
 
@@ -147,6 +157,7 @@ private:
     bool present_ = false;              // some effect of current_ is in the sound or on its way in
     const automation::Span* span_ = nullptr;  // feature 015: the stretch process() is given, while it runs
     uint32_t spanOffset_ = 0;                 // the frames of it that are done
+    uint32_t late_ = 0;                       // rule 13: taken from the feeds since takeLate()
 };
 
 }  // namespace tembra::fx
