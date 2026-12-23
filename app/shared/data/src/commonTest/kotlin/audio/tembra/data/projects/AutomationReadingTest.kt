@@ -103,21 +103,21 @@ class AutomationReadingTest {
     @Test
     fun aKnownCurveWithNoPointIsNoCurve() {
         val written = text(pan = curve(true, point(1.0, 10f)), volume = curve(false, point(2.0, -6f)))
-        val emptied = written.replace(Regex("\"points\": \\[\\s+\\{\\s+\"beats\": 1.0,\\s+\"value\": 10.0\\s+}\\s+]"), "\"points\": []")
+        val emptied = written.replace(Regex("\"points\": \\[\\s+\\{\\s+\"beats\": 1.0,\\s+\"value\": 10.0\\s+\\}\\s+]"), "\"points\": []")
         assertTrue("\"points\": []" in emptied, emptied)
         val automation = assertNotNull(decoded(emptied).tracks[0].automation)
         assertNull(automation.pan)
         assertEquals(curve(false, point(2.0, -6f)), automation.volume)
         assertTrue(automation.kept.isEmpty(), "an empty known curve is not kept as an unknown one")
         // The only curve of a holder: no holder is left.
-        val alone = text(pan = curve(true, point(1.0, 10f))).replace(Regex("\"points\": \\[\\s+\\{\\s+\"beats\": 1.0,\\s+\"value\": 10.0\\s+}\\s+]"), "\"points\": []")
+        val alone = text(pan = curve(true, point(1.0, 10f))).replace(Regex("\"points\": \\[\\s+\\{\\s+\"beats\": 1.0,\\s+\"value\": 10.0\\s+\\}\\s+]"), "\"points\": []")
         assertNull(decoded(alone).tracks[0].automation)
     }
 
     @Test
     fun ofTwoCurvesForOneSettingTheFirstIsRead() {
         val written = text(pan = curve(true, point(1.0, 10f)))
-        val one = Regex("\\{\\s+\"setting\": \"pan\".*?]\\s+}", RegexOption.DOT_MATCHES_ALL).find(written)!!.value
+        val one = Regex("\\{\\s+\"setting\": \"pan\".*?]\\s+\\}", RegexOption.DOT_MATCHES_ALL).find(written)!!.value
         val doubled = written.replace(one, one + ",\n          " + one.replace("\"value\": 10.0", "\"value\": 90.0"))
         val automation = assertNotNull(decoded(doubled).tracks[0].automation)
         assertEquals(curve(true, point(1.0, 10f)), automation.pan)
@@ -147,7 +147,7 @@ class AutomationReadingTest {
         val written = text(pan = curve(true, point(1.0, 10f)), master = curve(true, point(0.0, 50f)))
         val track = written.replace(Regex("\"automation\": \\[.*?\\n        ]", RegexOption.DOT_MATCHES_ALL), "\"automation\": { \"pan\": 4 }")
         val master = written.replace(Regex("\"masterAutomation\": \\[.*?\\n    ]", RegexOption.DOT_MATCHES_ALL), "\"masterAutomation\": \"none\"")
-        val effect = AutomationProjectGolden.TEXT.replaceFirst(Regex("(\"settings\": \\{[^{}]*(\\{[^{}]*}[^{}]*)*},\\s+)\"automation\": \\[.*?\\n            ]", RegexOption.DOT_MATCHES_ALL), "$1\"automation\": 4")
+        val effect = AutomationProjectGolden.TEXT.replaceFirst(Regex("(\"settings\": \\{[^{}]*(\\{[^{}]*\\}[^{}]*)*\\},\\s+)\"automation\": \\[.*?\\n            ]", RegexOption.DOT_MATCHES_ALL), "$1\"automation\": 4")
         for ((what, text) in mapOf("a track's" to track, "the master's" to master, "an effect's" to effect)) {
             assertTrue(text != written && text != AutomationProjectGolden.TEXT, "$what: the text was not changed")
             assertIs<DecodeResult.Malformed>(codec.decode(text), what)
