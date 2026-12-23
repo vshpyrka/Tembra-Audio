@@ -337,3 +337,37 @@ and `showAutomation` refusing one that is no longer the store's; the mixer windo
 producer's; the three seams holding, no component given a ViewModel, the session or the store; every test class
 starting from `audio.tembra.ui.testing.runComposeUiTest`, nodes found by tag, touch and mouse injected as such,
 `autoAdvance` off wherever a tick draws.
+
+### Found by the walk by hand, after the review
+
+Two things the reading did not find, because neither is wrong on a reading of its own file:
+
+| # | Where | Skill | Rule | What was wrong | What was done |
+|---|-------|-------|------|----------------|---------------|
+| W.1 | `CORE/curve/ThinPoints.kt` (`within`), with `UI/session/AutomationRecorder.kt` (`Stretch.add`) | `kotlin-api-design` | A rule holds for every caller it was written for | Two points at one place were kept whatever the tolerance, as a sudden change. The recorder writes such a pair for every move that comes more than 40 ms after the one before (the value that stood, then the one it changed to), so a slow hand on a fader, whose value moves in tenths of a decibel, left stairs of pairs that nothing could thin: 25 points for a five-second ride on the Pixel 6 Pro, 257 for a four-bar fade in the recorder's new case, past SC-004's sixteen a bar, which `atMost` could not hold either | A pair is a sudden change only where its two values lie further apart than the tolerance in force; a smaller one is two points like any others, of which at most one is kept. A point between the first and the last of one place is never kept and never measured. `atMost` therefore holds its count for every run of numbers. The contract (curve-toolkit-additions.md §2) says so with its reason. On the phone the same ride is 5 points |
+| W.2 | `UI/automation/DrawnValue.kt`, `LaneHeader.kt`, `UI/effects/KnobField.kt` | `compose-performance`, `compose-component-design` | A value drawn in the draw phase has the room its layout gave it | The strip's switch, "Record moves" and Close moved as the value's words changed width (a fader moved while stopped), and a playing value under a knob was drawn from the composed words' width: off its middle, and cut where it was the longer | The value's least width is that of its scale's widest reading (`rememberValueRoom`); the draw stands outside the layout that gives a longer value its room, and a centred value is measured in the composed text's own alignment |
+
+One reading changed with W.1, for the owner to know: a run of steps from the keys of half a decibel each is less of
+the travel than thinning may take away below 0 dB, so it is written as a line to where the keys left the setting
+(the case `aStepFromTheKeysBeginsAStretchAndEndsItHalfASecondAfterTheLast` asks for 1 % of the travel there and for
+the exact value where the run ended). Above 0 dB a half-decibel step is 2.5 % of the travel and stays a stair.
+
+### Lanes run on the fixes (through `gradle-run`, `--warning-mode all`)
+
+- Runs 0104 and 0105, the review's fixes: the session's, the automation's, the rack's and the Timeline's host tests,
+  487, no failure, no warning (0104 did not compile: one test line still built a `ShowRequest` from two places).
+- Runs 0106 to 0108, proving runs against the old lines: the three seek cases, the full curve's two notices, the two
+  cases of a hand that was down before Play (after they were sharpened) and the calm bar beside a busy one each
+  failed, as they should.
+- Run 0109, with all of it: 488, no failure, no warning.
+- Runs 0110 to 0113, the touched screen tests on the Pixel 6 Pro: `LaneHeaderTest` 30, `LiveControlTest` 23,
+  `ControlMenuTest` 16, `TimelineAutomationTest` 20, `EffectCardTest` 17, `ShowAutomationNoticesTest` 5,
+  `AutomationLaneDrawTest` 15 and `ShowAutomationTest` 5 green in the end; on the way the strip's two new cases
+  failed before the value had its room, and `LiveControlTest`'s case for the value under a knob found W.2's second
+  half.
+- Run 0115, `checkAndroidHost` in full at `251f60eb`: `:shared:ui` 1 341 and `:androidApp` 26, no failure, no
+  warning; the other modules up to date from their last green runs.
+- Run 0116, W.1's cases against the old rule: `ThinPointsTest` 5 of 18 and the recorder's slow fade failed, as they
+  should. Runs 0117 and 0118, with the rule: 613 tests of `:shared:core`'s curve package and of `:shared:ui`'s
+  session, automation, curve and devtools packages, no failure, no warning, after three tests that still held the
+  old rule were corrected to the new one.

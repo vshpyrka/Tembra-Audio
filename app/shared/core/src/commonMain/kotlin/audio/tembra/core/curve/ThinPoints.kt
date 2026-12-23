@@ -20,8 +20,12 @@ class ThinPoints {
     /**
      * Marks in [keep] which of the first [count] points ([xs], [ys]) to keep and returns how many: the first and the
      * last always, and between two kept points no dropped point lies further than [tolerance], measured along `y`,
-     * from the straight line that joins them. [xs] never decrease; two neighbours at one `x` (a sudden change) are
-     * both kept, and of more than two at one `x` the first and the last, so no place keeps more than two.
+     * from the straight line that joins them. [xs] never decrease. Of the points at one `x` the first and the last
+     * count, the value the place is reached with and the one it is left with; those between them are never kept, so
+     * no place keeps more than two. Where the two lie further apart than [tolerance] they are a sudden change and both
+     * are kept. Where they do not, they are two points like any others and at most one of them is kept: a slow hand
+     * on a control that moves in small steps leaves stairs of such pairs, and stairs that fit in the tolerance are a
+     * line.
      */
     fun within(xs: FloatArray, ys: FloatArray, count: Int, tolerance: Float, keep: BooleanArray): Int =
         if (count <= 0) 0 else within(xs, ys, 0, count - 1, tolerance, keep)
@@ -37,14 +41,17 @@ class ThinPoints {
         keep[first] = true
         keep[last] = true
         if (last - first < 2) return last - first + 1
-        // A sudden change keeps both of its points, whatever the tolerance; of more than two at one place the first and
-        // the last, which are the value the place is reached with and the one it is left with.
+        // A sudden change keeps both of its points: the first and the last of the points at one place, where those lie
+        // further apart than the tolerance. A smaller change is left to the spans below like any two points.
         var index = first + 1
         while (index <= last) {
             if (xs[index] == xs[index - 1]) {
-                keep[index - 1] = true
+                val reached = index - 1
                 while (index < last && xs[index + 1] == xs[index]) index++
-                keep[index] = true
+                if (abs(ys[index] - ys[reached]) > tolerance) {
+                    keep[reached] = true
+                    keep[index] = true
+                }
             }
             index++
         }
@@ -73,6 +80,8 @@ class ThinPoints {
             var furthest = -1
             var most = tolerance
             for (inner in start + 1 until end) {
+                // A point between the first and the last of its place is never kept.
+                if (xs[inner] == xs[inner - 1] && xs[inner] == xs[inner + 1]) continue
                 val distance = abs(ys[inner] - (y0 + slope * (xs[inner] - x0)))
                 if (distance > most) {
                     most = distance
@@ -97,8 +106,8 @@ class ThinPoints {
     /**
      * Thins the points from [first] to [last] with [tolerance] and, while more than [most] are kept, again with the
      * tolerance doubled (spec SC-004 as clarified: where a bar's moves cannot be kept within the tolerance in [most]
-     * points, the count holds). Returns how many are kept: no more than [most], unless sudden changes alone are more,
-     * since those are kept whatever the tolerance, and never fewer than the two ends.
+     * points, the count holds). A sudden change is one for the tolerance in force, so the doubling takes those in as
+     * well. Returns how many are kept: no more than [most] and never fewer than the two ends.
      */
     fun atMost(xs: FloatArray, ys: FloatArray, first: Int, last: Int, tolerance: Float, most: Int, keep: BooleanArray): Int {
         require(most >= 2) { "A run keeps its two ends, so at least 2, was $most" }

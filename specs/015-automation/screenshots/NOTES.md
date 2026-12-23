@@ -299,6 +299,11 @@ the wrapper is given `./app/gradlew -p app …`.
 | 112 | 0112 | targeted | On the Pixel 6 Pro, with a playing value drawn in its whole room (the draw outside the layout): do `LiveControlTest`, `LaneHeaderTest` and `EffectCardTest` pass? | `tools/gradlew-device.sh 19021FDEE001AH :shared:ui:connectedAndroidDeviceTest -P…class=…LiveControlTest,…LaneHeaderTest,…EffectCardTest --warning-mode all` | BUILD FAILED: 70 tests, one failure. Green: `LaneHeaderTest` 30, `EffectCardTest` 17. `LiveControlTest` 22 of 23: the same case, now 0.12 of the pixels (0.31 before), so the value is no longer cut; what was left went at row 113 |
 | 113 | 0113 | targeted | On the Pixel 6 Pro, with the playing words under a knob measured in the composed text's own alignment: does `LiveControlTest` pass? | `tools/gradlew-device.sh 19021FDEE001AH :shared:ui:connectedAndroidDeviceTest -P…class=…LiveControlTest --warning-mode all` | BUILD SUCCESSFUL: 23 tests, no failure. The case carried a measuring probe in its message for this run; it passed, the probe was taken out again and the file is as it was before row 111. No touch left down. `LaneHeaderTest` and `EffectCardTest` have not run again since this last change (it touches the centred value alone, which the lane's header does not use) |
 | 114 | 0114 | targeted | Does the debug app, with the review's fixes, the value's room and the drawn value's fix, build without warnings and install on the Pixel 6 Pro? | `tools/gradlew-device.sh 19021FDEE001AH :androidApp:installDebug --warning-mode all` | BUILD SUCCESSFUL, no warning; installed and started. The walk by hand of quickstart §6 steps 6 to 8 on this build is still to do |
+| 115 | 0115 | broad | Does the whole Android host lane pass with no warning at commit `251f60eb` (T074)? | `checkAndroidHost --warning-mode all` | BUILD SUCCESSFUL, no warning: `:shared:ui` 1 341 tests and `:androidApp` 26, no failure, none skipped; `:shared:core`, `:shared:engine` and `:shared:data` up to date from their last green runs (their sources had not changed) |
+| 116 | 0116 | targeted | A proving run before the thinning's new rule: do the new cases for a slow hand's small stairs fail, and only those? | `:shared:core:testAndroidHostTest --tests …ThinPointsTest :shared:ui:testAndroidHostTest --tests …AutomationRecorderTest --continue --warning-mode all` | BUILD FAILED, as it should: `ThinPointsTest` 5 of 18, the new and the rewritten cases ("stairs of 0.004 under a tolerance of 0.009 expected:<2> but was:<128>"); `AutomationRecorderTest` 1 of 36 ("a steady four-bar fade keeps two to eight points, kept 257"). The case for a value that stood and then jumped far passes on the old lines too, as it is meant to |
+| 117 | 0117 | targeted | With a pair at one place a sudden change only when it is larger than the tolerance: do the curve tests of `:shared:core` and the session, automation, curve and devtools host tests of `:shared:ui` pass? | `:shared:core:testAndroidHostTest --tests …core.curve.* :shared:ui:testAndroidHostTest --tests …ui.session.* --tests …ui.automation.* --tests …ui.curve.* --tests …ui.devtools.* --continue --warning-mode all` | BUILD FAILED: 613 tests, three failures, each a test that still held the old rule: an endless jump now ends at its two ends (40 expected), the random walks measured a point between the first and the last of one place, and a run of two key steps of half a decibel is now a line (−5.57 dB where −5.5 was asked to the hundredth, 0.1 % of the travel) |
+| 118 | 0118 | targeted | The same, with those three tests corrected to the rule | the same | BUILD SUCCESSFUL, no warning: 613 tests, no failure (`:shared:core` curve 156 with `ThinPointsTest` 18; `:shared:ui` 457 with `AutomationRecorderTest` 36) |
+| 119 | 0119 | targeted | Does the debug app with the thinning's new rule build without warnings and install on the Pixel 6 Pro? | `tools/gradlew-device.sh 19021FDEE001AH :androidApp:installDebug --warning-mode all` | BUILD SUCCESSFUL, no warning; the fader's ride of row 114's build, repeated on it, is 5 points where it was 25 |
 
 ## Where the work stood when the session's usage limit was reached (2026-12-22, late)
 
@@ -611,3 +616,61 @@ touched and no control's menu can be opened from the sheet. "Show automation" fr
 360 × 700 dp through the menu (the sheet drops to half) and at 740 × 360 dp by the request alone (the sheet closes).
 Feature 012's own tests give a landscape sheet 300 and 400 dp of lanes. Whether a phone on its side really ends up
 with a sheet that low is looked at by hand at T074 (the Pixel 6 Pro on its side is 411 dp high).
+
+### Phase 4's skill review (T075; rows 104 to 113)
+
+The review's findings, what was done about each and what was left standing are in `evidence/skill-review.md`
+(Phase 4). What it changed that a person can meet:
+
+- A hand that is already on an armed control when Play is pressed holds the stretch its first move begins; before, the
+  stretch ended under the hand half a second after the move, as a run of key steps does.
+- A move, a grip or a release in the moment after a seek is written where the seek goes. The engine takes a seek in
+  its next block and the transport reads the old place until then, so such a move was written at the place playback
+  was leaving.
+- The notice of a full curve is shown after "Recorded" and no longer lost to it, and each one is its own notice.
+- On a nested screen a notice takes the place of the message the snackbar shows; it used to wait for it to go.
+- A calm bar beside a bar that was held to sixteen points could leave the hand by 1.4 % of the travel (a model of
+  the thinning over 60 000 shapes found 229 such); the lines that reach into a capped bar are measured again and the
+  worst is 0.9 %.
+
+### The walk by hand of quickstart §5 and §6 on the Pixel 6 Pro (T061, T074; rows 102, 114 and 119)
+
+The debug app on the Pixel 6 Pro (USB, Android 17) under the run conditions, driven through adb by the nodes' test
+tags, with captures in the session's scratchpad and the saved project read off the phone after each pass. The music
+stream is silent under the run conditions, so **nothing was listened to**: the listening steps of §5 and §6 are the
+owner's (T159).
+
+| Step | What was seen |
+|------|---------------|
+| §5 1 to 6 | The lane opens from "Automation" in the track's menu; a tap on the line adds a point, a drag moves it with its readout; the fader in the mixer follows the curve while the project plays and carries its mark; closing and reopening the lane keeps the curve |
+| §5, saved | After the app was replaced by a newer build (a new process) the track's menu read "Effects · 1" and "Automation · 2" and both curves were there, point for point |
+| §6 1 to 5 | A held touch on the Tone knob opens the menu; "Record moves" puts the ring in the record colour round it; a two-bar sweep while playing ends in "Recorded: Tone, Drums" with "Show", which brings the lane on Tone to the front with the stretch in view; the sweep is 4 points; one Undo takes the pass away |
+| §6 6 | "Record moves" in the lane's header arms the volume; with the mixer at half height the stretch grows in the record colour at the playhead and the old curve under it is grey, the rest keeps the track's colour; the fader has the ring |
+| §6 7 | Released with points ahead, the curve is back on the old one a sixteenth note later (13.60 to 13.85 beats). Released past the last point (Tone, at 23 s), the last point is the release and nothing follows it |
+| §6 8 | With the volume armed, a take on the same track: during the count-in and the take "Record moves" is unavailable and the setting is no longer armed. The phone asked for the microphone, allowed for this one time; the take was undone |
+
+Three findings, each fixed and seen fixed on the phone:
+
+- **The strip's controls moved with the value.** The setting button was as wide as its words, so the switch,
+  "Record moves" and Close stepped sideways while a fader was moved with the project stopped ("−∞" to "−20.9dB").
+  The value now has the room of its scale's widest reading: the button is 113 dp on "Volume" and 170 dp on
+  "Distortion · Tone" whatever the value. A small change to the look of a new part, for the owner with the captures.
+- **An effect's knob did not show its curve.** Stopped, the Tone knob read the stored 8 kHz where the curve said
+  1.4 kHz, and playing, the words under it did not move with it. A card now shows its settings as the curves have
+  them at the playhead, and the words under a knob are drawn from the same source as its pointer: 1.4 kHz stopped,
+  2.1 kHz under the hand, 2.9 kHz after the pass.
+- **A slow ride was written as stairs.** Five seconds of a steady ride of the fader were 25 points. The recorder
+  writes a move that comes more than 40 ms after the one before as two points at one place, the value that stood
+  and the one it changed to, and thinning kept every such pair. A slow hand makes nothing else: a four-bar fade was
+  257 points in the test written for it. The rule is now that a pair is a sudden change only when it is larger than
+  the tolerance (`contracts/curve-toolkit-additions.md` §2); the same ride is 5 points: the grip, the value that
+  stood until the first move, the step from silence to the fader's first sounding value, the release and the return.
+
+For the owner to know, nothing done about them:
+
+- The notice of a pass goes after Material's own time; a tap on "Show" ten seconds later found it gone. The lane is
+  reached all the same through the control's menu ("Show automation") or the track's.
+- The lane's setting button opens nothing yet: the list of settings is Phase 6's (T086, T089). Until then a lane
+  comes to another setting through "Show" and "Show automation".
+- A run of half-decibel steps from the keys is written as a line below 0 dB (the skill review, W.1).
+

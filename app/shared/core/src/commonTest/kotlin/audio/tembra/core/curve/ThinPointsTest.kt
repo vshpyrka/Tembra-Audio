@@ -28,7 +28,11 @@ class ThinPointsTest {
         fun kept(): List<Int> = keep.indices.filter { keep[it] }
     }
 
-    /** How far the dropped points of [xs], [ys] lie, along `y`, from the lines between their kept neighbours, at most. */
+    /**
+     * How far the dropped points of [xs], [ys] lie, along `y`, from the lines between their kept neighbours, at most.
+     * Of the points at one place the first and the last count: one between them is a value the place neither was
+     * reached with nor left with, and is not measured.
+     */
     private fun furthestDropped(xs: FloatArray, ys: FloatArray, keep: BooleanArray, count: Int): Float {
         var worst = 0f
         var from = 0
@@ -36,6 +40,7 @@ class ThinPointsTest {
             if (!keep[index]) continue
             // Between the two kept points of one place there is no line: what is dropped there lies at the place itself.
             if (xs[index] != xs[from]) for (between in from + 1 until index) {
+                if (xs[between] == xs[between - 1] && xs[between] == xs[between + 1]) continue
                 val onLine = ys[from] + (ys[index] - ys[from]) * (xs[between] - xs[from]) / (xs[index] - xs[from])
                 worst = maxOf(worst, abs(ys[between] - onLine))
             }
@@ -84,9 +89,24 @@ class ThinPointsTest {
         assertEquals(4, thin.within(xs, ys, xs.size, TOLERANCE, keep))
 
         assertContentEquals(booleanArrayOf(true, false, false, true, true, false, false, true), keep)
-        // Also under a tolerance that would swallow the whole run.
-        assertEquals(4, thin.within(xs, ys, xs.size, 5f, keep))
-        assertTrue(keep[3] && keep[4])
+        // Under a tolerance the change itself lies within, it is no sudden change: two samples like any others.
+        assertEquals(2, thin.within(xs, ys, xs.size, 5f, keep))
+        assertContentEquals(booleanArrayOf(true, false, false, false, false, false, false, true), keep)
+    }
+
+    @Test
+    fun aChangeAtOnePlaceNoLargerThanTheToleranceIsNoSuddenChange() {
+        // A slow hand on a control that moves in small steps: at each of 64 places the value that stood until there and
+        // the one it changed to, 0.004 of the travel apart. Stairs that small are a line, and a line keeps its two ends.
+        val xs = FloatArray(STAIRS * 2) { (it / 2 + 1) * 0.125f }
+        val ys = FloatArray(STAIRS * 2) { 0.7f - ((it + 1) / 2) * STAIR }
+        val keep = BooleanArray(xs.size)
+
+        assertEquals(2, thin.within(xs, ys, xs.size, TOLERANCE, keep), "stairs of $STAIR under a tolerance of $TOLERANCE")
+        assertTrue(furthestDropped(xs, ys, keep, xs.size) <= TOLERANCE + 1e-5f)
+        // Under a tolerance the stairs do not fit in they are sudden changes, every one of them kept.
+        assertEquals(xs.size, thin.within(xs, ys, xs.size, STAIR / 2, keep))
+        assertTrue(keep.all { it })
     }
 
     @Test
@@ -162,14 +182,19 @@ class ThinPointsTest {
 
             assertTrue(keep[0] && keep[WALK - 1], "walk $walk keeps its ends")
             assertEquals(keep.count { it }, kept, "walk $walk counts what it keeps")
-            // A place that several points share keeps its first and its last, and none between them.
+            // A place that several points share keeps none between its first and its last; those two both when they
+            // lie further apart than the tolerance (a sudden change), and no more than one of them when they do not.
             var start = 0
             while (start < WALK) {
                 var end = start
                 while (end + 1 < WALK && xs[end + 1] == xs[start]) end++
                 if (end > start) {
-                    assertTrue(keep[start] && keep[end], "walk $walk keeps the sudden change at $start..$end")
                     for (between in start + 1 until end) assertTrue(!keep[between], "walk $walk keeps a third point of one place, at $between")
+                    if (abs(ys[end] - ys[start]) > tolerance) {
+                        assertTrue(keep[start] && keep[end], "walk $walk keeps the sudden change at $start..$end")
+                    } else {
+                        assertTrue(!(keep[start] && keep[end]), "walk $walk keeps both points of a change within its tolerance, at $start..$end")
+                    }
                 }
                 start = end + 1
             }
@@ -245,25 +270,42 @@ class ThinPointsTest {
     }
 
     @Test
-    fun suddenChangesAreKeptEvenPastTheCount() {
-        // Twenty jumps in one bar, each two points at one place: forty points no tolerance may drop.
+    fun aBarOfNothingButSuddenChangesHoldsTheCountToo() {
+        // Twenty jumps in one bar, each two points at one place: forty points the tolerance it was given keeps, every
+        // one. The count holds all the same (spec SC-004 as clarified): the tolerance doubles past the jumps' height.
         val xs = FloatArray(40) { (it / 2) * 0.2f }
         val ys = FloatArray(40) { if ((it + 1) / 2 % 2 == 0) 0.2f else 0.8f }
         val keep = BooleanArray(40)
 
-        assertEquals(40, thin.atMost(xs, ys, 0, 39, TOLERANCE, POINTS_A_BAR, keep))
-        assertTrue(keep.all { it })
+        assertEquals(40, thin.within(xs, ys, 40, TOLERANCE, keep))
+        val kept = thin.atMost(xs, ys, 0, 39, TOLERANCE, POINTS_A_BAR, keep)
+        assertTrue(kept in 2..POINTS_A_BAR, "a bar of twenty jumps kept $kept points")
+        assertTrue(keep[0] && keep[39])
+    }
+
+    @Test
+    fun aBarOfASlowHandsStairsHoldsTheCount() {
+        // Stairs a little too high for the tolerance: 128 sudden changes at first, and no more than sixteen points
+        // once the tolerance has doubled past their height.
+        val xs = FloatArray(STAIRS * 2) { (it / 2 + 1) * 0.0625f }
+        val ys = FloatArray(STAIRS * 2) { 0.7f - ((it + 1) / 2) * STAIR }
+        val keep = BooleanArray(xs.size)
+
+        assertTrue(thin.atMost(xs, ys, 0, xs.size - 1, STAIR / 2, POINTS_A_BAR, keep) <= POINTS_A_BAR)
     }
 
     @Test
     fun aRunWithAnEndlessHeightStillEnds() {
         // Decibels with silence in them, which a caller should have turned into travel: the height of the run is
-        // endless, and its sudden changes alone are more than the count. The doubling has to stop all the same.
+        // endless, and no tolerance that is a number takes its sudden changes in. The doubling has to stop all the
+        // same, and it stops at the tolerance past every number, where the two ends are what is left.
         val xs = FloatArray(40) { (it / 2) * 0.2f }
         val ys = FloatArray(40) { if ((it + 1) / 2 % 2 == 0) Float.NEGATIVE_INFINITY else 0f }
         val keep = BooleanArray(40)
 
-        assertEquals(40, thin.atMost(xs, ys, 0, 39, TOLERANCE, POINTS_A_BAR, keep))
+        assertEquals(40, thin.within(xs, ys, 40, Float.MAX_VALUE, keep), "no tolerance that is a number drops an endless change")
+        assertEquals(2, thin.atMost(xs, ys, 0, 39, TOLERANCE, POINTS_A_BAR, keep))
+        assertTrue(keep[0] && keep[39])
     }
 
     private companion object {
@@ -277,5 +319,9 @@ class ThinPointsTest {
         /** The recorder's tolerance: 0.9 % of the travel, SC-004's 1 % with a margin. */
         const val TOLERANCE = 0.009f
         const val POINTS_A_BAR = 16
+
+        /** A slow hand's stairs: how many, and how high each is as a part of the travel. */
+        const val STAIRS = 64
+        const val STAIR = 0.004f
     }
 }

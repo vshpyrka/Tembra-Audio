@@ -249,7 +249,10 @@ class AutomationRecorderTest {
         val sent = bed.calls(from).last { it.startsWith("setAutomation") }
         assertTrue(sent != "setAutomation(0,volume,0,0,n=0)", "half a second after the last step the stretch ended and its curve was sent: $sent")
         assertFalse(bed.session.state.value.canUndo, "the pass itself goes on until playback ends")
-        assertNear(-5.5f, bed.shown(volume, 3.5), "the working curve holds what was stepped to")
+        // Half a decibel is less of the travel than thinning may take away, so the two steps are a line to where the
+        // keys left the setting: what is written holds it to within SC-004's one percent, and the end itself exactly.
+        assertNear(VolumeScale.travelOf(-5.5f), VolumeScale.travelOf(bed.shown(volume, 3.5)), "the working curve holds what was stepped to, as a part of the travel")
+        assertNear(-5.5f, bed.shown(volume, 3.76), "where the run of steps ended")
     }
 
     // --- The playhead jumps ----------------------------------------------------------------------------------------------
@@ -849,6 +852,53 @@ class AutomationRecorderTest {
     }
 
     @Test
+    fun aSlowRideWhoseMovesComeFurtherApartThanAValueStandsIsALineNotStairs() = test(AutomationProjects.mix()) { bed ->
+        // A fade by hand over four bars: a move every eighth of a beat (62 ms, longer than the recorder takes a value
+        // to have stood), each 0.4 % of the travel. Found on the Pixel 6 Pro, where five seconds of a slow ride kept
+        // 25 points: every move was written as the value that stood and the one it changed to, two points at one
+        // place, and thinning kept them all.
+        val top = VolumeScale.travelOf(0f)
+        fun travelAt(beats: Double): Float = top - SWEEP * (beats / SLOW_BEATS).toFloat()
+        bed.arm(volume)
+        bed.play(from = 0.0)
+        bed.session.grip(volume)
+        var beats = SLOW_MOVE_EVERY
+        while (beats <= SLOW_BEATS) {
+            bed.gain(beats, VolumeScale.valueAt(travelAt(beats)))
+            beats += SLOW_MOVE_EVERY
+        }
+        bed.at(SLOW_BEATS)
+        bed.session.release(volume)
+        bed.pause()
+
+        val curve = checkNotNull(bed.curve(volume))
+        assertTrue(curve.points.size in 2..8, "a steady four-bar fade keeps two to eight points, kept ${curve.points.size}")
+        var probe = SLOW_MOVE_EVERY
+        while (probe <= SLOW_BEATS) {
+            val travel = VolumeScale.travelOf(curve.at(probe))
+            assertTrue(abs(travel - travelAt(probe)) <= 0.01f, "at beat $probe the curve is at $travel of the travel, the hand was put at ${travelAt(probe)}")
+            probe += SLOW_MOVE_EVERY
+        }
+    }
+
+    @Test
+    fun aValueThatStoodAndThenJumpedIsWrittenAsItStoodAndJumped() = test(AutomationProjects.mix()) { bed ->
+        bed.arm(volume)
+        bed.play(from = 0.0)
+        bed.session.grip(volume)
+        // Two beats with the hand at rest, then one move far down, then at rest again.
+        bed.gain(2.0, HELD_DB)
+        bed.at(4.0)
+        bed.session.release(volume)
+        bed.pause()
+
+        val curve = checkNotNull(bed.curve(volume))
+        assertNear(0f, curve.at(1.99), "what stood until the move")
+        assertNear(HELD_DB, curve.at(2.01), "what the move jumped to")
+        assertEquals(2, curve.points.count { abs(it.beats.value - 2.0) <= PLACE }, "the jump keeps its two points at one place: ${curve.points}")
+    }
+
+    @Test
     fun aMoveIsWrittenAtTheFrameTheEngineIsRenderingHeldToOneBlockAhead() = test(AutomationProjects.mix()) { bed ->
         bed.arm(volume)
         bed.play(from = 2.0)
@@ -979,6 +1029,10 @@ class AutomationRecorderTest {
         const val FAR = 100.0
         const val SWEEP = 0.5f
         const val SWEEP_BEATS = 8.0
+
+        /** A slow fade: four bars, a move every eighth of a beat, further apart than the recorder's 40 ms at this tempo. */
+        const val SLOW_BEATS = 16.0
+        const val SLOW_MOVE_EVERY = 0.125
 
         /** A move every 64th of a beat: 128 a second at this tempo, more than any pointer sends. */
         const val MOVE_EVERY = 0.015625

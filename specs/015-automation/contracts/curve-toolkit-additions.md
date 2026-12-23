@@ -32,19 +32,31 @@ at the box where it cannot; `bendTo` then `flatten` equals `at`.
 |---|---|
 | `ThinPoints.within(xs: FloatArray, ys: FloatArray, count: Int, tolerance: Float, keep: BooleanArray): Int` | Marks in `keep` the points to keep and returns how many: the first and the last always; between two kept points no dropped point lies further than `tolerance`, measured along `y`, from the straight line that joins them |
 | `ThinPoints.within(xs, ys, first: Int, last: Int, tolerance: Float, keep): Int` | The same for the points `first..last` alone, which are both kept; the marks outside them are left as they are. What the recorder thins one bar of a pass with (added while building T068, 2026-12-23) |
-| `ThinPoints.atMost(xs, ys, first: Int, last: Int, tolerance: Float, most: Int, keep): Int` | `within(first..last)`, and while more than `most` points are kept, again with the tolerance doubled (spec SC-004 as clarified: where a bar's moves cannot be kept within the tolerance in `most` points, the count holds). No more than `most` are kept unless sudden changes alone are more; the doubling ends at the run's whole height, and at the largest tolerance there is when that height is no number (added while building T068, 2026-12-23) |
+| `ThinPoints.atMost(xs, ys, first: Int, last: Int, tolerance: Float, most: Int, keep): Int` | `within(first..last)`, and while more than `most` points are kept, again with the tolerance doubled (spec SC-004 as clarified: where a bar's moves cannot be kept within the tolerance in `most` points, the count holds). A sudden change is one for the tolerance in force, so the doubling takes those in as well and no more than `most` are kept; the doubling ends at the run's whole height, and at the largest tolerance there is when that height is no number (added while building T068, 2026-12-23; sudden changes under the count since the walk by hand of 2026-12-23) |
 
 The method is Ramer, Douglas and Peucker's with a vertical distance; `ThinPoints` is a class whose
 one instance keeps the explicit stack between calls, so it works on the caller's arrays and
 allocates nothing after a run of that length has been thinned; one instance serves one thread at a
-time. `xs` never decrease; two neighbours at one `x` (a sudden change) are both kept, and of three
-or more at one `x` the first and the last, so no place keeps more than two points (the curve's own
-rule, data-model.md §1.2) and no line is measured across a place.
+time. `xs` never decrease. Of the points at one `x` the first and the last count, the value the
+place is reached with and the one it is left with; those between them are never kept, so no place
+keeps more than two points (the curve's own rule, data-model.md §1.2). Where the two lie further
+apart than the tolerance they are a sudden change: both are kept and no line is measured across the
+place. Where they do not, they are two points like any others and at most one of them is kept.
 
-Tests: the bound holds for 1 000 random walks; a straight run keeps two points; a sudden change
-keeps both of its points; three or more at one place keep their first and their last; a steady
-sweep with 1 % of noise keeps two; a sine of one period keeps at most twelve at 0.009; a run with
-an endless height still ends.
+The second half of that rule dates from the walk by hand of 2026-12-23. Until then two points at
+one place were kept whatever the tolerance, and the recorder writes such a pair for every move that
+comes more than 40 ms after the one before (the value that stood, then the one it changed to): a
+slow ride of a fader, whose value changes in tenths of a decibel, became stairs of pairs that no
+tolerance could thin, 25 points for five seconds on the Pixel 6 Pro and 257 for a four-bar fade in
+the recorder's test, past SC-004's sixteen a bar. Stairs that fit in the tolerance are a line.
+
+Tests: the bound holds for 1 000 random walks, in which no place keeps a third point, a change
+larger than the tolerance keeps both of its points and a smaller one at most one; a straight run
+keeps two points; a sudden change keeps both of its points, and neither under a tolerance it lies
+within; a slow hand's stairs of 0.004 keep two points at 0.009 and every point at 0.002; three or
+more at one place keep their first and their last; a steady sweep with 1 % of noise keeps two; a
+sine of one period keeps at most twelve at 0.009; a bar of nothing but sudden changes and a bar of
+stairs hold the count; a run with an endless height still ends.
 
 ## 3. `drawCurveHandle` (`:shared:ui`, `audio.tembra.ui.curve`)
 
