@@ -423,7 +423,7 @@ class AutomationControllerTest {
         val recorded = AutomationNotice.Recorded(persistentListOf(AutomationProjects.drive, pan), Beats(2.0), Beats(6.5), step = 3)
 
         bed.controller.noticeAction(recorded)
-        assertEquals(ShowRequest(AutomationProjects.drive, Beats(2.0), Beats(6.5)), store.state(bed.project()).request)
+        assertEquals(ShowRequest(AutomationProjects.drive, ShowRequest.Stretch(Beats(2.0), Beats(6.5))), store.state(bed.project()).request)
 
         store.update { it.copy(request = null) }
         bed.controller.noticeAction(AutomationNotice.CurveFull(volume))
@@ -440,10 +440,10 @@ class AutomationControllerTest {
         assertNull(bed.t.session.edit(SetGain(AutomationProjects.drums, GainDb(-12f))))
         bed.t.session.pause()
         runCurrent()
-        assertIs<AutomationNotice.Recorded>(bed.t.session.state.value.automationNotice)
+        val posted = assertIs<AutomationNotice.Recorded>(bed.t.session.state.value.automationNotice)
         assertFalse(store.isArmed(volume), "the pass disarmed what it wrote, in this store")
 
-        bed.controller.noticeShown()
+        assertTrue(bed.controller.noticeShown(posted))
         assertNull(bed.t.session.state.value.automationNotice)
     }
 
@@ -535,9 +535,7 @@ class AutomationControllerTest {
         callbacks.onShow(pan)
         assertEquals(ShowRequest(pan), store.state(bed.project()).request)
         callbacks.onNoticeAction(AutomationNotice.Recorded(persistentListOf(volume), Beats(1.0), Beats(2.0), step = 1))
-        assertEquals(ShowRequest(volume, Beats(1.0), Beats(2.0)), store.state(bed.project()).request)
-        callbacks.onNoticeShown()
-        assertNull(bed.t.session.state.value.automationNotice)
+        assertEquals(ShowRequest(volume, ShowRequest.Stretch(Beats(1.0), Beats(2.0))), store.state(bed.project()).request)
     }
 
     /** Arms the keys' track and presses Record: a count-in runs, which is a running take to every screen. */

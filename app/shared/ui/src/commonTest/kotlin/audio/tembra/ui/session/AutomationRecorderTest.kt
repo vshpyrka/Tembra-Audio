@@ -23,6 +23,20 @@ import audio.tembra.core.project.SetPan
 import audio.tembra.core.project.effect
 import audio.tembra.core.project.findTrack
 import audio.tembra.engine.EngineCurveKind
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.pow
+import kotlin.math.round
+import kotlin.math.sin
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.collections.immutable.toPersistentList
@@ -32,15 +46,6 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlin.math.abs
-import kotlin.math.round
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertIs
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 /**
  * Recording a pass (feature 015, T064; contracts/document-and-session.md §6 and §8; spec FR-032 to FR-037, SC-004):
@@ -583,10 +588,173 @@ class AutomationRecorderTest {
         bed.at(3.0)
         bed.session.release(volume)
 
-        assertEquals(AutomationNotice.CurveFull(volume), bed.notice())
+        val first = assertIs<AutomationNotice.CurveFull>(bed.notice())
+        assertEquals(volume, first.target)
+
+        // A second stretch that finds no room is another notice, for a screen that is still showing the first.
+        bed.session.grip(volume)
+        bed.gain(3.5, -9f)
+        bed.at(4.0)
+        bed.session.release(volume)
+        val second = assertIs<AutomationNotice.CurveFull>(bed.notice())
+        assertEquals(volume, second.target)
+        assertNotEquals(first, second, "two full curves' notices in a row read as one")
+
         bed.pause()
         assertEquals(old, bed.curve(volume), "nothing of the stretch was written")
         assertFalse(bed.session.state.value.canUndo)
+    }
+
+    @Test
+    fun aPassThatWroteOneSettingAndFoundAnothersCurveFullSaysTheFullOne() = test(crowded(AutomationCurve.MAX_POINTS)) { bed ->
+        val old = checkNotNull(bed.curve(volume))
+        bed.arm(volume, pan)
+        bed.play(from = 2.0)
+        bed.session.grip(volume)
+        bed.session.grip(pan)
+        bed.gain(2.5, -12f)
+        bed.at(2.5)
+        assertNull(bed.session.edit(SetPan(drums, Pan(40))))
+        bed.at(3.0)
+
+        // Both stretches are open when playback pauses: the pan's is written, the volume's finds no room.
+        bed.pause()
+
+        assertEquals(old, bed.curve(volume), "nothing of the volume's stretch was written")
+        assertNotNull(bed.curve(pan), "the pan's stretch was not written")
+        assertTrue(bed.session.state.value.canUndo, "the pass is a step")
+        // One notice waits at a time: what was left unwritten is the one that must be said.
+        val notice = assertIs<AutomationNotice.CurveFull>(bed.notice(), "the pass's own notice took the place of the full curve's")
+        assertEquals(volume, notice.target)
+        assertFalse(bed.t.armed.isArmed(pan), "the written setting was not disarmed")
+    }
+
+    // --- A hand that was down before the project played (FR-032) -------------------------------------------------------
+
+    @Test
+    fun aHandThatWentDownBeforePlaybackHoldsTheStretchItsFirstMoveBegins() = test { bed ->
+        val old = checkNotNull(bed.curve(volume))
+        assertTrue(abs(old.at(5.9) - HELD_DB) > 3f, "the test's own ground: at 5.9 the old curve is far from the value the hand holds")
+        bed.arm(volume)
+        // The finger rests on the armed fader, then Play is pressed.
+        bed.session.grip(volume)
+        bed.play(from = 4.0)
+        val from = bed.mark()
+        bed.gain(4.5, HELD_DB)
+
+        // The hand rests longer than a run of steps lasts: the stretch is its own and stays open under it.
+        bed.at(5.5)
+        advanceTimeBy(HALF_SECOND_AND_MORE)
+        runCurrent()
+        assertTrue(bed.calls(from).none { it.isACurveOf(VOLUME_OF_DRUMS) }, "the stretch ended under a hand that still holds it: ${bed.calls(from)}")
+        assertNear(HELD_DB, bed.shown(volume, 5.9), "the setting went back to its curve under a hand that still holds it")
+        bed.gain(6.0, -6f)
+        bed.at(6.5)
+        bed.session.release(volume)
+        bed.pause()
+
+        // One stretch from the first move to the release: the value stood between the two moves, with no return between them.
+        val curve = checkNotNull(bed.curve(volume))
+        assertNear(HELD_DB, curve.at(5.9), "the value the hand held between its two moves")
+        assertNear(-6f, curve.at(6.4), "the value of the second move")
+    }
+
+    @Test
+    fun aHandThatStaysDownOverAPauseStillHoldsWhatItMovesInTheNextPass() = test { bed ->
+        val old = checkNotNull(bed.curve(volume))
+        assertTrue(abs(old.at(5.9) - HELD_DB) > 3f, "the test's own ground: at 5.9 the old curve is far from the value the hand holds")
+        bed.arm(volume, pan)
+        bed.session.grip(volume)
+        bed.play(from = 1.0)
+        // Another setting is written and the pass ends with the finger still on the fader, which it has not moved.
+        bed.at(1.5)
+        assertNull(bed.session.edit(SetPan(drums, Pan(40))))
+        bed.pause()
+
+        bed.play(from = 4.0)
+        val from = bed.mark()
+        bed.gain(4.5, HELD_DB)
+        bed.at(5.5)
+        advanceTimeBy(HALF_SECOND_AND_MORE)
+        runCurrent()
+        assertTrue(bed.calls(from).none { it.isACurveOf(VOLUME_OF_DRUMS) }, "the stretch ended under a hand that still holds it: ${bed.calls(from)}")
+        assertNear(HELD_DB, bed.shown(volume, 5.9), "the setting went back to its curve under a hand that still holds it")
+        bed.session.release(volume)
+        bed.pause()
+    }
+
+    /** True for the engine's call that gives the setting [of] a curve with points: what the end of a stretch sends. */
+    private fun String.isACurveOf(of: String): Boolean = startsWith("setAutomation($of,n=") && !endsWith("n=0)")
+
+    // --- A seek that the engine has not made yet (FR-037) ---------------------------------------------------------------
+
+    @Test
+    fun aReleaseWhileASeekBackIsOnItsWayEndsTheStretchWhereTheSeekGoes() = test { bed ->
+        val old = checkNotNull(bed.curve(volume))
+        bed.arm(volume)
+        bed.play(from = 6.0)
+        bed.session.grip(volume)
+        bed.gain(6.5, -12f)
+        bed.at(7.0)
+
+        // Back to beat 2; the hand lets go before the engine has been handed the seek, the transport still at 7.
+        bed.session.seek(Beats(2.0))
+        bed.session.release(volume)
+        runCurrent()
+        bed.at(2.5)
+        bed.pause()
+
+        val curve = checkNotNull(bed.curve(volume))
+        // Between the two places nothing was played with the hand on: the curve there is the one that was.
+        for (beats in listOf(3.0, 4.0, 5.0, 5.9)) assertNear(old.at(beats), curve.at(beats), "the curve at $beats, which the pass never played")
+        assertNear(-12f, curve.at(6.9), "what was written before the seek")
+    }
+
+    @Test
+    fun aMoveBeforeTheEngineHasTakenASeekBackIsWrittenWhereTheSeekGoes() = test { bed ->
+        val old = checkNotNull(bed.curve(volume))
+        bed.arm(volume)
+        bed.play(from = 6.0)
+        bed.session.grip(volume)
+        bed.gain(6.5, -12f)
+        bed.at(7.0)
+
+        // The engine has been handed the seek and its callback has not taken it: the transport reads on from 7.
+        bed.session.seek(Beats(2.0))
+        runCurrent()
+        bed.gain(7.01, -9f)
+        // Now it has: the transport reads the new place, and the next move is written there.
+        bed.gain(2.5, -6f)
+        bed.at(3.0)
+        bed.session.release(volume)
+        bed.pause()
+
+        val curve = checkNotNull(bed.curve(volume))
+        assertNear(-6f, curve.at(2.9), "the move made at the new place")
+        for (beats in listOf(4.0, 5.0, 5.9)) assertNear(old.at(beats), curve.at(beats), "the curve at $beats, which the pass never played")
+        assertNear(-12f, curve.at(6.9), "what was written before the seek")
+    }
+
+    @Test
+    fun aGripWhileASeekIsOnItsWayBeginsWhereTheSeekGoes() = test { bed ->
+        val old = checkNotNull(bed.curve(volume))
+        bed.arm(volume)
+        bed.play(from = 2.0)
+        bed.at(2.5)
+
+        // Ahead to beat 6 with nothing held; the hand comes down before the transport reads the new place.
+        bed.session.seek(Beats(6.0))
+        runCurrent()
+        bed.session.grip(volume)
+        bed.gain(2.51, -12f)
+        bed.gain(6.5, -9f)
+        bed.at(7.0)
+        bed.session.release(volume)
+        bed.pause()
+
+        val curve = checkNotNull(bed.curve(volume))
+        for (beats in listOf(3.0, 4.0, 5.0, 5.9)) assertNear(old.at(beats), curve.at(beats), "the curve at $beats, which the pass never played")
+        assertNear(-9f, curve.at(6.9), "the move made at the new place")
     }
 
     @Test
@@ -607,6 +775,52 @@ class AutomationRecorderTest {
     }
 
     // --- SC-004 and the place (§8) -------------------------------------------------------------------------------------
+
+    /**
+     * A calm bar beside a busy one (spec SC-004; the Phase 4 review's fifth doubt). The second bar's moves take more
+     * than sixteen points, so that bar is thinned again by itself and keeps its own first and last moves; the lines
+     * that reach those two from the bars either side are then others than the first thinning measured. The calm bars
+     * must still lie within 1 % of the travel of what was played, and the busy one holds its sixteen points.
+     */
+    @Test
+    fun aCalmBarBesideABusyOneIsStillWrittenWithinOnePercent() = test(AutomationProjects.mix()) { bed ->
+        bed.arm(volume)
+        bed.play(from = 0.0)
+        bed.session.grip(volume)
+        for (move in 1..THREE_BARS_OF_MOVES) {
+            val beats = move * MOVE_EVERY
+            bed.gain(beats, VolumeScale.valueAt(handBesideABusyBar(beats)))
+        }
+        bed.at(THREE_BARS_OF_MOVES * MOVE_EVERY)
+        bed.session.release(volume)
+        bed.pause()
+
+        val curve = checkNotNull(bed.curve(volume))
+        val busy = bed.places(volume).count { it >= BUSY_FROM && it < BUSY_TO }
+        assertTrue(busy in 3..AutomationRecorder.MOST_IN_A_BAR, "the busy bar keeps sixteen points at most, and more than its two ends: kept $busy")
+        for (move in 1..THREE_BARS_OF_MOVES) {
+            val beats = move * MOVE_EVERY
+            if (beats >= BUSY_FROM && beats < BUSY_TO) continue
+            val travel = VolumeScale.travelOf(curve.at(beats))
+            val hand = handBesideABusyBar(beats)
+            assertTrue(abs(travel - hand) <= 0.01f, "at beat $beats, in a calm bar, the curve is at $travel of the travel and the hand was at $hand")
+        }
+    }
+
+    /**
+     * Where the hand holds the fader at [beats], as a part of its travel: a slow swing through the first and the third
+     * bar, and through the second a ripple four times a beat over the way from the one to the other. The figures are a
+     * case in which, before the neighbouring lines were thinned again, the first bar left the hand by 1.4 % of the travel.
+     */
+    private fun handBesideABusyBar(beats: Double): Float {
+        fun swing(at: Double): Double = 0.5 + SWING * sin(2 * PI * at / SWING_BEATS + SWING_PHASE)
+        if (beats < BUSY_FROM || beats >= BUSY_TO) return swing(beats).toFloat()
+        val into = beats - BUSY_FROM
+        val part = into / (BUSY_TO - BUSY_FROM)
+        val turns = into / RIPPLE_BEATS
+        val ripple = abs(2 * (turns - floor(turns + 0.5))) // from 0 to 1 and back, once every RIPPLE_BEATS
+        return (swing(BUSY_FROM) + (swing(BUSY_TO) - swing(BUSY_FROM)) * part + RIPPLE * ripple * sin(PI * part).pow(0.25)).toFloat()
+    }
 
     @Test
     fun aSteadySweepOverTwoBarsIsWrittenWithinOnePercentInAFewPoints() = test(AutomationProjects.mix()) { bed ->
@@ -749,6 +963,15 @@ class AutomationRecorderTest {
         const val PLACE = 1e-3
         const val WATCH_MS = AutomationRecorder.WATCH_INTERVAL_MS
 
+        /** Longer than a run of steps is waited for: a stretch that is nobody's hand's has ended by then. */
+        const val HALF_SECOND_AND_MORE = 600L
+
+        /** A value a hand holds the drums' fader at, far under the curve of [AutomationProjects.automated] wherever these cases read it. */
+        const val HELD_DB = -40f
+
+        /** The drums' volume as the fake engine names it in a `setAutomation` call: the track, the parameter, the rack and the slot. */
+        const val VOLUME_OF_DRUMS = "0,volume,0,0"
+
         /** One tick of the recording mirror, after which the session's state carries the count-in. */
         const val TAKE_STARTS_MS = 101L
 
@@ -759,5 +982,17 @@ class AutomationRecorderTest {
 
         /** A move every 64th of a beat: 128 a second at this tempo, more than any pointer sends. */
         const val MOVE_EVERY = 0.015625
+
+        /** Three bars of four beats of such moves, the second bar the busy one. */
+        const val THREE_BARS_OF_MOVES = 768
+        const val BUSY_FROM = 4.0
+        const val BUSY_TO = 8.0
+
+        /** The hand's slow swing and the busy bar's ripple ([handBesideABusyBar]), as parts of the travel and in beats. */
+        const val SWING = 0.09067451933704918
+        const val SWING_BEATS = 6.466162245114019
+        const val SWING_PHASE = 3.6733301758082724
+        const val RIPPLE = 0.04046674518604952
+        const val RIPPLE_BEATS = 0.25
     }
 }

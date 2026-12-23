@@ -36,6 +36,7 @@ import audio.tembra.ui.automation.AutomationTestTags
 import audio.tembra.ui.drop.FakeProjectFromAudio
 import audio.tembra.ui.drop.NoOpenedFiles
 import audio.tembra.ui.mixer.MixerTestTags
+import audio.tembra.ui.perf.PerfAnchors
 import audio.tembra.ui.platform.FakeWindowCapabilities
 import audio.tembra.ui.session.FakePlaybackGuard
 import audio.tembra.ui.session.FakeSessionActivity
@@ -147,13 +148,13 @@ class ShowAutomationTest {
         runOnUiThread { shell.openTrackSettings(track) }
         waitForIdle()
         onNodeWithTag(TrackSettingsTestTags.ROOT).assertExists()
-        onNodeWithTag("screen.timeline").assertDoesNotExist()
+        onNodeWithTag(PerfAnchors.TIMELINE_ROOT).assertDoesNotExist()
         val calls = runOnIdle { factory.engineCalls.size }
 
         showAutomationOf(TrackSettingsTestTags.PAN, scroll = true)
 
         onNodeWithTag(TrackSettingsTestTags.ROOT).assertDoesNotExist()
-        onNodeWithTag("screen.timeline").assertIsDisplayed()
+        onNodeWithTag(PerfAnchors.TIMELINE_ROOT).assertIsDisplayed()
         onNodeWithTag(AutomationTestTags.lane(0)).assertIsDisplayed()
         assertLaneOn(AutomationCopy.pan)
         runOnIdle {

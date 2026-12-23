@@ -33,6 +33,12 @@ data class EffectUi(
     /** The card's form (spec FR-017): open with its plot, chips and knobs, or collapsed to its header row. */
     val open: Boolean,
     val settings: EffectSettings,
+    /**
+     * [settings] with the value of every setting that follows a curve laid over it, the curve's at the session's place
+     * (feature 015, spec FR-040; contracts/automation-ui.md §10); null when none of the effect's settings follows one.
+     * What the card shows is [shown].
+     */
+    val followed: EffectSettings? = null,
     /** The equaliser band the chips and knobs edit, from 0; null when none is selected or the effect has no bands. */
     val selectedBand: Int? = null,
     /**
@@ -71,6 +77,13 @@ data class EffectUi(
      * holds one of the engine's reading slots for as long, and [watchSlot] carries it.
      */
     val showsPlayingSound: Boolean get() = open && sounds && type?.showsPlayingSound == true
+
+    /**
+     * What the card's knobs show (feature 015, spec FR-040): the values the settings follow where they follow curves,
+     * else what is stored, [settings] itself. An edit is built from [settings], never from these: what a curve says at
+     * the playhead is not what a hand set.
+     */
+    val shown: EffectSettings get() = followed ?: settings
 
     companion object {
         /** [watchSlot] of a card that reads nothing from the engine: one that does not show the playing sound, or a ninth watcher's. */

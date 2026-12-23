@@ -129,7 +129,7 @@ class AutomationViewStoreTest {
                 selection = PointSelection(AutomationProjects.drive, 1),
                 cursor = PointCursor(AutomationProjects.drive, 0),
                 armed = persistentSetOf(AutomationProjects.drive, AutomationProjects.drumsPan),
-                request = ShowRequest(AutomationProjects.drive, Beats(0.0), Beats(4.0)),
+                request = ShowRequest(AutomationProjects.drive, ShowRequest.Stretch(Beats(0.0), Beats(4.0))),
             )
         }
         assertEquals(PointSelection(AutomationProjects.drive, 1), store.state(project).selection)
@@ -223,7 +223,7 @@ class AutomationViewStoreTest {
     @Test
     fun aRequestIsClearedOnceItWasActedOn() {
         store.state(project)
-        val request = ShowRequest(AutomationProjects.drumsPan, Beats(4.0), Beats(8.0))
+        val request = ShowRequest(AutomationProjects.drumsPan, ShowRequest.Stretch(Beats(4.0), Beats(8.0)))
         store.update { it.copy(request = request) }
         assertEquals(request, store.state(project).request)
         store.update { it.copy(request = null) }

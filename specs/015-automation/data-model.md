@@ -261,9 +261,9 @@ FR-006), and `TrackUi` gains `automationCount: Int` (its curves, FR-007) and `la
 
 | Type | Fields | Notes |
 |---|---|---|
-| `AutomationNotice` (sealed) | `HandedOver(targets: ImmutableList<AutomationTarget>, step: Int)`, `Recorded(targets, from: Beats, to: Beats, step: Int)`, `CurveFull(target)` | `SessionState.automationNotice`, state that the screen in front shows and acknowledges, as `effectsOverloaded` is. `step` is `SessionState.historyStep` at the time, which tells two notices of the same settings apart |
+| `AutomationNotice` (sealed) | `HandedOver(targets: ImmutableList<AutomationTarget>, step: Int)`, `Recorded(targets, from: Beats, to: Beats, step: Int)`, `CurveFull(target, serial: Int)` | `SessionState.automationNotice`, state that the screen in front shows and acknowledges, as `effectsOverloaded` is. `step` is `SessionState.historyStep` at the time, which tells two notices of the same settings apart; `serial` does that for two full curves' notices, which leave no step |
 | `Stretch` (recorder, private) | `target`, `from: Beats`, the samples (`beats`, `travel`) in two growing arrays, `gripped: Boolean` | One per written setting while it is held |
-| `WorkingCurve` (recorder) | `target`, `curve: AutomationCurve` | The document's curve with this pass's finished stretches spliced in; what the engine and the lane follow until the pass ends |
+| `WorkingCurve` (recorder) | `of(document, target, writes): AutomationCurve?` | The document's curve with this pass's finished stretches spliced in; what the engine and the lane follow until the pass ends. The recorder keeps the ones it made for a document and a number of finished stretches, so a move fits nothing in again |
 | `LiveValue` | `fun interface { fun read(frameNanos: Long): Float }` | From `AutomationTelemetry.valueOf(target)`; `null` for a setting that follows no curve |
 | `LiveSettings` | `fun interface { fun read(frameNanos: Long, into: FloatArray) }` | An effect's values in ABI order with the followed ones laid over the stored |
 

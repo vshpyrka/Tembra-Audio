@@ -17,17 +17,14 @@ import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LongState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
@@ -37,14 +34,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.TextMeasurer
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.drawText
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.automation.SettingScale
 import audio.tembra.ui.designsystem.TembraToggle
@@ -52,15 +42,12 @@ import audio.tembra.ui.designsystem.TembraTooltip
 import audio.tembra.ui.designsystem.drawFocusRing
 import audio.tembra.ui.designsystem.focusIdentity
 import audio.tembra.ui.designsystem.hoverArea
-import audio.tembra.ui.designsystem.rememberFrameTick
 import audio.tembra.ui.designsystem.testTagIfSet
 import audio.tembra.ui.session.LiveValue
 import audio.tembra.ui.theme.TembraIcon
 import audio.tembra.ui.theme.TembraShapes
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.transport.TransportButton
-import kotlin.math.max
-import kotlin.math.roundToInt
 
 // The parts of a lane's header (feature 015, contracts/automation-ui.md §2 and §5; spec FR-011, FR-016, FR-031,
 // FR-042): the setting button, the automation switch, "Record moves" and Close. Each is stateless and stands by itself,
@@ -73,6 +60,9 @@ import kotlin.math.roundToInt
  * writes it, on a button that opens the list of settings ([onClick]). Where the button is given less room than its
  * content, the name is shortened with its beginning and its end kept; the value is never shortened. A screen reader
  * is given both with what the button does ("Volume, −6.0dB, choose a setting").
+ *
+ * The value has the room of its scale's widest reading whatever it reads now ([rememberValueRoom]), so the button is
+ * as wide for "−∞" as for "−45.3dB" and what stands after it in the header keeps its place while the value changes.
  *
  * With [live] (spec FR-040) the value is written in the draw phase from what the source says at each frame, in the
  * composed value's place, and made again only when a figure of its readout changes; nothing composes for it, and the
@@ -101,6 +91,7 @@ internal fun LaneSettingButton(
     val ringColor = colors.primary
     val written = scale.format(value)
     val valueStyle = TembraTheme.typographyExtras.tabularParam
+    val room = rememberValueRoom(scale, valueStyle)
     // No tick and no second layout without a source: a value that follows no curve is the composed text alone.
     val drawn = if (live != null) rememberDrawnValue(live, scale, valueStyle, colors.onSurface) else null
     Row(
@@ -132,10 +123,11 @@ internal fun LaneSettingButton(
             overflow = TextOverflow.MiddleEllipsis,
         )
         // The composed value keeps its room in either case; with a source it is not drawn and the source's is, in its place.
-        // The node's bounds are the value's whole place, the room a longer playing value was given with it.
+        // The node's bounds are the value's whole place: the room of the scale's widest reading, and what a reading
+        // longer than that was given when it came.
         Text(
             text = written,
-            modifier = Modifier.semantics { hideFromAccessibility() }.then(drawn?.modifier ?: Modifier),
+            modifier = Modifier.semantics { hideFromAccessibility() }.leastWidth(room).then(drawn?.modifier ?: Modifier),
             style = valueStyle,
             color = colors.onSurface,
             maxLines = 1,
@@ -215,12 +207,19 @@ internal fun LaneRecord(
                 .testTagIfSet(testTag)
                 .focusIdentity(testTag)
                 .size(spacing.touchTargetMin)
-                .drawBehind {
+                .drawWithCache {
+                    // The ring's stroke is an object: it is made once for a size and a density, outside the draw, which makes nothing.
                     val radius = size.minDimension / 2
-                    if (lifted) drawCircle(color = disc, radius = radius)
-                    drawCircle(color = glyph, radius = RecordRingRadius.toPx(), style = Stroke(width = RecordRingStroke.toPx()))
-                    drawCircle(color = glyph, radius = RecordDotRadius.toPx())
-                    if (focused) drawFocusRing(ringColor, ring.toPx(), CornerRadius(radius))
+                    val recordRing = RecordRingRadius.toPx()
+                    val recordStroke = Stroke(width = RecordRingStroke.toPx())
+                    val recordDot = RecordDotRadius.toPx()
+                    val focusRing = ring.toPx()
+                    onDrawBehind {
+                        if (lifted) drawCircle(color = disc, radius = radius)
+                        drawCircle(color = glyph, radius = recordRing, style = recordStroke)
+                        drawCircle(color = glyph, radius = recordDot)
+                        if (focused) drawFocusRing(ringColor, focusRing, CornerRadius(radius))
+                    }
                 }
                 // A disabled clickable reports no hover: an unavailable button tracks it itself, so it still names itself (FR-011).
                 .then(if (enabled) Modifier else Modifier.hoverable(source))
@@ -251,87 +250,6 @@ internal fun LaneClose(
         interactionSource = interactionSource,
         testTag = testTag,
     )
-}
-
-/**
- * A setting's value written in the draw phase in the composed value's place (spec FR-040): [modifier] goes on the
- * composed text, which then keeps its room and is not drawn, and writes what [live] says at each frame from the
- * room's leading edge. The source is asked once a frame, its words are written out again only when a figure of the
- * readout changes ([SettingScale.shownAs]), and nothing composes. A source that says no number at a frame leaves the
- * composed text on show.
- *
- * A value longer than the composed one (a fade that leaves silence, "−∞", for "−45.3dB") is given its room: the
- * frame's tick is read where the text's place is measured as well as where it is drawn, so the widest value so far is
- * the least width of that place, the button is measured again and the name gives way. The room only grows while the
- * source is read, so a value that crosses a figure back and forth moves nothing a second time. `compose-performance`:
- * both reads are deferred ones, in the layout and the draw phase, and no snapshot state is written in either; a frame
- * measures this one node again, whose size is then the same but for the few frames at which the room grows.
- */
-private class DrawnValue(
-    private val live: LiveValue,
-    private val frame: LongState,
-    private val scale: SettingScale,
-    private val measurer: TextMeasurer,
-    private val style: TextStyle,
-    private val color: Color,
-) {
-    /** What the source said at the frame asked last: the layout and the draw of one frame ask it once between them. */
-    private var read = Float.NaN
-    private var readAt = 0L
-    private var asked = false
-
-    /** The words on show, the number the scale shows their value as, and their layout. */
-    private var shown = 0
-    private var layout: TextLayoutResult? = null
-
-    /** The widest value written so far, in pixels: the least width of the text's place. */
-    private var widest = 0
-
-    val modifier: Modifier = Modifier
-        .layout { measurable, constraints ->
-            val composed = measurable.measure(constraints)
-            val written = writtenAt(frame.longValue)
-            if (written != null && written.size.width > widest) widest = written.size.width
-            val width = constraints.constrainWidth(max(composed.width, widest))
-            layout(width, composed.height) { composed.placeRelative(0, 0) }
-        }
-        .drawWithContent {
-            // The frame's tick is read here, in the draw phase: a frame redraws the value and composes nothing.
-            val written = writtenAt(frame.longValue)
-            if (written == null) {
-                // A source that has no number to say: the composed value stands.
-                drawContent()
-                return@drawWithContent
-            }
-            val left = if (layoutDirection == LayoutDirection.Rtl) size.width - written.size.width else 0f
-            drawText(textLayoutResult = written, color = color, topLeft = Offset(left, ((size.height - written.size.height) / 2f).roundToInt().toFloat()))
-        }
-
-    /** The source's value at [frameNanos] as it is written; null when the source says no number. */
-    private fun writtenAt(frameNanos: Long): TextLayoutResult? {
-        if (!asked || frameNanos != readAt) {
-            read = live.read(frameNanos)
-            readAt = frameNanos
-            asked = true
-        }
-        val value = read
-        if (value.isNaN()) return null
-        val held = layout
-        val number = scale.shownAs(value)
-        // A value that moved by less than its readout shows keeps the words it has: nothing is written for it.
-        if (held != null && number == shown) return held
-        shown = number
-        return measurer.measure(scale.format(value), style, maxLines = 1).also { layout = it }
-    }
-}
-
-/** [DrawnValue] for [live], kept while the source, the scale, the style and the colour are the same; its frames tick only while it is composed. */
-@Composable
-private fun rememberDrawnValue(live: LiveValue, scale: SettingScale, style: TextStyle, color: Color): DrawnValue {
-    val frame = rememberFrameTick(active = true)
-    // The one text on show is kept by the value itself: the measurer's own cache would hold what is never asked again.
-    val measurer = rememberTextMeasurer(cacheSize = 0)
-    return remember(live, frame, scale, measurer, style, color) { DrawnValue(live, frame, scale, measurer, style, color) }
 }
 
 /** How an unavailable control is drawn, as the app's other controls are. */

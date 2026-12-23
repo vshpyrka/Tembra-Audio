@@ -394,7 +394,7 @@ class TimelineViewModelAutomationTest {
     fun aRequestWithAStretchBringsTheStretchIntoView() = test { bed ->
         val volume = AutomationProjects.drumsVolume
         fun TestScope.showStretch(from: Double, to: Double): TimelineUiState {
-            store.update { it.copy(request = ShowRequest(volume, Beats(from), Beats(to))) }
+            store.update { it.copy(request = ShowRequest(volume, ShowRequest.Stretch(Beats(from), Beats(to)))) }
             viewModel.showAutomation(assertNotNull(ui().showRequest))
             return ui()
         }
@@ -479,7 +479,7 @@ class TimelineViewModelAutomationTest {
         assertTrue(viewModel.messageShown(TimelineMessage.SaveFailed), "any other message is the screen's own")
 
         viewModel.messageAction(message)
-        assertEquals(ShowRequest(volume, notice.from, notice.to), ui().showRequest)
+        assertEquals(ShowRequest(volume, ShowRequest.Stretch(notice.from, notice.to)), ui().showRequest)
         runCurrent()
         assertEquals(1, received.size)
     }

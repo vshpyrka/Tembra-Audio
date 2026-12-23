@@ -13,8 +13,10 @@ import audio.tembra.core.effects.EqSettings
 import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.project.AddEffect
 import audio.tembra.core.project.AdjustEffect
+import audio.tembra.core.project.Beats
 import audio.tembra.core.project.MoveDirection
 import audio.tembra.core.project.MoveEffect
+import audio.tembra.core.project.PlaybackState
 import audio.tembra.core.project.Project
 import audio.tembra.core.project.ProjectChange
 import audio.tembra.core.project.RemoveEffect
@@ -429,9 +431,15 @@ class RackController(
         val rack = project.rack(target) ?: return empty
         val view = store.state(project.id, target)
         val armed = automation?.state(project)
+        // The place is asked for only where a setting of the rack may follow a curve: the cards of any other rack show what is stored.
+        val follows = state.passCurves.isNotEmpty() || rack.chain.any { it.automation.curves.isNotEmpty() }
+        val place = if (follows) placeOnShow(state) else null
         return empty.copy(
             on = rack.on,
-            effects = rack.chain.mapIndexed { index, effect -> card(effect, index, rack, view, marks, knobs(project, armed, target, effect, state.passCurves)) }.toImmutableList(),
+            effects = rack.chain.mapIndexed { index, effect ->
+                val followed = place?.let { AutomationUiMapper.shown(project, target, effect, it, state.passCurves) }?.takeIf { it !== effect.settings }
+                card(effect, index, rack, view, marks, knobs(project, armed, target, effect, state.passCurves), followed)
+            }.toImmutableList(),
             canAdd = rack.chain.size < EffectRack.MAX,
             tempo = project.tempo,
             signature = project.timeSignature,
@@ -445,6 +453,7 @@ class RackController(
         view: RackViewState,
         marks: Marks,
         knobs: ImmutableMap<SettingKey, ControlAutomationUi>,
+        followed: EffectSettings?,
     ): EffectUi {
         val type = effect.type
         val preset = EffectPresets.nameOf(effect.settings)
@@ -463,6 +472,7 @@ class RackController(
             sounds = sounds,
             open = open,
             settings = effect.settings,
+            followed = followed,
             selectedBand = selectedBand(effect, view),
             watchSlot = if (reads) marks.watches[effect.id]?.slot ?: EffectUi.NO_WATCH else EffectUi.NO_WATCH,
             isFirst = index == 0,
@@ -473,6 +483,17 @@ class RackController(
             held = effect.id in marks.heldCards,
             automation = knobs,
         )
+    }
+
+    /**
+     * The place the values on show are taken at (feature 015, research R24): the stopped playhead; while the project
+     * plays, where the listener is when the rack is mapped, which serves a screen reader, the knobs themselves drawing
+     * the value of each frame from the session's telemetry.
+     */
+    private fun placeOnShow(state: SessionState): Beats = when (val playback = state.playback) {
+        is PlaybackState.Stopped -> playback.positionBeats
+        is PlaybackState.Starting -> playback.positionBeats
+        PlaybackState.Playing, PlaybackState.Pausing -> session.audiblePosition()
     }
 
     /**

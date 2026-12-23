@@ -21,10 +21,12 @@ import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.effects.ReverbSettings
 import audio.tembra.core.effects.UnknownEffectSettings
 import audio.tembra.core.project.AddEffect
+import audio.tembra.core.project.Beats
 import audio.tembra.core.project.DeleteTrack
 import audio.tembra.core.project.GainDb
 import audio.tembra.core.project.MoveDirection
 import audio.tembra.core.project.ProjectChange
+import audio.tembra.core.project.SetAutomationOn
 import audio.tembra.core.project.SetEffectSettings
 import audio.tembra.core.project.SetGain
 import audio.tembra.core.project.SetRackOn
@@ -43,6 +45,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlin.math.abs
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -51,6 +54,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
@@ -1198,8 +1202,76 @@ class RackControllerTest {
         assertFalse(mix.bed.session.state.value.canUndo, "an adjustment that changed nothing is a step")
     }
 
+    // --- What a card shows of a setting that follows a curve (feature 015; contracts/automation-ui.md §10; FR-040) ------
+
+    @Test
+    fun aCardShowsTheCurvesValueAtTheStoppedPlayheadBesideItsStoredSettings() = automated { mix ->
+        val distortion = AutomationProjects.distortion
+        fun card(): EffectUi = assertNotNull(mix.controller.current).effects.first { it.id == distortion }
+        fun drive(): Float = DistortionSettings.Drive.valueIn(card().shown)
+        val stored = mix.settings(distortion)
+
+        // At the start the drive's curve stands at a fifth of its travel. What is stored stays the ground of every edit.
+        assertSame(stored, card().settings)
+        assertNear(DistortionSettings.Drive.valueOf(0.2f), drive(), "the drive on show at the start")
+        assertEquals(
+            DistortionSettings.Tone.valueIn(stored),
+            DistortionSettings.Tone.valueIn(card().shown),
+            "a setting without a curve shows another value than its stored one",
+        )
+
+        // The stopped playhead moved: the curve's value there, between its points and past the last.
+        mix.bed.session.seek(Beats(2.0))
+        runCurrent()
+        assertNear(DistortionSettings.Drive.valueOf(0.5f), drive(), "the drive on show halfway up its rise")
+        mix.bed.session.seek(Beats(12.0))
+        runCurrent()
+        assertNear(DistortionSettings.Drive.valueOf(0.8f), drive(), "the drive on show past its last point")
+        assertSame(stored, card().settings, "a move of the playhead changed what is stored")
+    }
+
+    @Test
+    fun aCardWhoseSettingsFollowNoCurveShowsItsStoredSettingsThemselves() = automated { mix ->
+        val distortion = AutomationProjects.distortion
+        fun card(): EffectUi = assertNotNull(mix.controller.current).effects.first { it.id == distortion }
+        assertNotEquals(card().settings, card().shown, "the fixture's drive follows its curve")
+
+        // Switched off, the curve is kept and says nothing: the card shows what is stored, the same object.
+        mix.bed.session.edit(SetAutomationOn(AutomationProjects.drive, on = false, at = Beats(2.0)))
+        runCurrent()
+        assertFalse(mix.follows(AutomationProjects.drive))
+        assertSame(card().settings, card().shown)
+        assertNear(DistortionSettings.Drive.valueOf(0.5f), DistortionSettings.Drive.valueIn(card().settings), "the drive the switch left stored")
+
+        // The bass's delay has no curve at all.
+        mix.controller.point(AutomationProjects.bassRack)
+        val delay = assertNotNull(mix.controller.current).effects.single()
+        assertSame(delay.settings, delay.shown)
+    }
+
+    @Test
+    fun aTurnOfAnotherKnobLeavesAFollowingSettingOnShowAtItsCurvesValue() = automated { mix ->
+        val distortion = AutomationProjects.distortion
+        fun card(): EffectUi = assertNotNull(mix.controller.current).effects.first { it.id == distortion }
+        // A hand that changes Tone names Tone alone: the drive on show is still its curve's, not what is stored.
+        mix.bed.session.seek(Beats(4.0))
+        runCurrent()
+        mix.controller.adjust(distortion, DistortionSettings.Tone.withValue(mix.settings(distortion), 4_000f))
+        mix.controller.settled()
+        assertEquals(4_000f, DistortionSettings.Tone.valueIn(card().shown), "the hand's value is not on show")
+        assertNear(DistortionSettings.Drive.valueOf(0.8f), DistortionSettings.Drive.valueIn(card().shown), "the drive on show beside a turn of Tone")
+        assertEquals(DistortionSettings().drive, DistortionSettings.Drive.valueIn(card().settings), "the drive's stored value changed with a turn of Tone")
+    }
+
+    private fun assertNear(expected: Float, actual: Float, what: String) {
+        assertTrue(abs(expected - actual) <= NEAR, "$what: $actual is not $expected")
+    }
+
     private companion object {
         /** The equaliser's band the fixture's gain curve is on, from 0. */
         const val BAND = 1
+
+        /** How far a value read off a curve may stand from the one the test works out: the arithmetic's own rounding. */
+        const val NEAR = 1e-4f
     }
 }

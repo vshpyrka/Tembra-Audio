@@ -55,7 +55,6 @@ class AutomationController(
         onGrip = ::grip,
         onRelease = ::release,
         onNoticeAction = ::noticeAction,
-        onNoticeShown = { noticeShown() },
     )
 
     /**
@@ -205,7 +204,7 @@ class AutomationController(
      */
     fun noticeAction(notice: AutomationNotice) {
         when (notice) {
-            is AutomationNotice.Recorded -> notice.targets.firstOrNull()?.let { ask(ShowRequest(it, notice.from, notice.to)) }
+            is AutomationNotice.Recorded -> notice.targets.firstOrNull()?.let { ask(ShowRequest(it, ShowRequest.Stretch(notice.from, notice.to))) }
             // "Turn on" comes with the notice that offers it (spec FR-041).
             is AutomationNotice.HandedOver -> Unit
             is AutomationNotice.CurveFull -> Unit
@@ -213,11 +212,10 @@ class AutomationController(
     }
 
     /**
-     * The screen in front is showing the session's notice: with [notice], true only when it is still the one that
-     * waits, so that it is shown once (another screen may have been handed it too); without one, whatever waits is
-     * taken down.
+     * The screen in front is showing [notice]: true only when it is still the one that waits, so that it is shown
+     * once (another screen may have been handed it too).
      */
-    fun noticeShown(notice: AutomationNotice? = null): Boolean = session.automationNoticeShown(notice)
+    fun noticeShown(notice: AutomationNotice): Boolean = session.automationNoticeShown(notice)
 
     private fun ask(request: ShowRequest) {
         val project = project() ?: return

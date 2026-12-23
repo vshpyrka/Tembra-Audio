@@ -688,16 +688,15 @@ class TimelineViewModel(
         val owner = request.target.owner
         automationController.openLane(owner)
         automationStore.update { it.showing(owner, request.target).copy(request = null) }
-        val from = request.from
-        val to = request.to
+        val stretch = request.stretch
         val place = positionOnShow(state, view.value)
         view.update { current ->
             current.copy(
                 revealRow = owner,
                 expandedTrack = current.expandedTrack?.takeUnless { RackTarget.Track(it) == owner },
                 // A stretch is looked at where it lies; the playhead's place is followed, as after a tap on the ruler.
-                following = from == null || to == null,
-                viewport = if (from != null && to != null) current.viewport.showing(from, to) else current.viewport.follow(place),
+                following = stretch == null,
+                viewport = if (stretch != null) current.viewport.showing(stretch.from, stretch.to) else current.viewport.follow(place),
             )
         }
         val mixer = view.value.mixer

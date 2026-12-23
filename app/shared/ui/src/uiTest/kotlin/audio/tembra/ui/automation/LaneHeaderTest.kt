@@ -8,6 +8,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -362,6 +365,70 @@ class LaneHeaderTest {
         assertTrue(layoutOf(VolumeScale.format(-60f)).isWhole(), "the value was shortened: ${layoutOf(VolumeScale.format(-60f)).told()}")
     }
 
+    /**
+     * A fader moved while the project is stopped, a value that plays: the button's words change from one to the next,
+     * some shorter and some longer, and the switch, "Record moves" and Close stay where a finger expects them.
+     */
+    @Test
+    fun theControlsKeepTheirPlacesWhileTheValuesWordsChange() = runComposeUiTest {
+        var lane by mutableStateOf(volumeLane().copy(value = 0f))
+        setContent {
+            TembraTheme {
+                Box(Modifier.width(WIDE).background(TembraTheme.colors.surface)) {
+                    LaneStrip(lane = lane, row = ROW, live = null, callbacks = callbacks)
+                }
+            }
+        }
+        val parts = listOf(AutomationTestTags.setting(ROW), AutomationTestTags.switch(ROW), AutomationTestTags.record(ROW), AutomationTestTags.close(ROW))
+        fun places() = parts.map { onNodeWithTag(it).getUnclippedBoundsInRoot() }
+        onNodeWithText(VolumeScale.format(0f), useUnmergedTree = true).assertExists()
+        val first = places()
+        for (value in listOf(Float.NEGATIVE_INFINITY, -60f, -12.5f, 6f, -0.5f)) {
+            lane = lane.copy(value = value)
+            waitForIdle()
+            onNodeWithText(VolumeScale.format(value), useUnmergedTree = true).assertExists()
+            assertEquals(first, places(), "the parts' places with ${VolumeScale.format(value)} on the button, after ${VolumeScale.format(0f)}")
+        }
+    }
+
+    /** An effect's setting has its own unit, whose readings differ in length more than a fader's: the same holds for it. */
+    @Test
+    fun theControlsKeepTheirPlacesWhileAnEffectsSettingChangesItsUnit() = runComposeUiTest {
+        val tone = DistortionSettings.Tone
+        val rack = RackTarget.Track(track)
+        var lane by mutableStateOf(
+            LaneUi(
+                owner = rack,
+                target = AutomationTarget.EffectKnob(rack, EffectId("e1"), SettingKey.of(tone)),
+                title = "Distortion · Tone",
+                ownerName = "Track 1",
+                curve = null,
+                scale = EffectSettingScale.of(tone),
+                plain = tone.range.start,
+                on = false,
+            ),
+        )
+        setContent {
+            TembraTheme {
+                Box(Modifier.width(WIDE).background(TembraTheme.colors.surface)) {
+                    LaneStrip(lane = lane, row = ROW, live = null, callbacks = callbacks)
+                }
+            }
+        }
+        val parts = listOf(AutomationTestTags.setting(ROW), AutomationTestTags.switch(ROW), AutomationTestTags.record(ROW), AutomationTestTags.close(ROW))
+        fun places() = parts.map { onNodeWithTag(it).getUnclippedBoundsInRoot() }
+        val first = places()
+        val lengths = mutableSetOf(tone.format(tone.range.start).length)
+        for (step in 1..TRAVEL_STEPS) {
+            val value = tone.valueOf(step.toFloat() / TRAVEL_STEPS)
+            lane = lane.copy(value = value)
+            waitForIdle()
+            lengths += tone.format(value).length
+            assertEquals(first, places(), "the parts' places with ${tone.format(value)} on the button, after ${tone.format(tone.range.start)}")
+        }
+        assertTrue(lengths.size > 1, "the test's own ground: every reading of the tone was as long as the first")
+    }
+
     // --- The header column's arrangement (contracts/automation-ui.md §1, §2) ---------------------------------------------
 
     /** The column is narrower than the strip's one row of parts: the setting button has a row of its own above the controls. */
@@ -509,6 +576,11 @@ class LaneHeaderTest {
         }
     }
 
+    /** A scale that writes one value, [wide], in words longer than any other of its readings. */
+    private class OneWideValue(private val scale: SettingScale, private val wide: Float, private val words: String) : SettingScale by scale {
+        override fun format(value: Float): String = if (value == wide) words else scale.format(value)
+    }
+
     /** A source that says what it is told to and counts its reads. */
     private class ScriptedValue(var value: Float) : LiveValue {
         var reads = 0
@@ -584,7 +656,9 @@ class LaneHeaderTest {
     @Test
     fun aPlayingValueWiderThanTheComposedOneIsGivenItsRoomOnce() = runComposeUiTest {
         val silence = VolumeScale.format(Float.NEGATIVE_INFINITY)
-        val wide = VolumeScale.format(-45.3f)
+        // Wider than every reading the value's room is measured for: the room has to grow for it when it comes.
+        val wide = VolumeScale.format(-45.3f) + ", held"
+        val scale = OneWideValue(VolumeScale, -45.3f, wide)
         val source = ScriptedValue(Float.NaN)
         mainClock.autoAdvance = false
         setContent {
@@ -592,7 +666,7 @@ class LaneHeaderTest {
                 pixelDensity = LocalDensity.current
                 Column(Modifier.background(TembraTheme.colors.surface)) {
                     Box(Modifier.width(WIDE)) {
-                        LaneStrip(lane = volumeLane(title = LONG_TITLE).copy(value = Float.NEGATIVE_INFINITY), row = ROW, live = source, callbacks = callbacks, playing = true)
+                        LaneStrip(lane = volumeLane(title = LONG_TITLE, scale = scale).copy(value = Float.NEGATIVE_INFINITY), row = ROW, live = source, callbacks = callbacks, playing = true)
                     }
                     // The wide value as the button writes it, for its width alone.
                     Text(text = wide, style = TembraTheme.typographyExtras.tabularParam, maxLines = 1, modifier = Modifier.testTag(REFERENCE))
@@ -642,6 +716,9 @@ class LaneHeaderTest {
         const val PART = "part"
         const val REFERENCE = "reference"
         const val HELD_FRAMES = 12
+
+        /** The places along a knob's travel a case walks it through. */
+        const val TRAVEL_STEPS = 40
         const val LONG_TITLE = "Parametric EQ 2 · Band 3 · Frequency"
 
         /** Narrower than the narrowest phone among the targets (360 dp), so the strip fits every device's window. */

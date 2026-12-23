@@ -150,6 +150,7 @@ armed (the view store), the project plays, no take or count-in runs, and a hand 
 | Grip (a finger or a pointer goes down on an armed setting's control during playback) | Begins a stretch at the place of §8 with the value the control shows; adds the setting to `held` | The plain value by its setter (the value on show), then `setAutomation` without points: the control now drives the sound |
 | A move (`SetGain`, `SetPan`, `SetMasterVolume`, or a `moved` setting of `AdjustEffect`, handed over by `ProjectSession.edit` before the editor) | Appends (place, travel) to the stretch. The edit is not applied for this setting; what else it changes goes on to the editor | The setter the edit would have called, at once |
 | A step from the keys or the wheel, with no grip | Begins a stretch with the first step, as a grip does; ends it 500 ms after the last | The same |
+| A hand that went down on an armed setting's control before the project played, or stayed down over a pause | Nothing until its first move during playback, which begins a stretch as a grip does: the stretch is that hand's and ends with its release, not after 500 ms (FR-032). A hand that rests and never moves writes nothing | The same, from that move on |
 | The playhead jumps while a stretch is open (a seek, a wrap of the repeat) | Ends the stretch at the place playback left, without a return; begins a new one at the new place with the control's value | None |
 | Release | Ends the stretch: thins it (§8), adds the return of FR-033, splices it into the setting's working curve with `AutomationSplice`; removes the setting from `held` | `setAutomation(working curve)`: the setting follows it from the released value on |
 | The pass ends (playback pauses, stops or reaches its end; not when the app leaves the foreground, where playback and the pass go on, FR-036) | Ends open stretches as a release does. If anything was written: one `RecordAutomation` with every write of the pass, in the order they ended; disarms the written settings; posts `AutomationNotice.Recorded`. Clears the working curves | `setAutomation` for each written setting, from the edit |
@@ -171,9 +172,21 @@ Rules:
 5. **The watch.** While at least one stretch is open, the recorder reads the transport once a frame
    (16 ms) to see a wrap of the repeat; seeks come from the session itself. It runs in the
    session's scope, on the main dispatcher, and is cancelled when the last stretch ends.
+   **A seek on its way.** The engine takes a seek in its callback, a block after the session handed
+   it over, and the transport reads the place playback left until then. From the session's word
+   that it seeks until the transport reads the new place, everything is written at the place the
+   seek goes to: a move, a stretch that begins, a stretch that ends. Whether the engine has taken
+   the seek is read off the block the transport names (a seek back: a block before the one playback
+   was leaving; a seek ahead: a block at the place asked for), and after 200 ms the transport is
+   believed whatever it reads. A stretch that a jump set down and that ends before playback ran
+   through any of it writes nothing.
 6. **A full curve.** A setting whose curve would pass 4 000 points is thinned further until it
    fits; when the points outside the written stretches already fill the curve, the setting is left
-   unwritten and `AutomationNotice.CurveFull` is posted.
+   unwritten and `AutomationNotice.CurveFull` is posted. At the end of a pass it is posted after
+   `Recorded`: one notice waits at a time (§7), and of the two the one that must be said is what
+   was not written; the written settings are in their lanes and in the history. The same notice
+   is posted when the editor refuses the pass's edit because a curve has no room, which only an
+   undo or a redo under the open pass can bring about.
 7. **Tests** drive the recorder with `FakeAudioEngine`, a scripted transport and a test dispatcher:
    no test needs a device's audio.
 
@@ -181,7 +194,7 @@ Rules:
 
 | Member | Meaning |
 |---|---|
-| `SessionState.automationNotice: AutomationNotice?` | One notice at a time, state that stays until the screen in front has shown it and called `automationNoticeShown()`; a newer notice replaces an unshown one. `HandedOver(targets, step)`: "Automation off: Volume, Track 1" with "Turn on" (two settings are both named, more than two are counted: "Automation off: 3 settings"). `Recorded(targets, from, to, step)`: "Recorded: Tone, Track 1" with "Show", counted the same way; "Show" opens the lane of the first. `CurveFull(target)`: FR-020's message. `step` is the history's step at the time and only tells two notices of the same settings apart |
+| `SessionState.automationNotice: AutomationNotice?` | One notice at a time, state that stays until the screen in front has shown it and called `automationNoticeShown(notice)`, which takes it down only while it is still the one that waits and says whether it did; a newer notice replaces an unshown one. `HandedOver(targets, step)`: "Automation off: Volume, Track 1" with "Turn on" (two settings are both named, more than two are counted: "Automation off: 3 settings"). `Recorded(targets, from, to, step)`: "Recorded: Tone, Track 1" with "Show", counted the same way; "Show" opens the lane of the first. `CurveFull(target, serial)`: FR-020's message. `step` is the history's step at the time and only tells two notices of the same settings apart; a full curve leaves no step, so the session counts those notices in `serial` |
 | `turnAutomationOn(notice)` | Applies `SetAutomationOn(on = true)` as one step to those of the notice's settings that still have a curve that is off, whatever was edited since (FR-041); a setting whose curve is gone or on again is left as it is |
 | `automationValues: AutomationTelemetry` | `valueOf(target): LiveValue?` and `settingsOf(rack, effect): LiveSettings?` (data-model §4.3): the curve's value at the audible place, read in draw lambdas only |
 | `recorder` commands | `grip(target)`, `release(target)`, called by the controls' wrapper; arming itself is the view store's |

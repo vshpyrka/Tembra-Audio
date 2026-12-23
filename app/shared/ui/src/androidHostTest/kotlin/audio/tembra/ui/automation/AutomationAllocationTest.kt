@@ -2,18 +2,35 @@ package audio.tembra.ui.automation
 
 import audio.tembra.core.automation.AutomationCurve
 import audio.tembra.core.automation.AutomationPoint
+import audio.tembra.core.automation.AutomationTarget
 import audio.tembra.core.automation.PanScale
 import audio.tembra.core.automation.SettingScale
 import audio.tembra.core.automation.VolumeScale
+import audio.tembra.core.automation.withAutomation
 import audio.tembra.core.curve.Bend
+import audio.tembra.core.drums.RepeatSpan
 import audio.tembra.core.project.Beats
+import audio.tembra.core.project.EditRejection
+import audio.tembra.core.project.GainDb
+import audio.tembra.core.project.Project
+import audio.tembra.core.project.RecordAutomation
+import audio.tembra.core.project.SetGain
 import audio.tembra.core.timeline.TimelineViewport
+import audio.tembra.engine.TransportSnapshot
+import audio.tembra.ui.session.ArmedSettings
+import audio.tembra.ui.session.AutomationProjects
+import audio.tembra.ui.session.AutomationRecorder
+import audio.tembra.ui.session.AutomationTelemetry
 import java.lang.reflect.Method
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.time.TimeSource
+import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toPersistentList
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.test.StandardTestDispatcher
 
 /**
  * A lane frame and a drag frame allocate nothing (feature 015, contracts/automation-ui.md §3,
@@ -22,6 +39,12 @@ import kotlinx.collections.immutable.toPersistentList
  * frame while the timeline moves), with a point that moves from call to call (a drag frame), and with nothing changed
  * (a frame of a lane at rest), leaves the thread's allocated bytes where they were. The curve is the load project's
  * longest, 400 points (SC-006), half of its stretches bent.
+ *
+ * Two more frames are measured since Phase 4 (contracts/automation-ui.md §10, contracts/document-and-session.md §6; spec
+ * FR-035, FR-040; the Phase 4 review's 3.1 and 5.3): what a control that follows a curve reads in its draw phase
+ * ([AutomationTelemetry.valueOf]), and what a lane reads and works out of a stretch that is being written while its hand
+ * rests ([AutomationRecorder.writing], [LaneFrame.writeStretch]). A hand's move is not such a frame: it makes the
+ * project on show again, as any edit does, and the readers look once at the new one.
  *
  * The drawing itself needs a canvas and is not measured here; it is `CurvePath.writeTo`, which `CurveAllocationTest`'s
  * toolkit already answers for, two `drawPath` calls and one call for the points. Two cases hold what is measured to
@@ -67,6 +90,9 @@ class AutomationAllocationTest {
     private val frame = LaneFrame().apply { measure(WIDTH, HEIGHT, INSET, REACH) }
     private var kept: Any? = null
 
+    /** What the measured readings came to: read, so that no reading is optimised away. */
+    private var read = 0f
+
     /** How many of the measured frames were written and not passed over as unchanged. */
     private var written = 0
 
@@ -103,6 +129,59 @@ class AutomationAllocationTest {
         written = 0
         assertAllocatesNothing("a frame of a lane without a curve") { if (frame.write(null, (it % 100) - 50f, PanScale, view)) written++ }
         assertEquals(FRAMES, written, "every frame of a setting whose value moves is written")
+    }
+
+    /** A fader, a knob or a readout that follows a curve reads its value once a frame, in the draw phase, while the project plays. */
+    @Test
+    fun aFrameOfAControlThatFollowsACurveAllocatesNothing() {
+        val project = AutomationProjects.mix().withAutomation(AutomationProjects.drumsVolume, volume)
+        val telemetry = AutomationTelemetry(project = { project }, place = { frameNanos -> (frameNanos % POINTS) + 0.37 })
+        val live = checkNotNull(telemetry.valueOf(AutomationProjects.drumsVolume)) { "the drums' volume follows its curve" }
+
+        read = 0f
+        assertAllocatesNothing("a frame of a control that follows a curve") { read += live.read(it.toLong()) }
+        assertTrue(read != 0f, "the control read nothing of its curve")
+    }
+
+    /**
+     * A pass is open: a hand rests on the armed fader it has moved, and playback goes on. Each frame the lane asks how
+     * far the stretch has come and works out its part in view, and a control beside it that follows its own curve
+     * reads the project with the pass laid over it.
+     */
+    @Test
+    fun aFrameOfAStretchThatIsBeingWrittenAllocatesNothing() {
+        val document = AutomationProjects.mix().withAutomation(AutomationProjects.bassVolume, volume)
+        val host = PlayingHost(document)
+        val recorder = AutomationRecorder(scope = CoroutineScope(StandardTestDispatcher()), armed = host, host = host, clock = TimeSource.Monotonic)
+        try {
+            host.frames = STRETCH_FROM_FRAMES
+            recorder.grip(AutomationProjects.drumsVolume)
+            repeat(MOVES) { move ->
+                host.frames = STRETCH_FROM_FRAMES + move * FRAMES_A_MOVE
+                assertEquals(null, recorder.take(SetGain(AutomationProjects.drums, GainDb(-30f + 30f * move / MOVES))), "the move was not written")
+            }
+            val source = recorder.writing(AutomationProjects.drumsVolume)
+            val telemetry = AutomationTelemetry(project = { recorder.shown(document) }, place = { frameNanos -> (frameNanos % POINTS) + 0.37 })
+            val beside = checkNotNull(telemetry.valueOf(AutomationProjects.bassVolume)) { "the bass's volume follows its curve" }
+            val view = scrolled[0]
+            val moved = STRETCH_FROM_FRAMES + MOVES * FRAMES_A_MOVE
+
+            read = 0f
+            var most = 0
+            assertAllocatesNothing("a frame of a stretch that is being written") {
+                // Playback goes on under the resting hand, and comes round so that the stretch's end stays in view.
+                host.frames = moved + (it % RESTING_FRAMES) * FRAMES_A_FRAME
+                val count = source.count(it.toLong())
+                frame.writeStretch(source, count, view)
+                most = maxOf(most, count)
+                read += beside.read(it.toLong())
+            }
+            assertTrue(most > MOVES, "the stretch held $most samples after $MOVES moves: the place being rendered is not its last")
+            assertTrue(frame.stretchTo > frame.stretchFrom, "no stretch was worked out: ${frame.stretchFrom} to ${frame.stretchTo}")
+            assertTrue(read != 0f, "the control beside read nothing of its curve")
+        } finally {
+            recorder.forget()
+        }
     }
 
     /** What is measured is the lane's line: the part in view runs through the curve's own values, edge to edge. */
@@ -162,6 +241,35 @@ class AutomationAllocationTest {
 
     private fun allocatedBytes(): Long = allocatedBytesOfThisThread.invoke(threads) as Long
 
+    /**
+     * The session as the recorder sees it while [document] plays and everything is armed: the transport reads the
+     * block that begins at [frames], and nothing the recorder sends or says goes anywhere.
+     */
+    private class PlayingHost(override val document: Project) : AutomationRecorder.Host, ArmedSettings {
+        var frames = 0L
+
+        override val writable: Boolean get() = true
+
+        override fun readTransport(into: TransportSnapshot) {
+            into.playing = true
+            into.sampleRate = RATE
+            into.positionFrames = frames
+            into.audiblePositionSeconds = frames.toDouble() / RATE
+            into.latencyNanos = 0L
+        }
+
+        override fun repeatSpan(beats: Double): RepeatSpan? = null
+        override fun sendValue(shown: Project, target: AutomationTarget) = Unit
+        override fun sendCurve(shown: Project, target: AutomationTarget) = Unit
+        override fun commit(pass: RecordAutomation): EditRejection? = null
+        override fun recorded(targets: ImmutableList<AutomationTarget>, from: Beats, to: Beats) = Unit
+        override fun curveFull(target: AutomationTarget) = Unit
+        override fun passChanged() = Unit
+        override fun isArmed(target: AutomationTarget): Boolean = true
+        override fun disarm(targets: Collection<AutomationTarget>) = Unit
+        override fun disarmAll() = Unit
+    }
+
     /** The bytes [CALLS] calls of [call] allocate on this thread, once it is warm, without the meter's own. */
     private inline fun allocatedBy(call: (Int) -> Unit): Long {
         for (index in 0 until WARM_UP) call(index)
@@ -207,5 +315,17 @@ class AutomationAllocationTest {
         const val VISIBLE_BEATS = 64.0
 
         const val HALF_A_PIXEL = 0.5f
+
+        /** The scripted engine: 48 kHz, and the mix plays at 120, so a beat is 24 000 frames. */
+        const val RATE = 48_000
+
+        /** The stretch begins at beat 44, in the first of the scrolled views, and its hand moves 600 times in ten beats. */
+        const val STRETCH_FROM_FRAMES = 44L * 24_000L
+        const val MOVES = 600
+        const val FRAMES_A_MOVE = 400L
+
+        /** A frame at 60 Hz in frames of sound, and the frames a hand rests before the measurement comes round: eight seconds. */
+        const val FRAMES_A_FRAME = 800L
+        const val RESTING_FRAMES = 480
     }
 }

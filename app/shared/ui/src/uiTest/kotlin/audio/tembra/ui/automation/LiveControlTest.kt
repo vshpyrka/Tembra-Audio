@@ -29,9 +29,12 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -43,7 +46,9 @@ import androidx.compose.ui.unit.width
 import audio.tembra.core.automation.AutomationCurve
 import audio.tembra.core.automation.AutomationPoint
 import audio.tembra.core.automation.AutomationTarget
+import audio.tembra.core.automation.EffectSettingScale
 import audio.tembra.core.automation.withAutomation
+import audio.tembra.core.effects.DistortionSettings
 import audio.tembra.core.project.Beats
 import audio.tembra.core.project.FaderTaper
 import audio.tembra.core.project.GainDb
@@ -64,6 +69,7 @@ import audio.tembra.ui.designsystem.averageColorAt
 import audio.tembra.ui.designsystem.distanceTo
 import audio.tembra.ui.designsystem.isCloserTo
 import audio.tembra.ui.designsystem.rememberFrameTick
+import audio.tembra.ui.effects.KnobField
 import audio.tembra.ui.mixer.MeterFeed
 import audio.tembra.ui.mixer.MixerLevelMirror
 import audio.tembra.ui.mixer.MixerStrip
@@ -72,6 +78,7 @@ import audio.tembra.ui.mixer.StripForm
 import audio.tembra.ui.mixer.StripUi
 import audio.tembra.ui.session.AutomationTelemetry
 import audio.tembra.ui.session.InputTelemetry
+import audio.tembra.ui.session.LiveReadout
 import audio.tembra.ui.session.LiveValue
 import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraTheme
@@ -79,7 +86,6 @@ import audio.tembra.ui.timeline.ScriptedTransportTelemetry
 import audio.tembra.ui.timeline.TimelineCallbacks
 import audio.tembra.ui.timeline.components.GainReadout
 import audio.tembra.ui.timeline.components.GainReadoutText
-import kotlinx.collections.immutable.persistentListOf
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -91,6 +97,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlinx.collections.immutable.persistentListOf
 
 /**
  * The controls of a setting that follows a curve (feature 015, contracts/automation-ui.md §10; spec FR-039, FR-040;
@@ -531,6 +538,109 @@ class LiveControlTest {
         assertTrue(abs(gains.first().value + 18f) < 1f, "the drag began at ${gains.first().value} dB, not near −18: it did not start from the value on show")
     }
 
+    // --- The value under an effect's knob (FR-040) --------------------------------------------------------------------
+
+    private val fieldSize = CountingSize(FIELD_WIDTH, FIELD_HEIGHT)
+    private val tone = DistortionSettings.Tone
+
+    /**
+     * A knob's field whose value has a source beside one that shows [held] through composition. Both knobs stand at
+     * the playing field's composed value, so the two differ by their values' words alone.
+     */
+    private fun ComposeUiTest.setFields(source: LiveValue?, held: Float) {
+        val written = source?.let { LiveReadout(it, EffectSettingScale.of(tone)) }
+        mainClock.autoAdvance = false
+        setContent {
+            TembraTheme {
+                ground = TembraTheme.colors.surface
+                Row(Modifier.background(ground)) {
+                    KnobField(
+                        name = tone.name,
+                        readout = tone.format(COMPOSED_HZ),
+                        travel = tone.travelOf(COMPOSED_HZ),
+                        onTravel = {},
+                        onSettled = {},
+                        onStepped = {},
+                        description = "Drums, Distortion, Tone",
+                        home = tone.travelOf(tone.default),
+                        modifier = fieldSize,
+                        testTag = PLAYING,
+                        words = tone.words(COMPOSED_HZ),
+                        written = written,
+                    )
+                    KnobField(
+                        name = tone.name,
+                        readout = tone.format(held),
+                        travel = tone.travelOf(COMPOSED_HZ),
+                        onTravel = {},
+                        onSettled = {},
+                        onStepped = {},
+                        description = "Bass, Distortion, Tone",
+                        home = tone.travelOf(tone.default),
+                        modifier = Modifier.size(FIELD_WIDTH, FIELD_HEIGHT),
+                        testTag = STOPPED,
+                    )
+                }
+            }
+        }
+        mainClock.autoAdvance = false
+    }
+
+    /** The picture of the place of the value whose composed words are [composed]. */
+    private fun ComposeUiTest.valueWritten(composed: Float): ImageBitmap = onNodeWithText(tone.format(composed), useUnmergedTree = true).captureToImage()
+
+    @Test
+    fun whilePlayingTheValueUnderAKnobIsDrawnFromItsSourceWithoutComposingAgain() = runComposeUiTest {
+        // A hertz up a beat from what the field beside it has composed; far along the script the tone is at its foot.
+        setFields(live { at -> if (at < FAR_BEATS) HELD_HZ + at.toFloat() else tone.range.start }, held = HELD_HZ)
+        frames(2)
+        val composed = fieldSize.chains
+        val read = transport.reads
+        assertTrue(composed > 0 && read > 0)
+        val shown = valueWritten(COMPOSED_HZ)
+        val unlike = shown.differenceFrom(valueWritten(HELD_HZ))
+        assertTrue(unlike < SAME, "the playing value does not read as its source's value composed does: $unlike of the pixels differ")
+        // The words a screen reader is given stay the composed ones: no node speaks a change by itself.
+        onNodeWithTag(PLAYING).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, tone.words(COMPOSED_HZ)))
+        // Twelve frames inside one figure of the readout: read each frame, the same picture, nothing composed.
+        repeat(FRAMES) {
+            beats += 0.002
+            mainClock.advanceTimeByFrame()
+        }
+        assertTrue(transport.reads >= read + FRAMES - 1, "the source was not read once a frame: ${transport.reads - read} reads in $FRAMES frames")
+        assertEquals(composed, fieldSize.chains, "the field composed again while only its source's value changed")
+        val still = valueWritten(COMPOSED_HZ).differenceFrom(shown)
+        assertTrue(still < SAME, "the value changed while its last shown figure did not: $still of the pixels differ")
+        // Other words: another picture, still nothing composed.
+        beats = FAR_BEATS
+        frames(1)
+        val moved = valueWritten(COMPOSED_HZ).differenceFrom(shown)
+        assertTrue(moved > CHANGED, "the value still shows what it had before its source changed: $moved of the pixels differ")
+        assertEquals(composed, fieldSize.chains, "the field composed again for its new words")
+    }
+
+    @Test
+    fun withoutASourceTheValueUnderAKnobIsTheComposedOne() = runComposeUiTest {
+        setFields(source = null, held = COMPOSED_HZ)
+        frames(2)
+        val composed = fieldSize.chains
+        frames(FRAMES)
+        assertEquals(0, transport.reads)
+        assertEquals(composed, fieldSize.chains, "a field without a source composed again as frames passed")
+        onAllNodesWithText(tone.format(COMPOSED_HZ), useUnmergedTree = true).assertCountEquals(2)
+    }
+
+    @Test
+    fun aSourceThatSaysNoNumberLeavesTheComposedValueUnderTheKnob() = runComposeUiTest {
+        // Both fields have composed the same words; the playing one's source has nothing to say.
+        setFields(live { Float.NaN }, held = COMPOSED_HZ)
+        frames(2)
+        val both = onAllNodesWithText(tone.format(COMPOSED_HZ), useUnmergedTree = true)
+        both.assertCountEquals(2)
+        val unlike = both[0].captureToImage().differenceFrom(both[1].captureToImage())
+        assertTrue(unlike < SAME, "a source without a number changed the value on show: $unlike of the pixels differ")
+    }
+
     // --- A mixer strip's fader (FR-039, FR-040) -----------------------------------------------------------------------
 
     private val track = TrackId("t1")
@@ -739,6 +849,17 @@ class LiveControlTest {
         val STRIP_HEIGHT = 400.dp
         val READOUT_WIDTH = 72.dp
         val READOUT_HEIGHT = 44.dp
+
+        /** A knob's field with its name and value, and room to spare. */
+        val FIELD_WIDTH = 96.dp
+        val FIELD_HEIGHT = 112.dp
+
+        /** What the playing field has composed, and what its source reads at the script's start: "8 kHz" and "1.4 kHz". */
+        const val COMPOSED_HZ = 8_000f
+        const val HELD_HZ = 1_400f
+
+        /** The place of the script from which a source that changes its words holds other ones. */
+        const val FAR_BEATS = 1_000.0
 
         /** The room a label keeps before and above its words, where its mark stands. */
         val LABEL_START = 20.dp

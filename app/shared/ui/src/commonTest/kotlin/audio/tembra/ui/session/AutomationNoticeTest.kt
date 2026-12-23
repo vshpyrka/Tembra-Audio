@@ -104,9 +104,9 @@ class AutomationNoticeTest {
         runCurrent()
         assertSame(posted, bed.notice())
 
-        bed.session.automationNoticeShown()
+        assertTrue(bed.session.automationNoticeShown(posted))
         assertNull(bed.notice())
-        bed.session.automationNoticeShown() // a second screen that saw it in the same frame
+        assertFalse(bed.session.automationNoticeShown(posted), "a second screen that saw it in the same frame shows nothing")
         assertNull(bed.notice())
     }
 
@@ -120,7 +120,7 @@ class AutomationNoticeTest {
         val second = assertIs<AutomationNotice.Recorded>(bed.notice())
         assertEquals(listOf<AutomationTarget>(drive), second.targets.toList())
         assertEquals(first.step + 1, second.step, "the step tells two notices apart")
-        bed.session.automationNoticeShown()
+        assertTrue(bed.session.automationNoticeShown(second))
         assertNull(bed.notice(), "one acknowledgement: the first notice does not come back")
     }
 
@@ -140,7 +140,7 @@ class AutomationNoticeTest {
         assertSame(second, bed.notice())
         assertTrue(bed.session.automationNoticeShown(second))
         assertNull(bed.notice())
-        assertFalse(bed.session.automationNoticeShown(), "and with none waiting there is nothing to show")
+        assertFalse(bed.session.automationNoticeShown(second), "and with none waiting there is nothing to show")
     }
 
     @Test

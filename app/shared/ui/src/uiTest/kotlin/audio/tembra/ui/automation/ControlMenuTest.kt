@@ -24,6 +24,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
@@ -448,7 +450,7 @@ class ControlMenuTest {
         setControl(Kind.KNOB)
         hold()
         lift()
-        onNodeWithTag("$RECORD.check", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithTag(RECORD).assertIsNotSelected()
         onNodeWithTag(RECORD).performClick()
         waitForIdle()
         assertEquals(listOf("arm($target, true)"), calls)
@@ -458,7 +460,7 @@ class ControlMenuTest {
         waitForIdle()
         hold()
         lift()
-        onNodeWithTag("$RECORD.check", useUnmergedTree = true).assertExists()
+        onNodeWithTag(RECORD).assertIsSelected()
         onNodeWithTag(RECORD).performClick()
         waitForIdle()
         assertTrue("arm($target, false)" in calls, "choosing it again did not disarm: $calls")
@@ -534,6 +536,32 @@ class ControlMenuTest {
         onNodeWithTag(CONTROL).performTouchInput { up(1) }
         waitForIdle()
         assertEquals(listOf("grip($target)", "release($target)"), calls)
+    }
+
+    /** A mouse grips with its primary button alone: its secondary button is the menu's, also on an armed control while the project plays. */
+    @Test
+    fun withAMouseAPrimaryPressOnAnArmedControlIsAGripAndASecondaryPressIsNone() = runComposeUiTest {
+        automation = ControlAutomationUi(target, armed = true)
+        playing = true
+        setControl(Kind.FADER)
+
+        onNodeWithTag(CONTROL).performMouseInput {
+            moveTo(center)
+            press()
+        }
+        waitForIdle()
+        assertEquals(listOf("grip($target)"), calls)
+
+        onNodeWithTag(CONTROL).performMouseInput { release() }
+        waitForIdle()
+        assertEquals(listOf("grip($target)", "release($target)"), calls)
+
+        calls.clear()
+        onNodeWithTag(CONTROL).performMouseInput { rightClick(center) }
+        waitForIdle()
+        // The press did reach the control: it opened the control's menu, and it was no grip.
+        assertMenuOpen("after a secondary click on an armed control")
+        assertTrue(calls.isEmpty(), "a secondary press on an armed control reported $calls")
     }
 
     @Test

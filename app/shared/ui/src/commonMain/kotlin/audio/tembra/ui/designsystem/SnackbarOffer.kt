@@ -16,17 +16,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /**
- * Shows a snackbar whose action is an offer that can pass (feature 013, spec FR-012): [message] with [actionLabel],
- * for [duration] at most, taken down as soon as [passed] returns. "Undo" beside "Reverb removed" is such an offer: it
- * is good while the removal is the project's latest step, and once another step is, pressing it would take that other
- * step back. Returns what the snackbar returned, and `Dismissed` when the offer passed first, also when it passed
- * while the message still waited behind another one, which is then never shown.
- *
- * Only this message is taken down: the call that shows it is cancelled, so a snackbar of another caller on the same
- * host is left alone. With no [passed] this is `showSnackbar`. [actionTag] is the tag a host that tags its action
- * button gives it for this message ([TaggedSnackbarVisuals]); a host that does not shows the snackbar as any other.
- */
-/**
  * A snackbar's words with the tag its action answers to (feature 015, contracts/automation-ui.md §13): a journey and a
  * test press "Show" of "Recorded: Tone, Track 1" by `automation.notice.show`, whatever else the host has shown. Read
  * back by a host that draws its own action button; null leaves the host's own tag.
@@ -43,13 +32,14 @@ internal class TaggedSnackbarVisuals(
 /**
  * A snackbar as Material draws it, with its action a button that answers to a tag: the message's own
  * ([TaggedSnackbarVisuals]), else [actionTag], else none. The `snackbar` of a host whose messages' actions a journey
- * or a test presses by tag.
+ * or a test presses by tag. [modifier] goes to the snackbar itself, once.
  */
 @Composable
-internal fun TaggedSnackbar(data: SnackbarData, actionTag: String? = null) {
+internal fun TaggedSnackbar(data: SnackbarData, modifier: Modifier = Modifier, actionTag: String? = null) {
     val label = data.visuals.actionLabel
     val tag = (data.visuals as? TaggedSnackbarVisuals)?.actionTag ?: actionTag
     Snackbar(
+        modifier = modifier,
         action = label?.let {
             {
                 TextButton(
@@ -62,6 +52,17 @@ internal fun TaggedSnackbar(data: SnackbarData, actionTag: String? = null) {
     ) { Text(data.visuals.message) }
 }
 
+/**
+ * Shows a snackbar whose action is an offer that can pass (feature 013, spec FR-012): [message] with [actionLabel],
+ * for [duration] at most, taken down as soon as [passed] returns. "Undo" beside "Reverb removed" is such an offer: it
+ * is good while the removal is the project's latest step, and once another step is, pressing it would take that other
+ * step back. Returns what the snackbar returned, and `Dismissed` when the offer passed first, also when it passed
+ * while the message still waited behind another one, which is then never shown.
+ *
+ * Only this message is taken down: the call that shows it is cancelled, so a snackbar of another caller on the same
+ * host is left alone. With no [passed] this is `showSnackbar`. [actionTag] is the tag a host that tags its action
+ * button gives it for this message ([TaggedSnackbarVisuals]); a host that does not shows the snackbar as any other.
+ */
 internal suspend fun SnackbarHostState.showOffer(
     message: String,
     actionLabel: String,

@@ -61,7 +61,6 @@ data class AutomationCallbacks(
     val onCursorTo: (target: AutomationTarget, index: Int) -> Unit,
     /** The action of a notice's snackbar: "Turn on", "Show". */
     val onNoticeAction: (notice: AutomationNotice) -> Unit,
-    val onNoticeShown: () -> Unit,
 ) {
     companion object {
         val None = AutomationCallbacks(
@@ -69,7 +68,7 @@ data class AutomationCallbacks(
             onAddPoint = { _, _ -> }, onAddPointAtPlayhead = {}, onSelect = { _, _, _ -> }, onClearSelection = {},
             onMovePoints = { _, _, _ -> }, onSettle = {}, onStep = {}, onNudge = {}, onSetBend = { _, _, _ -> },
             onDeleteSelection = {}, onDeletePoint = { _, _ -> }, onSelectAll = {}, onSetOn = { _, _ -> }, onClear = {},
-            onArm = { _, _ -> }, onGrip = {}, onRelease = {}, onCursorTo = { _, _ -> }, onNoticeAction = {}, onNoticeShown = {},
+            onArm = { _, _ -> }, onGrip = {}, onRelease = {}, onCursorTo = { _, _ -> }, onNoticeAction = {},
         )
     }
 }

@@ -42,7 +42,10 @@ a track for a drag, a drop or the selection (FR-006).
 
 `LaneStrip`, from the leading edge: the setting button (the setting's name and its live value;
 opens `SettingList`), the automation switch, "Record moves", the menu ("Select all", "Clear
-automation"), Close. While points are selected `PointBar` takes the place of everything after the
+automation"), Close. The value has the room of its scale's widest reading, whatever it reads now,
+so that the button keeps its width and the controls after it their places while the value changes
+(a fader moved while stopped, a value that plays); a reading wider than that is given its room
+when it comes. While points are selected `PointBar` takes the place of everything after the
 setting button. Every control has a touch area of 44 dp and a hover state, and every control that
 shows a glyph or a switch in place of its name carries a `TembraTooltip` with the name of §5
 (FR-011; constitution, Principle IV); where the strip is narrower than its content the setting
@@ -227,7 +230,12 @@ their settings but have no menu).
 - A drag starts from the value on show and reports values as today; the first reported value is
   what hands the setting over (or is written, when armed).
 - Without a source, and while stopped, the control is exactly what it is today: its value comes
-  through composition (the curve's value at the session's position when it follows one).
+  through composition (the curve's value at the session's position when it follows one). An effect's
+  card carries these values beside its stored settings (`EffectUi.shown`): the knobs show them, and
+  an edit is built from the stored settings, so a turn of one knob never carries another's curve
+  value into the document.
+- The value under an effect's knob is drawn as the readouts are: `KnobField` takes the setting's
+  source and scale (`LiveReadout`) beside the knob's own `live`.
 - When automation goes on, a control glides to the curve's value over the standard duration (at
   once under reduce motion); when it goes off it stays where it is.
 
@@ -241,7 +249,9 @@ target)`, `addPoint(target, beats)`, `addPointAtPlayhead(target)`, `select(targe
 `clearSelection()`, `movePoints(target, first, points)`, `settle()`, `step(direction)`,
 `nudge(direction)`, `setBend(target, index, bend)`, `deleteSelection()`, `deletePoint(target,
 index)`, `selectAll(target)`, `setOn(target, on)`, `clear(target)`, `arm(target, armed)`,
-`cursorTo(target, index)`, `noticeAction(notice)`, `noticeShown()`.
+`cursorTo(target, index)`, `noticeAction(notice)`. The controller's `noticeShown(notice)` is not among the
+callbacks: a screen's ViewModel calls it for the notice it is about to show, and shows it only when
+the answer is true.
 
 Each refuses what §9 of `document-and-session.md` locks and what the editor would refuse (it asks
 `PointPlacement` first), and tells the screen through the message it already has: "A curve holds at
@@ -321,7 +331,8 @@ Added to `ScreenshotMatrix.kt` and `ScreenshotMatrix.swift`, stored under
 | `PointBarTest`, `LaneHeaderTest`, `SettingListTest` | §5 and §6; the hold-to-repeat run is one step; the 44 dp areas; each control's hover state through an injected `MutableInteractionSource`, and its tooltip |
 | `TooltipCoverageTest` (existing, `androidDeviceTest`) | Its walk gains a Timeline with an open lane and with a point selected: no control of the header or of the point bar is without a name on show or a tooltip |
 | `ControlMenuTest` | §10 on a fader, a knob and a slider: the held touch, the move that closes the menu, the secondary click inside a strip and a card, the marks without a layout change, the grip |
-| `LiveControlTest` | A fader, a knob and a readout draw the live value while playing and the composed one while stopped; a drag starts from the value on show |
+| `LiveControlTest` | A fader, a knob and a readout draw the live value while playing and the composed one while stopped, the value written under a knob with them; a drag starts from the value on show |
+| `ShowAutomationNoticesTest` | contracts/document-and-session.md §7 on a screen above the Timeline and in the mixer's window: a notice is shown once, by the screen whose claim found it waiting, with its action or with its words alone, and takes the place of what the snackbar shows |
 | `TimelineAutomationTest` | §9: every way in and out; one lane at a time under 600 dp; the Master row; the request from a nested screen; a resize keeps the lane; the locks during a take |
 | `AutomationAgreementTest` (`commonTest`, over the ViewModels' mapping) | SC-010: after each of 200 random edits the marks on the strips, the cards and the headers, the two menu entries' counts, the dot, the list and the lanes equal what the project holds |
-| `AutomationAllocationTest` (`androidHostTest`) | A lane frame, a drag frame and a live control frame allocate nothing (the pattern of `CurveAllocationTest`) |
+| `AutomationAllocationTest` (`androidHostTest`) | A lane frame, a drag frame, a live control frame and a frame of a stretch that is being written under a resting hand allocate nothing (the pattern of `CurveAllocationTest`). A hand's move is an edit and is not such a frame |

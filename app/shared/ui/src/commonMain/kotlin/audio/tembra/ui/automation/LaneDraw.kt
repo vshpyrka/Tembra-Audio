@@ -152,8 +152,9 @@ internal class LaneFrame {
      * Writes the part in view of the stretch a pass is writing (spec FR-035): [count] samples of [source], each a place
      * in beats and a travel, joined by straight lines into [stretch], and the span of the whole stretch on the screen
      * ([stretchFrom], [stretchTo]). The samples stand in the order of their places, so the first in view is found by
-     * halving, and of those closer than half a pixel one is kept: a frame's work follows the lane's width, not the
-     * length of the hand's hold. With no sample there is no stretch.
+     * halving and the walk ends at the first one beyond the right edge. Every sample in view is visited, and of those
+     * closer than half a pixel one is kept: the path's size follows the lane's width, and a frame's work the samples in
+     * view, not the length of the hand's hold. With no sample there is no stretch.
      */
     fun writeStretch(source: WritingSource?, count: Int, viewport: TimelineViewport) {
         stretch.reset()
@@ -190,16 +191,17 @@ internal class LaneFrame {
      * Whether this draw is the first after a pass that the lane showed has ended (the draw slice of
      * `automation.passEnd`): [shown] says this draw still shows what a pass wrote, [playing] that the project plays.
      * Between a stretch's release and the working curve's arrival the lane may show nothing of the pass for a frame;
-     * the pass has not ended then, since the project still plays.
+     * the pass has not ended then, since the project still plays. A question only: [passDrawn] notes the draw.
      */
-    fun passEnds(shown: Boolean, playing: Boolean): Boolean {
-        if (shown) {
-            inPass = true
-            return false
-        }
-        if (!inPass || playing) return false
-        inPass = false
-        return true
+    fun passEnds(shown: Boolean, playing: Boolean): Boolean = inPass && !shown && !playing
+
+    /**
+     * Notes this draw, with what [passEnds] was asked for it: a draw that [shown] what a pass wrote is in the pass, and
+     * so is one that shows nothing of it while the project is still [playing]; one that shows nothing while the project
+     * is stopped is the pass's end or comes after it.
+     */
+    fun passDrawn(shown: Boolean, playing: Boolean) {
+        inPass = shown || (inPass && playing)
     }
 
     /**

@@ -161,6 +161,21 @@ class AutomationRecorder(
     /** Every setting a hand has had in this pass: each is given back to the document's own value when the pass ends. */
     private val touched = LinkedHashSet<AutomationTarget>()
 
+    /**
+     * The armed controls a finger or a pointer is down on now, whether or not the project plays: a stretch that begins
+     * under one, with its first move once playback runs, is that hand's and ends with its release (spec FR-032). Not a
+     * part of the pass: a hand that stays down over a pause is still down for the next one.
+     */
+    private val hands = HashSet<AutomationTarget>()
+
+    /**
+     * The working curves made for [workingFrom] with [workingWrites] finished stretches. A move changes neither, so
+     * the frames of a hand that moves fit nothing in again; a release, a jump or a changed document does.
+     */
+    private val working = HashMap<AutomationTarget, AutomationCurve?>()
+    private var workingFrom: Project? = null
+    private var workingWrites = -1
+
     private var watch: Job? = null
     private val snapshot = TransportSnapshot()
     private val thinner = ThinPoints()
@@ -174,8 +189,21 @@ class AutomationRecorder(
     private var shownVersion = -1
     private var shownAs: Project? = null
 
-    /** A seek has been asked for and the engine has not made it: the transport still reads the place playback left. */
+    /**
+     * A seek has been asked for and the transport does not read it yet: first the session has not handed it to the
+     * engine, then the engine's callback has not taken it, which it does at its next block. Until it has, the
+     * transport reads the place playback left, and the place of everything written is [landing] ([here]).
+     */
     private var settling = false
+
+    /** Where that seek goes, in beats. */
+    private var landing = 0.0
+
+    /** Where the block the transport read last began when the seek was asked for, in beats: the place playback was leaving. */
+    private var leaving = 0.0
+
+    /** When the engine was handed the seek ([landed]); null until then. */
+    private var handed: TimeMark? = null
 
     /** The place the watch saw last; not a number before its first look. */
     private var watched = Double.NaN
@@ -196,6 +224,7 @@ class AutomationRecorder(
 
     /** A finger or a pointer went down on the control of [target]. Begins a stretch when the setting is armed and the project plays. */
     fun grip(target: AutomationTarget) {
+        hands += target
         val open = stretches[target]
         if (open != null) {
             open.gripped = true // a run of steps that a hand now holds ends with the hand, not with the half second
@@ -208,9 +237,10 @@ class AutomationRecorder(
 
     /** The last finger or pointer left the control of [target]: its stretch ends here. */
     fun release(target: AutomationTarget) {
+        hands -= target
         val stretch = stretches[target] ?: return
         val document = host.document ?: return forget()
-        finish(document, stretch, end = place(document), returns = true)
+        finish(document, stretch, end = here(document), returns = true)
     }
 
     // --- The session ---------------------------------------------------------------------------------------------------
@@ -250,7 +280,7 @@ class AutomationRecorder(
         val last = shownAs
         if (last != null && document === shownFrom && version == shownVersion) return last
         var next = document
-        for (target in written) next = next.withAutomation(target, WorkingCurve.of(document, target, writes))
+        for (target in written) next = next.withAutomation(target, working(document, target))
         for (stretch in stretches.values) {
             next = next.withPlain(stretch.target, stretch.value)
             val curve = next.automation(stretch.target)
@@ -265,8 +295,19 @@ class AutomationRecorder(
     /** The working curve of each setting this pass has written, for the screens; empty outside a pass. */
     fun workingCurves(document: Project): PersistentMap<AutomationTarget, AutomationCurve> {
         var curves = persistentMapOf<AutomationTarget, AutomationCurve>()
-        for (target in written) curves = curves.putting(target, WorkingCurve.of(document, target, writes) ?: continue)
+        for (target in written) curves = curves.putting(target, working(document, target) ?: continue)
         return curves
+    }
+
+    /** The working curve of [target] ([WorkingCurve.of]), made once for a document and the stretches the pass has finished. */
+    private fun working(document: Project, target: AutomationTarget): AutomationCurve? {
+        if (document !== workingFrom || writes.size != workingWrites) {
+            working.clear()
+            workingFrom = document
+            workingWrites = writes.size
+        }
+        if (working.containsKey(target)) return working[target]
+        return WorkingCurve.of(document, target, writes).also { working[target] = it }
     }
 
     /** The samples of the stretch that is being written to [target]: what the setting's lane draws growing (spec FR-035). */
@@ -275,18 +316,26 @@ class AutomationRecorder(
     /**
      * The session is about to move the playhead to [to] while the project plays: each open stretch ends at the place
      * playback is leaving, without a return, and its control, still held, begins another at [to] (spec FR-037). Until
-     * [landed] the transport still reads the old place, so moves are written at [to].
+     * the transport reads the new place, moves are written at [to], and a stretch that begins or ends stands there.
      */
     fun jump(to: Beats) {
-        if (stretches.isEmpty()) return
         val document = host.document ?: return forget()
-        jumped(document, left = place(document), to = to.value)
+        // The place playback is leaving: where an earlier seek was going while that one is still on its way.
+        val left = here(document)
+        if (stretches.isNotEmpty()) jumped(document, left = left, to = to.value)
         settling = true
+        landing = to.value
+        leaving = block(document)
+        handed = null
     }
 
-    /** The engine has made the seek [jump] announced. */
+    /**
+     * The engine has been handed the seek [jump] announced. Its callback takes it at the next block: from here on the
+     * recorder watches the transport for the new place ([here]).
+     */
     fun landed() {
-        settling = false
+        if (!settling) return
+        handed = clock.markNow()
         watched = Double.NaN
     }
 
@@ -315,22 +364,36 @@ class AutomationRecorder(
      * transport still reads where playback is.
      */
     fun passEnded() {
-        if (stretches.isEmpty() && writes.isEmpty() && touched.isEmpty()) return
+        if (stretches.isEmpty() && writes.isEmpty() && touched.isEmpty()) {
+            // Playback stops here: a seek that was on its way matters to no stretch any more.
+            settling = false
+            handed = null
+            return
+        }
         val document = host.document ?: return forget()
         PerfTrace.section(PerfSection.AUTOMATION_PASS_END) {
-            val end = place(document)
+            val end = here(document)
             looked.clear()
             looked.addAll(stretches.values)
             stretches.clear()
-            for (index in looked.indices) end(document, looked[index], maxOf(end, looked[index].last), returns = true)
+            // A setting whose curve took nothing of its last stretch: said after the pass's own notice, which would
+            // otherwise take its place unseen (one notice waits at a time).
+            var full: AutomationTarget? = null
+            for (index in looked.indices) {
+                val stretch = looked[index]
+                if (end(document, stretch, maxOf(end, stretch.last), returns = true) == Ended.Full && full == null) full = stretch.target
+            }
             looked.clear()
             val pass = writes.toPersistentList()
             val inHand = touched.toList()
-            forget()
+            endPass()
             host.passChanged()
             val rejection = if (pass.isEmpty()) null else host.commit(RecordAutomation(pass))
             val now = host.document ?: return
             val recorded = if (rejection == null) targetsOf(pass) else emptyList()
+            // The editor fits the pass in as the recorder did, so it refuses only what changed under the pass since: points
+            // that an undo or a redo brought back to a curve that then has no room. Nothing of the pass is written then.
+            if (rejection == EditRejection.AutomationPointLimit && full == null) full = pass.first().target
             for (index in inHand.indices) {
                 val target = inHand[index]
                 // The edit has given the engine the curves it wrote; a setting it did not write gets its own back.
@@ -338,9 +401,11 @@ class AutomationRecorder(
                 // And each its stored value, which the hand's last one stood in for.
                 host.sendValue(now, target)
             }
-            if (recorded.isEmpty()) return
-            armed.disarm(recorded)
-            host.recorded(recorded.toImmutableList(), from = pass.minOf { it.from }, to = pass.maxOf { it.to })
+            if (recorded.isNotEmpty()) {
+                armed.disarm(recorded)
+                host.recorded(recorded.toImmutableList(), from = pass.minOf { it.from }, to = pass.maxOf { it.to })
+            }
+            full?.let(host::curveFull)
         }
     }
 
@@ -350,8 +415,14 @@ class AutomationRecorder(
         armed.disarmAll()
     }
 
-    /** The project closed, or there is none: nothing of a pass is kept and nothing is sent. */
+    /** The project closed, or there is none: nothing of a pass is kept, no hand is remembered and nothing is sent. */
     fun forget() {
+        hands.clear()
+        endPass()
+    }
+
+    /** Nothing of the pass is kept. The hands that are down stay down. */
+    private fun endPass() {
         stretches.clear()
         writes.clear()
         written.clear()
@@ -359,7 +430,10 @@ class AutomationRecorder(
         version++
         shownFrom = null
         shownAs = null
+        working.clear()
+        workingFrom = null
         settling = false
+        handed = null
         stopWatch()
     }
 
@@ -369,7 +443,7 @@ class AutomationRecorder(
     private fun begin(document: Project, target: AutomationTarget, gripped: Boolean): Stretch? {
         val over = shown(document)
         val scale = over.scale(target) ?: return null
-        val at = place(document)
+        val at = here(document)
         val value = over.followed(target)?.valueAt(Beats(at), scale) ?: over.plain(target) ?: return null
         val stretch = Stretch(target, scale, gripped, clock.markNow())
         stretch.start(at, value)
@@ -389,10 +463,11 @@ class AutomationRecorder(
         val document = host.document ?: return false
         val stretch = stretches[target] ?: run {
             if (!host.writable || !armed.isArmed(target)) return false
-            begin(document, target, gripped = false) ?: return false
+            // A hand that went down before the project played holds the stretch its first move begins (spec FR-032).
+            begin(document, target, gripped = target in hands) ?: return false
         }
         PerfTrace.section(PerfSection.AUTOMATION_WRITE_FRAME) {
-            stretch.add(if (settling) stretch.last else place(document), value, holdGap(document))
+            stretch.add(here(document), value, holdGap(document))
             stretch.moved = clock.markNow()
         }
         version++
@@ -424,27 +499,37 @@ class AutomationRecorder(
     private fun finish(document: Project, stretch: Stretch, end: Double, returns: Boolean) {
         val target = stretch.target
         stretches.remove(target)
-        val kept = end(document, stretch, maxOf(end, stretch.last), returns)
+        val ended = end(document, stretch, maxOf(end, stretch.last), returns)
         val now = shown(document)
         // The curve first: once the engine has it, the stored value under it changes nothing that sounds.
         host.sendCurve(now, target)
-        if (!kept) host.sendValue(now, target)
+        if (ended != Ended.Written) host.sendValue(now, target)
+        if (ended == Ended.Full) host.curveFull(target)
         if (stretches.isEmpty()) stopWatch()
         host.passChanged()
     }
 
-    /** Thins [stretch], which ended at [end], and adds its write to the pass; false when the setting's curve is full. */
-    private fun end(document: Project, stretch: Stretch, end: Double, returns: Boolean): Boolean {
-        stretch.hold(end)
-        val write = written(document, stretch, returns)
+    /**
+     * How a stretch ended: its write joined the pass; its setting's curve had no room for it; or there was nothing to
+     * write, because playback never ran through it or its setting is not there any more.
+     */
+    private enum class Ended { Written, Full, Nothing }
+
+    /**
+     * Thins [stretch], which ended at [end], and adds its write to the pass. The caller says that a curve was full
+     * ([Host.curveFull]) when it has no other notice to post after it.
+     */
+    private fun end(document: Project, stretch: Stretch, end: Double, returns: Boolean): Ended {
         version++
-        if (write == null) {
-            host.curveFull(stretch.target)
-            return false
-        }
+        // `documentChanged` drops the stretch of a setting that is removed, so this is a document read in between.
+        if (document.plain(stretch.target) == null) return Ended.Nothing
+        // A hand that lets go where a jump has just set its stretch down held the setting through no time of the project.
+        if (stretch.count <= 1 && end <= stretch.from) return Ended.Nothing
+        stretch.hold(end)
+        val write = written(document, stretch, returns) ?: return Ended.Full
         writes += write
         written += stretch.target
-        return true
+        return Ended.Written
     }
 
     /** An open stretch that is not to be written (its setting was disarmed): the setting is the document's again. */
@@ -464,7 +549,7 @@ class AutomationRecorder(
         looked.addAll(stretches.values)
         for (index in looked.indices) {
             val old = looked[index]
-            end(document, old, maxOf(left, old.last), returns = false)
+            if (end(document, old, maxOf(left, old.last), returns = false) == Ended.Full) host.curveFull(old.target)
             val next = Stretch(old.target, old.scale, old.gripped, old.moved)
             next.start(to, old.value)
             stretches[old.target] = next
@@ -484,7 +569,7 @@ class AutomationRecorder(
     private fun written(document: Project, stretch: Stretch, returns: Boolean): AutomationWrite? {
         val target = stretch.target
         val plain = document.plain(target) ?: return null
-        val base = WorkingCurve.of(document, target, writes)
+        val base = working(document, target)
         val count = stretch.count
         if (xs.size < count) {
             xs = FloatArray(stretch.beats.size)
@@ -504,10 +589,18 @@ class AutomationRecorder(
         return null
     }
 
-    /** Marks in [keep] the samples of [stretch] that stay; a bar that keeps more than [MOST_IN_A_BAR] is thinned again by itself. */
+    /**
+     * Marks in [keep] the samples of [stretch] that stay. A bar that keeps more than [MOST_IN_A_BAR] is thinned again
+     * by itself, from its own first sample to its last, which both stay then. They did not before, so the two lines
+     * that reach them from the nearest samples kept in the bars either side are others than the first thinning
+     * measured, and a calm bar could leave its samples by twice the tolerance along them. Each of the two is thinned
+     * again at [tolerance]; where that keeps a sample more in the bars before, those are counted again from the first
+     * of them. A calm bar beside a busy one stays within the tolerance, and no bar keeps more than the most (spec SC-004).
+     */
     private fun thin(stretch: Stretch, tolerance: Float, barBeats: Double) {
         val count = stretch.count
-        thinner.within(xs, stretch.travels, count, tolerance, keep)
+        val ys = stretch.travels
+        thinner.within(xs = xs, ys = ys, count = count, tolerance = tolerance, keep = keep)
         var first = 0
         while (first < count) {
             val bar = floor(stretch.beats[first] / barBeats)
@@ -517,8 +610,22 @@ class AutomationRecorder(
                 last++
                 if (keep[last]) kept++
             }
-            if (kept > MOST_IN_A_BAR) thinner.atMost(xs, stretch.travels, first, last, tolerance * 2, MOST_IN_A_BAR, keep)
-            first = last + 1
+            var next = last + 1
+            if (kept > MOST_IN_A_BAR) {
+                thinner.atMost(xs = xs, ys = ys, first = first, last = last, tolerance = tolerance * 2, most = MOST_IN_A_BAR, keep = keep)
+                var after = last + 1
+                while (after < count && !keep[after]) after++
+                if (after < count && after > last + 1) thinner.within(xs = xs, ys = ys, first = last, last = after, tolerance = tolerance, keep = keep)
+                var before = first - 1
+                while (before >= 0 && !keep[before]) before--
+                // Two kept are the line's own ends: only a sample kept between them sends the count back, so it comes back here once.
+                if (before in 0 until first - 1 && thinner.within(xs = xs, ys = ys, first = before, last = first, tolerance = tolerance, keep = keep) > 2) {
+                    val earlier = floor(stretch.beats[before] / barBeats)
+                    next = before
+                    while (next > 0 && floor(stretch.beats[next - 1] / barBeats) == earlier) next--
+                }
+            }
+            first = next
         }
     }
 
@@ -579,6 +686,37 @@ class AutomationRecorder(
         return frames / rate * document.tempo.bpm / SECONDS_PER_MINUTE
     }
 
+    /** Where the block the transport read last began, in beats: [place] before the time since that block is added. */
+    private fun block(document: Project): Double {
+        val rate = snapshot.sampleRate
+        return if (rate <= 0) 0.0 else snapshot.positionFrames.toDouble() / rate * document.tempo.bpm / SECONDS_PER_MINUTE
+    }
+
+    /**
+     * The place of what is written now: where the engine is rendering ([place]), and while a seek is on its way
+     * ([settling]) the place it goes to. The engine takes a seek in its callback, a block after it was handed it, and
+     * the transport reads the old place until then; whether it has is read off the block the transport names. A seek
+     * back has been taken once that block lies before the one playback was leaving, a seek ahead once it lies at the
+     * place asked for. After [SEEK_PATIENCE] the transport is believed whatever it reads, so nothing waits for a seek
+     * the engine never made.
+     */
+    private fun here(document: Project): Double {
+        val at = place(document)
+        if (!settling) return at
+        val since = handed ?: return landing
+        val block = block(document)
+        val taken = when {
+            landing < leaving -> block < leaving - SEEK_SLACK_BEATS
+            landing > leaving -> block >= landing - SEEK_SLACK_BEATS
+            else -> true
+        }
+        if (!taken && since.elapsedNow() < SEEK_PATIENCE) return landing
+        settling = false
+        handed = null
+        watched = Double.NaN
+        return at
+    }
+
     /** Two samples further apart than this, in beats, are a value that stood and then changed, not a glide. */
     private fun holdGap(document: Project): Double = HOLD_GAP_SECONDS * document.tempo.bpm / SECONDS_PER_MINUTE
 
@@ -593,7 +731,7 @@ class AutomationRecorder(
     private fun look() {
         val document = host.document ?: return
         if (!host.writable) return // the session ends the pass itself
-        val at = place(document)
+        val at = here(document)
         if (!settling) {
             val before = watched
             if (!before.isNaN() && at < before - WRAP_SLACK_BEATS) {
@@ -701,8 +839,9 @@ class AutomationRecorder(
             taken = open?.count ?: 0
             if (open == null || taken == 0) return 0
             if (!asked || frameNanos != askedAt) {
-                // Until a seek has landed the transport still reads the place playback left: the stretch ends at its last sample.
-                now = if (settling) open.last else host.document?.let(::place) ?: open.last
+                // Until the transport reads a seek's new place the stretch stands where the seek goes ([here]), at its last sample.
+                val document = host.document
+                now = if (document != null) here(document) else open.last
                 asked = true
                 askedAt = frameNanos
             }
@@ -738,6 +877,12 @@ class AutomationRecorder(
 
         private const val HOLD_GAP_SECONDS = 0.04
         private const val WRAP_SLACK_BEATS = 0.25
+
+        /** How far the block the transport names may stand from a seek's two places and still be told from them: frames' rounding. */
+        private const val SEEK_SLACK_BEATS = 0.001
+
+        /** How long a seek that was handed to the engine is waited for: twice what the engine promises for it. */
+        private val SEEK_PATIENCE = 200.milliseconds
         private const val MOST_DOUBLINGS = 9
         private const val INITIAL_SAMPLES = 256
         private const val NANOS_PER_SECOND = 1e9

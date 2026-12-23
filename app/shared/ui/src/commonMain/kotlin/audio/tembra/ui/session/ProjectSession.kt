@@ -701,17 +701,19 @@ class ProjectSession(
     fun writing(target: AutomationTarget): WritingSource = recorder.writing(target)
 
     /**
-     * The screen in front is showing [SessionState.automationNotice]: the notice is taken down. With [notice] only
-     * when it is still the one that waits, so that of two screens that were handed the same notice (the Timeline and
-     * the mixer's window) one shows it, and a newer notice is not taken down for an older one. True when this call
-     * took a notice down; a call while there is none does nothing.
+     * The screen in front is showing [notice]: it is taken down, but only while it is still the one that waits
+     * ([SessionState.automationNotice]), so that of two screens that were handed the same notice (the Timeline and the
+     * mixer's window) one shows it, and a newer notice is not taken down for an older one. True when this call took
+     * the notice down.
      */
-    fun automationNoticeShown(notice: AutomationNotice? = null): Boolean {
-        val waiting = _state.value.automationNotice ?: return false
-        if (notice != null && notice != waiting) return false
+    fun automationNoticeShown(notice: AutomationNotice): Boolean {
+        if (_state.value.automationNotice != notice) return false
         _state.update { it.copy(automationNotice = null) }
         return true
     }
+
+    /** How many times the recorder has said that a curve is full: what tells two such notices of one setting apart. */
+    private var fullCurveNotices = 0
 
     /** What the recorder asks of its session ([AutomationRecorder.Host]); every member runs on the session's thread. */
     private inner class RecorderHost : AutomationRecorder.Host {
@@ -740,7 +742,8 @@ class ProjectSession(
         }
 
         override fun curveFull(target: AutomationTarget) {
-            _state.update { it.copy(automationNotice = AutomationNotice.CurveFull(target)) }
+            val serial = ++fullCurveNotices
+            _state.update { it.copy(automationNotice = AutomationNotice.CurveFull(target, serial)) }
         }
 
         override fun passChanged() {

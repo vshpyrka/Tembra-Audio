@@ -16,7 +16,8 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.DpOffset
 import audio.tembra.core.automation.AutomationTarget
@@ -96,10 +97,11 @@ internal fun ControlMenu(
         },
         modifier = modifier
             .automationMark(automation.mark, automation.armed, markAlignment)
-            .onGloballyPositioned {
-                region.coordinates = it
-                state.height = it.size.height
-            }
+            // The height is noted when the control is measured and its coordinates when it is placed. Both are read later, when a
+            // menu opens or the owner asks which control a press is on, and the coordinates say where the control lies then: a
+            // rack or the track list that scrolls notes nothing.
+            .onSizeChanged { state.height = it.height }
+            .onPlaced { region.coordinates = it }
             .controlTouches(
                 target = target,
                 state = state,
@@ -142,7 +144,7 @@ private class ControlMenuState {
     var open by mutableStateOf(false)
     var offset by mutableStateOf(DpOffset.Zero)
 
-    /** Layout's, not composition's: written when the control is placed and read when its menu opens. */
+    /** Layout's, not composition's: written when the control is measured and read when its menu opens. */
     var height = 0
 
     fun openAt(at: DpOffset) {

@@ -36,6 +36,7 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
+import audio.tembra.core.automation.EffectSettingScale
 import audio.tembra.core.automation.SettingKey
 import audio.tembra.core.effects.CompressorSettings
 import audio.tembra.core.effects.DelaySettings
@@ -59,6 +60,7 @@ import audio.tembra.ui.designsystem.TembraChipRow
 import audio.tembra.ui.designsystem.drawFocusRing
 import audio.tembra.ui.designsystem.focusIdentity
 import audio.tembra.ui.designsystem.hoverArea
+import audio.tembra.ui.session.LiveReadout
 import audio.tembra.ui.session.LiveValue
 import audio.tembra.ui.theme.TembraShapes
 import audio.tembra.ui.theme.TembraTheme
@@ -234,12 +236,13 @@ private fun SettingKnobs(
             if (noteTime && setting === DelaySettings.Time) {
                 NoteKnob(current, callbacks, description, testTag, hold)
             } else {
-                val value = setting.valueIn(effect.settings)
+                // What the card shows: the curve's value at the playhead for a setting that follows one. A turn is built from the stored settings.
+                val value = setting.valueIn(effect.shown)
                 val automation = effect.automation[remember(setting) { SettingKey.of(setting) }]
-                // The knob's source on its own travel: asked for once for the setting, read by the knob in its draw phase.
-                val live = remember(controls, automation, setting) {
-                    automation?.let(controls::liveOf)?.let { source -> LiveValue { frameNanos -> travelOf(setting, source.read(frameNanos)) } }
-                }
+                // The setting's source, asked for once: the knob reads it on its own travel and the value under it in its unit, each in its draw phase.
+                val source = remember(controls, automation) { automation?.let(controls::liveOf) }
+                val live = remember(source, setting) { source?.let { LiveValue { frameNanos -> travelOf(setting, it.read(frameNanos)) } } }
+                val written = remember(source, setting) { source?.let { LiveReadout(it, EffectSettingScale.of(setting)) } }
                 val knob = @Composable {
                     KnobField(
                         name = setting.name,
@@ -268,6 +271,7 @@ private fun SettingKnobs(
                         onSingleStep = hold.onSingleStep,
                         followsAtOnce = hold.held,
                         live = live,
+                        written = written,
                     )
                 }
                 if (automation == null) {

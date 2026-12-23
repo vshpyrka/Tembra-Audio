@@ -111,6 +111,24 @@ class EffectCardTest {
         }
     }
 
+    @Test
+    fun aKnobShowsItsSettingsValueOnShowAndATurnIsBuiltFromWhatIsStored() = runComposeUiTest {
+        // The tone follows a curve that reads 1.4 kHz at the playhead; 8 kHz is what is stored (feature 015, FR-040).
+        val stored = DistortionSettings()
+        setCard(RackFixtures.effect(0, EffectType.Distortion).copy(followed = stored.copy(toneHz = 1_400f)))
+        onNodeWithTag(EffectsTestTags.knob(0, "tone"))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, DistortionSettings.Tone.words(1_400f)))
+        onNodeWithText(DistortionSettings.Tone.format(1_400f), useUnmergedTree = true).assertExists()
+        onNodeWithText(DistortionSettings.Tone.format(stored.toneHz), useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithTag(EffectsTestTags.knob(0, "drive")).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "35 %"))
+
+        // A turn of Drive carries the stored tone: what a curve says at the playhead is not what a hand set.
+        onNodeWithTag(EffectsTestTags.knob(0, "drive")).performSemanticsAction(SemanticsActions.SetProgress) { val _ = it(0.8f) }
+        val sent = recorder.adjusted.single().second as DistortionSettings
+        assertNear(0.8f, sent.drive, "the drive a turn asked for")
+        assertEquals(stored.toneHz, sent.toneHz, "a turn of Drive carried the tone's value on show")
+    }
+
     /** The finger's way for [share] of a knob's travel, in pixels. */
     private fun travelPx(share: Float): Float = with(pixelDensity) { (KnobDefaults.DragDistance * share).toPx() }
 

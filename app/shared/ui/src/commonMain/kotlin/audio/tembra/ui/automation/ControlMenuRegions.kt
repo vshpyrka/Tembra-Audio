@@ -7,7 +7,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 
 /**
  * The controls inside one strip or one card that have a menu of their own (feature 015, spec FR-008; research R25;
@@ -69,4 +69,4 @@ internal val LocalControlMenuRegions = staticCompositionLocalOf<ControlMenuRegio
 internal fun rememberControlMenuRegions(): ControlMenuRegions = remember { ControlMenuRegions() }
 
 /** Marks the node that takes the secondary presses of a strip or a card: [regions] measures its controls from it. */
-internal fun Modifier.controlMenuRegions(regions: ControlMenuRegions): Modifier = onGloballyPositioned { regions.placed(it) }
+internal fun Modifier.controlMenuRegions(regions: ControlMenuRegions): Modifier = onPlaced { regions.placed(it) }

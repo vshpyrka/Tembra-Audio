@@ -3,7 +3,7 @@ package audio.tembra.ui.automation
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -22,7 +22,7 @@ import kotlin.math.roundToInt
  * without a curve, which then looks exactly as it did before this feature. The two differ in shape and not in colour
  * alone.
  *
- * It is drawn over the content in `drawWithContent`, at [alignment] inside the bounds of what it is put on and
+ * It is drawn over the content (`drawWithCache`), at [alignment] inside the bounds of what it is put on and
  * [AutomationMarkDefaults.Inset] from their edges, so it stands in room a label or a control already has: nothing is
  * measured or placed differently for it. It takes no touch and adds no semantics; the control's own name says it
  * ([AutomationCopy.marked]), and the control's menu is the way from a mark to its lane.
@@ -45,32 +45,39 @@ internal fun Modifier.automationMark(mark: AutomationMark, armed: Boolean = fals
         AutomationMark.Off -> colors.onSurfaceVariant
     }
     val filled = mark == AutomationMark.On
-    return drawWithContent {
-        drawContent()
-        if (armed) {
-            // Inside the node's own bounds, half the line from its edges: nothing around the control is drawn over.
-            val line = AutomationMarkDefaults.ArmedWidth.toPx()
-            drawRoundRect(
-                color = record,
-                topLeft = Offset(line / 2, line / 2),
-                size = Size((size.width - line).coerceAtLeast(0f), (size.height - line).coerceAtLeast(0f)),
-                cornerRadius = CornerRadius(AutomationMarkDefaults.ArmedCorner.toPx()),
-                style = Stroke(width = line),
-            )
-        }
-        if (mark == AutomationMark.None) return@drawWithContent
+    // A stroke is an object: the two lines' are made once for a size and a density, outside the draw, which then makes nothing.
+    // A control that follows a curve or a hand is drawn again at every frame, and its mark with it.
+    return drawWithCache {
+        val armedLine = AutomationMarkDefaults.ArmedWidth.toPx()
+        val armedCorner = CornerRadius(AutomationMarkDefaults.ArmedCorner.toPx())
+        val armedStroke = Stroke(width = armedLine)
         val diameter = AutomationMarkDefaults.Size.toPx()
         val inset = AutomationMarkDefaults.Inset.toPx()
-        // The room the mark may stand in is the node less the inset on every side; the alignment minds the layout's direction.
-        val room = IntSize((size.width - inset * 2).roundToInt().coerceAtLeast(0), (size.height - inset * 2).roundToInt().coerceAtLeast(0))
-        val place = alignment.align(IntSize(diameter.roundToInt(), diameter.roundToInt()), room, layoutDirection)
-        val centre = Offset(inset + place.x + diameter / 2, inset + place.y + diameter / 2)
-        if (filled) {
-            drawCircle(color = color, radius = diameter / 2, center = centre)
-        } else {
-            // The ring's outer edge is the dot's: the line lies inside it.
-            val line = AutomationMarkDefaults.RingWidth.toPx()
-            drawCircle(color = color, radius = (diameter - line) / 2, center = centre, style = Stroke(width = line))
+        val ringLine = AutomationMarkDefaults.RingWidth.toPx()
+        val ringStroke = Stroke(width = ringLine)
+        onDrawWithContent {
+            drawContent()
+            if (armed) {
+                // Inside the node's own bounds, half the line from its edges: nothing around the control is drawn over.
+                drawRoundRect(
+                    color = record,
+                    topLeft = Offset(armedLine / 2, armedLine / 2),
+                    size = Size((size.width - armedLine).coerceAtLeast(0f), (size.height - armedLine).coerceAtLeast(0f)),
+                    cornerRadius = armedCorner,
+                    style = armedStroke,
+                )
+            }
+            if (mark == AutomationMark.None) return@onDrawWithContent
+            // The room the mark may stand in is the node less the inset on every side; the alignment minds the layout's direction.
+            val room = IntSize((size.width - inset * 2).roundToInt().coerceAtLeast(0), (size.height - inset * 2).roundToInt().coerceAtLeast(0))
+            val place = alignment.align(IntSize(diameter.roundToInt(), diameter.roundToInt()), room, layoutDirection)
+            val centre = Offset(inset + place.x + diameter / 2, inset + place.y + diameter / 2)
+            if (filled) {
+                drawCircle(color = color, radius = diameter / 2, center = centre)
+            } else {
+                // The ring's outer edge is the dot's: the line lies inside it.
+                drawCircle(color = color, radius = (diameter - ringLine) / 2, center = centre, style = ringStroke)
+            }
         }
     }
 }

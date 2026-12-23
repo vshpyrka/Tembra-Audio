@@ -130,10 +130,12 @@ internal fun AutomationLane(
                 frame.measure(size.width, size.height, style.inset, style.reach)
                 frame.writeStretch(writing, samples, viewport)
                 val added = frame.gains(lane.curve) && !lane.written
+                // What a pass wrote is on show in this draw: the stretch it is writing, or its working curve.
+                val shown = samples > 0 || lane.written
+                val ended = frame.passEnds(shown, playing)
                 when {
                     samples > 0 -> PerfTrace.section(PerfSection.AUTOMATION_WRITE_FRAME) { drawLane(lane, viewport, frame, canvas, style, labels, selection, mark) }
-                    frame.passEnds(shown = lane.written, playing = playing) ->
-                        PerfTrace.section(PerfSection.AUTOMATION_PASS_END) { drawLane(lane, viewport, frame, canvas, style, labels, selection, mark) }
+                    ended -> PerfTrace.section(PerfSection.AUTOMATION_PASS_END) { drawLane(lane, viewport, frame, canvas, style, labels, selection, mark) }
                     playing && added -> PerfTrace.section(PerfSection.AUTOMATION_LANE_FRAME) {
                         PerfTrace.section(PerfSection.AUTOMATION_POINT_ADD) { drawLane(lane, viewport, frame, canvas, style, labels, selection, mark) }
                     }
@@ -141,7 +143,7 @@ internal fun AutomationLane(
                     added -> PerfTrace.section(PerfSection.AUTOMATION_POINT_ADD) { drawLane(lane, viewport, frame, canvas, style, labels, selection, mark) }
                     else -> drawLane(lane, viewport, frame, canvas, style, labels, selection, mark)
                 }
-                if (samples > 0) frame.passEnds(shown = true, playing = playing)
+                frame.passDrawn(shown, playing)
                 frame.drawn(lane.curve)
             },
         // The help line and the readout are laid out from the lane's top left corner, whichever way the text runs.

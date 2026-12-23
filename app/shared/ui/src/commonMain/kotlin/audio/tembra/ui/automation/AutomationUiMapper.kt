@@ -2,10 +2,14 @@ package audio.tembra.ui.automation
 
 import audio.tembra.core.automation.AutomationCurve
 import audio.tembra.core.automation.AutomationTarget
+import audio.tembra.core.automation.EffectSettingScale
+import audio.tembra.core.automation.SettingKey
 import audio.tembra.core.automation.automated
 import audio.tembra.core.automation.automation
 import audio.tembra.core.automation.plain
 import audio.tembra.core.automation.scale
+import audio.tembra.core.effects.Effect
+import audio.tembra.core.effects.EffectSettings
 import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.project.Beats
 import audio.tembra.core.project.Project
@@ -104,6 +108,30 @@ object AutomationUiMapper {
         val curve = (pass[target] ?: project.automation(target))?.takeIf { it.on } ?: return plain
         val scale = project.scale(target) ?: return plain
         return if (used(project, target)) curve.valueAt(position, scale) else plain
+    }
+
+    /**
+     * [effect]'s settings as its card shows them (spec FR-040): the stored ones with the value at [position] of every
+     * setting that follows a curve laid over them, a curve that [pass] is writing before the document's. The stored
+     * settings themselves, the same object, when none follows one: a setting without a curve, with one that is off, or
+     * one its effect is not using now (FR-050).
+     */
+    fun shown(
+        project: Project,
+        rack: RackTarget,
+        effect: Effect,
+        position: Beats,
+        pass: Map<AutomationTarget, AutomationCurve> = emptyMap(),
+    ): EffectSettings {
+        val type = effect.type ?: return effect.settings
+        var shown = effect.settings
+        for (setting in EffectSettings.settingsOf(type)) {
+            val target = AutomationTarget.EffectKnob(rack, effect.id, SettingKey.of(setting))
+            val curve = (pass[target] ?: project.automation(target))?.takeIf { it.on } ?: continue
+            if (!setting.usedBy(effect.settings)) continue
+            shown = setting.withValue(shown, curve.valueAt(position, EffectSettingScale.of(setting)))
+        }
+        return shown
     }
 
     /** How many settings of [owner]'s row have a curve (spec FR-007): what the menu's entry counts. */

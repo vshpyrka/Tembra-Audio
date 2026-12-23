@@ -647,7 +647,11 @@ class AutomationLaneDrawTest {
 
     // ---- A stretch that is being written (spec FR-035) ----
 
-    /** The samples a test says a pass has taken, and how often the lane asked for them. */
+    /**
+     * The samples a test says a pass has taken, and how often the lane asked for them. Once a lane is on show the
+     * samples are changed on the UI thread (`runOnUiThread`): the draw phase reads them there, and on a device the test
+     * runs on a thread of its own.
+     */
     private class ScriptedStretch : WritingSource {
         val samples = mutableListOf<Pair<Double, Float>>()
         var asked = 0
@@ -704,7 +708,7 @@ class AutomationLaneDrawTest {
         val asked = source.asked
         val travels = scale.travels
         repeat(GROWN_FRAMES) { step ->
-            source.samples += 5.25 + step * 0.25 to VolumeScale.travelOf(-24f + (step + 1))
+            runOnUiThread { source.samples += 5.25 + step * 0.25 to VolumeScale.travelOf(-24f + (step + 1)) }
             frames(1)
         }
         // Read in the draw phase, which follows the frame that asked for it: the last frame's may be still to come.
@@ -754,7 +758,7 @@ class AutomationLaneDrawTest {
         assertTrue(image.at(xOf(4.0), image.rowOf(-40f, VolumeScale) - px(3.dp)).row() >= STROKE, "the point before the stretch lost the row's colour")
 
         // Nothing is being written any more: the whole curve is the row's again.
-        source.samples.clear()
+        runOnUiThread { source.samples.clear() }
         frames(2)
         val after = picture()
         assertNotNull(after.strokeAt(xOf(7.0).toInt(), rowAt(7.0)) { it.row() }, "with no stretch the curve at beat 7 is not the row's")
