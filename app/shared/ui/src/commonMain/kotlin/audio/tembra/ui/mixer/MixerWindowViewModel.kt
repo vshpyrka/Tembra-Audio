@@ -10,12 +10,14 @@ import audio.tembra.core.project.SetMasterVolume
 import audio.tembra.core.project.SetMuted
 import audio.tembra.core.project.SetPan
 import audio.tembra.core.project.SetSoloed
-import audio.tembra.core.project.findTrack
 import audio.tembra.core.project.TrackId
+import audio.tembra.core.project.findTrack
 import audio.tembra.ui.automation.AutomationCallbacks
 import audio.tembra.ui.automation.AutomationController
+import audio.tembra.ui.automation.AutomationMessage
 import audio.tembra.ui.automation.AutomationViewStore
 import audio.tembra.ui.platform.WindowCapabilities
+import audio.tembra.ui.session.AutomationNotice
 import audio.tembra.ui.session.AutomationTelemetry
 import audio.tembra.ui.session.InputTelemetry
 import audio.tembra.ui.session.MixTelemetry
@@ -94,6 +96,17 @@ class MixerWindowViewModel(
     /** The commands as the strips take them: one object for the ViewModel's life. */
     val automation: AutomationCallbacks get() = automationController.callbacks
 
+    /**
+     * The session's notice about automation for this window (feature 015, contracts/document-and-session.md §7):
+     * "Recorded: Volume, Track 1" with "Show", whose request the Timeline in the main window answers. The window says
+     * it is showing one with [automationNoticeShown] and shows it only when that returns true, so the two windows do
+     * not both show it.
+     */
+    val automationNotices: Flow<AutomationMessage> get() = automationController.notices
+
+    /** The window is about to show [notice]: true when it still waited, and is now taken down for every screen. */
+    fun automationNoticeShown(notice: AutomationNotice): Boolean = automationController.noticeShown(notice)
+
     val inputTelemetry: InputTelemetry get() = session.inputTelemetry
 
     init {
@@ -143,7 +156,7 @@ class MixerWindowViewModel(
         val project = state.project ?: return MixerWindowUiState()
         return MixerWindowUiState(
             open = true,
-            strips = StripUi.forProject(project, state.recording.armedTrack, automationStore.state(project), session.audiblePosition()),
+            strips = StripUi.forProject(project, state.recording.armedTrack, automationStore.state(project), session.audiblePosition(), state.passCurves),
             master = MasterUi.of(project),
             canReorder = !state.recording.takeRunning,
             playing = state.isPlaying,

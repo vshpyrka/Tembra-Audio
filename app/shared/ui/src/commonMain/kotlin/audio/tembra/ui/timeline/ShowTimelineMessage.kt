@@ -14,5 +14,5 @@ import audio.tembra.ui.designsystem.showOffer
  */
 internal suspend fun SnackbarHostState.showTimelineMessage(message: TimelineMessage): SnackbarResult {
     val action = message.action ?: return showSnackbar(message.text)
-    return showOffer(message.text, actionLabel = action, passed = message.passed, duration = SnackbarDuration.Long)
+    return showOffer(message.text, actionLabel = action, passed = message.passed, duration = SnackbarDuration.Long, actionTag = message.actionTag)
 }

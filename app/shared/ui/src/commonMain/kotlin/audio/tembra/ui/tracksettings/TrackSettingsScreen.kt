@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import audio.tembra.core.effects.EffectId
 import audio.tembra.core.project.TrackId
+import audio.tembra.ui.automation.showAutomationNotices
 import audio.tembra.ui.effects.WatchPlayingSound
 import audio.tembra.ui.effects.showRackMessage
 import audio.tembra.ui.transport.MetronomeSheetHost
@@ -52,6 +53,11 @@ fun TrackSettingsScreen(
     LaunchedEffect(state.closed) {
         if (state.closed) onBack()
     }
+    // "Show automation" on one of the form's controls and a notice's "Show" (feature 015, spec FR-010, FR-036): the
+    // request waits in the application's store, and this screen steps back so that the Timeline, in front again, acts on it.
+    LaunchedEffect(state.showRequested) {
+        if (state.showRequested) onBack()
+    }
     // The form's scroll begins anew once the state shows the track, which is a frame after the effect above pointed the
     // ViewModel at it: only then is the offset read that track's rack's, and the form long enough to be scrolled to it.
     val shown = state.trackId == trackId
@@ -63,6 +69,10 @@ fun TrackSettingsScreen(
         viewModel.messages.collectLatest { message ->
             snackbarHostState.showRackMessage(message, viewModel.messageText(message), viewModel::overloadNoticeShown)
         }
+    }
+    // The session's notices about automation while this screen is in front (feature 015): "Recorded: Tone, Track 1" with "Show".
+    LaunchedEffect(viewModel, snackbarHostState) {
+        snackbarHostState.showAutomationNotices(viewModel.automationNotices, viewModel::automationNoticeShown, viewModel.automation.onNoticeAction)
     }
     val watch: (EffectId) -> Unit = remember(viewModel) { viewModel::watchEffect }
     val unwatch: (EffectId) -> Unit = remember(viewModel) { viewModel::unwatchEffect }

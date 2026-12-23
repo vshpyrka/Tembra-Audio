@@ -9,18 +9,20 @@ import audio.tembra.core.project.Project
 import audio.tembra.core.project.SetGain
 import audio.tembra.core.project.effect
 import audio.tembra.ui.automation.AutomationCopy
+import kotlin.math.round
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
 import kotlinx.collections.immutable.toPersistentSet
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlin.math.round
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertIs
-import kotlin.test.assertNull
-import kotlin.test.assertSame
 
 /**
  * The session's notice about automation (feature 015, T064; contracts/document-and-session.md §7): one at a time on
@@ -120,6 +122,25 @@ class AutomationNoticeTest {
         assertEquals(first.step + 1, second.step, "the step tells two notices apart")
         bed.session.automationNoticeShown()
         assertNull(bed.notice(), "one acknowledgement: the first notice does not come back")
+    }
+
+    /** Two screens are handed the same notice (the Timeline and the mixer's window): the first to say so shows it. */
+    @Test
+    fun aScreenThatNamesItsNoticeTakesItDownOnlyWhileThatOneStillWaits() = test { bed ->
+        bed.record(tone)
+        val first = assertIs<AutomationNotice.Recorded>(bed.notice())
+
+        assertTrue(bed.session.automationNoticeShown(first), "the first screen takes it")
+        assertNull(bed.notice())
+        assertFalse(bed.session.automationNoticeShown(first), "the second screen is told that it is gone")
+
+        bed.record(drive)
+        val second = assertIs<AutomationNotice.Recorded>(bed.notice())
+        assertFalse(bed.session.automationNoticeShown(first), "a notice that waits no longer takes nothing down")
+        assertSame(second, bed.notice())
+        assertTrue(bed.session.automationNoticeShown(second))
+        assertNull(bed.notice())
+        assertFalse(bed.session.automationNoticeShown(), "and with none waiting there is nothing to show")
     }
 
     @Test

@@ -1,5 +1,6 @@
 package audio.tembra.ui.effects
 
+import audio.tembra.core.automation.AutomationCurve
 import audio.tembra.core.automation.AutomationTarget
 import audio.tembra.core.automation.SettingKey
 import audio.tembra.core.effects.Effect
@@ -430,7 +431,7 @@ class RackController(
         val armed = automation?.state(project)
         return empty.copy(
             on = rack.on,
-            effects = rack.chain.mapIndexed { index, effect -> card(effect, index, rack, view, marks, knobs(project, armed, target, effect)) }.toImmutableList(),
+            effects = rack.chain.mapIndexed { index, effect -> card(effect, index, rack, view, marks, knobs(project, armed, target, effect, state.passCurves)) }.toImmutableList(),
             canAdd = rack.chain.size < EffectRack.MAX,
             tempo = project.tempo,
             signature = project.timeSignature,
@@ -477,14 +478,21 @@ class RackController(
     /**
      * What each knob of [effect] needs for its mark and its menu (feature 015): one entry for each continuous setting
      * of its type; none where the host offers no automation ([view] is null) and for an effect of an unknown type.
+     * [pass] holds the working curves of the settings the pass that is being recorded has written.
      */
-    private fun knobs(project: Project, view: AutomationViewState?, rack: RackTarget, effect: Effect): ImmutableMap<SettingKey, ControlAutomationUi> {
+    private fun knobs(
+        project: Project,
+        view: AutomationViewState?,
+        rack: RackTarget,
+        effect: Effect,
+        pass: Map<AutomationTarget, AutomationCurve>,
+    ): ImmutableMap<SettingKey, ControlAutomationUi> {
         val type = effect.type
         if (view == null || type == null) return persistentMapOf()
         val knobs = persistentMapOf<SettingKey, ControlAutomationUi>().builder()
         for (setting in EffectSettings.settingsOf(type)) {
             val key = SettingKey.of(setting)
-            knobs[key] = AutomationUiMapper.control(project, view, AutomationTarget.EffectKnob(rack, effect.id, key))
+            knobs[key] = AutomationUiMapper.control(project, view, AutomationTarget.EffectKnob(rack, effect.id, key), pass)
         }
         return knobs.build()
     }

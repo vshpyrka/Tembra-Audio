@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -30,6 +32,7 @@ import audio.tembra.engine.perf.PerfSection
 import audio.tembra.engine.perf.PerfTrace
 import audio.tembra.ui.automation.AutomationCallbacks
 import audio.tembra.ui.designsystem.FocusMemory
+import audio.tembra.ui.designsystem.TaggedSnackbar
 import audio.tembra.ui.designsystem.focusRestoringRoot
 import audio.tembra.ui.perf.MeterFrameCounter
 import audio.tembra.ui.session.AutomationTelemetry
@@ -66,6 +69,8 @@ internal fun MixerWindowContent(
     playing: Boolean = false,
     /** The commands of the strips' own menus on the fader and the knob, and their grips (feature 015, spec FR-008, FR-032). */
     automation: AutomationCallbacks = AutomationCallbacks.None,
+    /** Where the window shows the session's notices about automation (feature 015, spec FR-036): "Recorded: Volume, Track 1". */
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     val daw = TembraTheme.daw
     val spacing = TembraTheme.spacing
@@ -128,5 +133,7 @@ internal fun MixerWindowContent(
                 MasterStrip(master = state.master, callbacks = callbacks, feed = feed, modifier = Modifier.padding(end = spacing.pageMargin))
             }
         }
+        // Over the strips' foot, as a screen's messages are; nothing of the window is laid out for it.
+        SnackbarHost(hostState = snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter)) { data -> TaggedSnackbar(data) }
     }
 }

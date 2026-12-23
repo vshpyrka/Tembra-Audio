@@ -12,11 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Snackbar
-import androidx.compose.material3.SnackbarDefaults
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -37,10 +32,8 @@ import androidx.compose.ui.unit.dp
 import audio.tembra.core.project.Beats
 import audio.tembra.core.project.TempoMap
 import audio.tembra.ui.automation.AutomationCallbacks
-import audio.tembra.ui.session.AutomationTelemetry
-import audio.tembra.ui.session.InputTelemetry
-import audio.tembra.ui.session.MixTelemetry
 import audio.tembra.ui.designsystem.FocusMemory
+import audio.tembra.ui.designsystem.TaggedSnackbar
 import audio.tembra.ui.designsystem.focusRestoringRoot
 import audio.tembra.ui.drop.AudioDropState
 import audio.tembra.ui.drop.DropCopy
@@ -48,6 +41,9 @@ import audio.tembra.ui.drop.DropHoverBanner
 import audio.tembra.ui.drop.DropZone
 import audio.tembra.ui.drop.audioDropTarget
 import audio.tembra.ui.mixer.MixerSheet
+import audio.tembra.ui.session.AutomationTelemetry
+import audio.tembra.ui.session.InputTelemetry
+import audio.tembra.ui.session.MixTelemetry
 import audio.tembra.ui.session.TransportTelemetry
 import audio.tembra.ui.shortcuts.RegisterShortcuts
 import audio.tembra.ui.shortcuts.ShortcutTargets
@@ -262,19 +258,9 @@ internal fun TimelineScreenContent(
         // Above the transport bar, the strip and, while it is open, the mixer sheet (feature 012, contracts/mixer-ui.md).
         val sheetHeight = if (state.mixer.open) state.mixer.sheetHeight else 0.dp
         SnackbarHost(hostState = snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = transportHeight + stripHeight + sheetHeight)) { data ->
-            // The action as a tagged button: the denied message's "Open settings" / "Allow" (feature 010, FR-020) is a journey anchor.
-            val label = data.visuals.actionLabel
-            Snackbar(
-                action = label?.let {
-                    {
-                        TextButton(
-                            onClick = data::performAction,
-                            colors = ButtonDefaults.textButtonColors(contentColor = SnackbarDefaults.actionColor),
-                            modifier = Modifier.testTag(TimelineTestTags.DENIED_ACTION),
-                        ) { Text(it) }
-                    }
-                },
-            ) { Text(data.visuals.message) }
+            // The action as a tagged button: the denied message's "Open settings" / "Allow" (feature 010, FR-020) is a journey
+            // anchor, and a notice about automation brings the tag of its own action (feature 015): "Show", "Turn on".
+            TaggedSnackbar(data, actionTag = TimelineTestTags.DENIED_ACTION)
         }
         when (state.sheet) {
             TimelineSheet.TempoDialog -> TempoDialog(

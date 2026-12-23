@@ -1,6 +1,7 @@
 package audio.tembra.ui.automation
 
 import audio.tembra.ui.perf.PerfAnchors
+import audio.tembra.ui.session.AutomationNotice
 
 /**
  * Every `testTag` of automation's parts (feature 015, contracts/automation-ui.md §13): aliases of [PerfAnchors], which
@@ -20,6 +21,13 @@ object AutomationTestTags {
     const val NOTICE_SHOW = PerfAnchors.AUTOMATION_NOTICE_SHOW
     const val NOTICE_TURN_ON = PerfAnchors.AUTOMATION_NOTICE_TURN_ON
     const val NOTICE_UNDO = PerfAnchors.AUTOMATION_NOTICE_UNDO
+
+    /** The tag of the action [notice]'s message offers: "Show" of a recorded pass, "Turn on" of a hand-over; null for a notice that only says why. */
+    fun noticeAction(notice: AutomationNotice): String? = when (notice) {
+        is AutomationNotice.Recorded -> NOTICE_SHOW
+        is AutomationNotice.HandedOver -> NOTICE_TURN_ON
+        is AutomationNotice.CurveFull -> null
+    }
 
     /** The lane of the track in row [row]: the plot that takes the taps and the drags. */
     fun lane(row: Int): String = PerfAnchors.automationLane(row)

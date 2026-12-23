@@ -143,6 +143,9 @@ data class TimelineCallbacks(
     /** "]" and "[" (spec FR-020): the selected pattern clip's end one bar line on or back. */
     val onClipLonger: () -> Unit = {},
     val onClipShorter: () -> Unit = {},
+    // Automation (feature 015, contracts/automation-ui.md §9)
+    /** The track list has brought the row of `TimelineUiState.revealRow` into view (spec FR-010). */
+    val onRowRevealed: () -> Unit = {},
 ) {
     companion object {
         val None = TimelineCallbacks(

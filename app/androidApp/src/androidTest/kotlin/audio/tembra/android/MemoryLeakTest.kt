@@ -95,6 +95,17 @@ class MemoryLeakTest {
         LeakAssertions.assertNoLeaks()
     }
 
+    /**
+     * A track's settings left through "Show automation" (feature 015, spec FR-010): the screen that steps back for the
+     * Timeline, or in a wide window the row's own form that closes, and the control's menu that asked for it are let
+     * go with the window; the request itself is taken by the Timeline and leaves nothing behind in the store.
+     */
+    @Test
+    fun aNestedScreenLeftThroughShowAutomationIsCollected() {
+        leaveTheTrackSettingsThroughShowAutomation()
+        LeakAssertions.assertNoLeaks()
+    }
+
     /** The playback service is collected once it stops, even after something bound it. */
     @Test
     fun aStoppedPlaybackServiceIsCollected() {
@@ -137,6 +148,23 @@ class MemoryLeakTest {
         SystemClock.sleep(1_000)
         DesktopApp.tap(PerfAnchors.automationClose(0))
         // The row closes over its lane, which leaves when the row has shrunk.
+        waitUntil("the lane to go") { !DesktopApp.device.hasObject(By.res(PerfAnchors.automationLane(0))) }
+        close(main, "the main window")
+    }
+
+    private fun leaveTheTrackSettingsThroughShowAutomation() {
+        val main = launchMainWindow()
+        DesktopApp.tap(PerfAnchors.TIMELINE_TRACK_MENU_FIRST)
+        DesktopApp.tap(PerfAnchors.TIMELINE_TRACK_SETTINGS)
+        val pan = DesktopApp.find(PerfAnchors.TRACK_SETTINGS_PAN)
+        // A moment of the settings on show, then a touch held still on the pan control, which opens its menu.
+        SystemClock.sleep(1_000)
+        pan.click(HELD_TOUCH_MS)
+        DesktopApp.tap(PerfAnchors.automationControlMenuEntry("show"))
+        DesktopApp.find(PerfAnchors.automationLane(0))
+        SystemClock.sleep(1_000)
+        // The store outlives the window: the lane is closed again, so the next test finds the row as this one did.
+        DesktopApp.tap(PerfAnchors.automationClose(0))
         waitUntil("the lane to go") { !DesktopApp.device.hasObject(By.res(PerfAnchors.automationLane(0))) }
         close(main, "the main window")
     }
@@ -271,6 +299,9 @@ class MemoryLeakTest {
     private companion object {
         const val TAG = "MemoryLeakTest"
         const val TIMEOUT_MS = 10_000L
+
+        /** A touch held on a control for longer than any device's long-press time: the control's menu opens under it. */
+        const val HELD_TOUCH_MS = 1_200L
 
         /** Each primary destination's navigation item and the root it shows, ending on the Timeline the app starts on. */
         val DESTINATIONS = listOf(

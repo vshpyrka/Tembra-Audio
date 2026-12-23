@@ -18,6 +18,10 @@ import audio.tembra.engine.perf.PerfTrace
 import audio.tembra.ui.session.AutomationNotice
 import audio.tembra.ui.session.ProjectSession
 import kotlinx.collections.immutable.toPersistentList
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 
 /**
  * Automation's commands over the session and the store (feature 015, contracts/automation-ui.md §1, §11;
@@ -51,8 +55,16 @@ class AutomationController(
         onGrip = ::grip,
         onRelease = ::release,
         onNoticeAction = ::noticeAction,
-        onNoticeShown = ::noticeShown,
+        onNoticeShown = { noticeShown() },
     )
+
+    /**
+     * The session's notice as the screen in front words it ("Recorded: Tone, Track 1" with "Show"): handed to a
+     * collector when one is posted, and at once to a screen that comes in front while one waits. A screen says it is
+     * showing a notice with [noticeShown], and shows it only when that returns true.
+     */
+    val notices: Flow<AutomationMessage> = session.state.map { it.automationNotice }.distinctUntilChanged().filterNotNull()
+        .map { notice -> AutomationMessage(notice, AutomationCopy.notice(notice, project()), AutomationCopy.action(notice)) }
 
     // --- Lanes -------------------------------------------------------------------------------------------------------
 
@@ -79,7 +91,7 @@ class AutomationController(
      */
     fun addPoint(target: AutomationTarget, beats: Beats) {
         val project = project() ?: return
-        if (locked() || project.scale(target) == null) return
+        if (locked() || written(target) || project.scale(target) == null) return
         val curve = project.automation(target)
         if (curve != null && curve.points.size >= AutomationCurve.MAX_POINTS) {
             report(AutomationNotice.CurveFull(target))
@@ -96,6 +108,7 @@ class AutomationController(
 
     /** Selects the run of [count] points of [target]'s curve from [first]; one that the curve does not have selects nothing. */
     fun select(target: AutomationTarget, first: Int, count: Int) {
+        if (written(target)) return
         val points = project()?.automation(target)?.points?.size ?: return
         if (count < 1 || first < 0 || first + count > points) return
         store.update { it.copy(selection = PointSelection(target, first, count)) }
@@ -111,7 +124,7 @@ class AutomationController(
      */
     fun movePoints(target: AutomationTarget, first: Int, points: List<AutomationPoint>) {
         val project = project() ?: return
-        if (locked() || points.isEmpty()) return
+        if (locked() || written(target) || points.isEmpty()) return
         val scale = project.scale(target) ?: return
         val curve = project.automation(target) ?: return
         val last = first + points.size - 1
@@ -199,8 +212,12 @@ class AutomationController(
         }
     }
 
-    /** The screen in front has shown the session's notice. */
-    fun noticeShown() = session.automationNoticeShown()
+    /**
+     * The screen in front is showing the session's notice: with [notice], true only when it is still the one that
+     * waits, so that it is shown once (another screen may have been handed it too); without one, whatever waits is
+     * taken down.
+     */
+    fun noticeShown(notice: AutomationNotice? = null): Boolean = session.automationNoticeShown(notice)
 
     private fun ask(request: ShowRequest) {
         val project = project() ?: return
@@ -213,6 +230,13 @@ class AutomationController(
 
     /** A count-in or a take runs: points are not added, moved or removed (contracts/document-and-session.md §9). */
     private fun locked(): Boolean = session.state.value.recording.takeRunning
+
+    /**
+     * The pass that is being recorded has written [target]: its lane shows the pass's working curve, whose points are
+     * not the document's until the pass ends (contracts/document-and-session.md §6 rule 3), so none is added, selected
+     * or moved meanwhile.
+     */
+    private fun written(target: AutomationTarget): Boolean = target in session.state.value.passCurves
 
     private companion object {
         /** How many points one place holds: two, which is a sudden change. */

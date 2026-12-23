@@ -34,8 +34,10 @@ import audio.tembra.core.timeline.RowKind
 import audio.tembra.ui.automation.AutomationCallbacks
 import audio.tembra.ui.automation.AutomationLane
 import audio.tembra.ui.automation.ControlAutomation
+import audio.tembra.ui.automation.LaneColumn
 import audio.tembra.ui.automation.LaneStrip
 import audio.tembra.ui.automation.LaneUi
+import audio.tembra.ui.automation.WritingSource
 import audio.tembra.ui.session.AutomationTelemetry
 import audio.tembra.ui.session.InputTelemetry
 import audio.tembra.ui.session.LiveTakeUi
@@ -107,7 +109,9 @@ internal fun TrackRow(
     val last = remember { LastLane() }
     track.lane?.let { last.lane = it }
     val closing = track.lane == null && (transition.currentState || transition.isRunning)
-    val lane = track.lane ?: last.lane?.takeIf { closing }?.copy(locked = true)
+    // The header's parts are drawn as they were while the row closes; the lane itself takes no gesture then.
+    val header = track.lane ?: last.lane?.takeIf { closing }
+    val lane = if (closing) header?.copy(locked = true) else header
     // A strip that is leaving says nothing more: its switch and its Close are drawn and no command comes of them.
     val laneCallbacks = if (closing) AutomationCallbacks.None else automation
     val growth = transition.animateFloat(
@@ -120,6 +124,10 @@ internal fun TrackRow(
     // The value the setting takes from its curve at the playhead, for the header's readout and the lane; a reader is
     // made once for the setting on show, never per frame.
     val live = remember(values, lane?.target, lane?.playing) { if (lane != null && lane.playing) values?.valueOf(lane.target) else null }
+    // What a pass writes to the lane's setting (spec FR-035): asked only while the setting is armed and the project
+    // plays, which is when its lane draws at every frame; a reader is made once for the setting on show.
+    val recording = lane != null && lane.armed && state.isPlaying && !closing
+    val writing = remember(values, lane?.target, recording) { if (lane != null && recording) values?.writingOf(lane.target) else null }
     // What the header's own control shares for its automation: the commands of its menu and its grip, the values it
     // draws from while the project plays, and that no setting is armed while a count-in or a take runs.
     val controls = remember(automation, values, state.isPlaying, state.takeRunning) { ControlAutomation(automation, values, state.isPlaying, state.takeRunning) }
@@ -160,8 +168,8 @@ internal fun TrackRow(
                     onMenuOpen = { trackMenuOpen = it },
                     modifier = Modifier.height(spacing.laneHeightExpanded),
                 )
-                // Until the header column has its own arrangement of the lane's controls, they stand under the track's header.
-                if (lane != null) LaneStrip(lane = lane, row = index, live = live, callbacks = laneCallbacks, modifier = Modifier.fillMaxWidth(), playing = state.isPlaying)
+                // The lane's controls stand under the track's header, in the column's own arrangement of them.
+                if (header != null) LaneColumn(lane = header, row = index, live = live, callbacks = laneCallbacks, modifier = Modifier.fillMaxWidth(), playing = state.isPlaying)
             }
             LaneArea(
                 track = track,
@@ -173,6 +181,7 @@ internal fun TrackRow(
                 callbacks = callbacks,
                 automation = automation,
                 live = live,
+                writing = writing,
                 height = if (lane != null) openHeight else spacing.laneHeightExpanded,
                 rowPitch = rowPitch,
                 rowsCrossed = rowsCrossed,
@@ -217,7 +226,7 @@ internal fun TrackRow(
                 // Just past 0:00, so the playhead at rest falls between the dot and the name.
                 nameStart = with(LocalDensity.current) { state.viewport.leadInPx.toFloat().toDp() } + spacing.sm,
             )
-            if (lane != null) LaneStrip(lane = lane, row = index, live = live, callbacks = laneCallbacks, modifier = Modifier.fillMaxWidth(), playing = state.isPlaying)
+            if (header != null) LaneStrip(lane = header, row = index, live = live, callbacks = laneCallbacks, modifier = Modifier.fillMaxWidth(), playing = state.isPlaying)
             LaneArea(
                 track = track,
                 lane = lane,
@@ -228,6 +237,7 @@ internal fun TrackRow(
                 callbacks = callbacks,
                 automation = automation,
                 live = live,
+                writing = writing,
                 height = if (lane != null) RowGeometry.laneHeight(laneLayout).dp else spacing.laneHeightCompact,
                 rowPitch = rowPitch,
                 rowsCrossed = rowsCrossed,
@@ -259,6 +269,8 @@ private fun LaneArea(
     callbacks: TimelineCallbacks,
     automation: AutomationCallbacks,
     live: LiveValue?,
+    /** What a pass is writing to the lane's setting, read in the lane's draw block; null while nothing can be. */
+    writing: WritingSource?,
     height: Dp,
     rowPitch: Dp,
     rowsCrossed: ((dyPx: Float) -> Int)?,
@@ -334,7 +346,7 @@ private fun LaneArea(
                 grid = state.grid,
                 signature = state.timeSignature,
                 live = live,
-                writing = null,
+                writing = writing,
                 callbacks = automation,
                 modifier = Modifier.matchParentSize(),
                 playing = state.isPlaying,

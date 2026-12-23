@@ -68,13 +68,15 @@ import kotlinx.collections.immutable.toPersistentList
  * read from its pixels: the default's reference line and the scale's labels; the dashed line and the help line of a
  * setting without a curve; a curve as a 2 dp line in the row's colour through its values, flat before its first point
  * and after its last, with its tint and its points; a curve that is not played in grey without a tint; lanes on an
- * effect's Mix and on a frequency; the selected point as the toolkit's handle with its readout and its guide line; and
- * the travel's ends 12 dp inside the lane.
+ * effect's Mix and on a frequency; the selected point as the toolkit's handle with its readout and its guide line; the
+ * travel's ends 12 dp inside the lane; and the stretch a pass is writing (spec FR-035; T067), which grows in the record
+ * colour at each frame without a composition, over the part of the old curve it replaces, drawn grey.
  *
  * The lane is 320 by 168 dp on black, and every token it draws with is replaced by a pure colour, so that a pixel
  * tells which layer covers it and how much of it: the row's colour is green (its tint the same green at the faint grid
  * tint's 12 %), `onSurfaceVariant` (a line that is not played, the labels, the help line) blue, `outlineVariant` (the
- * default's line) red, `outline` (the guide line) yellow and the handle's rim cyan; the handle's glow is taken away.
+ * default's line) red, `outline` (the guide line) yellow, the handle's rim cyan and the record colour magenta; the
+ * handle's glow is taken away.
  * A line's place is the middle of what its stroke covers in a column of pixels, less the tint beside it.
  *
  * The view rests at the start with a lead-in of 24 dp at 20 dp to a beat (beat `b` stands 24 + 20·b dp across the
@@ -95,6 +97,9 @@ class AutomationLaneDrawTest {
 
     private val shown = mutableStateOf(volumeLane(rise))
     private val view = mutableStateOf(REST)
+
+    /** What a pass is writing to the lane's setting, as the lane is given it; null in every test that records nothing. */
+    private var stretch: WritingSource? = null
 
     /** The content's density and the view it shows, set as the content is composed. */
     private var pixelDensity: Density = Density(1f)
@@ -177,7 +182,7 @@ class AutomationLaneDrawTest {
                                 grid = GridSize.Off,
                                 signature = TimeSignature.Default,
                                 live = null,
-                                writing = null,
+                                writing = stretch,
                                 callbacks = AutomationCallbacks.None,
                                 modifier = Modifier.fillMaxSize(),
                             )
@@ -209,6 +214,7 @@ class AutomationLaneDrawTest {
     private fun Color.reference(): Float = (red - max(green, blue)).coerceAtLeast(0f)
     private fun Color.guide(): Float = (min(red, green) - blue).coerceAtLeast(0f)
     private fun Color.rim(): Float = (min(green, blue) - red).coerceAtLeast(0f)
+    private fun Color.record(): Float = (min(red, blue) - green).coerceAtLeast(0f)
 
     /** The row of the picture where the travel [travel] lies: 12 dp inside the lane's top and its foot. */
     private fun PixelMap.rowOf(travel: Float): Float = px(INSET) + (1f - travel) * (height - 2 * px(INSET))
@@ -639,6 +645,138 @@ class AutomationLaneDrawTest {
         onNodeWithTag(READOUT).assertIsDisplayed()
     }
 
+    // ---- A stretch that is being written (spec FR-035) ----
+
+    /** The samples a test says a pass has taken, and how often the lane asked for them. */
+    private class ScriptedStretch : WritingSource {
+        val samples = mutableListOf<Pair<Double, Float>>()
+        var asked = 0
+            private set
+
+        override fun count(frameNanos: Long): Int {
+            asked++
+            return samples.size
+        }
+
+        override fun beatsAt(index: Int): Double = samples[index].first
+
+        override fun travelAt(index: Int): Float = samples[index].second
+    }
+
+    /** A scale that counts how often a travel is asked of it: once each time a lane without a curve composes, and when its line is written anew. */
+    private class CountingScale(private val scale: SettingScale) : SettingScale by scale {
+        var travels = 0
+            private set
+
+        override fun travelOf(value: Float): Float {
+            travels++
+            return scale.travelOf(value)
+        }
+    }
+
+    private fun ComposeUiTest.frames(count: Int) = repeat(count) { mainClock.advanceTimeByFrame() }
+
+    /**
+     * The first pass on a setting: its lane shows the dashed line of its value, and the hand's moves grow over it in
+     * the record colour, a frame at a time. The lane asks its source at every frame and composes nothing for it.
+     */
+    @Test
+    fun aStretchThatIsBeingWrittenGrowsInTheRecordColourWithoutAComposition() = runComposeUiTest {
+        val scale = CountingScale(VolumeScale)
+        val source = ScriptedStretch()
+        val held = VolumeScale.travelOf(-24f)
+        source.samples += 4.0 to held
+        source.samples += 5.0 to held
+        stretch = source
+        mainClock.autoAdvance = false
+        setLane(volumeLane(null).copy(scale = scale, armed = true))
+        mainClock.autoAdvance = false
+        frames(2)
+        var image = picture()
+        val row = image.rowOf(held)
+        image.assertFlatLineAt(xOf(4.5), row, "the stretch from beat 4 to beat 5") { it.record() }
+        assertTrue(image.mostIn(xOf(5.0) + px(3.dp), 0f, image.width.toFloat(), image.height.toFloat()) { it.record() } < BARE, "the stretch runs on beyond its last sample")
+        assertTrue(image.mostIn(0f, 0f, xOf(4.0) - px(3.dp), image.height.toFloat()) { it.record() } < BARE, "the stretch begins before its first sample")
+        // The line of the setting's value is still there, dashed and grey, where the stretch is not.
+        assertTrue(image.most(xOf(11.0), image.rowOf(-12f, VolumeScale), reach = px(6.dp).roundToInt()) { it.idle() } >= THIN, "the setting's own line is gone")
+
+        // The hand moves on: a sample a frame, a quarter of a beat on and a little higher each time.
+        val asked = source.asked
+        val travels = scale.travels
+        repeat(GROWN_FRAMES) { step ->
+            source.samples += 5.25 + step * 0.25 to VolumeScale.travelOf(-24f + (step + 1))
+            frames(1)
+        }
+        // Read in the draw phase, which follows the frame that asked for it: the last frame's may be still to come.
+        assertTrue(source.asked >= asked + GROWN_FRAMES - 1, "the lane did not ask its source at every frame: ${source.asked - asked} times in $GROWN_FRAMES frames")
+        assertEquals(travels, scale.travels, "the growing stretch composed the lane or wrote its line again")
+        frames(1)
+        image = picture()
+        val last = source.samples.last()
+        // Half way along the last quarter beat the line lies half way between its two samples.
+        val before = source.samples[source.samples.size - 2]
+        val middle = (image.rowOf(before.second) + image.rowOf(last.second)) / 2
+        val stroke = assertNotNull(image.strokeAt(xOf((before.first + last.first) / 2).toInt(), middle) { it.record() }, "the stretch has not grown to beat ${last.first}")
+        assertTrue(abs(stroke.first - middle) <= LINE_TOLERANCE + 0.5f, "the grown stretch is at row ${stroke.first}, its samples say $middle")
+        assertTrue(image.mostIn(xOf(last.first) + px(3.dp), 0f, image.width.toFloat(), image.height.toFloat()) { it.record() } < BARE, "the stretch runs on beyond the hand")
+    }
+
+    /** Spec FR-035: the part of a played curve that the stretch replaces is drawn as a curve that is kept and not played, and the rest as ever. */
+    @Test
+    fun thePartOfTheCurveUnderTheStretchIsGreyAndTheRestKeepsTheRowsColour() = runComposeUiTest {
+        val source = ScriptedStretch()
+        val held = VolumeScale.travelOf(-3f)
+        source.samples += 6.0 to held
+        source.samples += 10.0 to held
+        stretch = source
+        val lane = volumeLane(rise).copy(armed = true)
+        mainClock.autoAdvance = false
+        setLane(lane)
+        mainClock.autoAdvance = false
+        frames(2)
+        val image = picture()
+        fun rowAt(beats: Double) = image.rowOf(rise.valueAt(Beats(beats), VolumeScale), VolumeScale)
+        fun lineAt(beats: Double, share: (Color) -> Float) = image.strokeAt(xOf(beats).toInt(), rowAt(beats), share)
+
+        image.assertFlatLineAt(xOf(7.0), image.rowOf(held), "the stretch from beat 6 to beat 10") { it.record() }
+        // Before the stretch and after it the curve is the row's, with its tint under it.
+        for (beats in listOf(5.0, 11.0)) {
+            assertNotNull(lineAt(beats) { it.row() }, "at beat $beats, outside the stretch, the curve is not in the row's colour")
+            assertTrue(image.at(xOf(beats), rowAt(beats) + px(8.dp)).row() >= TINT_LEAST, "at beat $beats the tint under the curve is gone")
+        }
+        // Under the stretch it is grey, without a tint, and so is the point there.
+        for (beats in listOf(7.0, 9.0)) {
+            assertNotNull(lineAt(beats) { it.idle() }, "at beat $beats, under the stretch, the old curve is not grey")
+            assertTrue(image.mostIn(xOf(beats) - 1f, rowAt(beats) - px(3.dp), xOf(beats) + 1f, image.height.toFloat()) { it.row() } < BARE, "at beat $beats the replaced curve keeps the row's colour or its tint")
+        }
+        val point = image.rowOf(-24f, VolumeScale)
+        assertTrue(image.at(xOf(8.0), point - px(3.dp)).idle() >= STROKE && image.at(xOf(8.0), point + px(3.dp)).idle() >= STROKE, "the point under the stretch is not grey")
+        assertTrue(image.at(xOf(4.0), image.rowOf(-40f, VolumeScale) - px(3.dp)).row() >= STROKE, "the point before the stretch lost the row's colour")
+
+        // Nothing is being written any more: the whole curve is the row's again.
+        source.samples.clear()
+        frames(2)
+        val after = picture()
+        assertNotNull(after.strokeAt(xOf(7.0).toInt(), rowAt(7.0)) { it.row() }, "with no stretch the curve at beat 7 is not the row's")
+        assertTrue(after.mostIn(0f, 0f, after.width.toFloat(), after.height.toFloat()) { it.record() } < BARE, "a stretch is still drawn")
+    }
+
+    /** A stretch that began before the view and runs past it is drawn across the lane, cut at its edges. */
+    @Test
+    fun aStretchLongerThanTheViewCrossesTheLane() = runComposeUiTest {
+        val source = ScriptedStretch()
+        val held = VolumeScale.travelOf(-3f)
+        for (step in 0..80) source.samples += step * 0.5 to held
+        stretch = source
+        mainClock.autoAdvance = false
+        setLane(volumeLane(null).copy(armed = true), at = SCROLLED)
+        mainClock.autoAdvance = false
+        frames(2)
+        val image = picture()
+        val row = image.rowOf(held)
+        for (x in listOf(px(2.dp), px(WIDTH) / 2, px(WIDTH) - px(2.dp))) image.assertFlatLineAt(x, row, "the stretch at $x pixels across the lane") { it.record() }
+    }
+
     // ---- What the lane is called ----
 
     /** Contracts/automation-ui.md §7: the lane is one node with its row's tag, named by its row, its setting, its points and its state. */
@@ -666,6 +804,9 @@ class AutomationLaneDrawTest {
 
     private companion object {
         const val ROW = 0
+
+        /** The frames a stretch grows over: enough to tell a lane that follows each frame from one that does not. */
+        const val GROWN_FRAMES = 12
         val TAG = AutomationTestTags.lane(ROW)
         val READOUT = "$TAG.readout"
 
@@ -684,7 +825,9 @@ class AutomationLaneDrawTest {
         val REFERENCE = Color(0xFFFF0000)
         val GUIDE = Color(0xFFFFFF00)
         val RIM = Color(0xFF00FFFF)
+        val RECORD = Color(0xFFFF00FF)
         val LaneColors = DawColors.Default.copy(
+            record = RECORD,
             trackTints = List(DawColors.Default.trackTints.size) { ROW_COLOUR },
             gridOverlayFaint = Color(0x1F0000FF),
             lavenderPrimary = RIM,

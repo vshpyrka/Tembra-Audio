@@ -23,6 +23,7 @@ import audio.tembra.core.project.isDrum
 import audio.tembra.data.metronome.MetronomePreferences
 import audio.tembra.ui.automation.AutomationCallbacks
 import audio.tembra.ui.automation.AutomationController
+import audio.tembra.ui.automation.AutomationMessage
 import audio.tembra.ui.automation.AutomationUiMapper
 import audio.tembra.ui.automation.AutomationViewStore
 import audio.tembra.ui.effects.EffectUi
@@ -36,6 +37,7 @@ import audio.tembra.ui.effects.RackUi
 import audio.tembra.ui.effects.RackViewStore
 import audio.tembra.ui.pads.PadsCopy
 import audio.tembra.ui.pads.PadsViewStore
+import audio.tembra.ui.session.AutomationNotice
 import audio.tembra.ui.session.AutomationTelemetry
 import audio.tembra.ui.session.EffectTelemetry
 import audio.tembra.ui.session.ProjectSession
@@ -98,6 +100,17 @@ class TrackSettingsViewModel(
 
     /** Draw-phase handle on the values the curves give their settings (feature 015, spec FR-040): a knob of the rack reads it once per frame. */
     val automationValues: AutomationTelemetry get() = session.automationValues
+
+    /**
+     * The session's notice about automation for the screen above the Timeline while it is in front (feature 015,
+     * contracts/document-and-session.md §7): "Recorded: Tone, Track 1" with "Show". The screen says it is showing one
+     * with [automationNoticeShown] and shows it only when that returns true; the inline form does not collect them,
+     * the Timeline it stands in does.
+     */
+    val automationNotices: Flow<AutomationMessage> get() = automationController.notices
+
+    /** The screen is about to show [notice]: true when it still waited, and is now taken down for every screen. */
+    fun automationNoticeShown(notice: AutomationNotice): Boolean = automationController.noticeShown(notice)
 
     // The automation store's state only wakes the mapping, which reads the store itself: a setting armed on another
     // screen marks this form's control.
@@ -288,10 +301,11 @@ class TrackSettingsViewModel(
             confirmDelete = view.confirmDelete,
             kitName = track.drums?.let { PadsCopy.kitName(it.kit) },
             canOpenPads = historyOpen,
-            volume = AutomationUiMapper.control(project, automationView, AutomationTarget.TrackVolume(track.id)),
-            panAutomation = AutomationUiMapper.control(project, automationView, AutomationTarget.TrackPan(track.id)),
+            volume = AutomationUiMapper.control(project, automationView, AutomationTarget.TrackVolume(track.id), state.passCurves),
+            panAutomation = AutomationUiMapper.control(project, automationView, AutomationTarget.TrackPan(track.id), state.passCurves),
             playing = state.isPlaying,
             automationLocked = state.recording.takeRunning,
+            showRequested = automationView.request != null,
         )
     }
 

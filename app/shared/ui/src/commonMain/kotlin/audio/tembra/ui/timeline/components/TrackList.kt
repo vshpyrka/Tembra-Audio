@@ -5,9 +5,9 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.windowInsetsStartWidth
 import androidx.compose.foundation.lazy.LazyColumn
@@ -18,12 +18,12 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.boundsInRoot
@@ -32,6 +32,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.project.TrackId
 import audio.tembra.core.timeline.RowGeometry
 import audio.tembra.core.timeline.RowKind
@@ -45,9 +47,9 @@ import audio.tembra.ui.drop.DropHoverBanner
 import audio.tembra.ui.drop.DropPreview
 import audio.tembra.ui.drop.DropZone
 import audio.tembra.ui.drop.audioDropTarget
-import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.session.AutomationTelemetry
 import audio.tembra.ui.session.InputTelemetry
+import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.TimelineCallbacks
 import audio.tembra.ui.timeline.TimelineLayout
 import audio.tembra.ui.timeline.TimelineTestTags
@@ -140,6 +142,23 @@ internal fun TrackList(
         if (state.expandedSection == 0 || !layout.inlineSettings) return@LaunchedEffect
         val index = state.tracks.indexOfFirst { it.id == state.expandedTrack }
         if (index >= 0 && listState.layoutInfo.visibleItemsInfo.none { it.index == index }) listState.scrollToItem(index)
+    }
+    // "Show automation" and a notice's "Show" (feature 015, spec FR-010): the row whose lane is to be shown is brought
+    // into view, at once as a new track's is: left where the whole row is in view at the height it will have with its
+    // lane open, else put at the list's top. Reported when done, so that the same row can be asked for again. The
+    // Master row has no place in this list.
+    val onRowRevealed by rememberUpdatedState(callbacks.onRowRevealed)
+    LaunchedEffect(state.revealRow) {
+        val row = state.revealRow ?: return@LaunchedEffect
+        val index = if (row is RackTarget.Track) state.tracks.indexOfFirst { it.id == row.id } else -1
+        if (index >= 0) {
+            val info = listState.layoutInfo
+            val item = info.visibleItemsInfo.firstOrNull { it.index == index }
+            val height = with(density) { geometry.height(index).dp.toPx() }
+            val inView = item != null && item.offset >= info.viewportStartOffset && item.offset + height <= info.viewportEndOffset
+            if (!inView) listState.scrollToItem(index)
+        }
+        onRowRevealed()
     }
     val onScrollBy by rememberUpdatedState(callbacks.onScrollBy)
     // Files dropped on a track's row join that track, below the rows they become new tracks (feature 011, FR-026): the

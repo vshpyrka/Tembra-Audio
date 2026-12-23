@@ -657,6 +657,64 @@ class AutomationRecorderTest {
 
     // --- The watch (rule 5) ---------------------------------------------------------------------------------------------
 
+    // --- What the lane draws of an open stretch (spec FR-035) ---------------------------------------------------------------
+
+    @Test
+    fun theLaneIsGivenTheOpenStretchUpToThePlaceBeingPlayed() = test { bed ->
+        bed.arm(volume)
+        val source = bed.session.writing(volume)
+        assertEquals(0, source.count(++frame), "nothing before a hand is on the control")
+        bed.play(from = 2.0)
+        assertEquals(0, source.count(++frame), "nor while the project plays untouched")
+
+        bed.session.grip(volume)
+        bed.gain(2.5, -12f)
+        val taken = source.count(++frame)
+        assertTrue(taken >= 2, "the touch and the move: $taken")
+        assertPlace(2.0, source.beatsAt(0), "the stretch begins at the touch")
+        assertPlace(2.5, source.beatsAt(taken - 1), "and ends at the last move while the project is still there")
+        assertNear(VolumeScale.travelOf(-12f), source.travelAt(taken - 1), "the moved value, as travel")
+
+        // The hand is still and the project plays on: the stretch reaches the place being played, at the value held.
+        bed.at(3.0)
+        assertEquals(taken + 1, source.count(++frame))
+        assertPlace(3.0, source.beatsAt(taken), "the place being played")
+        assertEquals(source.travelAt(taken - 1), source.travelAt(taken), "at the value the hand holds")
+        assertPlace(2.5, source.beatsAt(taken - 1), "what was taken is as it was")
+
+        // One reading of the transport for each frame: a second lane that asks in the same frame is given the same place.
+        bed.at(3.5)
+        assertEquals(taken + 1, source.count(frame))
+        assertPlace(3.0, source.beatsAt(taken), "the same frame")
+        assertEquals(taken + 1, source.count(++frame))
+        assertPlace(3.5, source.beatsAt(taken), "the next frame")
+
+        bed.session.release(volume)
+        assertEquals(0, source.count(++frame), "a released stretch is the working curve's, no longer the source's")
+        bed.pause()
+    }
+
+    @Test
+    fun whileASeekSettlesTheOpenStretchEndsAtItsLastSample() = test { bed ->
+        bed.arm(volume)
+        val source = bed.session.writing(volume)
+        bed.play(from = 5.0)
+        bed.session.grip(volume)
+        bed.gain(5.5, -12f)
+
+        // Back to beat 2 while the transport still reads the place playback left: nothing is drawn from 2 on to 6.
+        bed.at(6.0)
+        bed.session.seek(Beats(2.0))
+        val taken = source.count(++frame)
+        assertTrue(taken >= 1, "the held control began a new stretch: $taken")
+        assertPlace(2.0, source.beatsAt(0), "where playback went")
+        assertPlace(2.0, source.beatsAt(taken - 1), "and no further until the seek has landed")
+
+        runCurrent()
+        bed.session.release(volume)
+        bed.pause()
+    }
+
     @Test
     fun theTransportIsWatchedOnlyWhileAStretchIsOpen() = test { bed ->
         bed.arm(volume)

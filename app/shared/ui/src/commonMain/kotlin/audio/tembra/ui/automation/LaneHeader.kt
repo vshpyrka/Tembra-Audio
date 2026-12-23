@@ -1,14 +1,17 @@
 package audio.tembra.ui.automation
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.Text
@@ -25,6 +28,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.layout
@@ -41,8 +45,10 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainWidth
+import androidx.compose.ui.unit.dp
 import audio.tembra.core.automation.SettingScale
 import audio.tembra.ui.designsystem.TembraToggle
+import audio.tembra.ui.designsystem.TembraTooltip
 import audio.tembra.ui.designsystem.drawFocusRing
 import audio.tembra.ui.designsystem.focusIdentity
 import audio.tembra.ui.designsystem.hoverArea
@@ -56,11 +62,11 @@ import audio.tembra.ui.transport.TransportButton
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-// The parts of a lane's header (feature 015, contracts/automation-ui.md §2 and §5; spec FR-011, FR-016, FR-042): the
-// setting button, the automation switch and Close. Each is stateless and stands by itself, so the 48 dp strip
-// (`LaneStrip`) and the header column arrange the same parts, each its own way. Every part has a touch area of 44 dp
-// and a hover state through its interaction source; the two that show no words carry a tooltip with their name, which
-// is their name for a screen reader too.
+// The parts of a lane's header (feature 015, contracts/automation-ui.md §2 and §5; spec FR-011, FR-016, FR-031,
+// FR-042): the setting button, the automation switch, "Record moves" and Close. Each is stateless and stands by itself,
+// so the 48 dp strip (`LaneStrip`) and the header column (`LaneColumn`) arrange the same parts, each its own way. Every
+// part has a touch area of 44 dp and a hover state through its interaction source; those that show no words carry a
+// tooltip with their name, which is their name for a screen reader too.
 
 /**
  * The lane's setting: its [name] ("Volume", "Distortion · Tone") and its [value] in the setting's own unit as [scale]
@@ -171,6 +177,61 @@ internal fun LaneSwitch(
 }
 
 /**
+ * "Record moves" (spec FR-031): arms the lane's setting, so that the moves of its control are written while the
+ * project plays, or disarms it; [onChange] is given what a press asks for. A 44 dp round target, as the app's icon
+ * buttons are, with the record ring drawn in it: a ring round a dot, in `onSurfaceVariant` at rest (`onSurface` over
+ * a `surfaceContainerHigh` disc on hover) and lit in the record colour while [armed]. Not [enabled] while a count-in
+ * or a take runs (spec FR-038): drawn dimmed, it reads as unavailable and reports nothing, and still names itself on
+ * hover. Named "Record moves" by its tooltip; a screen reader hears its state with it ("Record moves, armed").
+ */
+@Composable
+internal fun LaneRecord(
+    armed: Boolean,
+    onChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    interactionSource: MutableInteractionSource? = null,
+    testTag: String? = null,
+) {
+    val colors = TembraTheme.colors
+    val spacing = TembraTheme.spacing
+    val source = interactionSource ?: remember { MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    val pressed by source.collectIsPressedAsState()
+    val focused by source.collectIsFocusedAsState()
+    val lifted = enabled && (hovered || pressed)
+    val disc = colors.surfaceContainerHigh
+    val glyph = when {
+        armed -> TembraTheme.daw.record
+        lifted -> colors.onSurface
+        else -> colors.onSurfaceVariant
+    }.let { if (enabled) it else it.copy(alpha = UNAVAILABLE_ALPHA) }
+    val ring = spacing.focusRingWidth
+    val ringColor = colors.primary
+    val name = AutomationCopy.recordState(armed)
+    TembraTooltip(text = AutomationCopy.recordMoves, interactionSource = source, modifier = modifier) {
+        Box(
+            modifier = Modifier
+                .testTagIfSet(testTag)
+                .focusIdentity(testTag)
+                .size(spacing.touchTargetMin)
+                .drawBehind {
+                    val radius = size.minDimension / 2
+                    if (lifted) drawCircle(color = disc, radius = radius)
+                    drawCircle(color = glyph, radius = RecordRingRadius.toPx(), style = Stroke(width = RecordRingStroke.toPx()))
+                    drawCircle(color = glyph, radius = RecordDotRadius.toPx())
+                    if (focused) drawFocusRing(ringColor, ring.toPx(), CornerRadius(radius))
+                }
+                // A disabled clickable reports no hover: an unavailable button tracks it itself, so it still names itself (FR-011).
+                .then(if (enabled) Modifier else Modifier.hoverable(source))
+                .pointerHoverIcon(PointerIcon.Hand)
+                .clickable(interactionSource = source, indication = null, enabled = enabled, role = Role.Button) { onChange(!armed) }
+                .semantics { contentDescription = name },
+        )
+    }
+}
+
+/**
  * Close: hides the lane ([onClick]). The app's icon button with the close glyph, named "Hide automation" by its
  * tooltip and for a screen reader, and "Hide master automation" on the [master] row.
  */
@@ -275,3 +336,8 @@ private fun rememberDrawnValue(live: LiveValue, scale: SettingScale, style: Text
 
 /** How an unavailable control is drawn, as the app's other controls are. */
 private const val UNAVAILABLE_ALPHA = 0.38f
+
+/** The record ring of "Record moves": a ring as wide as the track's arm circle, round a dot. */
+private val RecordRingRadius = 8.dp
+private val RecordRingStroke = 2.dp
+private val RecordDotRadius = 3.dp

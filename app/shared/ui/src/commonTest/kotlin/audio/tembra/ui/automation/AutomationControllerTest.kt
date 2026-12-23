@@ -20,15 +20,8 @@ import audio.tembra.ui.session.AutomationNotice
 import audio.tembra.ui.session.AutomationProjects
 import audio.tembra.ui.session.AutomationProjects.with
 import audio.tembra.ui.session.DrumsTestSession
-import kotlinx.collections.immutable.persistentListOf
-import kotlinx.collections.immutable.persistentSetOf
-import kotlinx.collections.immutable.toPersistentList
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
+import kotlin.math.abs
+import kotlin.math.round
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -37,6 +30,16 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentSetOf
+import kotlinx.collections.immutable.toPersistentList
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 
 /**
  * Automation's commands over the session and the store (feature 015, T046; contracts/automation-ui.md §11): the first
@@ -444,6 +447,70 @@ class AutomationControllerTest {
         assertNull(bed.t.session.state.value.automationNotice)
     }
 
+    /** Two screens are handed a notice; the first that says it shows it takes it down, and the other shows nothing. */
+    @Test
+    fun aNoticeIsHandedToEveryScreenAsItsWordsAndShownByTheFirstThatTakesIt() = test { bed ->
+        val other = AutomationController(bed.t.session, store)
+        val mine = mutableListOf<AutomationMessage>()
+        val theirs = mutableListOf<AutomationMessage>()
+        backgroundScope.launch { bed.controller.notices.collect { mine += it } }
+        backgroundScope.launch { other.notices.collect { theirs += it } }
+        runCurrent()
+        assertTrue(mine.isEmpty(), "nothing waits")
+
+        bed.recordAMove(this)
+
+        val message = mine.single()
+        assertEquals(bed.t.session.state.value.automationNotice, message.notice)
+        assertEquals(AutomationCopy.notice(message.notice, bed.project()), message.words)
+        assertTrue(message.words.startsWith("Recorded: Volume"), message.words)
+        assertEquals(AutomationCopy.show, message.action)
+        assertEquals(listOf(message), theirs)
+
+        assertTrue(bed.controller.noticeShown(message.notice), "the first screen shows it")
+        assertFalse(other.noticeShown(message.notice), "the second does not")
+        // Taken down: whatever the session publishes next, it is not handed out again.
+        assertNull(bed.t.session.edit(SetGain(AutomationProjects.keys, GainDb(-3f))))
+        runCurrent()
+        assertEquals(1, mine.size)
+        assertEquals(1, theirs.size)
+    }
+
+    /** The line of a setting a pass has written is the pass's until it ends (data-model.md §4.2): no point of it is added, selected or moved. */
+    @Test
+    fun whileAPassHoldsASettingsCurveItsPointsAreNotTouched() = test(threePoints()) { bed ->
+        bed.controller.openLane(drums)
+        bed.controller.arm(volume, true)
+        bed.at(1.0)
+        bed.t.session.play()
+        runCurrent()
+        bed.t.session.grip(volume)
+        assertNull(bed.t.session.edit(SetGain(AutomationProjects.drums, GainDb(-12f))))
+        bed.at(2.0)
+        bed.t.session.release(volume)
+        runCurrent()
+        assertTrue(volume in bed.t.session.state.value.passCurves, "the pass holds the setting's working curve")
+        val before = bed.project()
+
+        bed.controller.addPoint(volume, Beats(6.0))
+        bed.controller.select(volume, 1, 1)
+        bed.controller.movePoints(volume, 1, listOf(point(5.0, bed.valueOf(volume, 1))))
+        runCurrent()
+
+        assertSame(before, bed.project(), "the document is as it was")
+        assertNull(store.state(bed.project()).selection)
+        assertTrue(reported.isEmpty())
+
+        // A setting the pass has not written is edited as ever, and the written one again once the pass has ended.
+        bed.controller.addPoint(pan, Beats(6.0))
+        assertTrue(bed.places(pan).any { abs(it - 6.0) < PLACE }, "a point on the pan at beat 6: ${bed.places(pan)}")
+        bed.t.session.pause()
+        runCurrent()
+        assertTrue(bed.t.session.state.value.passCurves.isEmpty())
+        bed.controller.addPoint(volume, Beats(6.0))
+        assertTrue(bed.places(volume).any { abs(it - 6.0) < PLACE }, "a point at beat 6: ${bed.places(volume)}")
+    }
+
     // --- The callbacks -----------------------------------------------------------------------------------------------
 
     @Test
@@ -486,6 +553,28 @@ class AutomationControllerTest {
 
     private fun Bed.valueOf(target: AutomationTarget, index: Int): Float = checkNotNull(curve(target)).points[index].value
 
+    /** The scripted engine is rendering [beats]. */
+    private fun Bed.at(beats: Double) {
+        val frames = round(beats * SECONDS_PER_MINUTE / project().tempo.bpm * SAMPLE_RATE).toLong()
+        t.engine.nextTransport.sampleRate = SAMPLE_RATE
+        t.engine.nextTransport.positionFrames = frames
+        t.engine.nextTransport.positionBeats = beats
+        t.engine.nextTransport.audiblePositionSeconds = frames.toDouble() / SAMPLE_RATE
+    }
+
+    /** A pass the session records with the controller's own store: one move of the armed fader from beat 1 to beat 2. */
+    private fun Bed.recordAMove(test: TestScope) {
+        controller.arm(volume, true)
+        at(1.0)
+        t.session.play()
+        test.runCurrent()
+        assertNull(t.session.edit(SetGain(AutomationProjects.drums, GainDb(-12f))))
+        at(2.0)
+        t.session.pause()
+        test.runCurrent()
+        assertIs<AutomationNotice.Recorded>(t.session.state.value.automationNotice)
+    }
+
     private fun point(beats: Double, value: Float) = AutomationPoint(Beats(beats), value)
 
     /** [AutomationProjects.automated] with a third point on the drums' volume, half way up at beat 4. */
@@ -495,5 +584,9 @@ class AutomationControllerTest {
         /** One tick of the recording mirror, after which the session's state carries the count-in. */
         const val TAKE_STARTS_MS = 101L
         const val SAMPLE_RATE = 48_000
+        const val SECONDS_PER_MINUTE = 60.0
+
+        /** How near a place counts as the place asked for, in beats. */
+        const val PLACE = 1e-6
     }
 }

@@ -1,5 +1,6 @@
 package audio.tembra.ui.automation
 
+import audio.tembra.core.automation.AutomationCurve
 import audio.tembra.core.automation.AutomationTarget
 import audio.tembra.core.automation.automated
 import audio.tembra.core.automation.automation
@@ -21,15 +22,25 @@ object AutomationUiMapper {
     /**
      * The lane of [owner]'s row as it is rendered at the session's [position], or null while the store holds no open
      * lane for the row or the row is gone. The lane shows the setting it showed last; one that no longer resolves (its
-     * effect was removed) gives way to the row's volume. [locked] says a take or a count-in runs.
+     * effect was removed) gives way to the row's volume. [locked] says a take or a count-in runs. [pass] holds the
+     * working curve of each setting the pass that is being recorded has written (`SessionState.passCurves`): the lane
+     * of such a setting draws that curve until the pass ends, and shows no selection, whose points are the document's.
      */
-    fun lane(project: Project, view: AutomationViewState, owner: RackTarget, position: Beats, locked: Boolean): LaneUi? {
+    fun lane(
+        project: Project,
+        view: AutomationViewState,
+        owner: RackTarget,
+        position: Beats,
+        locked: Boolean,
+        pass: Map<AutomationTarget, AutomationCurve> = emptyMap(),
+    ): LaneUi? {
         if (owner !in view.lanes) return null
         val wanted = view.settingOf(owner)
         val target = if (project.scale(wanted) != null) wanted else AutomationViewState.volumeOf(owner)
         val scale = project.scale(target) ?: return null
         val plain = project.plain(target) ?: return null
-        val curve = project.automation(target)
+        val written = pass[target]
+        val curve = written ?: project.automation(target)
         val unused = !used(project, target)
         val on = curve?.on == true
         return LaneUi(
@@ -44,20 +55,33 @@ object AutomationUiMapper {
             on = on,
             armed = target in view.armed,
             unused = unused,
-            selection = view.selection?.takeIf { it.target == target },
-            cursor = view.cursor?.takeIf { it.target == target }?.index,
+            selection = view.selection?.takeIf { it.target == target && written == null },
+            cursor = view.cursor?.takeIf { it.target == target && written == null }?.index,
             value = if (curve != null && on && !unused) curve.valueAt(position, scale) else plain,
             locked = locked,
+            written = written != null,
             colorIndex = colorIndex(project, owner),
         )
     }
 
-    /** What the control of [target] needs for its mark and its menu. */
-    fun control(project: Project, view: AutomationViewState, target: AutomationTarget): ControlAutomationUi {
-        val curve = project.automation(target)
+    /**
+     * What the control of [target] needs for its mark and its menu. A setting the pass that is being recorded has
+     * written ([pass]) is marked by its working curve, as its lane draws it.
+     */
+    fun control(
+        project: Project,
+        view: AutomationViewState,
+        target: AutomationTarget,
+        pass: Map<AutomationTarget, AutomationCurve> = emptyMap(),
+    ): ControlAutomationUi {
+        val curve = pass[target] ?: project.automation(target)
         return ControlAutomationUi(
             target = target,
-            mark = mark(project, target),
+            mark = when {
+                curve == null -> AutomationMark.None
+                curve.on -> AutomationMark.On
+                else -> AutomationMark.Off
+            },
             armed = target in view.armed,
             hasCurve = curve != null,
             on = curve?.on == true,
@@ -72,11 +96,12 @@ object AutomationUiMapper {
 
     /**
      * The value [target]'s control shows at the session's [position], in the setting's own unit: the curve's while the
-     * setting follows one, else the stored value; null for a setting that does not resolve.
+     * setting follows one, else the stored value; null for a setting that does not resolve. A setting the pass that
+     * is being recorded has written ([pass]) follows its working curve.
      */
-    fun shown(project: Project, target: AutomationTarget, position: Beats): Float? {
+    fun shown(project: Project, target: AutomationTarget, position: Beats, pass: Map<AutomationTarget, AutomationCurve> = emptyMap()): Float? {
         val plain = project.plain(target) ?: return null
-        val curve = project.automation(target)?.takeIf { it.on } ?: return plain
+        val curve = (pass[target] ?: project.automation(target))?.takeIf { it.on } ?: return plain
         val scale = project.scale(target) ?: return plain
         return if (used(project, target)) curve.valueAt(position, scale) else plain
     }

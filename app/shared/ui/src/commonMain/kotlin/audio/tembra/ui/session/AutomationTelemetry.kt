@@ -16,6 +16,7 @@ import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.project.Beats
 import audio.tembra.core.project.Project
 import audio.tembra.core.project.effect
+import audio.tembra.ui.automation.WritingSource
 
 /**
  * The values of the settings that follow a curve, at display rate (feature 015, spec FR-040; research R19). Nothing is
@@ -46,6 +47,8 @@ class AutomationTelemetry(
      * value being written, its return and the working curve without their screen's state being made again.
      */
     private val written: (AutomationTarget) -> Boolean = { false },
+    /** What a pass is writing to a setting now (`AutomationRecorder.writing`); null where nothing records. */
+    private val writing: (AutomationTarget) -> WritingSource? = { null },
     private val place: AudiblePlace,
 ) {
     /**
@@ -63,6 +66,12 @@ class AutomationTelemetry(
         if (now.followed(target) == null && !(written(target) && now.scale(target) != null)) return null
         return ValueReader(target)
     }
+
+    /**
+     * What the lane of [target] draws of the stretch a pass is writing to it (spec FR-035): asked when the lane is
+     * composed for an armed setting, read in its draw block. Null where nothing records.
+     */
+    fun writingOf(target: AutomationTarget): WritingSource? = writing(target)
 
     /** The live settings of [effect] in the rack of [rack]; null while none of its knobs follows a curve, is armed or is being written. */
     fun settingsOf(rack: RackTarget, effect: EffectId): LiveSettings? {

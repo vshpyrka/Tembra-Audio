@@ -22,6 +22,7 @@ import audio.tembra.core.automation.AutomationCurve
 import audio.tembra.core.automation.AutomationPoint
 import audio.tembra.core.automation.SettingScale
 import audio.tembra.core.curve.MutableCurve
+import audio.tembra.core.project.Beats
 import audio.tembra.core.timeline.TimelineViewport
 import audio.tembra.ui.curve.CurveHandleStyle
 import audio.tembra.ui.curve.PlotTransform
@@ -69,6 +70,18 @@ internal class LaneFrame {
 
     /** The stretches that reach into the view, before they are cut at the lane's edges. */
     private val whole = MutableCurve()
+
+    /** The part in view of the stretch a pass is writing ([writeStretch]), in the lane's pixels as [curve] is. */
+    val stretch = MutableCurve()
+
+    /** Where the stretch that is being written begins and ends on the screen; [stretchTo] is not right of [stretchFrom] while there is none. */
+    var stretchFrom: Float = 0f
+        private set
+    var stretchTo: Float = 0f
+        private set
+
+    /** A draw since the pass began showed what it wrote, and the lane has not yet drawn the pass's end. */
+    private var inPass = false
 
     var width: Float = 0f
         private set
@@ -133,6 +146,60 @@ internal class LaneFrame {
     /** [line] has been drawn. */
     fun drawn(line: AutomationCurve?) {
         drawnCount = line?.points?.size ?: 0
+    }
+
+    /**
+     * Writes the part in view of the stretch a pass is writing (spec FR-035): [count] samples of [source], each a place
+     * in beats and a travel, joined by straight lines into [stretch], and the span of the whole stretch on the screen
+     * ([stretchFrom], [stretchTo]). The samples stand in the order of their places, so the first in view is found by
+     * halving, and of those closer than half a pixel one is kept: a frame's work follows the lane's width, not the
+     * length of the hand's hold. With no sample there is no stretch.
+     */
+    fun writeStretch(source: WritingSource?, count: Int, viewport: TimelineViewport) {
+        stretch.reset()
+        stretchFrom = 0f
+        stretchTo = 0f
+        if (source == null || count <= 0) return
+        stretchFrom = viewport.xOf(Beats(source.beatsAt(0))).toFloat()
+        stretchTo = viewport.xOf(Beats(source.beatsAt(count - 1))).toFloat()
+        // The first sample right of the lane's left edge; the one before it starts the line that enters the view.
+        val edge = viewport.beatsAt(0.0).value
+        var low = 0
+        var high = count
+        while (low < high) {
+            val middle = (low + high) ushr 1
+            if (source.beatsAt(middle) < edge) low = middle + 1 else high = middle
+        }
+        var index = max(low - 1, 0)
+        var x = viewport.xOf(Beats(source.beatsAt(index))).toFloat()
+        stretch.moveTo(x, flipped(rowOf(source.travelAt(index))))
+        index++
+        while (index < count) {
+            val next = max(x, viewport.xOf(Beats(source.beatsAt(index))).toFloat())
+            // The last sample is where the hand is now: it is always drawn. One beyond the right edge ends the part in view.
+            if (next - x >= STRETCH_STEP || index == count - 1 || next > width) {
+                x = next
+                stretch.lineTo(x, flipped(rowOf(source.travelAt(index))))
+                if (x > width) break
+            }
+            index++
+        }
+    }
+
+    /**
+     * Whether this draw is the first after a pass that the lane showed has ended (the draw slice of
+     * `automation.passEnd`): [shown] says this draw still shows what a pass wrote, [playing] that the project plays.
+     * Between a stretch's release and the working curve's arrival the lane may show nothing of the pass for a frame;
+     * the pass has not ended then, since the project still plays.
+     */
+    fun passEnds(shown: Boolean, playing: Boolean): Boolean {
+        if (shown) {
+            inPass = true
+            return false
+        }
+        if (!inPass || playing) return false
+        inPass = false
+        return true
     }
 
     /**
@@ -242,6 +309,9 @@ internal class LaneFrame {
 
         /** A place no lane reaches, to the left of it and above it. */
         const val OUT_OF_VIEW = -1.0e6f
+
+        /** How far apart, in pixels, two samples of a stretch that is being written stand at the least as they are drawn. */
+        const val STRETCH_STEP = 0.5f
     }
 }
 
@@ -251,11 +321,14 @@ internal class LaneFrame {
  * strokes and the discs' paints as objects, every size in pixels. Tokens only: the line and its tint take the row's
  * colour, the tint at the faint grid tint's opacity as a plot's area does; a line that is not played (no curve,
  * automation off, a setting not in use) is `onSurfaceVariant`; the default's line is `outlineVariant`, a readout's
- * guide line `outline`, as a plot's markers are; a selected point is the toolkit's handle in the handle's own colours.
+ * guide line `outline`, as a plot's markers are; a selected point is the toolkit's handle in the handle's own colours;
+ * the stretch a pass is writing is the record colour, as everything that records is.
  */
 internal class LaneStyle(
     val curve: Color,
     val idle: Color,
+    /** The stretch that is being written (spec FR-035). */
+    val record: Color,
     val tint: Color,
     val reference: Color,
     val guide: Color,
@@ -298,6 +371,7 @@ internal fun rememberLaneStyle(colorIndex: Int): LaneStyle {
             LaneStyle(
                 curve = curve,
                 idle = colors.onSurfaceVariant,
+                record = daw.record,
                 tint = curve.copy(alpha = daw.gridOverlayFaint.alpha),
                 reference = colors.outlineVariant,
                 guide = colors.outline,
@@ -403,22 +477,52 @@ internal fun DrawScope.drawLaneReference(frame: LaneFrame, style: LaneStyle, lab
  * The line (contracts/automation-ui.md §3; spec FR-014): for a setting without a curve its level, dashed; for a curve
  * that is played the tint and the line in the row's colour; for one that is kept and not played the line in grey and
  * no tint; then the points in view as discs, in one call. Cut off at the lane's edges.
+ *
+ * While a pass writes a stretch (spec FR-035; [LaneFrame.writeStretch]) the part of a played curve under the stretch
+ * is what the pass replaces: it is drawn as a curve that is kept and not played, grey and without its tint, and the
+ * rest as ever. A line that is grey already is drawn as it is.
  */
 internal fun DrawScope.drawLaneLine(frame: LaneFrame, canvas: PlotCanvas, style: LaneStyle, look: LaneLook) {
     clipRect {
-        if (look == LaneLook.Played) {
-            frame.area.writeTo(canvas.area, frame.pixels)
-            drawPath(canvas.area, style.tint)
-        }
+        if (look == LaneLook.Played) frame.area.writeTo(canvas.area, frame.pixels)
         frame.curve.writeTo(canvas.curve, frame.pixels)
-        when (look) {
-            LaneLook.Level -> drawPath(canvas.curve, style.idle, style = style.dashedStroke)
-            LaneLook.Played -> drawPath(canvas.curve, style.curve, style = style.curveStroke)
-            LaneLook.Kept -> drawPath(canvas.curve, style.idle, style = style.curveStroke)
+        val from = frame.stretchFrom
+        val to = frame.stretchTo
+        if (look != LaneLook.Played || to <= from) {
+            drawWrittenLine(frame, canvas, style, look)
+        } else {
+            if (from > 0f) clipRect(right = from) { drawWrittenLine(frame, canvas, style, look) }
+            if (to < size.width) clipRect(left = to) { drawWrittenLine(frame, canvas, style, look) }
+            clipRect(left = max(from, 0f), right = min(to, size.width)) { drawWrittenLine(frame, canvas, style, LaneLook.Kept) }
         }
-        if (frame.pointCount > 0) {
-            drawContext.canvas.drawRawPoints(PointMode.Points, frame.places, if (look == LaneLook.Played) style.discs else style.idleDiscs)
+    }
+}
+
+/** The line as [look] draws it, from the paths [drawLaneLine] has written for this frame. */
+private fun DrawScope.drawWrittenLine(frame: LaneFrame, canvas: PlotCanvas, style: LaneStyle, look: LaneLook) {
+    when (look) {
+        LaneLook.Level -> drawPath(canvas.curve, style.idle, style = style.dashedStroke)
+        LaneLook.Played -> {
+            drawPath(canvas.area, style.tint)
+            drawPath(canvas.curve, style.curve, style = style.curveStroke)
         }
+        LaneLook.Kept -> drawPath(canvas.curve, style.idle, style = style.curveStroke)
+    }
+    if (frame.pointCount > 0) {
+        drawContext.canvas.drawRawPoints(PointMode.Points, frame.places, if (look == LaneLook.Played) style.discs else style.idleDiscs)
+    }
+}
+
+/**
+ * The stretch a pass is writing (contracts/automation-ui.md §3; spec FR-035): the hand's moves from its touch to the
+ * place the project plays, in the record colour, over the line it replaces. Drawn from [LaneFrame.stretch], which the
+ * lane writes at each frame; nothing while there is none.
+ */
+internal fun DrawScope.drawLaneWriting(frame: LaneFrame, canvas: PlotCanvas, style: LaneStyle) {
+    if (frame.stretch.pointCount == 0) return
+    clipRect {
+        frame.stretch.writeTo(canvas.second, frame.pixels)
+        drawPath(canvas.second, style.record, style = style.curveStroke)
     }
 }
 

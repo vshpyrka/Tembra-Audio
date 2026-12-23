@@ -4,7 +4,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -16,10 +18,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertContentDescriptionContains
+import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
@@ -37,6 +44,8 @@ import audio.tembra.core.project.TrackId
 import audio.tembra.core.timeline.TimelineViewport
 import audio.tembra.ui.drop.DropZone
 import audio.tembra.ui.perf.PerfAnchors
+import audio.tembra.ui.session.AutomationNotice
+import audio.tembra.ui.session.LiveTakeUi
 import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.LocalTembraMotion
 import audio.tembra.ui.theme.TembraTheme
@@ -46,12 +55,14 @@ import audio.tembra.ui.timeline.ScriptedTransportTelemetry
 import audio.tembra.ui.timeline.Selection
 import audio.tembra.ui.timeline.TimelineCallbacks
 import audio.tembra.ui.timeline.TimelineLayout
+import audio.tembra.ui.timeline.TimelineMessage
 import audio.tembra.ui.timeline.TimelineScreenContent
 import audio.tembra.ui.timeline.TimelineTestTags
 import audio.tembra.ui.timeline.TimelineUiState
 import audio.tembra.ui.timeline.TrackUi
 import audio.tembra.ui.timeline.components.TrackList
 import audio.tembra.ui.timeline.components.dropZoneAt
+import audio.tembra.ui.timeline.showTimelineMessage
 import audio.tembra.ui.transport.ROOT_TAG
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -65,8 +76,10 @@ import kotlinx.collections.immutable.toPersistentList
  * A track's automation lane on the Timeline (feature 015, T051; contracts/automation-ui.md §2, §9; spec FR-004,
  * FR-007, FR-017, FR-053, FR-057) in a phone's window of 411 × 891 dp: the menu's entry, the row that grows, the clips
  * dimmed under the lane and out of reach, what stays in view, the way back, the growth under reduce motion, and the
- * rows a dragged clip and a drop land on below an open lane. The screen is given plain state, as it is in the app: the
- * callbacks here do to it what the ViewModel does.
+ * rows a dragged clip and a drop land on below an open lane; and of a recorded pass (T067; §9, §11, spec FR-010,
+ * FR-031, FR-036, FR-038): the notice with "Show" under its own tag, "Record moves" in the lane's header and its lock
+ * while a take runs, and the row a request to show a setting brings into view. The screen is given plain state, as it
+ * is in the app: the callbacks here do to it what the ViewModel does.
  */
 @OptIn(ExperimentalTestApi::class)
 class TimelineAutomationTest {
@@ -79,6 +92,10 @@ class TimelineAutomationTest {
     private val screen = mutableStateOf(TimelineUiState())
     private var densityScale = 1f
 
+    /** A message the content shows through its host, as the stateful screen does, and what came of each. */
+    private val said = mutableStateOf<TimelineMessage?>(null)
+    private val results = mutableListOf<SnackbarResult>()
+
     private val callbacks = TimelineCallbacks.None.copy(
         onViewportMeasured = { width, density, leadIn -> screen.value = screen.value.copy(viewport = screen.value.viewport.remeasured(width, density, leadIn)) },
         onSelectClip = { _, clip -> calls += "select(${clip.value})" },
@@ -90,6 +107,11 @@ class TimelineAutomationTest {
         onDuplicateClip = { calls += "duplicate(${it.value})" },
         onHandleDragStart = { calls += "handle(${it.value})" },
         onSplit = { calls += "split" },
+        // The list has brought the row into view: the ViewModel takes the request down.
+        onRowRevealed = {
+            calls += "revealed"
+            screen.value = screen.value.copy(revealRow = null)
+        },
     )
 
     /** The lane opens and closes in the state, as the controller's commands do through the store. */
@@ -102,6 +124,7 @@ class TimelineAutomationTest {
             calls += "close"
             setLane(owner, open = false)
         },
+        onArm = { _, armed -> calls += "arm($armed)" },
     )
 
     private fun setLane(owner: RackTarget, open: Boolean) {
@@ -158,6 +181,10 @@ class TimelineAutomationTest {
                 densityScale = LocalDensity.current.density
                 val motion = if (reduceMotion) TembraTheme.motion.copy(reduceMotion = true) else TembraTheme.motion
                 val snackbars = remember { SnackbarHostState() }
+                LaunchedEffect(said.value) {
+                    val message = said.value ?: return@LaunchedEffect
+                    results += snackbars.showTimelineMessage(message)
+                }
                 CompositionLocalProvider(LocalTembraMotion provides motion) {
                     Box(Modifier.requiredSize(WINDOW_WIDTH, WINDOW_HEIGHT).testTag(WINDOW)) {
                         TimelineScreenContent(
@@ -414,6 +441,121 @@ class TimelineAutomationTest {
         onNodeWithTag(AutomationTestTags.close(0)).assertDoesNotExist()
     }
 
+    // --- A recorded pass (FR-010, FR-031, FR-036, FR-038) ------------------------------------------------------------------
+
+    /** Spec FR-036 d: the pass is named in the screen's snackbar, and its "Show" answers to a tag of its own. */
+    @Test
+    fun aRecordedPassIsSaidWithShowUnderItsOwnTag() = runComposeUiTest {
+        setScreen(state(drums, bass))
+        val notice = AutomationNotice.Recorded(persistentListOf(AutomationTarget.TrackVolume(drumsId)), Beats(2.0), Beats(6.0), step = 1)
+        said.value = TimelineMessage.Automation(notice, RECORDED, posted = true)
+        mainClock.advanceTimeByFrame()
+        mainClock.advanceTimeByFrame()
+
+        onNodeWithText(RECORDED).assertExists()
+        onNodeWithTag(TimelineTestTags.DENIED_ACTION).assertDoesNotExist()
+        onNodeWithTag(AutomationTestTags.NOTICE_SHOW).assertTextEquals(AutomationCopy.show).performClick()
+        mainClock.advanceTimeByFrame()
+        assertEquals(listOf(SnackbarResult.ActionPerformed), results)
+    }
+
+    /** A notice that offers nothing has no action, and a message of the Timeline's own keeps the Timeline's tag. */
+    @Test
+    fun aNoticeWithoutAnActionShowsNoneAndTheTimelinesOwnMessagesKeepTheirTag() = runComposeUiTest {
+        setScreen(state(drums, bass))
+        said.value = TimelineMessage.Automation(AutomationNotice.CurveFull(AutomationTarget.TrackVolume(drumsId)), "A curve holds at most 4,000 points")
+        mainClock.advanceTimeByFrame()
+        mainClock.advanceTimeByFrame()
+        onNodeWithText("A curve holds at most 4,000 points").assertExists()
+        onNodeWithTag(AutomationTestTags.NOTICE_SHOW).assertDoesNotExist()
+        onNodeWithTag(TimelineTestTags.DENIED_ACTION).assertDoesNotExist()
+    }
+
+    /** Spec FR-031: "Record moves" stands in the open lane's header and asks to arm the lane's setting, and to disarm it when it is armed. */
+    @Test
+    fun recordMovesInTheLanesHeaderArmsAndDisarmsItsSetting() = runComposeUiTest {
+        setScreen(state(drums.copy(lane = laneOf(drums)), bass))
+        onNodeWithTag(AutomationTestTags.record(0)).assertIsDisplayed().assertContentDescriptionEquals(AutomationCopy.recordMoves).performClick()
+        assertEquals(listOf("arm(true)"), calls)
+
+        screen.value = state(drums.copy(lane = laneOf(drums).copy(armed = true)), bass)
+        settle()
+        onNodeWithTag(AutomationTestTags.record(0)).assertContentDescriptionEquals(AutomationCopy.recordState(armed = true)).performClick()
+        assertEquals(listOf("arm(true)", "arm(false)"), calls)
+    }
+
+    /**
+     * Spec FR-038: while a count-in or a take runs "Record moves" is unavailable and a tap on the lane adds nothing;
+     * the growing take is drawn in the row under the lane as any clip is, and the lane still closes.
+     */
+    @Test
+    fun whileATakeRunsRecordMovesIsUnavailableAndTheLaneStillCloses() = runComposeUiTest {
+        var added = 0
+        val locked = automation.copy(onAddPoint = { _, _ -> added++ })
+        screen.value = state(drums.copy(lane = laneOf(drums).copy(locked = true), armed = true), bass).copy(
+            takeRunning = true,
+            liveTake = LiveTakeUi(trackId = drumsId, clipName = "Take 1", startBeats = Beats(8.0), overview = null, framesCaptured = 96_000, sampleRate = 48_000),
+        )
+        mainClock.autoAdvance = false
+        setContent {
+            TembraTheme {
+                densityScale = LocalDensity.current.density
+                Box(Modifier.requiredSize(WINDOW_WIDTH, WINDOW_HEIGHT).testTag(WINDOW)) {
+                    TimelineScreenContent(
+                        state = screen.value,
+                        callbacks = callbacks,
+                        telemetry = ScriptedTransportTelemetry.stopped(0.0),
+                        layout = TimelineLayout.Compact,
+                        snackbarHostState = remember { SnackbarHostState() },
+                        automation = locked,
+                    )
+                }
+            }
+        }
+        settle()
+        onNodeWithTag(AutomationTestTags.record(0)).assertIsNotEnabled().performClick()
+        onNodeWithTag(AutomationTestTags.lane(0)).performTouchInput { click(center) }
+        settle()
+        assertEquals(0, added, "a point was added while a take runs")
+        assertEquals(emptyList(), calls)
+        // The take grows in the row's own lane, which the automation lane lies over.
+        val take = onNodeWithTag(TimelineTestTags.TAKE_CLIP).assertExists().getUnclippedBoundsInRoot()
+        val row = onNodeWithTag(TimelineTestTags.lane(0)).getUnclippedBoundsInRoot()
+        assertTrue(take.top >= row.top - 1.dp && take.bottom <= row.bottom + 1.dp, "the take ($take) is not in its row's lane ($row)")
+
+        onNodeWithTag(AutomationTestTags.close(0)).performClick()
+        settle()
+        assertEquals(listOf("close"), calls)
+    }
+
+    /** Spec FR-010: the row whose setting is to be shown is brought into view from wherever the list stood, and the list says when it has. */
+    @Test
+    fun theRowOfASettingToShowIsBroughtIntoView() = runComposeUiTest {
+        val many = (1..9).map { drums.copy(id = TrackId("m$it"), name = "Track $it") }
+        setScreen(state(*many.toTypedArray()))
+        onNodeWithTag(TimelineTestTags.header(8)).assertDoesNotExist()
+
+        // What the ViewModel does when it acts on the request: the lane open on the setting, and the row to bring into view.
+        val last = many.last()
+        screen.value = screen.value.copy(
+            tracks = screen.value.tracks.map { if (it.id == last.id) it.copy(lane = laneOf(it)) else it }.toPersistentList(),
+            revealRow = RackTarget.Track(last.id),
+        )
+        settle()
+
+        assertEquals(listOf("revealed"), calls)
+        onNodeWithTag(TimelineTestTags.header(8)).assertIsDisplayed()
+        onNodeWithTag(AutomationTestTags.record(8)).assertIsDisplayed()
+        onNodeWithTag(AutomationTestTags.lane(8)).assertIsDisplayed()
+
+        // A row that is in view whole is left where it is.
+        val top = top(TimelineTestTags.header(8))
+        screen.value = screen.value.copy(revealRow = RackTarget.Track(last.id))
+        settle()
+        assertEquals(listOf("revealed", "revealed"), calls)
+        assertDp(top, top(TimelineTestTags.header(8)), "the row that was in view")
+    }
+
     // --- The transition (FR-057) -----------------------------------------------------------------------------------------
 
     @Test
@@ -519,6 +661,9 @@ class TimelineAutomationTest {
 
     private companion object {
         const val WINDOW = "window"
+
+        /** A pass's notice as the session words it: what was written, and on which track. */
+        const val RECORDED = "Recorded: Volume, Drums"
         val WINDOW_WIDTH = 411.dp
         val WINDOW_HEIGHT = 891.dp
 

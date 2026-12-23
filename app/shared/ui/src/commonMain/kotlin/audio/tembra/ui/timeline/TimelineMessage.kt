@@ -3,6 +3,7 @@ package audio.tembra.ui.timeline
 import audio.tembra.core.project.EditRejection
 import audio.tembra.core.recording.TakeStopReason
 import audio.tembra.ui.automation.AutomationCopy
+import audio.tembra.ui.automation.AutomationTestTags
 import audio.tembra.ui.drop.DropCopy
 import audio.tembra.ui.drop.SkippedItem
 import audio.tembra.ui.effects.EffectsCopy
@@ -51,8 +52,12 @@ sealed interface TimelineMessage {
     data class DrumSoundsFailed(val count: Int) : TimelineMessage
 
     // Feature 015 (contracts/automation-ui.md §11, §12).
-    /** Automation's [notice] in its [words] ("A curve holds at most 4,000 points"), with the notice's action where it has one. */
-    data class Automation(val notice: AutomationNotice, val words: String) : TimelineMessage
+    /**
+     * Automation's [notice] in its [words] ("A curve holds at most 4,000 points", "Recorded: Tone, Track 1"), with the
+     * notice's action where it has one. [posted] says the session holds the notice for whichever screen is in front
+     * (contracts/document-and-session.md §7): the Timeline shows it only while it still waits there.
+     */
+    data class Automation(val notice: AutomationNotice, val words: String, val posted: Boolean = false) : TimelineMessage
 
     val text: String
         get() = when (this) {
@@ -88,6 +93,13 @@ sealed interface TimelineMessage {
             is ImportRefused, StartFailed, is DocumentUnavailable, is AssetsMissing, SaveFailed, ProjectTooLarge, is EditRejected, PickFailed,
             is NoAudioFound, CustomSoundFromMetronome, MonitorNeedsHeadphones, RecordRefused, is TakeEnded, NoMicrophone, is DrumSoundsFailed -> null
         }
+
+    /**
+     * The tag the snackbar's action answers to, for the messages whose action has one of its own (feature 015,
+     * contracts/automation-ui.md §13: a notice's "Show" and "Turn on"); null for the Timeline's own tag.
+     */
+    val actionTag: String?
+        get() = (this as? Automation)?.let { AutomationTestTags.noticeAction(it.notice) }
 
     /**
      * Returns when the message's [action] is no longer what it offers, for a message whose offer can pass: a removed

@@ -271,6 +271,7 @@ class ProjectSession(
         project = { history?.present?.let(recorder::shown) },
         place = { frameNanos -> audiblePlace(frameNanos) },
         written = { target -> armed.isArmed(target) || recorder.touches(target) },
+        writing = { target -> recorder.writing(target) },
     )
 
     /**
@@ -700,11 +701,16 @@ class ProjectSession(
     fun writing(target: AutomationTarget): WritingSource = recorder.writing(target)
 
     /**
-     * The screen in front has shown [SessionState.automationNotice]: the notice is taken down. A call while there is
-     * none (a second screen that saw it in the same frame) does nothing.
+     * The screen in front is showing [SessionState.automationNotice]: the notice is taken down. With [notice] only
+     * when it is still the one that waits, so that of two screens that were handed the same notice (the Timeline and
+     * the mixer's window) one shows it, and a newer notice is not taken down for an older one. True when this call
+     * took a notice down; a call while there is none does nothing.
      */
-    fun automationNoticeShown() {
-        if (_state.value.automationNotice != null) _state.update { it.copy(automationNotice = null) }
+    fun automationNoticeShown(notice: AutomationNotice? = null): Boolean {
+        val waiting = _state.value.automationNotice ?: return false
+        if (notice != null && notice != waiting) return false
+        _state.update { it.copy(automationNotice = null) }
+        return true
     }
 
     /** What the recorder asks of its session ([AutomationRecorder.Host]); every member runs on the session's thread. */

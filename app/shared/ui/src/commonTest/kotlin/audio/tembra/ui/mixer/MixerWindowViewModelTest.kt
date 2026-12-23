@@ -11,6 +11,7 @@ import audio.tembra.core.project.GainDb
 import audio.tembra.core.project.MoveAutomationPoints
 import audio.tembra.core.project.Pan
 import audio.tembra.core.project.ProjectId
+import audio.tembra.core.project.SetGain
 import audio.tembra.core.project.SetRackOn
 import audio.tembra.data.metronome.FakeMetronomePreferences
 import audio.tembra.data.projects.DemoProject
@@ -20,6 +21,7 @@ import audio.tembra.data.projects.FakeProjectRepository
 import audio.tembra.data.projects.WaveformOverview
 import audio.tembra.data.timeline.FakeTimelinePreferences
 import audio.tembra.engine.FakeAudioEngine
+import audio.tembra.ui.automation.AutomationMessage
 import audio.tembra.ui.automation.AutomationViewStore
 import audio.tembra.ui.automation.ControlAutomationUi
 import audio.tembra.ui.platform.FakeAudioRouteMonitor
@@ -28,11 +30,15 @@ import audio.tembra.ui.platform.FakeMicrophonePermission
 import audio.tembra.ui.platform.FakeWindowCapabilities
 import audio.tembra.ui.platform.MicrophonePermissionStatus
 import audio.tembra.ui.session.AppStartup
+import audio.tembra.ui.session.AutomationNotice
 import audio.tembra.ui.session.ProjectSession
 import audio.tembra.ui.session.RecordingController
+import kotlin.math.round
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.CoroutineScope
@@ -239,5 +245,59 @@ class MixerWindowViewModelTest {
         runCurrent()
         assertEquals(volume, automationStore.states.value.request?.target)
         assertTrue(viewModel.uiState.value.open, "the window closed for a request it only passes on")
+    }
+
+    /**
+     * Spec FR-036 d: the window is handed the notice of a recorded pass as the main window is, and the one that says
+     * first that it shows it does; its "Show" leaves the request for the Timeline. While the pass holds the fader's
+     * curve the strip is marked by it (FR-035).
+     */
+    @Test
+    fun theWindowIsHandedTheNoticeOfARecordedPassAndShowsItOnce() = test {
+        val viewModel = openDemo()
+        val volume = AutomationTarget.TrackVolume(drums)
+        val received = mutableListOf<AutomationMessage>()
+        backgroundScope.launch { viewModel.automationNotices.collect { received += it } }
+        viewModel.automation.onArm(volume, true)
+        runCurrent()
+        assertFalse(viewModel.uiState.value.strips[0].volume.hasCurve)
+
+        at(1.0)
+        session.play()
+        runCurrent()
+        session.grip(volume)
+        assertNull(session.edit(SetGain(drums, GainDb(-12f))))
+        at(2.0)
+        session.release(volume)
+        runCurrent()
+        assertTrue(viewModel.uiState.value.strips[0].volume.hasCurve, "the strip is not marked by the curve the pass holds")
+
+        session.pause()
+        runCurrent()
+        val message = received.single()
+        assertIs<AutomationNotice.Recorded>(message.notice)
+        assertTrue(message.words.startsWith("Recorded: Volume"), message.words)
+        assertEquals("Show", message.action)
+        assertTrue(viewModel.automationNoticeShown(message.notice), "the window shows it")
+        assertFalse(viewModel.automationNoticeShown(message.notice), "and the main window has nothing left to show")
+
+        viewModel.automation.onNoticeAction(message.notice)
+        runCurrent()
+        assertEquals(volume, automationStore.states.value.request?.target)
+        assertTrue(viewModel.uiState.value.open, "the window stays as it is")
+    }
+
+    /** The scripted engine is rendering [beats]. */
+    private fun at(beats: Double) {
+        val bpm = checkNotNull(session.state.value.project).tempo.bpm
+        val frames = round(beats * 60.0 / bpm * SAMPLE_RATE).toLong()
+        engine.nextTransport.sampleRate = SAMPLE_RATE
+        engine.nextTransport.positionFrames = frames
+        engine.nextTransport.positionBeats = beats
+        engine.nextTransport.audiblePositionSeconds = frames.toDouble() / SAMPLE_RATE
+    }
+
+    private companion object {
+        const val SAMPLE_RATE = 48_000
     }
 }

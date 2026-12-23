@@ -3,6 +3,7 @@ package audio.tembra.ui.tracksettings
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.automation.AutomationTarget
 import audio.tembra.core.automation.SettingKey
+import audio.tembra.core.automation.automation
 import audio.tembra.core.effects.DistortionSettings
 import audio.tembra.core.effects.EffectType
 import audio.tembra.core.effects.RackTarget
@@ -13,6 +14,7 @@ import audio.tembra.core.project.GainDb
 import audio.tembra.core.project.InstrumentLabel
 import audio.tembra.core.project.Pan
 import audio.tembra.core.project.PlaybackState
+import audio.tembra.core.project.SetGain
 import audio.tembra.core.project.TrackId
 import audio.tembra.core.project.rack
 import audio.tembra.data.metronome.FakeMetronomePreferences
@@ -25,7 +27,9 @@ import audio.tembra.data.timeline.FakeTimelinePreferences
 import audio.tembra.engine.FakeAudioEngine
 import audio.tembra.engine.perf.AudioHealth
 import audio.tembra.ui.automation.AutomationController
+import audio.tembra.ui.automation.AutomationCopy
 import audio.tembra.ui.automation.AutomationMark
+import audio.tembra.ui.automation.AutomationMessage
 import audio.tembra.ui.automation.AutomationViewStore
 import audio.tembra.ui.automation.ControlAutomationUi
 import audio.tembra.ui.effects.EffectUi
@@ -40,9 +44,11 @@ import audio.tembra.ui.platform.FakeBackgroundPlaybackHost
 import audio.tembra.ui.platform.FakeMicrophonePermission
 import audio.tembra.ui.platform.MicrophonePermissionStatus
 import audio.tembra.ui.session.AppStartup
+import audio.tembra.ui.session.AutomationNotice
 import audio.tembra.ui.session.ProjectSession
 import audio.tembra.ui.session.RecordingController
 import audio.tembra.ui.transport.RecordButtonState
+import kotlin.math.round
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -655,5 +661,68 @@ class TrackSettingsViewModelTest {
         val volume = AutomationTarget.TrackVolume(drumsTrack)
         viewModel.automation.onArm(volume, true)
         assertFalse(assertNotNull(ui().volume).armed, "a setting was armed while a take runs")
+    }
+
+    /** Spec FR-010: a request to show a setting waits in the application's store, and the screen above the Timeline steps back for it. */
+    @Test
+    fun aRequestToShowASettingTellsTheScreenToStepBack() = test {
+        openDrums()
+        assertFalse(ui().showRequested)
+
+        viewModel.automation.onShow(AutomationTarget.TrackPan(drumsTrack))
+        assertTrue(ui().showRequested, "the form does not say that a setting is to be shown")
+
+        // The Timeline, in front again, has taken the request.
+        automationStore.update { it.copy(request = null) }
+        assertFalse(ui().showRequested)
+    }
+
+    /** Spec FR-035, FR-036 d: the slider is marked by the pass's working curve, and the screen in front is handed the pass's notice once. */
+    @Test
+    fun theFormShowsThePassesCurveOnItsControlAndIsHandedTheNoticeWithShow() = recordingTest {
+        openDrums()
+        val volume = AutomationTarget.TrackVolume(drumsTrack)
+        val received = mutableListOf<AutomationMessage>()
+        backgroundScope.launch { viewModel.automationNotices.collect { received += it } }
+        viewModel.automation.onArm(volume, true)
+        assertFalse(assertNotNull(ui().volume).hasCurve)
+
+        at(1.0)
+        session.play()
+        runCurrent()
+        session.grip(volume)
+        assertNull(session.edit(SetGain(drumsTrack, GainDb(-12f))))
+        at(2.0)
+        session.release(volume)
+        assertNull(session.state.value.project?.automation(volume), "the document has no curve until the pass ends")
+        assertTrue(assertNotNull(ui().volume).hasCurve, "the slider is not marked by the curve the pass holds")
+        assertTrue(received.isEmpty(), "nothing is said before the pass has ended")
+
+        session.pause()
+        runCurrent()
+        val message = received.single()
+        assertIs<AutomationNotice.Recorded>(message.notice)
+        assertTrue(message.words.startsWith("Recorded: Volume"), message.words)
+        assertEquals(AutomationCopy.show, message.action)
+        assertTrue(viewModel.automationNoticeShown(message.notice), "the screen in front shows it")
+        assertFalse(viewModel.automationNoticeShown(message.notice), "and the Timeline, in front next, does not")
+
+        viewModel.automation.onNoticeAction(message.notice)
+        assertEquals(volume, automationStore.states.value.request?.target)
+        assertTrue(ui().showRequested, "\"Show\" steps back to the Timeline")
+    }
+
+    /** The scripted engine is rendering [beats]. */
+    private fun at(beats: Double) {
+        val bpm = checkNotNull(session.state.value.project).tempo.bpm
+        val frames = round(beats * 60.0 / bpm * SAMPLE_RATE).toLong()
+        engine.nextTransport.sampleRate = SAMPLE_RATE
+        engine.nextTransport.positionFrames = frames
+        engine.nextTransport.positionBeats = beats
+        engine.nextTransport.audiblePositionSeconds = frames.toDouble() / SAMPLE_RATE
+    }
+
+    private companion object {
+        const val SAMPLE_RATE = 48_000
     }
 }

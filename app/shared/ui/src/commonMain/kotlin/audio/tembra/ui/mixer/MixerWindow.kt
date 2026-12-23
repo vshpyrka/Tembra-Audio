@@ -1,6 +1,7 @@
 package audio.tembra.ui.mixer
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -9,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import audio.tembra.ui.automation.showAutomationNotices
 import audio.tembra.ui.di.AppGraph
 import audio.tembra.ui.perf.anchorRoot
 import audio.tembra.ui.theme.TembraTheme
@@ -48,6 +50,11 @@ internal fun MixerWindowScreen(onProjectGone: () -> Unit, modifier: Modifier = M
             currentOnProjectGone()
         }
     }
+    // The session's notices about automation (feature 015, spec FR-036): the window shows one unless the main window took it.
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(viewModel, snackbarHostState) {
+        snackbarHostState.showAutomationNotices(viewModel.automationNotices, viewModel::automationNoticeShown, viewModel.automation.onNoticeAction)
+    }
     val callbacks = remember(viewModel) {
         TimelineCallbacks.None.copy(
             onToggleMute = viewModel::toggleMute,
@@ -74,6 +81,7 @@ internal fun MixerWindowScreen(onProjectGone: () -> Unit, modifier: Modifier = M
         values = viewModel.automationValues,
         playing = state.playing,
         automation = viewModel.automation,
+        snackbarHostState = snackbarHostState,
     )
 }
 

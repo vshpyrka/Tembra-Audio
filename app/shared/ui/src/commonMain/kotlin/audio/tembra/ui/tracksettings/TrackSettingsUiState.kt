@@ -62,6 +62,12 @@ data class TrackSettingsUiState(
     val playing: Boolean = false,
     /** A count-in or a take runs: no setting is armed (spec FR-038). */
     val automationLocked: Boolean = false,
+    /**
+     * A request to show a setting's curve waits in the application's store (feature 015, spec FR-010): the screen
+     * above the Timeline steps back, and the Timeline, in front again, acts on it. The inline form leaves it to the
+     * Timeline it stands in.
+     */
+    val showRequested: Boolean = false,
 ) {
     /** What the name field shows: the draft while typing, the document's name otherwise. */
     val nameField: String get() = nameDraft ?: name

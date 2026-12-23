@@ -67,22 +67,28 @@ import kotlin.test.assertTrue
 
 /**
  * The lane's header as its strip arranges it (feature 015, contracts/automation-ui.md §2, §5 and §7; spec FR-011,
- * FR-016, FR-042; T050): the setting button with the setting's name and its value in the setting's own unit, the
- * automation switch with its state, unavailable while the setting has no curve, and Close; what each reports; the
- * 44 dp touch areas; the hover states and the tooltips, driven through an injected interaction source; the name that
- * is shortened where the strip is narrower than its content, and never a control; and the value drawn from its source
- * while the project plays, written again only when it changes.
+ * FR-016, FR-031, FR-038, FR-042; T050, T067): the setting button with the setting's name and its value in the
+ * setting's own unit, the automation switch with its state, unavailable while the setting has no curve, "Record
+ * moves", lit in the record colour while its setting is armed and unavailable while a take runs, and Close; what each
+ * reports; the 44 dp touch areas; the hover states and the tooltips, driven through an injected interaction source;
+ * the name that is shortened where the strip is narrower than its content, and never a control; the header column's
+ * own arrangement of the same parts; and the value drawn from its source while the project plays, written again only
+ * when it changes.
  */
 @OptIn(ExperimentalTestApi::class)
 class LaneHeaderTest {
 
     private val turned = mutableListOf<Pair<AutomationTarget, Boolean>>()
     private val closed = mutableListOf<RackTarget>()
+    private val armings = mutableListOf<Pair<AutomationTarget, Boolean>>()
     private val callbacks = AutomationCallbacks.None.copy(
         onSetOn = { target, on -> turned += target to on },
         onCloseLane = { closed += it },
+        onArm = { target, armed -> armings += target to armed },
     )
     private var pixelDensity: Density = Density(1f)
+    private var recordColour = Color.Unspecified
+    private var restColour = Color.Unspecified
 
     private val track = TrackId("t1")
     private val volume = AutomationTarget.TrackVolume(track)
@@ -104,8 +110,22 @@ class LaneHeaderTest {
         setContent {
             TembraTheme {
                 pixelDensity = LocalDensity.current
+                recordColour = TembraTheme.daw.record
+                restColour = TembraTheme.colors.onSurfaceVariant
                 Box(Modifier.width(width).background(TembraTheme.colors.surface)) {
                     LaneStrip(lane = lane, row = ROW, live = live, callbacks = callbacks, playing = playing)
+                }
+            }
+        }
+    }
+
+    /** The header column's arrangement, as wide as the column is. */
+    private fun ComposeUiTest.setColumn(lane: LaneUi, width: Dp = NARROW) {
+        setContent {
+            TembraTheme {
+                pixelDensity = LocalDensity.current
+                Box(Modifier.width(width).background(TembraTheme.colors.surface)) {
+                    LaneColumn(lane = lane, row = ROW, live = null, callbacks = callbacks)
                 }
             }
         }
@@ -239,6 +259,55 @@ class LaneHeaderTest {
         assertTrue(turned.isEmpty(), "a setting without a curve was switched: $turned")
     }
 
+    // --- "Record moves" (FR-031, FR-038) --------------------------------------------------------------------------------
+
+    @Test
+    fun recordMovesArmsTheLanesSetting() = runComposeUiTest {
+        setStrip(volumeLane())
+        onNodeWithTag(AutomationTestTags.record(ROW))
+            .assertContentDescriptionEquals(AutomationCopy.recordMoves)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            .assertIsEnabled()
+            .assertHasClickAction()
+            .performClick()
+        assertEquals(listOf<Pair<AutomationTarget, Boolean>>(volume to true), armings)
+        // At rest the ring and its dot are the header's own grey, not the record colour.
+        assertTrue(colourIn(AutomationTestTags.record(ROW), 22.dp, 22.dp).distanceTo(restColour) <= PIXEL_TOLERANCE, "the dot at rest is not the header's grey")
+    }
+
+    @Test
+    fun whileItsSettingIsArmedRecordMovesIsLitInTheRecordColourAndDisarms() = runComposeUiTest {
+        setStrip(volumeLane().copy(armed = true))
+        onNodeWithTag(AutomationTestTags.record(ROW))
+            .assertContentDescriptionEquals(AutomationCopy.recordState(armed = true))
+            .assertIsEnabled()
+        // The dot at the target's centre and the ring eight dp from it.
+        val dot = colourIn(AutomationTestTags.record(ROW), 22.dp, 22.dp)
+        val ring = colourIn(AutomationTestTags.record(ROW), 14.dp, 22.dp)
+        assertTrue(dot.distanceTo(recordColour) <= PIXEL_TOLERANCE, "the dot of an armed setting is $dot, not the record colour $recordColour")
+        assertTrue(ring.distanceTo(recordColour) <= PIXEL_TOLERANCE, "the ring of an armed setting is $ring, not the record colour $recordColour")
+
+        onNodeWithTag(AutomationTestTags.record(ROW)).performClick()
+        assertEquals(listOf<Pair<AutomationTarget, Boolean>>(volume to false), armings)
+    }
+
+    /** Spec FR-038: while a count-in or a take runs nothing is armed; the switch and Close keep working. */
+    @Test
+    fun whileATakeRunsRecordMovesIsUnavailable() = runComposeUiTest {
+        setStrip(volumeLane().copy(locked = true))
+        onNodeWithTag(AutomationTestTags.record(ROW))
+            .assertContentDescriptionEquals(AutomationCopy.recordMoves)
+            .assertIsNotEnabled()
+            .performClick()
+        assertTrue(armings.isEmpty(), "a setting was armed while a take runs: $armings")
+        assertTrue(colourIn(AutomationTestTags.record(ROW), 22.dp, 22.dp).distanceTo(restColour) > PIXEL_TOLERANCE, "an unavailable button is drawn as an available one")
+
+        onNodeWithTag(AutomationTestTags.switch(ROW)).assertIsEnabled().performClick()
+        onNodeWithTag(AutomationTestTags.close(ROW)).performClick()
+        assertEquals(listOf<Pair<AutomationTarget, Boolean>>(volume to false), turned)
+        assertEquals(listOf<RackTarget>(RackTarget.Track(track)), closed)
+    }
+
     // --- Close --------------------------------------------------------------------------------------------------------
 
     @Test
@@ -263,30 +332,80 @@ class LaneHeaderTest {
     @Test
     fun everyControlHasATouchAreaOfFortyFourDp() = runComposeUiTest {
         setStrip(volumeLane())
-        for (tag in listOf(AutomationTestTags.setting(ROW), AutomationTestTags.switch(ROW), AutomationTestTags.close(ROW))) {
+        for (tag in listOf(AutomationTestTags.setting(ROW), AutomationTestTags.switch(ROW), AutomationTestTags.record(ROW), AutomationTestTags.close(ROW))) {
             onNodeWithTag(tag).assertWidthIsAtLeast(TARGET).assertHeightIsAtLeast(TARGET)
         }
     }
 
+    /** The strip is as wide as its window, a phone's at the least: there a long name gives way to the four controls. */
     @Test
     fun whereTheStripIsNarrowTheNameIsShortenedAndNeverAControl() = runComposeUiTest {
-        setStrip(volumeLane(title = LONG_TITLE).copy(value = -60f), width = NARROW)
+        setStrip(volumeLane(title = LONG_TITLE).copy(value = -60f))
         val setting = onNodeWithTag(AutomationTestTags.setting(ROW)).getUnclippedBoundsInRoot()
         val switch = onNodeWithTag(AutomationTestTags.switch(ROW)).getUnclippedBoundsInRoot()
+        val record = onNodeWithTag(AutomationTestTags.record(ROW)).getUnclippedBoundsInRoot()
         val close = onNodeWithTag(AutomationTestTags.close(ROW)).getUnclippedBoundsInRoot()
-        onNodeWithTag(AutomationTestTags.switch(ROW)).assertWidthIsAtLeast(TARGET).assertHeightIsAtLeast(TARGET)
-        onNodeWithTag(AutomationTestTags.close(ROW)).assertWidthIsAtLeast(TARGET).assertHeightIsAtLeast(TARGET)
+        for (tag in listOf(AutomationTestTags.switch(ROW), AutomationTestTags.record(ROW), AutomationTestTags.close(ROW))) {
+            onNodeWithTag(tag).assertWidthIsAtLeast(TARGET).assertHeightIsAtLeast(TARGET)
+        }
         onNodeWithTag(AutomationTestTags.setting(ROW)).assertWidthIsAtLeast(TARGET)
         // From the leading edge, each beside the last and all inside the strip.
         assertTrue(setting.right <= switch.left + EDGE, "the setting button (${setting.right}) runs under the switch (${switch.left})")
-        assertTrue(switch.right <= close.left + EDGE, "the switch (${switch.right}) runs under Close (${close.left})")
-        assertTrue(close.right <= NARROW + EDGE, "Close leaves the strip: ${close.right} of $NARROW")
+        assertTrue(switch.right <= record.left + EDGE, "the switch (${switch.right}) runs under \"Record moves\" (${record.left})")
+        assertTrue(record.right <= close.left + EDGE, "\"Record moves\" (${record.right}) runs under Close (${close.left})")
+        assertTrue(close.right <= WIDE + EDGE, "Close leaves the strip: ${close.right} of $WIDE")
         // The name gives way, its beginning and its end kept; the value is written whole.
         val name = layoutOf(LONG_TITLE)
         assertEquals(TextOverflow.MiddleEllipsis, name.layoutInput.overflow)
         assertEquals(1, name.layoutInput.maxLines)
-        assertFalse(name.hasItsRoom(), "the name was not shortened in a strip of $NARROW")
+        assertFalse(name.hasItsRoom(), "the name was not shortened in a strip of $WIDE")
         assertTrue(layoutOf(VolumeScale.format(-60f)).isWhole(), "the value was shortened: ${layoutOf(VolumeScale.format(-60f)).told()}")
+    }
+
+    // --- The header column's arrangement (contracts/automation-ui.md §1, §2) ---------------------------------------------
+
+    /** The column is narrower than the strip's one row of parts: the setting button has a row of its own above the controls. */
+    @Test
+    fun inTheHeaderColumnTheSettingStandsAboveTheControlsAndAllStayInside() = runComposeUiTest {
+        setColumn(volumeLane(title = LONG_TITLE).copy(value = -60f))
+        val setting = onNodeWithTag(AutomationTestTags.setting(ROW)).getUnclippedBoundsInRoot()
+        val switch = onNodeWithTag(AutomationTestTags.switch(ROW)).getUnclippedBoundsInRoot()
+        val record = onNodeWithTag(AutomationTestTags.record(ROW)).getUnclippedBoundsInRoot()
+        val close = onNodeWithTag(AutomationTestTags.close(ROW)).getUnclippedBoundsInRoot()
+        for (tag in listOf(AutomationTestTags.setting(ROW), AutomationTestTags.switch(ROW), AutomationTestTags.record(ROW), AutomationTestTags.close(ROW))) {
+            onNodeWithTag(tag).assertWidthIsAtLeast(TARGET).assertHeightIsAtLeast(TARGET)
+        }
+        assertTrue(setting.right <= NARROW + EDGE, "the setting button leaves the column: ${setting.right} of $NARROW")
+        for ((name, bounds) in listOf("the switch" to switch, "\"Record moves\"" to record, "Close" to close)) {
+            assertTrue(setting.bottom <= bounds.top + EDGE, "the setting button (${setting.bottom}) runs over $name (${bounds.top})")
+        }
+        assertTrue(switch.right <= record.left + EDGE, "the switch (${switch.right}) runs under \"Record moves\" (${record.left})")
+        assertTrue(record.right <= close.left + EDGE, "\"Record moves\" (${record.right}) runs under Close (${close.left})")
+        assertTrue(close.right <= NARROW + EDGE, "Close leaves the column: ${close.right} of $NARROW")
+        // Two rows, each a touch target high: what the row's geometry keeps for them under the track's header.
+        assertTrue(close.bottom <= TARGET * 2 + EDGE, "the controls end at ${close.bottom}, under the two rows the column has")
+        // The name gives way, its beginning and its end kept; the value is written whole.
+        assertFalse(layoutOf(LONG_TITLE).hasItsRoom(), "the name was not shortened in a column of $NARROW")
+        assertTrue(layoutOf(VolumeScale.format(-60f)).isWhole(), "the value was shortened: ${layoutOf(VolumeScale.format(-60f)).told()}")
+    }
+
+    @Test
+    fun theHeaderColumnsPartsReportAsTheStripsDo() = runComposeUiTest {
+        setColumn(volumeLane())
+        onNodeWithTag(AutomationTestTags.setting(ROW)).assertContentDescriptionEquals(AutomationCopy.settingButton("Volume", VolumeScale.format(-6f)))
+        onNodeWithTag(AutomationTestTags.switch(ROW)).assertIsOn().performClick()
+        onNodeWithTag(AutomationTestTags.record(ROW)).assertContentDescriptionEquals(AutomationCopy.recordMoves).performClick()
+        onNodeWithTag(AutomationTestTags.close(ROW)).assertContentDescriptionEquals(AutomationCopy.hideAutomation).performClick()
+        assertEquals(listOf<Pair<AutomationTarget, Boolean>>(volume to false), turned)
+        assertEquals(listOf<Pair<AutomationTarget, Boolean>>(volume to true), armings)
+        assertEquals(listOf<RackTarget>(RackTarget.Track(track)), closed)
+    }
+
+    @Test
+    fun inTheHeaderColumnATakeLeavesRecordMovesUnavailable() = runComposeUiTest {
+        setColumn(volumeLane().copy(locked = true, armed = false))
+        onNodeWithTag(AutomationTestTags.record(ROW)).assertIsNotEnabled().performClick()
+        assertTrue(armings.isEmpty(), "a setting was armed while a take runs: $armings")
     }
 
     @Test
@@ -329,6 +448,30 @@ class LaneHeaderTest {
         assertTrue(source.tryEmit(HoverInteraction.Enter()))
         waitForIdle()
         onNodeWithText(AutomationCopy.automation).assertExists()
+    }
+
+    @Test
+    fun recordMovesHasAHoverStateAndATooltipWithItsName() = runComposeUiTest {
+        val source = MutableInteractionSource()
+        setPart { LaneRecord(armed = false, onChange = {}, interactionSource = source, testTag = PART) }
+        onNodeWithText(AutomationCopy.recordMoves).assertDoesNotExist()
+        // Above the ring, inside the round target.
+        val plain = colourIn(PART, 22.dp, 6.dp)
+        assertTrue(source.tryEmit(HoverInteraction.Enter()))
+        waitForIdle()
+        onNodeWithText(AutomationCopy.recordMoves).assertExists()
+        assertNotEquals(plain, colourIn(PART, 22.dp, 6.dp), "the hover state left \"Record moves\" as it was")
+    }
+
+    @Test
+    fun anUnavailableRecordMovesStillNamesItselfOnHoverAndIsNotLifted() = runComposeUiTest {
+        val source = MutableInteractionSource()
+        setPart { LaneRecord(armed = false, onChange = {}, enabled = false, interactionSource = source, testTag = PART) }
+        val plain = colourIn(PART, 22.dp, 6.dp)
+        assertTrue(source.tryEmit(HoverInteraction.Enter()))
+        waitForIdle()
+        onNodeWithText(AutomationCopy.recordMoves).assertExists()
+        assertEquals(plain, colourIn(PART, 22.dp, 6.dp), "an unavailable button answered the pointer as an available one")
     }
 
     @Test
@@ -448,7 +591,7 @@ class LaneHeaderTest {
             TembraTheme {
                 pixelDensity = LocalDensity.current
                 Column(Modifier.background(TembraTheme.colors.surface)) {
-                    Box(Modifier.width(NARROW)) {
+                    Box(Modifier.width(WIDE)) {
                         LaneStrip(lane = volumeLane(title = LONG_TITLE).copy(value = Float.NEGATIVE_INFINITY), row = ROW, live = source, callbacks = callbacks, playing = true)
                     }
                     // The wide value as the button writes it, for its width alone.
@@ -504,7 +647,7 @@ class LaneHeaderTest {
         /** Narrower than the narrowest phone among the targets (360 dp), so the strip fits every device's window. */
         val WIDE = 320.dp
 
-        /** The header column's width, where the strip stands until the column has an arrangement of its own. */
+        /** The header column's width: narrower than the strip's one row of parts, so the column arranges them in two. */
         val NARROW = 200.dp
         val TARGET = 44.dp
 

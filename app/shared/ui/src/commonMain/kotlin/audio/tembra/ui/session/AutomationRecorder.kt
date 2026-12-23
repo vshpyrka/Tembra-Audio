@@ -684,15 +684,34 @@ class AutomationRecorder(
     private inner class Source(private val target: AutomationTarget) : WritingSource {
         private var stretch: Stretch? = null
 
+        /** The samples the stretch holds, and the place being rendered when it lies past the last of them. */
+        private var taken = 0
+        private var now = 0.0
+        private var asked = false
+        private var askedAt = 0L
+
+        /**
+         * A value that stands is written when it next changes or the hand lets go, so between two moves the stretch
+         * holds nothing new: the source gives one sample more, the held value at the place being rendered, and the
+         * lane draws the stretch up to the playhead at every frame (spec FR-035). The transport is read once a frame.
+         */
         override fun count(frameNanos: Long): Int {
             val open = stretches[target]
             stretch = open
-            return open?.count ?: 0
+            taken = open?.count ?: 0
+            if (open == null || taken == 0) return 0
+            if (!asked || frameNanos != askedAt) {
+                // Until a seek has landed the transport still reads the place playback left: the stretch ends at its last sample.
+                now = if (settling) open.last else host.document?.let(::place) ?: open.last
+                asked = true
+                askedAt = frameNanos
+            }
+            return if (now > open.last) taken + 1 else taken
         }
 
-        override fun beatsAt(index: Int): Double = stretch?.beats?.get(index) ?: 0.0
+        override fun beatsAt(index: Int): Double = if (index >= taken) now else stretch?.beats?.get(index) ?: 0.0
 
-        override fun travelAt(index: Int): Float = stretch?.travels?.get(index) ?: 0f
+        override fun travelAt(index: Int): Float = if (taken == 0) 0f else stretch?.travels?.get(minOf(index, taken - 1)) ?: 0f
     }
 
     companion object {

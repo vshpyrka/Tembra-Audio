@@ -1,17 +1,10 @@
 package audio.tembra.ui.timeline
 
-import audio.tembra.core.automation.AutomationTarget
-import audio.tembra.ui.automation.AutomationCallbacks
-import audio.tembra.ui.automation.AutomationController
-import audio.tembra.ui.automation.AutomationCopy
-import audio.tembra.ui.automation.AutomationUiMapper
-import audio.tembra.ui.automation.AutomationViewStore
-import audio.tembra.ui.automation.PointGrid
-import audio.tembra.ui.session.AutomationTelemetry
-import androidx.lifecycle.ViewModel
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import audio.tembra.core.automation.AutomationTarget
 import audio.tembra.core.drums.PadsRequest
 import audio.tembra.core.drums.PatternClip
 import audio.tembra.core.drums.PatternClipSpan
@@ -32,10 +25,8 @@ import audio.tembra.core.project.CountIn
 import audio.tembra.core.project.DeleteClip
 import audio.tembra.core.project.DeleteTrack
 import audio.tembra.core.project.DuplicatePatternClip
-import audio.tembra.core.project.findPatternClip
 import audio.tembra.core.project.GainDb
 import audio.tembra.core.project.GridSize
-import audio.tembra.core.project.isDrum
 import audio.tembra.core.project.MoveClip
 import audio.tembra.core.project.MoveDirection
 import audio.tembra.core.project.MoveTrack
@@ -53,18 +44,20 @@ import audio.tembra.core.project.SetMuted
 import audio.tembra.core.project.SetPan
 import audio.tembra.core.project.SetPatternClipLength
 import audio.tembra.core.project.SetSoloed
-import audio.tembra.core.project.spans
 import audio.tembra.core.project.SplitClip
-import audio.tembra.core.project.stepGrid
 import audio.tembra.core.project.TrackId
 import audio.tembra.core.project.ZoomLevel
 import audio.tembra.core.project.audibleTracks
 import audio.tembra.core.project.clipLengthBeats
 import audio.tembra.core.project.findClip
-import audio.tembra.core.project.hasDrums
+import audio.tembra.core.project.findPatternClip
 import audio.tembra.core.project.findTrack
+import audio.tembra.core.project.hasDrums
+import audio.tembra.core.project.isDrum
 import audio.tembra.core.project.lengthBeats
 import audio.tembra.core.project.lengthSeconds
+import audio.tembra.core.project.spans
+import audio.tembra.core.project.stepGrid
 import audio.tembra.core.project.tempoMap
 import audio.tembra.core.project.trackOf
 import audio.tembra.core.recording.RecordingState
@@ -76,24 +69,31 @@ import audio.tembra.data.timeline.TimelinePreferences
 import audio.tembra.engine.TransportSnapshot
 import audio.tembra.engine.perf.PerfSection
 import audio.tembra.engine.perf.PerfTrace
+import audio.tembra.ui.automation.AutomationCallbacks
+import audio.tembra.ui.automation.AutomationController
+import audio.tembra.ui.automation.AutomationCopy
+import audio.tembra.ui.automation.AutomationUiMapper
+import audio.tembra.ui.automation.AutomationViewStore
+import audio.tembra.ui.automation.PointGrid
+import audio.tembra.ui.automation.ShowRequest
 import audio.tembra.ui.drop.DropOutcome
 import audio.tembra.ui.drop.DropPlan
 import audio.tembra.ui.effects.EffectsCopy
 import audio.tembra.ui.effects.RackMessage
 import audio.tembra.ui.effects.RackViewStore
-import audio.tembra.ui.pads.PadsViewStore
-import audio.tembra.ui.transport.MetronomeSheetController
 import audio.tembra.ui.mixer.MasterUi
 import audio.tembra.ui.mixer.MixerAnchors
 import audio.tembra.ui.mixer.MixerHeight
 import audio.tembra.ui.mixer.MixerUi
 import audio.tembra.ui.mixer.StripForm
 import audio.tembra.ui.mixer.StripUi
+import audio.tembra.ui.pads.PadsViewStore
 import audio.tembra.ui.platform.AudioFilePicker
 import audio.tembra.ui.platform.AudioPickRequest
 import audio.tembra.ui.platform.AudioPickResult
 import audio.tembra.ui.platform.WindowCapabilities
 import audio.tembra.ui.platform.WindowControls
+import audio.tembra.ui.session.AutomationTelemetry
 import audio.tembra.ui.session.ImportTarget
 import audio.tembra.ui.session.InputTelemetry
 import audio.tembra.ui.session.MixTelemetry
@@ -101,6 +101,7 @@ import audio.tembra.ui.session.ProjectSession
 import audio.tembra.ui.session.SessionState
 import audio.tembra.ui.session.TransportTelemetry
 import audio.tembra.ui.tracksettings.SettingsSection
+import audio.tembra.ui.transport.MetronomeSheetController
 import audio.tembra.ui.transport.RecordButtonState
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
@@ -108,7 +109,9 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.max
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.Job
@@ -128,8 +131,6 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlin.math.max
-import kotlin.math.roundToInt
 
 /**
  * The Timeline's state holder (contracts/timeline-screen.md; Constitution II): maps the session's project and the
@@ -228,7 +229,13 @@ class TimelineViewModel(
     private val overloaded: Flow<TimelineMessage> = session.state.map { it.effectsOverloaded }.distinctUntilChanged().filter { it }
         .map { TimelineMessage.Rack(RackMessage.Overloaded, EffectsCopy.overload(session.state.value.project?.hasDrums == true)) }
 
-    val messages: Flow<TimelineMessage> = merge(session.messages.map(TimelineMessage::of), local.receiveAsFlow(), overloaded)
+    /**
+     * The session's notice about automation (feature 015, contracts/document-and-session.md §7) is state, as the
+     * overload notice is, and for the same reason: whichever screen is in front shows it, once ([messageShown]).
+     */
+    private val noticed: Flow<TimelineMessage> = automationController.notices.map { TimelineMessage.Automation(it.notice, it.words, posted = true) }
+
+    val messages: Flow<TimelineMessage> = merge(session.messages.map(TimelineMessage::of), local.receiveAsFlow(), overloaded, noticed)
 
     /**
      * One-shot requests to the shell for a screen above the Timeline (feature 013, research R21), to the one collector,
@@ -663,6 +670,46 @@ class TimelineViewModel(
     /** The master's clip square tapped: clears the master latch (spec FR-012). */
     fun resetMasterClip() = session.resetMasterClip()
 
+    // --- Automation (feature 015, contracts/automation-ui.md §9) --------------------------------------------------------
+
+    /**
+     * Acts on [request], which a control's "Show automation" or a notice's "Show" left in the store (spec FR-010,
+     * FR-036 d): the row's lane opens on the setting, the track list is asked to bring the row into view, the
+     * playhead's place, or the stretch a pass wrote, comes into view, and what stands over the lanes steps back: the
+     * row's own inline settings close, and the mixer sheet drops to its half height or, where it has one height only,
+     * closes. The request is taken down. Playback is not touched. Called by the screen when it is in front, so a
+     * request made on a screen above waits until that screen has stepped back; one that is no longer the store's (it
+     * was acted on, or its setting is gone) does nothing.
+     */
+    fun showAutomation(request: ShowRequest) {
+        val state = session.state.value
+        val project = state.project ?: return
+        if (automationStore.state(project).request != request) return
+        val owner = request.target.owner
+        automationController.openLane(owner)
+        automationStore.update { it.showing(owner, request.target).copy(request = null) }
+        val from = request.from
+        val to = request.to
+        val place = positionOnShow(state, view.value)
+        view.update { current ->
+            current.copy(
+                revealRow = owner,
+                expandedTrack = current.expandedTrack?.takeUnless { RackTarget.Track(it) == owner },
+                // A stretch is looked at where it lies; the playhead's place is followed, as after a tap on the ruler.
+                following = from == null || to == null,
+                viewport = if (from != null && to != null) current.viewport.showing(from, to) else current.viewport.follow(place),
+            )
+        }
+        val mixer = view.value.mixer
+        if (mixer.open) {
+            if (MixerAnchors.of(lanes.value.layout, lanes.value.height).singleAnchor) closeMixerSheet() else if (mixer.height != MixerHeight.Half) setMixerHeight(MixerHeight.Half)
+        }
+        scheduleViewStateSave()
+    }
+
+    /** The track list has brought the row it was asked for into view. */
+    fun rowRevealed() = view.update { if (it.revealRow == null) it else it.copy(revealRow = null) }
+
     /** The lanes box measured under [layout] (spec FR-016, FR-021, FR-022): the anchors and the strip form derive from it. */
     fun lanesMeasured(layout: TimelineLayout, height: Dp) {
         lanes.value = LanesBox(layout, height)
@@ -974,11 +1021,14 @@ class TimelineViewModel(
     }
 
     /**
-     * The screen is showing [message] now. The overload notice counts as shown for the open project from this moment,
-     * so no other screen shows it again (feature 013, spec FR-056); nothing for any other message.
+     * The screen is about to show [message]; false when it is not to be shown any more. The overload notice counts as
+     * shown for the open project from this moment, so no other screen shows it again (feature 013, spec FR-056). A
+     * notice the session holds about automation (feature 015) is taken down, and is not shown here when another screen
+     * has shown it meanwhile or a newer one has taken its place. Every other message is shown.
      */
-    fun messageShown(message: TimelineMessage) {
+    fun messageShown(message: TimelineMessage): Boolean {
         if (message is TimelineMessage.Rack && message.message == RackMessage.Overloaded) session.overloadNoticeShown()
+        return if (message is TimelineMessage.Automation && message.posted) automationController.noticeShown(message.notice) else true
     }
 
     /** The action of [message]'s snackbar was pressed: the microphone's prompt or settings, or the undo of a removed effect. */
@@ -1023,14 +1073,10 @@ class TimelineViewModel(
         val recordInBar = barWidth >= RecordInBarFrom
         val takeRunning = recording.takeRunning
         val stepGrid = project.stepGrid
-        // The place the values on show are taken at (feature 015, research R24): the stopped playhead, or the 10 Hz
-        // mirror of the playing one, which serves the semantics while the controls draw the live value per frame.
-        val positionBeats = when (val playback = state.playback) {
-            is PlaybackState.Stopped -> playback.positionBeats
-            is PlaybackState.Starting -> playback.positionBeats
-            PlaybackState.Playing, PlaybackState.Pausing -> view.positionBeats
-        }
+        val positionBeats = positionOnShow(state, view)
         val automationView = automationStore.state(project)
+        // What the pass that is being recorded has written so far: its settings show their working curves (feature 015).
+        val pass = state.passCurves
         val tracks = project.tracks.map { track ->
             val owner = RackTarget.Track(track.id)
             TrackUi(
@@ -1038,18 +1084,18 @@ class TimelineViewModel(
                 name = track.name,
                 label = track.label,
                 colorIndex = track.colorIndex,
-                gainDb = AutomationUiMapper.shown(project, AutomationTarget.TrackVolume(track.id), positionBeats)?.let(GainDb::clamped) ?: track.gainDb,
+                gainDb = AutomationUiMapper.shown(project, AutomationTarget.TrackVolume(track.id), positionBeats, pass)?.let(GainDb::clamped) ?: track.gainDb,
                 muted = track.muted,
                 soloed = track.soloed,
                 audible = track.id in audible,
                 armed = track.id == armedTrack,
                 recordHere = track.id == armedTrack && !recordInBar,
-                pan = AutomationUiMapper.shown(project, AutomationTarget.TrackPan(track.id), positionBeats)?.let { Pan(it.roundToInt()) } ?: track.pan,
+                pan = AutomationUiMapper.shown(project, AutomationTarget.TrackPan(track.id), positionBeats, pass)?.let { Pan(it.roundToInt()) } ?: track.pan,
                 effectCount = track.effects.chain.size,
                 drum = track.isDrum,
                 automationCount = AutomationUiMapper.count(project, owner),
-                lane = AutomationUiMapper.lane(project, automationView, owner, positionBeats, locked = takeRunning),
-                volume = AutomationUiMapper.control(project, automationView, AutomationTarget.TrackVolume(track.id)),
+                lane = AutomationUiMapper.lane(project, automationView, owner, positionBeats, locked = takeRunning, pass = pass),
+                volume = AutomationUiMapper.control(project, automationView, AutomationTarget.TrackVolume(track.id), pass),
                 patternClips = track.drums?.patternClips.orEmpty().map { clip ->
                     PatternClipUi(
                         id = clip.id,
@@ -1123,7 +1169,7 @@ class TimelineViewModel(
             height = mixerHeight,
             form = StripForm.of(mixerHeight, anchors.heightOf(mixerHeight).value),
             anchors = anchors,
-            strips = StripUi.forProject(project, armedTrack, automationView, positionBeats),
+            strips = StripUi.forProject(project, armedTrack, automationView, positionBeats, pass),
             master = MasterUi.of(project),
             selectedIndex = selection.trackIdOrNull?.let { id -> tracks.indexOfFirst { it.id == id }.takeIf { it >= 0 } },
             canReorder = !takeRunning,
@@ -1153,6 +1199,8 @@ class TimelineViewModel(
             canSplit = canSplit,
             expandedTrack = view.expandedTrack?.takeIf { project.findTrack(it) != null },
             expandedSection = view.expandedSection,
+            showRequest = automationView.request,
+            revealRow = view.revealRow,
             sheet = view.sheet,
             isFirstContentReady = ready,
             missingAssets = state.missingAssets.size,
@@ -1346,6 +1394,30 @@ class TimelineViewModel(
         }
     }
 
+    /**
+     * The place the values on show are taken at (feature 015, research R24): the stopped playhead, or the 10 Hz mirror
+     * of the playing one, which serves the semantics while the controls draw the live value per frame.
+     */
+    private fun positionOnShow(state: SessionState, view: TimelineViewState): Beats = when (val playback = state.playback) {
+        is PlaybackState.Stopped -> playback.positionBeats
+        is PlaybackState.Starting -> playback.positionBeats
+        PlaybackState.Playing, PlaybackState.Pausing -> view.positionBeats
+    }
+
+    /**
+     * The stretch from [from] to [to] in view (feature 015, spec FR-036 d): as it is when it lies in view already;
+     * scrolled to, at the present zoom, when it fits the width, with the room before it that a followed playhead has;
+     * else zoomed out until it fits with a tenth of its length on either side.
+     */
+    private fun TimelineViewport.showing(from: Beats, to: Beats): TimelineViewport {
+        val span = to.value - from.value
+        if (widthPx <= 0.0 || span <= 0.0) return follow(from)
+        if (from.value >= scrollBeats.value && to.value <= endBeats.value) return this
+        val before = leadInPx / devicePixelsPerBeat
+        if (span + before <= visibleBeats) return scrollTo(Beats(from.value - before))
+        return zoomToVisible(Beats(from.value - span * STRETCH_MARGIN), span * (1.0 + 2.0 * STRETCH_MARGIN))
+    }
+
     /** Pages so [beats] is visible: when it leaves the view the playhead lands just past the left edge, by the lead-in. */
     private fun TimelineViewport.follow(beats: Beats): TimelineViewport {
         if (widthPx <= 0.0) return this
@@ -1360,6 +1432,8 @@ class TimelineViewModel(
         const val DEFAULT_SAMPLE_RATE = 48_000
         /** Absorbs the last-bit error of beat arithmetic where a pattern clip's bars are counted. */
         const val BAR_EPSILON = 1e-9
+        /** The room a shown stretch is given on either side when the view is zoomed out for it, as a part of its length (feature 015). */
+        const val STRETCH_MARGIN = 0.1
         /** How far, in dp, a point stays from a place two points already share while Snap is off (feature 015, research R18). */
         const val POINT_GAP_DP = 4.0
         val STEP_FACTOR = 2.0.pow(0.5)

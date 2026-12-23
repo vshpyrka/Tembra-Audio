@@ -55,9 +55,16 @@ fun TimelineScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(viewModel, snackbarHostState) {
         viewModel.messages.collect { message ->
-            viewModel.messageShown(message)
+            // A notice about automation is every front screen's to show: the one that takes it first shows it (feature 015).
+            if (!viewModel.messageShown(message)) return@collect
             if (snackbarHostState.showTimelineMessage(message) == SnackbarResult.ActionPerformed) viewModel.messageAction(message)
         }
+    }
+    // "Show automation" and a notice's "Show" (feature 015, spec FR-010, FR-036): the request waits in the application's
+    // store as state, whichever screen made it, and the Timeline acts on it while it is in front, which this effect is
+    // the sign of. A screen above the Timeline has stepped back by then.
+    LaunchedEffect(viewModel, state.showRequest) {
+        state.showRequest?.let(viewModel::showAutomation)
     }
     // The doors that lead to a screen above the Timeline (feature 013): each request is handed to the shell once.
     val openTrackSettings by rememberUpdatedState(onOpenTrackSettings)
@@ -191,6 +198,7 @@ fun TimelineScreen(
                 onHandleDragCancel = viewModel::handleDragCancel,
                 onClipLonger = viewModel::clipLonger,
                 onClipShorter = viewModel::clipShorter,
+                onRowRevealed = viewModel::rowRevealed,
             )
         }
         TimelineScreenContent(

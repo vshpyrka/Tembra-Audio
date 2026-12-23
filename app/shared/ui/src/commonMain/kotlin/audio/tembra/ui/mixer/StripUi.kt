@@ -1,14 +1,15 @@
 package audio.tembra.ui.mixer
 
 import androidx.compose.runtime.Immutable
+import audio.tembra.core.automation.AutomationCurve
 import audio.tembra.core.automation.AutomationTarget
 import audio.tembra.core.project.Beats
 import audio.tembra.core.project.GainDb
-import audio.tembra.core.project.isDrum
 import audio.tembra.core.project.Pan
 import audio.tembra.core.project.Project
 import audio.tembra.core.project.TrackId
 import audio.tembra.core.project.audibleTracks
+import audio.tembra.core.project.isDrum
 import audio.tembra.ui.automation.AutomationUiMapper
 import audio.tembra.ui.automation.AutomationViewState
 import audio.tembra.ui.automation.ControlAutomationUi
@@ -45,13 +46,15 @@ data class StripUi(
         /**
          * One strip per track of [project] in order; the strip of [armedTrack] reads the input (spec FR-014). A fader
          * and a pan knob whose setting follows a curve show the curve's value at the session's [position] (feature
-         * 015, spec FR-039); [automation] is the store's view state, which says what is armed.
+         * 015, spec FR-039); [automation] is the store's view state, which says what is armed, and [pass] the working
+         * curves of the settings the pass that is being recorded has written (`SessionState.passCurves`).
          */
         fun forProject(
             project: Project,
             armedTrack: TrackId?,
             automation: AutomationViewState = AutomationViewState(),
             position: Beats = Beats.Zero,
+            pass: Map<AutomationTarget, AutomationCurve> = emptyMap(),
         ): ImmutableList<StripUi> {
             val audible = project.audibleTracks
             return project.tracks.mapIndexed { index, track ->
@@ -63,16 +66,16 @@ data class StripUi(
                     number = index + 1,
                     name = track.name,
                     colorIndex = track.colorIndex,
-                    gainDb = AutomationUiMapper.shown(project, volume, position)?.let(GainDb::clamped) ?: track.gainDb,
-                    pan = AutomationUiMapper.shown(project, pan, position)?.let { Pan(it.roundToInt()) } ?: track.pan,
+                    gainDb = AutomationUiMapper.shown(project, volume, position, pass)?.let(GainDb::clamped) ?: track.gainDb,
+                    pan = AutomationUiMapper.shown(project, pan, position, pass)?.let { Pan(it.roundToInt()) } ?: track.pan,
                     muted = track.muted,
                     soloed = track.soloed,
                     audible = track.id in audible,
                     meterSource = if (track.id == armedTrack) MeterSource.Input else MeterSource.Playback,
                     effectCount = track.effects.chain.size,
                     drum = track.isDrum,
-                    volume = AutomationUiMapper.control(project, automation, volume),
-                    panAutomation = AutomationUiMapper.control(project, automation, pan),
+                    volume = AutomationUiMapper.control(project, automation, volume, pass),
+                    panAutomation = AutomationUiMapper.control(project, automation, pan, pass),
                 )
             }.toPersistentList()
         }

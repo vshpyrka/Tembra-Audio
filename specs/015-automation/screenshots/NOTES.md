@@ -269,6 +269,23 @@ the wrapper is given `./app/gradlew -p app …`.
 | 82 | 0082 | broad | Is checkAndroidHost green with the Phase 4 session, recorder and controller in the tree, and do the device tests (ControlMenuTest among them) compile, without a warning? | `checkAndroidHost :shared:ui:compileAndroidDeviceTest --continue --warning-mode all` | BUILD FAILED by one test: `:shared:ui` 1 308 tests, 1 failure, `AutomationToolkitOnlyTest.nothingIsMeasuredOrInterpolatedBesideTheToolkit`, which found `getDistance()` in the new `ControlMenu.kt` (a held finger's stray past the slop). The other modules green; `:shared:ui:compileAndroidDeviceTest` compiled, no warning. The stray is now measured along each axis, as the controls' own drags begin |
 | 83 | 0083 | targeted | Does AutomationToolkitOnlyTest pass with the per-axis stray check, and does ControlMenuTest pass on the Pixel 6 Pro? | `tools/gradlew-device.sh 19021FDEE001AH :shared:ui:testAndroidHostTest --tests …AutomationToolkitOnlyTest :shared:ui:connectedAndroidDeviceTest -P…class=audio.tembra.ui.automation.ControlMenuTest --continue --warning-mode all` | BUILD SUCCESSFUL, no warning: `AutomationToolkitOnlyTest` 6, `ControlMenuTest` 13 on the Pixel 6 Pro, no failure |
 | 84 | 0084 | targeted | Do the app's own device tests (the shell's and MemoryLeakTest with its wait for the closed lane) pass on the Pixel 6 Pro? | `tools/gradlew-device.sh 19021FDEE001AH :androidApp:connectedDebugAndroidTest --warning-mode all` | BUILD SUCCESSFUL, no warning: 58 tests in 20 classes, no failure; `MemoryLeakTest` 6 (the lane opened and closed among them). The run uninstalls the app from the phone |
+| 85 | 0085 | targeted | Does RackControllerTest pass with the adjust edit naming the settings the hand changed? | `:shared:ui:testAndroidHostTest --tests …effects.RackControllerTest --warning-mode all` | BUILD SUCCESSFUL in 13 s, no warning, no failure |
+| 86 | 0086 | targeted | Do the shared UI's main, host test and device test sources compile with the controls wrapped in their menus? | `:shared:ui:compileAndroidHostTest :shared:ui:compileAndroidDeviceTest --warning-mode all` | BUILD FAILED in 19 s: Kotlin's incremental compiler stopped with its own internal error ("FqNames can't be derived from DirtyData.dirtyLookupSymbols"), no error of the sources |
+| 87 | 0087 | targeted | Do the host test sources compile when the task is rerun from scratch, after that internal error? | `:shared:ui:compileAndroidHostTest --rerun --warning-mode all` | BUILD SUCCESSFUL, no warning |
+| 88 | 0088 | targeted | Do the shared UI's host tests pass with the controls wrapped in their menus, and do the device tests compile? | `:shared:ui:testAndroidHostTest :shared:ui:compileAndroidDeviceTest --continue --warning-mode all` | BUILD SUCCESSFUL, no warning: 1 316 tests, no failure |
+| 89 | 0089 | targeted | On the Pixel 6 Pro, do the control menu, live control, knob, pan knob, fader, mixer, effect card, track header and track settings UI tests pass with the controls wrapped in their menus? | `tools/gradlew-device.sh 19021FDEE001AH :shared:ui:connectedAndroidDeviceTest -P…class=<19 classes> --warning-mode all` | BUILD SUCCESSFUL in 7 m 12 s, no warning: 271 tests in 19 classes, no failure; no touch left down afterwards |
+| 90 | 0090 | targeted | Do the main and host-test sources compile without warnings after T073's edits? | `:shared:ui:compileAndroidHostTest --warning-mode all` | BUILD FAILED: "No value passed for parameter 'place'" in three tests that give `AutomationTelemetry` its place as a trailing lambda; the new `writing` parameter had been put after it. Moved before `place` |
+| 91 | 0091 | targeted | the same, with the device tests | `:shared:ui:compileAndroidHostTest :shared:ui:compileAndroidDeviceTest --warning-mode all` | BUILD SUCCESSFUL in 18 s, no warning |
+| 92 | 0092 | targeted | Do the seven JVM classes touched by T066's remainder pass? | `:shared:ui:testAndroidHostTest --tests <seven classes> --warning-mode all` | BUILD FAILED by two of 121, both the tests' own: a case expected one place on a curve that has two points already, and the mixer window's case ended on a state change it did not drain (its fixture takes the main dispatcher away inside the test) |
+| 93 | 0093 | targeted | Does the whole `:shared:ui` host suite pass without warnings after T073's view-model side and T066's new cases? | `:shared:ui:testAndroidHostTest --warning-mode all` | BUILD SUCCESSFUL, no warning: 1 329 tests, no failure (13 new; `AutomationToolkitOnlyTest` 6) |
+| 94 | 0094 | targeted | Do the main, host-test and device-test sources compile without warnings after T067's UI tests? | `:shared:ui:compileAndroidHostTest :shared:ui:compileAndroidDeviceTest --warning-mode all` | BUILD SUCCESSFUL in 18 s, no warning |
+| 95 | 0095 | targeted | Do T067's UI classes (lane header, lane draw, Timeline automation, Show automation, lane gestures, the Timeline's messages) pass on the Pixel 6 Pro? | `tools/gradlew-device.sh 19021FDEE001AH :shared:ui:connectedAndroidDeviceTest -P…class=<six classes> --warning-mode all` | BUILD FAILED in 2 m 28 s, no warning: 88 tests, 6 failures, all the tests' own. Four cases of `ShowAutomationTest` asked for the setting's name as the whole description (the flows had worked: the lane stood on Pan and on Volume); its short-window case looked for a pan knob the short sheet's strips do not have; `LaneHeaderTest`'s playing-value case still set the strip at 200 dp, where four controls leave the name nothing. `AutomationLaneDrawTest` (with the three new cases of the stretch), `TimelineAutomationTest` (with the five new ones), `AutomationLaneGestureTest` and `ShowTimelineMessageTest` green |
+| 96 | 0096 | targeted | Do LaneHeaderTest and ShowAutomationTest pass with those three corrections? | the same with two classes | BUILD FAILED: 33 tests, 1 failure (`LaneHeaderTest` 28 green). In the 740 × 360 dp window a secondary click on the first strip's fader opened no menu |
+| 97 | 0097 | targeted | Does it pass when the short window's case takes a strip that lies inside the screen? | the same with `ShowAutomationTest` | BUILD FAILED: no fader of the four strips was found inside the screen |
+| 98 | 0098 | targeted | With the short window's navigation in a rail, and if not, where are the faders? | the same | BUILD FAILED, with the answer: the sheet is 644 by 115 dp (from 133 to 248 dp of the 360), and every strip's fader is clipped away whole (bounds 0, 0, 0, 0). See "The mixer sheet in a 740 × 360 dp window" below |
+| 99 | 0099 | targeted | Does ShowAutomationTest pass with the short window's request made through the controller's command? | the same | BUILD SUCCESSFUL in 31 s, no warning: 5 tests, no failure; no touch left down |
+| 100 | 0100 | targeted | Does MemoryLeakTest, with the nested screen left through "Show automation", pass on the Pixel 6 Pro? | `tools/gradlew-device.sh 19021FDEE001AH :androidApp:connectedDebugAndroidTest -P…class=audio.tembra.android.MemoryLeakTest --warning-mode all` | BUILD SUCCESSFUL in 1 m 16 s, no warning: 7 tests, no failure (the new case 10 s: the track's menu, Settings, a touch held on the pan control, "Show automation", the lane, Close) |
+| 101 | 0101 | targeted | Is the `:shared:ui` host suite still green, without a warning, with T067's tests and the header's reordered modifiers in the tree? | `:shared:ui:testAndroidHostTest --warning-mode all` | BUILD SUCCESSFUL, no warning: 1 329 tests, no failure |
 
 ## Where the work stood when the session's usage limit was reached (2026-12-22, late)
 
@@ -527,3 +544,57 @@ has behaviour, one left with its end named (the setting button has no action unt
   T061 and on the iPhone 14.
 - `:androidApp:connectedDebugAndroidTest` (the shell's tests and `MemoryLeakTest`), which `checkAndroidDevice` leaves
   out, is row 84: 58 tests green on the Pixel 6 Pro.
+
+### Phase 4 (US2): "Show" and the pass on screen (T066, T067, T073; rows 90 to 100)
+
+Decisions taken while building, each one for the owner to overrule:
+
+- **Who acts on a request.** "Show automation" and a notice's "Show" leave a `ShowRequest` in the automation store.
+  The Timeline's screen hands it to its ViewModel in a composition effect, so a request made on a nested screen waits
+  until that screen has stepped back and the Timeline is composed again. The nested track settings screen steps back
+  on `showRequested`; the row's own inline form closes and an open mixer sheet drops to its half height, or closes
+  where it has one height, inside `TimelineViewModel.showAutomation`; the mixer's own window stays as it is.
+- **What comes into view.** With a written stretch the view is zoomed and scrolled to it with a tenth of its length
+  free at each side, and following is off; without one the view follows the playhead's place, as after a tap on the
+  ruler. The row is scrolled to only when it is not in view whole at its open height.
+- **Who shows a notice.** The session holds one notice; the first screen in front whose `noticeShown(notice)` returns
+  true shows it, so two screens never show the same one. The Timeline, the nested track settings screen and the
+  mixer's window show it; the master effects screen gets it with its own story (Phase 9).
+- **The mixer's window has a snackbar now**, Material's own as on the other screens, at the foot of the window: a new
+  element there, since the window had nothing to say before.
+- **"Show" answers to its own tag** (`automation.notice.show`) through `TaggedSnackbarVisuals`; the Timeline's own
+  messages keep `timeline.denied.action`. The snackbar's look is Material's, unchanged.
+- **"Record moves" in the lane's header** (new, for T061): a 44 dp target with a ring of 8 dp radius and a dot of
+  3 dp drawn in `onSurfaceVariant`, in the record colour while its setting is armed, with the header's hover disc and
+  a tooltip; at 38 % while a take or a count-in runs.
+- **The header column has its own arrangement, pulled forward from T119.** Four controls do not fit one row of the
+  200 dp column, so `LaneColumn` puts the setting button on a row of its own above the switch, "Record moves" and
+  Close: two rows of 44 dp, which is what `RowGeometry.ROW_COLUMN_OPEN` already keeps under the track's header. The
+  strip keeps its one row from 320 dp. T119 finds the column there and adds what Phase 10 asks of it.
+- **The stretch being written** is drawn in the record colour over the lane, read from the recorder at each frame in
+  the draw phase (no composition, no allocation: `LaneFrame.writeStretch` thins the samples to half a pixel and
+  starts at the first one in view). The part of a played curve under it is drawn grey without its tint, the rest
+  keeps the row's colour (FR-035). While a pass holds a setting's curve its lane takes no tap and no drag, and the
+  controller refuses point edits on it; other lanes are free.
+- **Where the tests of "Show" live.** The cases that need the app's own screens behind them are
+  `uiTest/…/navigation/ShowAutomationTest.kt` (the shell over the demo project with the real view models), not
+  `TimelineAutomationTest`, which is given plain state: the notice with "Show", "Record moves", the take's lock with
+  the growing take in the row, and the row brought into view are there. A control's menu is opened with a secondary
+  click in these cases; the held touch is `ControlMenuTest`'s and the leak test's.
+
+Three things the tests taught:
+
+- A fixture that takes the main dispatcher away inside `runTest` (`MixerWindowViewModelTest`) fails with
+  "Dispatchers.Main was accessed when … unset" when a test ends on a state change it did not drain: `runCurrent()`
+  after the last call.
+- `assertContentDescriptionContains(text)` asks for the whole description unless `substring = true`.
+- A test window wider than the phone's screen hangs over its edges: a node out there exists but takes no pointer.
+
+### The mixer sheet in a 740 × 360 dp window (for the owner; feature 012's, not changed here)
+
+Row 98 measured it: in the shell with the navigation rail, a 740 × 360 dp window leaves the lanes box 115 dp, the
+sheet's one height there, and at that height every strip's fader is clipped away whole, so nothing of a fader can be
+touched and no control's menu can be opened from the sheet. "Show automation" from the sheet is therefore proved at
+360 × 700 dp through the menu (the sheet drops to half) and at 740 × 360 dp by the request alone (the sheet closes).
+Feature 012's own tests give a landscape sheet 300 and 400 dp of lanes. Whether a phone on its side really ends up
+with a sheet that low is looked at by hand at T074 (the Pixel 6 Pro on its side is 411 dp high).

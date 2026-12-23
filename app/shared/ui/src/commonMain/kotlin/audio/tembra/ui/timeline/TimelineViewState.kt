@@ -1,5 +1,6 @@
 package audio.tembra.ui.timeline
 
+import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.project.Beats
 import audio.tembra.core.project.GridSize
 import audio.tembra.core.project.ProjectId
@@ -37,4 +38,9 @@ internal data class TimelineViewState(
     val positionSeconds: Double = 0.0,
     /** The mixer sheet (feature 012, spec FR-022): carried over when another project opens, unlike the rest. */
     val mixer: MixerViewState = MixerViewState(),
+    /**
+     * The row the track list is asked to bring into view with its lane (feature 015, spec FR-010): set when a request
+     * to show a curve is acted on, taken down when the list has scrolled to it.
+     */
+    val revealRow: RackTarget? = null,
 )

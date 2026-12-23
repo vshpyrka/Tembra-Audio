@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
+import audio.tembra.ui.designsystem.TaggedSnackbar
 import audio.tembra.ui.designsystem.verticalScrollWithScrollbar
 import audio.tembra.ui.effects.RackLayout
 import audio.tembra.ui.effects.ScrollAtRestEffect
@@ -153,7 +154,10 @@ internal fun TrackSettingsScreenContent(
             )
             TransportBar(state = state.transport, callbacks = transportCallbacks, telemetry = telemetry)
         }
-        SnackbarHost(hostState = snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = spacing.transportHeightCompact))
+        // As Material draws it, with the action of a notice about automation under its own tag (feature 015): "Show".
+        SnackbarHost(hostState = snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = spacing.transportHeightCompact)) { data ->
+            TaggedSnackbar(data)
+        }
     }
 }
 

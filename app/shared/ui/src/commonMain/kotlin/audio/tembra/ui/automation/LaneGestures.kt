@@ -41,8 +41,9 @@ import kotlinx.coroutines.launch
  *   the finger in time and in value and the other selected points keeping their shape around it, and the gesture ends
  *   with one `onSettle`, however it ends. The place is never eased. Within [edge] of the lane's leading or trailing
  *   edge each move scrolls the timeline as a clip's drag does.
- * - **While a take or a count-in runs** ([LaneUi.locked]) the handler adds, selects and moves nothing and leaves every
- *   event to the timeline.
+ * - **While a take or a count-in runs** ([LaneUi.locked]), and while the pass that is being recorded has written the
+ *   lane's setting ([LaneUi.written]: the line is the pass's until it ends), the handler adds, selects and moves
+ *   nothing and leaves every event to the timeline.
  * - **Two fingers** are the timeline's: a gesture that has had a second finger down, for however short a time, adds,
  *   selects, clears and moves nothing.
  *
@@ -73,7 +74,7 @@ internal fun Modifier.laneGestures(
             fingers = currentEvent.changes.count { it.pressed }
             val touched = lane.value
             // A secondary press is a menu's, which a later story opens.
-            if (touched.locked || currentEvent.buttons.isSecondaryPressed) return@awaitEachGesture
+            if (touched.locked || touched.written || currentEvent.buttons.isSecondaryPressed) return@awaitEachGesture
             val port = viewport.value
             frame.write(touched.curve, touched.plain, touched.scale, port)
             touch.find(down.position.x, down.position.y, reach, touched.selection.takeIf { touched.curve != null })

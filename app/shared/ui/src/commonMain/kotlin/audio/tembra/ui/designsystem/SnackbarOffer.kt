@@ -1,8 +1,17 @@
 package audio.tembra.ui.designsystem
 
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarData
+import androidx.compose.material3.SnackbarDefaults
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SnackbarVisuals
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
@@ -14,18 +23,57 @@ import kotlinx.coroutines.launch
  * while the message still waited behind another one, which is then never shown.
  *
  * Only this message is taken down: the call that shows it is cancelled, so a snackbar of another caller on the same
- * host is left alone. With no [passed] this is `showSnackbar`.
+ * host is left alone. With no [passed] this is `showSnackbar`. [actionTag] is the tag a host that tags its action
+ * button gives it for this message ([TaggedSnackbarVisuals]); a host that does not shows the snackbar as any other.
  */
+/**
+ * A snackbar's words with the tag its action answers to (feature 015, contracts/automation-ui.md §13): a journey and a
+ * test press "Show" of "Recorded: Tone, Track 1" by `automation.notice.show`, whatever else the host has shown. Read
+ * back by a host that draws its own action button; null leaves the host's own tag.
+ */
+internal class TaggedSnackbarVisuals(
+    override val message: String,
+    override val actionLabel: String?,
+    override val duration: SnackbarDuration,
+    val actionTag: String?,
+) : SnackbarVisuals {
+    override val withDismissAction: Boolean get() = false
+}
+
+/**
+ * A snackbar as Material draws it, with its action a button that answers to a tag: the message's own
+ * ([TaggedSnackbarVisuals]), else [actionTag], else none. The `snackbar` of a host whose messages' actions a journey
+ * or a test presses by tag.
+ */
+@Composable
+internal fun TaggedSnackbar(data: SnackbarData, actionTag: String? = null) {
+    val label = data.visuals.actionLabel
+    val tag = (data.visuals as? TaggedSnackbarVisuals)?.actionTag ?: actionTag
+    Snackbar(
+        action = label?.let {
+            {
+                TextButton(
+                    onClick = data::performAction,
+                    colors = ButtonDefaults.textButtonColors(contentColor = SnackbarDefaults.actionColor),
+                    modifier = Modifier.testTagIfSet(tag),
+                ) { Text(it) }
+            }
+        },
+    ) { Text(data.visuals.message) }
+}
+
 internal suspend fun SnackbarHostState.showOffer(
     message: String,
     actionLabel: String,
     passed: (suspend () -> Unit)?,
     duration: SnackbarDuration = SnackbarDuration.Long,
+    actionTag: String? = null,
 ): SnackbarResult {
-    if (passed == null) return showSnackbar(message, actionLabel = actionLabel, duration = duration)
+    val visuals = TaggedSnackbarVisuals(message, actionLabel, duration, actionTag)
+    if (passed == null) return showSnackbar(visuals)
     var result = SnackbarResult.Dismissed
     coroutineScope {
-        val showing = launch { result = showSnackbar(message, actionLabel = actionLabel, duration = duration) }
+        val showing = launch { result = showSnackbar(visuals) }
         val watching = launch {
             passed()
             showing.cancel()

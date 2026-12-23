@@ -40,6 +40,12 @@ data class LaneUi(
     val value: Float = plain,
     /** A take or a count-in runs: nothing is added, moved or removed (spec FR-018 of feature 010). */
     val locked: Boolean = false,
+    /**
+     * The pass that is being recorded has written the setting: [curve] is the pass's working curve, which is not the
+     * document's until the pass ends (contracts/document-and-session.md §6 rule 3), so no point of it is added,
+     * selected or moved meanwhile. "Record moves" stays at hand.
+     */
+    val written: Boolean = false,
     /** The row's colour, which the curve and its tint take; the master has none of its own. */
     val colorIndex: Int = 0,
 ) {

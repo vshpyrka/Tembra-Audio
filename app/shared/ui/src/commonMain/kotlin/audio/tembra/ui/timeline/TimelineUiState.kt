@@ -3,6 +3,7 @@ package audio.tembra.ui.timeline
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.metronome.MetronomeSettings
 import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.metronome.TimeSignature
@@ -13,6 +14,7 @@ import audio.tembra.core.project.PlaybackState
 import audio.tembra.core.project.TrackId
 import audio.tembra.core.recording.MonitorState
 import audio.tembra.core.timeline.TimelineViewport
+import audio.tembra.ui.automation.ShowRequest
 import audio.tembra.ui.metronome.TapCaption
 import audio.tembra.ui.mixer.MixerUi
 import audio.tembra.ui.platform.MicrophonePermissionStatus
@@ -64,6 +66,17 @@ data class TimelineUiState(
      * effects on it, so the section is brought into view once per request.
      */
     val expandedSection: Int = 0,
+    /**
+     * A request to show a setting's curve that waits in the application's store (feature 015, spec FR-010): left by a
+     * control's "Show automation" or a notice's "Show", on any screen. The Timeline acts on it when it is in front
+     * (`TimelineViewModel.showAutomation`), which takes it down.
+     */
+    val showRequest: ShowRequest? = null,
+    /**
+     * The row the track list is to bring into view with its lane (feature 015, spec FR-010); the list scrolls to it
+     * and says so (`TimelineCallbacks.onRowRevealed`), which takes it down.
+     */
+    val revealRow: RackTarget? = null,
     val sheet: TimelineSheet? = null,
     /** Every visible clip's overview is ready: the `screen.timeline` node reads "ready" (contracts/perf-instrumentation.md). */
     val isFirstContentReady: Boolean = false,
