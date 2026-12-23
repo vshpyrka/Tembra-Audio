@@ -260,9 +260,13 @@ class ControlMenuTest {
         lift()
     }
 
-    /** Contracts/automation-ui.md §10: the held touch consumes nothing, so the control's own drag starts at its slop as always. */
+    /**
+     * Contracts/automation-ui.md §10: the held touch consumes nothing, so the control's own drag starts at its slop as
+     * always. Held where the lane's test input gives the control the moves at all ([testInputReachesAControlUnderItsMenu]).
+     */
     @Test
     fun aFingerThatMovesAfterTheMenuOpenedClosesItAndTheControlFollows() = runComposeUiTest {
+        if (!testInputReachesAControlUnderItsMenu) return@runComposeUiTest // held by the walk of ScreenshotMatrix.swift on this lane
         setControl(Kind.FADER)
         for (each in listOf(Kind.FADER, Kind.KNOB)) {
             change(each)

@@ -304,6 +304,15 @@ the wrapper is given `./app/gradlew -p app …`.
 | 117 | 0117 | targeted | With a pair at one place a sudden change only when it is larger than the tolerance: do the curve tests of `:shared:core` and the session, automation, curve and devtools host tests of `:shared:ui` pass? | `:shared:core:testAndroidHostTest --tests …core.curve.* :shared:ui:testAndroidHostTest --tests …ui.session.* --tests …ui.automation.* --tests …ui.curve.* --tests …ui.devtools.* --continue --warning-mode all` | BUILD FAILED: 613 tests, three failures, each a test that still held the old rule: an endless jump now ends at its two ends (40 expected), the random walks measured a point between the first and the last of one place, and a run of two key steps of half a decibel is now a line (−5.57 dB where −5.5 was asked to the hundredth, 0.1 % of the travel) |
 | 118 | 0118 | targeted | The same, with those three tests corrected to the rule | the same | BUILD SUCCESSFUL, no warning: 613 tests, no failure (`:shared:core` curve 156 with `ThinPointsTest` 18; `:shared:ui` 457 with `AutomationRecorderTest` 36) |
 | 119 | 0119 | targeted | Does the debug app with the thinning's new rule build without warnings and install on the Pixel 6 Pro? | `tools/gradlew-device.sh 19021FDEE001AH :androidApp:installDebug --warning-mode all` | BUILD SUCCESSFUL, no warning; the fader's ride of row 114's build, repeated on it, is 5 points where it was 25 |
+| 120 | 0120 | broad | Does the whole Android device lane pass on the Pixel 6 Pro with the Phase 4 fixes and the thinning's new rule (T074), apart from feature 014's two cases that fail at the base? | `tools/gradlew-device.sh 19021FDEE001AH checkAndroidDevice --continue --warning-mode all` | BUILD FAILED on those two alone, no warning, 42 min: `:shared:core` 1 032, `:shared:engine` 176, `:shared:data` 249, `:shared:ui` 2 839 with 2 failures (`ShellPadsTest.backOnPadsShowsTheTimelineWithItsScrollAndZoomAsTheyWere`, `PadsSizeMatrixTest.everyStepPadAndControlIsAtLeast44dp…`, both feature 014's and failing at the base) and 7 skipped (`TooltipCoverageTest`, a phone has no pointer); no touch left held on the phone afterwards |
+| 121 | 0121 | targeted | Do the app module's own device tests pass on the Pixel 6 Pro with the Phase 4 fixes (T074)? | `tools/gradlew-device.sh 19021FDEE001AH :androidApp:connectedDebugAndroidTest --warning-mode all` | BUILD SUCCESSFUL, no warning: 59 tests in 20 classes, no failure, 15 skipped (the desktop window's cases, which a phone leaves out: `AndroidWindowCapabilitiesTest` 3, `PointerShapesDesktopTest` 3, `PointerOnDesktopTest` 2, `WindowResizeAudioTest` 2 and one each of `MinimumWindowTest`, `SingleWindowTest`, `WindowForegroundTest`, `FullScreenTest`, `WindowFocusReturnTest`). The run uninstalls the app from the phone, and with it the demo project the walk by hand had drawn on |
+| 122 | 0122 | broad | Does the iOS lane pass on the iPhone 18 Pro simulator with the Phase 4 fixes and the thinning's new rule (T074)? | `checkIos -Ptembra.iosSimulator="iPhone 18 Pro" --continue --warning-mode all` | BUILD FAILED on one case, 2 m 44 s: `:shared:core` 1 032, `:shared:engine` 176, `:shared:data` 249 green; `:shared:ui` 2 845 tests, 1 failure, `ControlMenuTest.aFingerThatMovesAfterTheMenuOpenedClosesItAndTheControlFollows` ("the control's menu is open under a finger that moved on the FADER"). The first run of Phase 4's screen tests on a simulator: rows 78 to 121 ran them on the phone, where the case is green. No warning from Kotlin or Gradle (the linker's lines about the `~/.konan` cache again) |
+| 123 | 0123 | targeted | With a probe in that case's message: does the control get the finger's moves at all once its menu is open, on the simulator? | `:shared:ui:iosSimulatorArm64Test --tests …ControlMenuTest -Ptembra.iosSimulator="iPhone 18 Pro" --warning-mode all` | BUILD FAILED on the same case, the other 15 green; the probe read `moves=0, value 0.5 -> 0.5`: under the simulator's test scene an open menu is a layer of the same scene, and the scene gives the control under it no further moves of a touch that was already down. Not the app's doing as far as the test can tell, so the case is held on the app whole instead (the walk below) and the probe is taken out again |
+| 124 | 0124 | targeted | Does ControlMenuTest pass on the iPhone 18 Pro simulator now that the held-then-moved case is held only where the test input reaches a control under its menu? | `:shared:ui:iosSimulatorArm64Test --tests …ControlMenuTest -Ptembra.iosSimulator="iPhone 18 Pro" --warning-mode all` | BUILD SUCCESSFUL: 16 tests, 0 failures. The case returns at once on this lane by the trait `testInputReachesAControlUnderItsMenu` (`uiTest/…/automation/TouchUnderAMenu.kt`, false on iOS, true on Android); the walk of `ScreenshotMatrix.swift` holds the rule on the app whole. No Kotlin or Gradle warning; the known `~/.konan` cache lines of the linker |
+| 125 | 0125 | targeted | Does ControlMenuTest still pass on the Pixel 6 Pro with the per-platform trait in place (the held-then-moved case runs there)? | `tools/gradlew-device.sh 19021FDEE001AH :shared:ui:connectedAndroidDeviceTest -Pandroid.testInstrumentationRunnerArguments.class=…ControlMenuTest --warning-mode all` | BUILD SUCCESSFUL in 48 s: 16 tests, 0 failures, 0 skipped; no warning; no touch left held (`dumpsys input`) |
+| 126 | 0126 | broad | Does the whole Android host lane pass at the end of Phase 4, with the thinning's new rule and the per-platform trait in place (T074)? | `checkAndroidHost --continue --warning-mode all` | BUILD SUCCESSFUL in 6 s (everything compiled by the runs before it; the five test tasks ran): `:shared:core` 1 032, `:shared:engine` 118, `:shared:data` 241, `:shared:ui` 1 343, `:androidApp` 26, no failure, nothing skipped; no warning |
+| 127 | 0127 | targeted | Do the engine's C++ tests still pass at the end of Phase 4, among them the case that a project without automation is bit-exact to revision 12 (T007)? | `engineHostTest --warning-mode all` | BUILD SUCCESSFUL, both tasks up to date: no engine source has changed since the lane last ran green, so T007 stands as it did |
+| 128 | 0128 | broad | Does the whole iOS lane pass on the iPhone 18 Pro simulator at the end of Phase 4, with the per-platform trait in place (T074)? | `checkIos -Ptembra.iosSimulator="iPhone 18 Pro" --continue --warning-mode all` | BUILD SUCCESSFUL in 1 m 53 s: `:shared:core` 1 032, `:shared:engine` 176, `:shared:data` 249, `:shared:ui` 2 845, no failure; no Kotlin or Gradle warning; no simulator left booted |
 
 ## Where the work stood when the session's usage limit was reached (2026-12-22, late)
 
@@ -674,3 +683,99 @@ For the owner to know, nothing done about them:
   comes to another setting through "Show" and "Show automation".
 - A run of half-decibel steps from the keys is written as a line below 0 dB (the skill review, W.1).
 
+### The same walk on the iOS app whole (T061, T074; `ScreenshotMatrix/testAutomationWalk`, rows 122 to 125)
+
+The iOS lane's screen tests draw a composable into a test scene; none of them has the engine under the whole app,
+and row 123 showed one thing the scene cannot show at all. So quickstart §5 and §6 are also walked on the Debug app
+itself by an XCUITest, `testAutomationWalk` in `app/iosApp/TembraPerfTests/ScreenshotMatrix.swift`: it drives the
+demo project through the accessibility identifiers, prints the lane's own words after each step
+(`AutomationWalk: <step>: <words>`), takes a capture after each, and takes every edit back at the end. It runs only
+when `TEMBRA_STATES` names `automationWalk`:
+
+    cd app/iosApp && TEST_RUNNER_TEMBRA_CAPTURE_DIR=<dir> TEST_RUNNER_TEMBRA_STATES=automationWalk \
+      TEST_RUNNER_TEMBRA_CAPTURE_PREFIX=iphone18pro xcodebuild test -project iosApp.xcodeproj -scheme TembraPerf \
+      -configuration Debug -destination 'platform=iOS Simulator,name=iPhone 18 Pro' -derivedDataPath build \
+      -only-testing:TembraPerfTests/ScreenshotMatrix/testAutomationWalk
+
+Three runs of the Debug build and one of the measurement build on the iPhone 18 Pro simulator (iOS 27.1), each
+`TEST SUCCEEDED` in a little over two minutes; the
+simulator is a clone that `xcodebuild` makes and removes, so none is left booted. The first run's two taps missed
+the line: this simulator's demo project has the Drums fader at +6.0 dB from an earlier session, and the walk had
+assumed 0 dB. It now reads the level off the setting button ("Volume, +6.0dB, choose a setting") and finds the
+line's row from the fader's taper. The third run, step by step:
+
+| Step | The lane's words, and what the capture shows |
+|------|-----------------------------------------------|
+| §5.1 | "Drums, Volume automation, no points": the lane under the track's strip, the dashed line at the fader's level |
+| §5.2 | Two taps on the line: "2 points, on" |
+| §5.3 | The first point dragged to the lane's foot: selected, at the handle's full size, readout "−∞ · 3.2.4" |
+| §5.4 | Stopped at the start the fader reads "−∞, automated"; playing, "−35.0dB, automated" and rising along the curve; moved by hand, the lane says "off" and the fader "automation off" at "−7.7dB"; the lane's switch puts it "on" again |
+| §6.6, §6.7 | "Record moves" in the lane's header, then one steady sweep of the fader up its throw over two bars while playing: "16 points, on" in the Debug build and "10 points, on" in the measurement build (the lane's one older point after the pass included), the notice with "Show", and after "Show" the same lane with the stretch in view |
+| §6.1 | A touch held 0.9 s on Distortion's Tone and then moved on without lifting: "menu open false, Tone 8 kHz -> 20 kHz". **This is FR-008 on the app whole**: the menu has gone and the knob followed the finger (the skill review, W.3) |
+| §6.1 to §6.3 | Held again: the menu with "Show automation" and "Record moves"; armed, a turn while playing ends in the notice; "Show" brings the lane to "Drums, Distortion · Tone automation, 5 points, on" |
+| End | Every edit taken back with Undo: "Drums, Volume automation, no points" |
+
+What the walk found:
+
+- **A steady sweep was written with three small steps in it by the Debug build, and cleanly by the optimised
+  one.** In the Debug build the pass was fifteen points (the project file as the app saved it, copied by the walk):
+  three times in the first second of the sweep, at beats 5.77, 6.40 and 7.05, two points stood at one place about
+  2 dB apart (0.02 of the travel, some 70 ms of the hand's way). The walk was then run on the measurement build
+  (`-configuration Perf`, the scheme's own: optimised, and with the developer control that writes the engine's
+  health): the same sweep is seven points, the value that stood until the first move, the step from silence to the
+  first sounding value, four points along the hand's way up, which slows towards its end, and the release; with
+  the grip before it and the return to the old curve after it the pass is nine. No two points at one place but
+  that first step. The engine's counters taken before and after the sweep: 514 callbacks in between, no xrun, no
+  starvation, nothing late, the longest callback 377 µs. So SC-004's eight points hold for the sweep on the
+  optimised build, and the steps were the Debug build's: a Kotlin/Native debug binary draws the mixer and the lane
+  several times slower, and moves that reach the recorder late in a bunch are written where the engine then is,
+  which is what was heard. Which thread fell behind in the Debug build was not established; smoothness is judged
+  on release builds (CLAUDE.md), and T159 looks at one. The same would show on a device whose main thread stalls
+  for 70 ms under a moving hand: a step of the size of the way the hand made meanwhile.
+- **A selection outlives a pass over its point.** Before the pass the dragged point was selected ("−∞ · 3.2.4").
+  The pass replaced it, and afterwards the capture shows the selection on the pass's first point ("−∞ · 1.4.2"):
+  the selection is a run of indices, and it is kept while those indices exist (`AutomationViewState.reconciled`).
+  The same holds after an Undo of an added point. Neither the specification nor the contracts say what becomes of
+  a selection when something else changes its curve. Decided with Phase 5, whose point bar acts on the selection.
+- **For the owner, the look of a new part:** with the setting at the top of its scale the dashed line runs through
+  the scale's top label at the lane's leading edge, and that label lies over the dimmed clip's name
+  (`first-build/iphone18pro-08-selected-point.png`). Not changed.
+
+**The iPhone 14 was not walked.** The same test was built for the phone (Debug, signed with the owner's team,
+which is read from the owner's checkout at run time and written nowhere in this worktree) and installed, and the
+phone refused to launch the test runner: "The application could not be launched because the Developer App
+Certificate is not trusted", three times over six minutes (the first run and two more without building, two
+minutes apart, as the performance rounds retry). It needs the owner's hand on the phone (Settings, General, VPN &
+Device Management, the developer's certificate, Trust). On a phone the walk first sets the lowest brightness and
+presses the volume down sixteen times, since it plays the project; nothing of it ran. Until then the iOS engine
+under the app is seen on the simulator only.
+
+**Targets of Phase 4.** Run: the Pixel 6 Pro (rows 120, 121 and 125, and the walk by hand) and the iPhone 18 Pro
+simulator (rows 122 to 124 and 128, and the four walks). Not run yet, and owed together with Phase 5's, whose short
+arrangement and one lane at a time are what a fold, a desktop window, a tablet and a phone held sideways differ in:
+the emulators `Pixel_9_Pro_Fold`, `Tembra_Desktop_API37` and `Tembra_Desktop_API34`; the iPad Pro 13-inch, iPad
+mini and iPhone Duo simulators; the phones behind the tunnel (Pixel 7 Pro, Pixel Tablet, OPPO, Redmi), which is
+closed. Not run: the iPhone 14, for the reason above.
+
+### The first build's captures, put before the owner (T061, 2026-12-23)
+
+In `first-build/`, sent to the owner in the session on 2026-12-23 with the question whether any new part should
+look otherwise. They are of the Debug build; the release build is looked at in T159. Nothing existing was restyled.
+
+| File | Target | What it shows |
+|------|--------|---------------|
+| `pixel6pro-01-track-menu.png` | Pixel 6 Pro | The track's menu with "Effects · 1" and "Automation · 2" |
+| `pixel6pro-02-lane-volume.png` | Pixel 6 Pro | The lane under the track's strip: the setting button with its value, the switch, "Record moves", Close; the curve over the dimmed clips |
+| `pixel6pro-03-pass-being-written.png` | Pixel 6 Pro | A pass being written: the stretch in the record colour at the playhead, the old curve grey under it, the fader's ring in the mixer |
+| `pixel6pro-04-control-menu.png` | Pixel 6 Pro | The menu of a held touch on a knob: "Show automation", "Record moves" |
+| `pixel6pro-05-armed-knob.png` | Pixel 6 Pro | The armed knob with its ring in the record colour |
+| `pixel6pro-06-notice-show.png` | Pixel 6 Pro | The notice of a pass, "Recorded: Tone, Drums", with "Show" |
+| `pixel6pro-07-lane-tone.png` | Pixel 6 Pro | The lane on "Distortion · Tone" after "Show", with the setting button's constant room for the value (170 dp) |
+| `iphone18pro-08-selected-point.png` | iPhone 18 Pro simulator | A selected point at the handle's full size with its readout; the dashed line at the top of the scale through the top label |
+| `iphone18pro-09-fader-follows.png` | iPhone 18 Pro simulator | Playing: the fader in the mixer follows the curve and carries the mark; the setting button reads the playing value |
+| `iphone18pro-10-control-menu.png` | iPhone 18 Pro simulator | The control menu on iOS |
+| `iphone18pro-11-pass-shown.png` | iPhone 18 Pro simulator, measurement build | A recorded two-bar sweep of the fader after "Show", with the return to the old curve a sixteenth later (the dot in the top end corner is the measurement build's developer control; the first copy sent to the owner was the Debug build's, with three small steps in the sweep, see the walk above) |
+
+Waiting for the owner's word, with these: the readings listed under "Readings that wait for the owner's word"
+above; the setting button's constant value room; the dashed line through the top label; and the things listed "for
+the owner to know" under the two walks.

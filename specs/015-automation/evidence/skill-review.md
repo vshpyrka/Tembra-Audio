@@ -340,12 +340,14 @@ starting from `audio.tembra.ui.testing.runComposeUiTest`, nodes found by tag, to
 
 ### Found by the walk by hand, after the review
 
-Two things the reading did not find, because neither is wrong on a reading of its own file:
+Three things the reading did not find, because none is wrong on a reading of its own file (W.3 came with the
+first run of the phase's screen tests on a simulator):
 
 | # | Where | Skill | Rule | What was wrong | What was done |
 |---|-------|-------|------|----------------|---------------|
 | W.1 | `CORE/curve/ThinPoints.kt` (`within`), with `UI/session/AutomationRecorder.kt` (`Stretch.add`) | `kotlin-api-design` | A rule holds for every caller it was written for | Two points at one place were kept whatever the tolerance, as a sudden change. The recorder writes such a pair for every move that comes more than 40 ms after the one before (the value that stood, then the one it changed to), so a slow hand on a fader, whose value moves in tenths of a decibel, left stairs of pairs that nothing could thin: 25 points for a five-second ride on the Pixel 6 Pro, 257 for a four-bar fade in the recorder's new case, past SC-004's sixteen a bar, which `atMost` could not hold either | A pair is a sudden change only where its two values lie further apart than the tolerance in force; a smaller one is two points like any others, of which at most one is kept. A point between the first and the last of one place is never kept and never measured. `atMost` therefore holds its count for every run of numbers. The contract (curve-toolkit-additions.md §2) says so with its reason. On the phone the same ride is 5 points |
 | W.2 | `UI/automation/DrawnValue.kt`, `LaneHeader.kt`, `UI/effects/KnobField.kt` | `compose-performance`, `compose-component-design` | A value drawn in the draw phase has the room its layout gave it | The strip's switch, "Record moves" and Close moved as the value's words changed width (a fader moved while stopped), and a playing value under a knob was drawn from the composed words' width: off its middle, and cut where it was the longer | The value's least width is that of its scale's widest reading (`rememberValueRoom`); the draw stands outside the layout that gives a longer value its room, and a centred value is measured in the composed text's own alignment |
+| W.3 | `UI_UITEST/automation/ControlMenuTest.kt`, with the new `TouchUnderAMenu.kt` and its two actuals | `compose-ui-testing-patterns` | A test holds what its lane's input can show, and says where it cannot | `aFingerThatMovesAfterTheMenuOpenedClosesItAndTheControlFollows` failed on the iPhone 18 Pro simulator and nowhere else. A probe counted the control's moves after its menu had opened: none. Under the iOS lane's test scene an open menu is a layer of the one scene, which gives what lies under it no further move of a touch that was already down; on a device the menu is a window of its own and the touch stays the first window's. The app was not at fault, and the case could not tell | The trait `testInputReachesAControlUnderItsMenu`, declared per platform as `testInputCancelsPointers` is: the case runs on the device lane and returns at once on the iOS lane. There the app whole holds the rule: `ScreenshotMatrix.swift`'s `testAutomationWalk` holds a Distortion's Tone knob for 0.9 s, moves on and reads that no menu entry is left and the knob has turned (8 kHz to 20 kHz on the iPhone 18 Pro simulator, 2026-12-23) |
 
 One reading changed with W.1, for the owner to know: a run of steps from the keys of half a decibel each is less of
 the travel than thinning may take away below 0 dB, so it is written as a line to where the keys left the setting
@@ -371,3 +373,13 @@ the exact value where the run ended). Above 0 dB a half-decibel step is 2.5 % of
   should. Runs 0117 and 0118, with the rule: 613 tests of `:shared:core`'s curve package and of `:shared:ui`'s
   session, automation, curve and devtools packages, no failure, no warning, after three tests that still held the
   old rule were corrected to the new one.
+- Run 0119, the debug app with the rule on the Pixel 6 Pro: the fader's ride of the walk by hand is 5 points where it
+  was 25.
+- Run 0120, `checkAndroidDevice` in full on the Pixel 6 Pro: `:shared:core` 1 032, `:shared:engine` 176,
+  `:shared:data` 249 and `:shared:ui` 2 839, with feature 014's two cases that fail at the base the only failures
+  and `TooltipCoverageTest`'s 7 skipped on a phone; no warning. Run 0121, `:androidApp:connectedDebugAndroidTest`:
+  59 tests, no failure, the desktop window's 15 skipped.
+- Run 0122, `checkIos` on the iPhone 18 Pro simulator, the first run of this phase's screen tests on a simulator:
+  `:shared:core` 1 032, `:shared:engine` 176, `:shared:data` 249 green; `:shared:ui` 2 845 with one failure,
+  `ControlMenuTest.aFingerThatMovesAfterTheMenuOpenedClosesItAndTheControlFollows`. Run 0123 put a probe in its
+  message: the control gets none of the finger's moves once its menu is open (`moves=0`). See W.3 below.

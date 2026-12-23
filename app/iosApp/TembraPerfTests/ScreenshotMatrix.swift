@@ -770,6 +770,184 @@ final class ScreenshotMatrix: XCTestCase {
         removeDrumTracks()
     }
 
+    // --- Feature 015: the walk of quickstart §5 and §6 (T061, T074) -----------------------------------------------------
+
+    /// What the lane of row [row] says of itself ("Drums, Volume automation, 2 points, on"); empty when it is not on show.
+    private func laneWords(_ row: Int) -> String {
+        let lane = app.anchor(Anchors.automationLane(row))
+        guard lane.exists else { return "" }
+        return [lane.label, lane.value as? String ?? ""].filter { !$0.isEmpty }.joined(separator: " | ")
+    }
+
+    private func walked(_ step: String, _ what: String) { print("AutomationWalk: \(step): \(what)") }
+
+    /// The fader's throw, 0 at the foot and 1 at the top, for a level as the app writes it ("+6.0dB", "−12.0dB", "−∞"):
+    /// feature 012's taper, linear in decibels between its knots, which a volume lane's height follows.
+    private func throwOf(level: String) -> CGFloat {
+        let figure = level.replacingOccurrences(of: "−", with: "-").replacingOccurrences(of: "dB", with: "").trimmingCharacters(in: .whitespaces)
+        guard let db = Double(figure) else { return 0 }
+        let places: [Double] = [1.0, 0.7, 0.5, 0.2, 0.02]
+        let levels: [Double] = [6, 0, -12, -40, -60]
+        if db >= levels[0] { return 1 }
+        for knot in 1..<levels.count where db >= levels[knot] {
+            return CGFloat(places[knot] + (db - levels[knot]) / (levels[knot - 1] - levels[knot]) * (places[knot - 1] - places[knot]))
+        }
+        return CGFloat(places[places.count - 1])
+    }
+
+    /// Copies the newest of the files [candidates] names in the app's containers into the capture directory as
+    /// `<prefix>-<name>`. A simulator's test runner shares the Mac's file system with the app, whose container lies
+    /// beside the runner's own; on a device there is no such way and nothing is copied.
+    private func keep(_ name: String, _ candidates: (URL) -> [URL]) {
+        let files = FileManager.default
+        let containers = URL(fileURLWithPath: NSHomeDirectory()).deletingLastPathComponent()
+        var newest: URL?
+        var saved = Date.distantPast
+        for container in (try? files.contentsOfDirectory(at: containers, includingPropertiesForKeys: nil)) ?? [] {
+            for file in candidates(container.appendingPathComponent("Documents")) {
+                guard let date = (try? files.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date, date > saved else { continue }
+                newest = file
+                saved = date
+            }
+        }
+        guard let found = newest else { print("AutomationWalk: no file for \(name) beside the runner's container"); return }
+        let copy = dir.appendingPathComponent("\(prefix)-\(name)")
+        try? files.removeItem(at: copy)
+        do { try files.copyItem(at: found, to: copy) } catch { print("AutomationWalk: \(name) was not copied: \(error)") }
+    }
+
+    /// The project file the app saved last.
+    private func keepProjectFile(_ name: String) {
+        keep(name) { documents in
+            let projects = documents.appendingPathComponent("projects")
+            return ((try? FileManager.default.contentsOfDirectory(at: projects, includingPropertiesForKeys: nil)) ?? []).map { $0.appendingPathComponent("project.json") }
+        }
+    }
+
+    /// The engine's audio-health counters as they stand now, where the build has the measurement builds' developer
+    /// control (`devtools.writeHealth`): two of these around a pass tell how the audio callback ran during it.
+    private func keepEngineHealth(_ name: String) {
+        let write = app.anchor(Anchors.devtoolsWriteHealth)
+        guard write.exists else { return }
+        write.tap(); usleep(400_000)
+        keep(name) { [$0.appendingPathComponent("engine-health.json")] }
+    }
+
+    /// Every edit of the walk taken back, so the demo is left as it was (spec FR-064): the walk never leaves the
+    /// project, so its edits are all in the history.
+    private func undoAll() {
+        let undo = app.anchor(Anchors.timelineUndo)
+        guard undo.waitForExistence(timeout: 5) else { return }
+        for _ in 0..<60 where undo.isEnabled { undo.tap(); usleep(300_000) }
+    }
+
+    /// Quickstart §5 and §6 on the demo project of a simulator, the app whole with its engine: a capture after each
+    /// step and the lane's own words printed for the notes (`AutomationWalk: <step>: <words>`). Not a state of the
+    /// matrix: it runs only when `TEMBRA_STATES` names `automationWalk`. The states of FR-063 are T140's.
+    func testAutomationWalk() {
+        guard states?.contains("automationWalk") == true else { return }
+        #if !targetEnvironment(simulator)
+        // The walk plays the project: on a phone that sounds and lights the room, and the owner's rule for a run on a
+        // device is the lowest brightness and no sound. A simulator has neither a brightness nor volume buttons.
+        UIScreen.main.brightness = 0
+        for _ in 0..<16 { XCUIDevice.shared.press(.volumeDown) }
+        #endif
+        openDemo()
+        tapIfPresent(Anchors.transportSkipStart, timeout: 2)
+
+        // §5.1 The lane, from the track's menu.
+        guard tapIfPresent(Anchors.timelineTrackMenuFirst), tapIfPresent(Anchors.timelineTrackMenuAutomation) else { walked("5.1", "no Automation entry in the track's menu"); return }
+        let lane = app.anchor(Anchors.automationLane(0))
+        guard lane.waitForExistence(timeout: 5) else { walked("5.1", "no lane"); return }
+        sleep(1); walked("5.1", laneWords(0)); shot("walk-5-1-lane")
+
+        // §5.2 Two taps on the line, which stands at the fader's level as the setting button reads it ("Volume, +6.0dB,
+        // choose a setting"); the travel lies 12 pt inside the lane's top and foot.
+        let frame = lane.frame
+        let level = app.anchor(Anchors.automationSetting(0)).label.components(separatedBy: ", ").dropFirst().first ?? ""
+        let lineY = frame.minY + 12 + (frame.height - 24) * (1 - throwOf(level: level))
+        let first = app.screenPoint(frame.minX + frame.width * 0.15, lineY)
+        let second = app.screenPoint(frame.minX + frame.width * 0.35, lineY)
+        first.tap(); sleep(1); second.tap(); sleep(1)
+        walked("5.2", laneWords(0)); shot("walk-5-2-two-points")
+
+        // §5.3 The first point, selected with a tap and dragged to the bottom.
+        first.tap(); sleep(1)
+        first.press(forDuration: 0.15, thenDragTo: app.screenPoint(frame.minX + frame.width * 0.15, frame.maxY - 2), withVelocity: .slow, thenHoldForDuration: 0.3)
+        sleep(1); walked("5.3", laneWords(0)); shot("walk-5-3-dragged")
+
+        // §5.4 The mixer at half height, playing across the two points; then the fader by hand, and the switch.
+        if openMixer() {
+            let fader = app.anchor(Anchors.mixerFader(0))
+            sleep(1); walked("5.4", "stopped, fader \(fader.value as? String ?? "?")"); shot("walk-5-4-mixer")
+            tapIfPresent(Anchors.transportPlay); sleep(8)
+            walked("5.4", "playing, fader \(fader.value as? String ?? "?")"); shot("walk-5-4-playing")
+            app.pauseIfPlaying(); sleep(1)
+            let throwOf = fader.frame
+            app.screenPoint(throwOf.midX, throwOf.midY).press(forDuration: 0.1, thenDragTo: app.screenPoint(throwOf.midX, throwOf.midY - 30), withVelocity: .slow, thenHoldForDuration: 0.2)
+            sleep(1); walked("5.4", "by hand, \(laneWords(0)), fader \(fader.value as? String ?? "?")"); shot("walk-5-4-by-hand")
+            tapIfPresent(Anchors.automationSwitch(0)); sleep(1); walked("5.4", "switched on again, \(laneWords(0))")
+        } else { walked("5.4", "the mixer did not open") }
+
+        // §6.6 and §6.7 "Record moves" in the lane's header, then one steady sweep of the fader up its throw over two
+        // bars of the demo (eight beats at 124 BPM) while the project plays: a line, which is written as a few points.
+        tapIfPresent(Anchors.transportSkipStart, timeout: 2)
+        if tapIfPresent(Anchors.automationRecord(0)) {
+            sleep(1); shot("walk-6-6-armed")
+            tapIfPresent(Anchors.transportPlay); sleep(1)
+            let fader = app.anchor(Anchors.mixerFader(0))
+            let throwOf = fader.frame
+            let from = app.screenPoint(throwOf.midX, throwOf.maxY - 10)
+            let twoBars = 8.0 * 60.0 / 124.0
+            keepEngineHealth("walk-6-6-health-before.json")
+            from.press(forDuration: 0.1, thenDragTo: app.screenPoint(throwOf.midX, throwOf.minY + 10), withVelocity: XCUIGestureVelocity((throwOf.height - 20) / twoBars), thenHoldForDuration: 0.3)
+            keepEngineHealth("walk-6-6-health-after.json")
+            sleep(2); shot("walk-6-7-released")
+            app.pauseIfPlaying()
+            let show = app.anchor(Anchors.automationNoticeShow)
+            let noticed = show.waitForExistence(timeout: 3)
+            walked("6.6", "\(laneWords(0)), notice \(noticed)"); shot("walk-6-6-recorded")
+            if noticed { show.tap(); sleep(2); walked("6.6", "after Show, \(laneWords(0))"); shot("walk-6-6-shown") }
+        } else { walked("6.6", "no Record moves in the lane's header") }
+        // The points the sweep was written as, for the notes: the project file as the app saved it after the pass.
+        sleep(3); keepProjectFile("walk-6-6-project.json")
+
+        // §6.1 to §6.3 A Distortion's Tone: the held touch, "Record moves", a turn while playing, the notice and "Show".
+        if app.anchor(Anchors.mixerSheet).exists { tapIfPresent(Anchors.timelineMixer); sleep(1) }
+        tapIfPresent(Anchors.transportSkipStart, timeout: 2)
+        if openTrackEffects(), addEffect("distortion", place: 0), bringIntoView(Anchors.effectsKnob(0, "tone")) {
+            let knob = app.anchor(Anchors.effectsKnob(0, "tone"))
+            // Spec FR-008 on the app whole (the simulator's test scene gives a control no moves under an open menu, so
+            // `ControlMenuTest` cannot hold it there): a finger that moves after the menu opened closes it, and the
+            // knob follows the finger.
+            let rest = app.screenPoint(knob.frame.midX, knob.frame.midY)
+            let turned = knob.value as? String ?? "?"
+            rest.press(forDuration: 0.9, thenDragTo: rest.withOffset(CGVector(dx: 0, dy: -60)), withVelocity: .slow, thenHoldForDuration: 0.3)
+            sleep(1)
+            let leftOpen = app.anchor(Anchors.automationControlMenuEntry("show")).exists
+            walked("6.1", "held, then moved: menu open \(leftOpen), Tone \(turned) -> \(knob.value as? String ?? "?")"); shot("walk-6-1-held-then-moved")
+            if leftOpen { app.screenPoint(8, knob.frame.midY).tap(); sleep(1) }
+            knob.press(forDuration: 0.9); sleep(1); shot("walk-6-1-menu")
+            if tapIfPresent(Anchors.automationControlMenuEntry("record"), timeout: 2) {
+                sleep(1); shot("walk-6-1-armed")
+                tapIfPresent(Anchors.transportPlay); sleep(1)
+                let centre = app.screenPoint(knob.frame.midX, knob.frame.midY)
+                centre.press(forDuration: 0.1, thenDragTo: centre.withOffset(CGVector(dx: 0, dy: 70)), withVelocity: XCUIGestureVelocity(20), thenHoldForDuration: 0.3)
+                sleep(1)
+                app.pauseIfPlaying()
+                let show = app.anchor(Anchors.automationNoticeShow)
+                let noticed = show.waitForExistence(timeout: 3)
+                walked("6.3", "Tone \(knob.value as? String ?? "?"), notice \(noticed)"); shot("walk-6-3-recorded")
+                if noticed { show.tap(); waitReady(); sleep(2); walked("6.3", "after Show, \(laneWords(0))"); shot("walk-6-3-shown") }
+            } else { walked("6.1", "the held touch opened no menu with Record moves") }
+        } else { walked("6.1", "no Distortion with a Tone knob on show") }
+
+        // The demo as it was: back on the Timeline, every edit undone.
+        if !app.anchor(Anchors.timelineUndo).exists { closeTrackEffects() }
+        undoAll()
+        sleep(1); walked("end", "undone, lane \(laneWords(0).isEmpty ? "closed or empty" : laneWords(0))"); shot("walk-end-undone")
+    }
+
     /// The curve toolkit's gallery (contracts/curve-toolkit.md §C, tag `devtools.curveGallery`): a developer view, so a
     /// Debug build only; a build that does not show it is skipped.
     func testCurveGallery() {
