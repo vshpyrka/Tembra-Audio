@@ -31,14 +31,20 @@ at the box where it cannot; `bendTo` then `flatten` equals `at`.
 | Member | Meaning |
 |---|---|
 | `ThinPoints.within(xs: FloatArray, ys: FloatArray, count: Int, tolerance: Float, keep: BooleanArray): Int` | Marks in `keep` the points to keep and returns how many: the first and the last always; between two kept points no dropped point lies further than `tolerance`, measured along `y`, from the straight line that joins them |
+| `ThinPoints.within(xs, ys, first: Int, last: Int, tolerance: Float, keep): Int` | The same for the points `first..last` alone, which are both kept; the marks outside them are left as they are. What the recorder thins one bar of a pass with (added while building T068, 2026-12-23) |
+| `ThinPoints.atMost(xs, ys, first: Int, last: Int, tolerance: Float, most: Int, keep): Int` | `within(first..last)`, and while more than `most` points are kept, again with the tolerance doubled (spec SC-004 as clarified: where a bar's moves cannot be kept within the tolerance in `most` points, the count holds). No more than `most` are kept unless sudden changes alone are more; the doubling ends at the run's whole height, and at the largest tolerance there is when that height is no number (added while building T068, 2026-12-23) |
 
-The method is Ramer, Douglas and Peucker's with a vertical distance; it works on the caller's
-arrays with an explicit stack it keeps, so it allocates nothing after its first use. `xs` never
-decrease; equal neighbours (a sudden change) are both kept.
+The method is Ramer, Douglas and Peucker's with a vertical distance; `ThinPoints` is a class whose
+one instance keeps the explicit stack between calls, so it works on the caller's arrays and
+allocates nothing after a run of that length has been thinned; one instance serves one thread at a
+time. `xs` never decrease; two neighbours at one `x` (a sudden change) are both kept, and of three
+or more at one `x` the first and the last, so no place keeps more than two points (the curve's own
+rule, data-model.md §1.2) and no line is measured across a place.
 
 Tests: the bound holds for 1 000 random walks; a straight run keeps two points; a sudden change
-keeps both of its points; a steady sweep with 1 % of noise keeps two; a sine of one period keeps at
-most twelve at 0.009.
+keeps both of its points; three or more at one place keep their first and their last; a steady
+sweep with 1 % of noise keeps two; a sine of one period keeps at most twelve at 0.009; a run with
+an endless height still ends.
 
 ## 3. `drawCurveHandle` (`:shared:ui`, `audio.tembra.ui.curve`)
 

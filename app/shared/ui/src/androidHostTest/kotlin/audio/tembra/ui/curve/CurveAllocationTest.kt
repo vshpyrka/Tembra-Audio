@@ -8,6 +8,7 @@ import audio.tembra.core.curve.CurveMorph
 import audio.tembra.core.curve.CurveNearest
 import audio.tembra.core.curve.HandleLimit
 import audio.tembra.core.curve.MutableCurve
+import audio.tembra.core.curve.ThinPoints
 import audio.tembra.core.curve.ThroughPoints
 import java.lang.reflect.Method
 import kotlin.test.Test
@@ -188,6 +189,18 @@ class CurveAllocationTest {
     fun aCurveThroughPointsAllocatesNothing() {
         assertAllocatesNothing("ThroughPoints.smooth") { ThroughPoints.smooth(xs, ys, 3 + it % 62, first) }
         assertAllocatesNothing("ThroughPoints.monotone") { ThroughPoints.monotone(xs, ys, 3 + it % 62, second) }
+    }
+
+    /** Feature 015 (contracts/curve-toolkit-additions.md §2): a run is thinned on the caller's arrays with a stack the thinning keeps. */
+    @Test
+    fun thinningARunAllocatesNothingAfterItsFirstUse() {
+        val thin = ThinPoints()
+        val keep = BooleanArray(xs.size)
+        // The first use makes the stack for a run of this length; every later one, shorter or as long, reuses it.
+        thin.within(xs, ys, xs.size, 0.009f, keep)
+        assertAllocatesNothing("ThinPoints.within") { sum += thin.within(xs, ys, 3 + it % 62, 0.002f + fraction(it) * 0.05f, keep) }
+        assertAllocatesNothing("ThinPoints.within a part") { sum += thin.within(xs, ys, 8, 40 + it % 24, 0.009f, keep) }
+        assertAllocatesNothing("ThinPoints.atMost") { sum += thin.atMost(xs, ys, 0, 63, 0.009f, 16, keep) }
     }
 
     private companion object {

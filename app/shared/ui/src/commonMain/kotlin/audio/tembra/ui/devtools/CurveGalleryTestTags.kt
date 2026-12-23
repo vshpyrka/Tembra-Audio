@@ -23,4 +23,9 @@ internal object CurveGalleryTestTags {
     /** The glide's plot and its progress slider. */
     const val GLIDE_PLOT = "$ROOT.glide"
     const val GLIDE_PROGRESS = "$ROOT.glide.progress"
+
+    /** The thinning's plot (feature 015), the line that counts the kept points and the tolerance slider. */
+    const val THIN_PLOT = "$ROOT.thin"
+    const val THIN_KEPT = "$ROOT.thin.kept"
+    const val THIN_TOLERANCE = "$ROOT.thin.tolerance"
 }

@@ -15,6 +15,9 @@ internal object CurveGalleryDefaults {
     /** The glide's plot. */
     val GlidePlotHeight: Dp = 200.dp
 
+    /** The thinning's plot (feature 015). */
+    val ThinningPlotHeight: Dp = 200.dp
+
     /** The curve, and the thinner lines beside it: the straight pieces, the bounding box, the handles' arms, the mark. */
     val CurveStroke: Dp = 2.dp
     val ThinStroke: Dp = 1.dp

@@ -17,6 +17,10 @@ internal object CurveGalleryCopy {
     const val glideHeading = "Glide"
     const val glideHint = "The curve between a sharp corner of two straight segments and a rounded one of a single segment."
     const val glidePlot = "The curve between a sharp corner and a rounded one"
+    const val thinningHeading = "Thinning"
+    const val thinningHint = "Drag across the plot to draw a stroke. The beads are the points kept of it: no dropped point lies further than the tolerance from the line between them."
+    const val thinningPlot = "A stroke and the points kept of it"
+    const val thinningTolerance = "Thinning tolerance"
 
     const val tolerance = "Tolerance"
     const val progress = "Progress"
@@ -37,6 +41,15 @@ internal object CurveGalleryCopy {
     fun dp(value: Float): String {
         val tenths = (value * 10f).roundToInt()
         return if (tenths % 10 == 0) "${tenths / 10} dp" else "${tenths / 10}.${tenths % 10} dp"
+    }
+
+    /** How many of a stroke's points are kept: "Kept 7 of 161 points". */
+    fun keptPoints(kept: Int, count: Int): String = "Kept $kept of ${if (count == 1) "1 point" else "$count points"}"
+
+    /** A share of a control's travel as a percentage with one decimal: "0.9 %", "10.0 %". */
+    fun travel(share: Float): String {
+        val tenths = (share * 1000f).roundToInt()
+        return "${tenths / 10}.${tenths % 10} %"
     }
 
     /** A share of the way as a percentage: "50 %". */

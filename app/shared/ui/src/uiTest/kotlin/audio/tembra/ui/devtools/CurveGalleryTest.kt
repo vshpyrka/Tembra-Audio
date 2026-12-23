@@ -75,10 +75,11 @@ import kotlin.test.assertTrue
 
 /**
  * The developer-only gallery of the curve toolkit (feature 013, contracts/curve-toolkit.md §C; T133; spec User Story 7,
- * FR-042): three panels on one scrolling screen. A free curve whose points and handles drag, with its bounding box, the
+ * FR-042): its panels on one scrolling screen. A free curve whose points and handles drag, with its bounding box, the
  * nearest point to a touch within a finger's width and its straight pieces at a slider's tolerance; the five effect
  * shapes, each following a plain slider; and the curve between a sharp corner and a rounded one at a slider's progress,
- * equal to each shape at its end.
+ * equal to each shape at its end. Feature 015 adds a fourth (T068, contracts/curve-toolkit-additions.md §2): a stroke
+ * and the points kept of it at a slider's tolerance.
  *
  * The free curve's numbers are read from the gallery's own state, which the test hands it; the pictures are read from
  * the plots' captures against opaque stand-ins for their tokens, as the effects' plots are tested: the curve's
@@ -89,6 +90,7 @@ import kotlin.test.assertTrue
 class CurveGalleryTest {
 
     private val free = FreeCurveState()
+    private val thinning = ThinningState()
     private val scroll = ScrollState(0)
     private var slopPx = 0f
 
@@ -113,7 +115,7 @@ class CurveGalleryTest {
         setContent {
             Themed {
                 Column(Modifier.width(WIDTH).verticalScroll(scroll).testTag(HOST)) {
-                    CurveGallery(freeCurve = free)
+                    CurveGallery(freeCurve = free, thinning = thinning)
                 }
             }
         }
@@ -296,18 +298,25 @@ class CurveGalleryTest {
         return if (rows == 0) Float.NaN else (bottom - sum / rows) / (bottom - top)
     }
 
-    /** Spec FR-042, US7: one scrolling screen with the three panels under their headings, reached as a developer view. */
+    /** Spec FR-042, US7: one scrolling screen with the panels under their headings, reached as a developer view. */
     @Test
-    fun theDeveloperViewShowsTheThreePanelsUnderTheirHeadings() = runComposeUiTest {
+    fun theDeveloperViewShowsItsPanelsUnderTheirHeadings() = runComposeUiTest {
         setContent { TembraTheme { DeveloperViewScreen(DeveloperView.CurveGallery) } }
         assertEquals("devtools.curveGallery", CurveGalleryTestTags.ROOT)
         onNodeWithTag(CurveGalleryTestTags.ROOT).assertIsDisplayed()
-        for (heading in listOf(CurveGalleryCopy.freeHeading, CurveGalleryCopy.shapesHeading, CurveGalleryCopy.glideHeading)) {
+        val headings = listOf(
+            CurveGalleryCopy.freeHeading,
+            CurveGalleryCopy.shapesHeading,
+            CurveGalleryCopy.glideHeading,
+            CurveGalleryCopy.thinningHeading,
+        )
+        for (heading in headings) {
             onNodeWithText(heading).performScrollTo().assertIsDisplayed().assert(isHeading())
         }
         onNodeWithTag(CurveGalleryTestTags.FREE_PLOT).performScrollTo().assertIsDisplayed()
         for (type in EffectType.entries) onNodeWithTag(CurveGalleryTestTags.shape(type)).performScrollTo().assertIsDisplayed()
         onNodeWithTag(CurveGalleryTestTags.GLIDE_PLOT).performScrollTo().assertIsDisplayed()
+        onNodeWithTag(CurveGalleryTestTags.THIN_PLOT).performScrollTo().assertIsDisplayed()
     }
 
     /** Spec US7 scenario 1: a dragged point takes the curve with it, under the finger, and every join stays smooth. */
@@ -632,6 +641,150 @@ class CurveGalleryTest {
         }
     }
 
+    // --- Thinning (feature 015) ------------------------------------------------------------------------------------------
+
+    private fun ComposeUiTest.thinPlot(): SemanticsNodeInteraction = onNodeWithTag(CurveGalleryTestTags.THIN_PLOT)
+
+    /** Where the unit position ([x], [y]) of the thinning's plot lies in the plot's own pixels. */
+    private fun thinPlaceOf(x: Float, y: Float): Offset = Offset(thinning.transform.pixelX(x), thinning.transform.pixelY(y))
+
+    private fun ComposeUiTest.thinSample(index: Int): Offset = runOnIdle { thinPlaceOf(thinning.x(index), thinning.y(index)) }
+
+    private fun ComposeUiTest.keptNow(): List<Int> = runOnIdle { (0 until thinning.count).filter { thinning.isKept(it) } }
+
+    /** A finger drawn through [through], positions of the plot's unit square, in [STROKE_STEPS] moves from each to the next. */
+    private fun ComposeUiTest.drawStroke(vararg through: Pair<Float, Float>) {
+        val places = through.map { thinPlaceOf(it.first, it.second) }
+        thinPlot().performTouchInput {
+            down(places.first())
+            for (leg in 1 until places.size) {
+                val from = places[leg - 1]
+                val to = places[leg]
+                for (step in 1..STROKE_STEPS) moveTo(from + (to - from) * (step / STROKE_STEPS.toFloat()))
+            }
+            up()
+        }
+        waitForIdle()
+    }
+
+    /**
+     * Feature 015 (contracts/curve-toolkit-additions.md §2; research R17): the panel's own stroke is thinned at the
+     * recorder's tolerance, a wider tolerance keeps fewer points and leaves the stroke showing beside the kept line, and
+     * none keeps them all; the count is written and said.
+     */
+    @Test
+    fun theThinningFollowsTheToleranceSlider() = runComposeUiTest {
+        setGallery()
+        onNodeWithText(CurveGalleryCopy.thinningHeading).performScrollTo().assertIsDisplayed().assert(isHeading())
+        thinPlot().performScrollTo().assertIsDisplayed().assertContentDescriptionEquals(CurveGalleryCopy.thinningPlot)
+        val count = runOnIdle { thinning.count }
+        assertEquals(ThinningState.SAMPLE_COUNT, count)
+        assertEquals(ThinningState.DEFAULT_TOLERANCE, runOnIdle { thinning.tolerance })
+
+        // At 0.9 % of the height: the sweep up in eight straight pieces, the level stretch and the drop in one each.
+        val kept = keptNow()
+        assertEquals(11, kept.size, "kept at the recorder's tolerance: $kept")
+        assertEquals(0, kept.first())
+        assertEquals(count - 1, kept.last())
+        onNodeWithTag(CurveGalleryTestTags.THIN_KEPT).performScrollTo().assertTextEquals("Kept 11 of 161 points")
+        thinPlot().assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Kept 11 of 161 points"))
+        var image = picture(CurveGalleryTestTags.THIN_PLOT)
+        for (index in kept) assertCurveAt(thinSample(index), image, "the bead on the kept point $index")
+
+        // At 10 %: the ends, the top of the sweep and the start of the drop.
+        setSlider(CurveGalleryTestTags.THIN_TOLERANCE, 0.1f)
+        val wide = keptNow()
+        assertEquals(4, wide.size, "kept at a tenth of the height: $wide")
+        onNodeWithTag(CurveGalleryTestTags.THIN_KEPT).assertTextEquals("Kept 4 of 161 points")
+        onNodeWithTag(CurveGalleryTestTags.THIN_TOLERANCE)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "10.0 %"))
+        // The kept line cuts the sweep's bend short: the dropped sample furthest from it shows in the stroke's own colour,
+        // clear of the line, and no further from it than the tolerance.
+        var furthest = 0
+        var most = 0f
+        runOnIdle {
+            var from = 0
+            for (index in 1 until count) {
+                if (!thinning.isKept(index)) continue
+                for (between in from + 1 until index) {
+                    val share = (thinning.x(between) - thinning.x(from)) / (thinning.x(index) - thinning.x(from))
+                    val away = abs(thinning.y(between) - (thinning.y(from) + (thinning.y(index) - thinning.y(from)) * share))
+                    if (away > most) {
+                        most = away
+                        furthest = between
+                    }
+                }
+                from = index
+            }
+        }
+        assertTrue(most <= 0.1f, "a dropped sample lies $most from the kept line")
+        val heightPx = thinning.transform.bottom - thinning.transform.top
+        assertTrue(most * heightPx > dp(6.dp), "the stroke is ${most * heightPx} px from the kept line at its furthest")
+        image = picture(CurveGalleryTestTags.THIN_PLOT)
+        val beside = thinSample(furthest)
+        assertTrue(image.most(beside, probe()) { it.reference() } >= THIN_STROKE, "the stroke is not drawn at its dropped sample $furthest")
+        assertNoCurveAt(beside, image, "the dropped sample $furthest")
+        for (index in wide) assertCurveAt(thinSample(index), image, "the bead on the kept point $index")
+
+        // With no tolerance every sample is kept.
+        setSlider(CurveGalleryTestTags.THIN_TOLERANCE, 0f)
+        assertEquals(count, keptNow().size)
+        onNodeWithTag(CurveGalleryTestTags.THIN_KEPT).assertTextEquals("Kept 161 of 161 points")
+    }
+
+    /**
+     * Feature 015: a drag across the plot draws a new stroke from where the finger came down, thinned as it grows: a
+     * straight one keeps its two ends and a zigzag its corners. A drag up or down is the page's.
+     */
+    @Test
+    fun aDragAcrossTheThinningPlotDrawsAStrokeAndADragAlongItScrollsThePage() = runComposeUiTest {
+        setGallery()
+        thinPlot().performScrollTo()
+        waitForIdle()
+
+        drawStroke(0.1f to 0.2f, 0.9f to 0.8f)
+        var count = runOnIdle { thinning.count }
+        assertTrue(count in 4..STROKE_STEPS + 1, "the stroke has $count samples")
+        runOnIdle {
+            assertNear(0.1f, thinning.x(0), UNIT, "the stroke's first sample, across")
+            assertNear(0.2f, thinning.y(0), UNIT, "the stroke's first sample, up")
+            assertNear(0.9f, thinning.x(count - 1), UNIT, "the stroke's last sample, across")
+            assertNear(0.8f, thinning.y(count - 1), UNIT, "the stroke's last sample, up")
+            for (index in 1 until count) assertTrue(thinning.x(index) >= thinning.x(index - 1), "sample $index lies left of the one before it")
+        }
+        assertEquals(listOf(0, count - 1), keptNow(), "a straight stroke keeps its two ends")
+        onNodeWithTag(CurveGalleryTestTags.THIN_KEPT).assertTextEquals(CurveGalleryCopy.keptPoints(2, count))
+
+        // Flat enough that the finger passes the slop across before it does so up or down, whatever the plot's shape on
+        // the screen: a steeper first leg is a drag down the page on an iPhone, where the plot is less than three
+        // times as wide as it is high.
+        drawStroke(0.1f to 0.4f, 0.3f to 0.6f, 0.5f to 0.4f, 0.7f to 0.6f, 0.9f to 0.4f)
+        count = runOnIdle { thinning.count }
+        assertTrue(count > STROKE_STEPS + 1, "the zigzag was not taken as a stroke: $count samples")
+        val kept = keptNow()
+        assertEquals(5, kept.size, "a zigzag keeps its ends and its three corners: $kept of $count")
+        val corners = kept.map { index -> runOnIdle { thinning.y(index) } }
+        for ((corner, height) in listOf(0.4f, 0.6f, 0.4f, 0.6f, 0.4f).withIndex()) assertNear(height, corners[corner], UNIT, "corner $corner")
+        val image = picture(CurveGalleryTestTags.THIN_PLOT)
+        for (index in kept) assertCurveAt(thinSample(index), image, "the bead on the corner $index")
+
+        // A finger that goes down the plot is the page's: it scrolls and the stroke stays.
+        val scrolled = scroll.value
+        assertTrue(scrolled > 0, "the page is not scrolled to the thinning panel")
+        val way = slopPx + dp(30.dp)
+        thinPlot().performTouchInput {
+            down(thinPlaceOf(0.5f, 0.9f))
+            moveBy(Offset(0f, way / 2))
+            moveBy(Offset(0f, way / 2))
+            advanceEventTime(300)
+            up()
+        }
+        waitForIdle()
+        assertTrue(scroll.value < scrolled, "a drag down the thinning plot did not scroll the page")
+        assertEquals(count, runOnIdle { thinning.count }, "a drag down the plot changed the stroke")
+        assertEquals(kept, keptNow())
+    }
+
     /** Constitution IV: every handle and every slider has a name and says its value. */
     @Test
     fun everyHandleAndEverySliderIsNamedAndSaysItsValue() = runComposeUiTest {
@@ -653,6 +806,7 @@ class CurveGalleryTest {
             CurveGalleryTestTags.shapeSlider(EffectType.Reverb) to ("Reverb, Decay" to "1.8 s"),
             CurveGalleryTestTags.shapeSlider(EffectType.Delay) to ("Delay, Feedback" to "35 %"),
             CurveGalleryTestTags.GLIDE_PROGRESS to (CurveGalleryCopy.progress to CurveGalleryCopy.percent(0f)),
+            CurveGalleryTestTags.THIN_TOLERANCE to (CurveGalleryCopy.thinningTolerance to "0.9 %"),
         )
         for ((tag, words) in sliders) {
             onNodeWithTag(tag)
@@ -738,6 +892,9 @@ class CurveGalleryTest {
 
         /** The horizontal position of the sharp corner's tip. */
         const val TIP_X = 0.5f
+
+        /** The moves of a finger from one place of a drawn stroke to the next. */
+        const val STROKE_STEPS = 12
 
         val SPACING = TembraSpacing()
     }
