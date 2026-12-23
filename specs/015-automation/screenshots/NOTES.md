@@ -221,6 +221,11 @@ the wrapper is given `./app/gradlew -p app …`.
 | 32, 33 | 0032, 0033 | targeted | Do the seam's iOS actual, its iOS tests and its Android device tests compile against the ABI 13 header, and does the JNI library build (T039, T040)? | `:shared:engine:compileKotlinIosSimulatorArm64 :shared:engine:compileTestKotlinIosSimulatorArm64 :shared:engine:compileAndroidDeviceTest :engine:android:assembleDebug`, then `:engine:android:externalNativeBuildDebug` | BUILD SUCCESSFUL both; the built library carries the three automation functions |
 | 34 | 0034 | targeted | Do `:shared:engine`'s tests pass on the iPhone 18 Pro simulator? | `:shared:engine:checkIos -Ptembra.iosSimulator="iPhone 18 Pro" --warning-mode all` | FAILED: `NativeAudioEngineTest.reportsNameAndVersion` expected ABI 12; both platforms' tests now expect 13 |
 | 35, 36 | 0035, 0036 | targeted | the same (35 was piped by mistake, 36 is its standalone repeat with `--rerun-tasks`) | the same | BUILD SUCCESSFUL: `NativeAudioEngineAutomationTest` 5, `FakeAudioEngineAutomationTest` 11 on the simulator. The linker prints "warning: could not open ~/.konan/…/cache/…" lines for the test binary's debug symbols: the machine's Kotlin/Native cache, not this feature's code |
+| 37 | 0037 | targeted | Do `:shared:engine`'s device tests pass on the Pixel 6 Pro (T022, T039)? | `gradlew-device.sh 19021FDEE001AH :shared:engine:connectedAndroidDeviceTest --warning-mode all` | FAILED: JUnit 4 refused `NativeAudioEngineAutomationTest` ("Method … should be void": its five cases were written `= runBlocking { … }` and returned a value); the other 26 suites green |
+| 38 | 0038 | targeted | the same, with the five cases declared `(): Unit = runBlocking { … }` | the same | BUILD SUCCESSFUL in 134 s, no warning: 27 suites, 176 tests, 0 failed, 0 skipped on the Pixel 6 Pro (API 37); the five automation cases ran against the engine through JNI (0.24 to 0.49 s each) |
+| 39 | 0039 | targeted | Do `RowGeometryTest` and the automation store's and controller's tests pass? | `:shared:core:testAndroidHostTest --tests …RowGeometryTest :shared:ui:testAndroidHostTest --tests "audio.tembra.ui.automation.*" --warning-mode all` | `RowGeometryTest` 8 of 8; FAILED in `:shared:ui`: four cases set up wrongly (below) and one warning in a test |
+| 40 | 0040 | targeted | the same for `:shared:ui`, the four cases set right | `:shared:ui:testAndroidHostTest --tests "audio.tembra.ui.automation.*" --warning-mode all` | BUILD SUCCESSFUL, no warning: `AutomationViewStoreTest` 12, `AutomationControllerTest` 19, `AutomationCopyTest` |
+| 41 | 0041 | targeted | Does `:shared:ui` compile with Timeline's automation wiring? | `:shared:ui:compileAndroidHostTest --warning-mode all` | FAILED on one line of `AutomationLane.kt`, a file an agent was still writing; nothing of the wiring was named |
 
 ## Where the work stood when the session's usage limit was reached (2026-12-22, late)
 
@@ -243,3 +248,71 @@ the wrapper is given `./app/gradlew -p app …`.
   instead of "the strip layout at every width"; `LaneColumn` replaces the strip there in US8.
 - Both started targets were shut down (the iPhone 18 Pro simulator, the Fold emulator). The gradle-run workflow
   `3af576824835b5133fe157745afb3d81` is still open.
+
+## The session of 2026-12-23 (the owner's "Please continue, all devices are connected")
+
+### A correction to row 35/36: the iOS simulator did not exercise the engine
+
+`NativeAudioEngineAutomationTest`'s five cases report green on the iPhone 18 Pro simulator, but each prints "no
+output unit in this simulator process (DeviceFailed) … skipped" and returns before its body: the bare
+`simctl spawn --standalone` process the Kotlin/Native test binary runs in has no audio output unit, and every iOS
+engine test has skipped this way since features 003 and 009. So row 36 proves that the cinterop crossing of the
+three automation functions compiles and links, and nothing more. What really runs the iOS crossing is the app
+itself on a simulator and on the iPhone 14: quickstart §5 by hand at T061 and the perf journey of US9. The Android
+crossing is proved by row 38 (T022 and T039 are marked on it).
+
+### Targets attached (`adb devices -l`, `devicectl`)
+
+Pixel 6 Pro `19021FDEE001AH` (USB, API 37); through the tunnel Pixel 7 Pro `127.0.0.1:7102` (API 37), Pixel Tablet
+`127.0.0.1:7103` (API 37), OPPO CPH2239 `127.0.0.1:7104` (API 30), Redmi Note 5 `127.0.0.1:7105` (API 28);
+`127.0.0.1:7101` (the Pixel 6 Pro's tunnel twin) is offline and not used; iPhone 14 over the wire. Run conditions
+were applied on the Pixel 6 Pro before row 37.
+
+### Phase 3 (US1), decisions taken while building
+
+- **Who wrote what.** The main session: the state types, the store, the controller, `RowGeometry`, the rows and
+  Timeline's wiring. Two agents in parallel: the lane (T056, T057, T048, T049) and the header with the live
+  controls (T058, T059 less `StripUi`, T050 less the tooltip coverage). A third finishes the engine's
+  `automation_late` count. Their reports are recorded below when they arrive.
+- **The store reconciles when it is read** (`AutomationViewStore.state(project)`): a lane whose row is gone closes,
+  a selection or a cursor is kept only while its lane is open on that setting and its points exist, and a
+  remembered setting that no longer resolves (its effect was removed) is forgotten, so the lane shows the row's
+  volume again. A change made to the store before a project's first read is emptied by that read.
+- **A selection lives only in an open lane.** Closing a lane drops its selection and cursor and keeps what the row
+  showed and what is armed.
+- **Tests after the code.** `AutomationViewStoreTest` (12) and `AutomationControllerTest` (19) were written after
+  the store and the controller, so they were not seen red for the reason they exist; row 39's four failures were
+  mistakes of the tests' setup (an update before the first read; a selection expected in a closed lane;
+  `historyStep` read as a count of undo steps, which it is not: it counts every settled edit, so a drag's one
+  undo step is proved through `undo()`).
+- **The controller speaks through a callback** given at construction (`report: (AutomationNotice) -> Unit`):
+  Timeline's ViewModel turns a notice into `TimelineMessage.Automation(notice, words)` in its own channel. The
+  store needs no binding in `AppBindings.kt` (T053 names one): it is `@Inject @SingleIn(AppScope)` as
+  `RackViewStore` is, and Metro finds it by its constructor.
+- **Where a point may rest while Snap is off** (`PointGrid`): the Timeline's Snap, and the beats 4 dp span at the
+  present zoom (`4 / pixelsPerBeat`, the viewport's zoom being dp for a beat).
+- **Values on show.** `TrackUi.gainDb`, `TrackUi.pan`, `StripUi.gainDb` and `StripUi.pan` are the curve's value at
+  the 10 Hz position while the setting follows a curve, the stored ones otherwise (research R24); the per-frame
+  value is drawn from `LiveValue`. The mixer window's ViewModel takes the application's store too and maps at
+  the session's audible position, so its strips do not show the curve's value at 0:00.
+- **A clip under an open lane is not the selection.** While a track's lane is open the ViewModel shows the track
+  as selected in place of its clip (FR-017), and `TrackLane(dimmed = true)` composes no node for a clip: no
+  semantics, no focus, no menu, no handle. The clips are drawn through one layer at 35 %, the grid and a growing
+  take stay as they are.
+- **The lane lies over the clips in one box** that carries the timeline's scroll and zoom (`viewportGestures`),
+  which take what the automation lane leaves.
+- **One transition** (`updateTransition(lane != null)`, the theme's `effectiveDuration` and standard easing) gives
+  one fraction, read in the row's `layout {}` (its height) and in the lane's draw (the clips' strength), so a
+  frame of it composes nothing. On closing, the lane's content goes at once and the height and the brightness
+  run back.
+- **The vertical clip drag asks `RowGeometry`**: `clipLift` no longer divides by one pitch but calls a function the
+  list gives each row (`rowNear(top(i) + height(i) / 2 + dy) - i`), which is the old answer where every row has
+  one height. `TrackLane` keeps `rowPitch` for callers without a list (`TrackLaneGestureTest`).
+- **The drop target was left on the list's own layout** (`listState.layoutInfo.visibleItemsInfo`), where T055 says
+  it asks `RowGeometry`: the lazy list's measured items already are the rows as laid out, with the scroll, a
+  transition in flight and the inline settings under a row, none of which `RowGeometry` knows.
+- **`TimelineCallbacks.kt` is unchanged** (T060 names it): automation's commands travel beside it as the one
+  `AutomationCallbacks` the ViewModel holds for its life, so `TimelineScreen` has nothing to remember.
+- **Pinned headers (Expanded) until US8**: `LaneLayout.Column` (a 272 dp row, the lane beside the header column)
+  with `LaneStrip` under the track's header in the 200 dp column; every other window `LaneLayout.Strip` until
+  US3 adds `Short`. To be confirmed by the owner at T061.

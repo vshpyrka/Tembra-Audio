@@ -66,7 +66,7 @@ class NativeAudioEngineAutomationTest {
     }
 
     @Test
-    fun curvesCrossIntactAndTheStateReportsThemAfterABlock() = runBlocking {
+    fun curvesCrossIntactAndTheStateReportsThemAfterABlock(): Unit = runBlocking {
         open()
         assertEquals(0, read().published, "the table is empty when the transport opens")
         val compressor = engine.createEffect(TestEffects.COMPRESSOR, TestEffects.defaults(TestEffects.COMPRESSOR), TestEffects.defaults(TestEffects.COMPRESSOR).size)
@@ -90,7 +90,7 @@ class NativeAudioEngineAutomationTest {
     }
 
     @Test
-    fun aTableReplacesEveryCurveAndAPairedOneWaitsForTheArrangement() = runBlocking {
+    fun aTableReplacesEveryCurveAndAPairedOneWaitsForTheArrangement(): Unit = runBlocking {
         open()
         assertEquals(OK, engine.setAutomationResult(volume(0)))
         awaitApplied(curves = 1)
@@ -117,7 +117,7 @@ class NativeAudioEngineAutomationTest {
     }
 
     @Test
-    fun eachRefusalsCodeComesBackAndThePreviousCurveStands() = runBlocking {
+    fun eachRefusalsCodeComesBackAndThePreviousCurveStands(): Unit = runBlocking {
         open()
         assertEquals(OK, engine.setAutomationResult(volume(0)))
         val standing = awaitApplied(curves = 1).published
@@ -141,7 +141,7 @@ class NativeAudioEngineAutomationTest {
     }
 
     @Test
-    fun theHealthRecordCarriesAutomationsTwoFields() = runBlocking {
+    fun theHealthRecordCarriesAutomationsTwoFields(): Unit = runBlocking {
         open()
         val before = assertNotNull(engine.audioHealth())
         assertEquals(0, before.automationLate)
@@ -158,7 +158,7 @@ class NativeAudioEngineAutomationTest {
 
     /** Without a transport the calls are refused by state and the read is zeros: the seam holds in every process. */
     @Test
-    fun withoutATransportTheCallsAreRefusedByStateAndTheReadIsZeros() = runBlocking {
+    fun withoutATransportTheCallsAreRefusedByStateAndTheReadIsZeros(): Unit = runBlocking {
         assertEquals(STATE_ERROR, engine.setAutomationResult(volume(0)))
         assertEquals(STATE_ERROR, engine.setAutomationTableResult(listOf(volume(0)), withNextArrangement = true))
         assertEquals(STATE_ERROR, engine.setAutomationTableResult(emptyList(), withNextArrangement = false))
