@@ -1049,6 +1049,7 @@ class TimelineViewModel(
                 drum = track.isDrum,
                 automationCount = AutomationUiMapper.count(project, owner),
                 lane = AutomationUiMapper.lane(project, automationView, owner, positionBeats, locked = takeRunning),
+                volume = AutomationUiMapper.control(project, automationView, AutomationTarget.TrackVolume(track.id)),
                 patternClips = track.drums?.patternClips.orEmpty().map { clip ->
                     PatternClipUi(
                         id = clip.id,

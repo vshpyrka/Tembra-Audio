@@ -1,6 +1,13 @@
 package audio.tembra.ui.effects
 
 import androidx.compose.ui.unit.dp
+import audio.tembra.core.automation.AutomationTarget
+import audio.tembra.core.automation.SettingKey
+import audio.tembra.core.automation.automation
+import audio.tembra.core.effects.EffectSettings
+import audio.tembra.core.project.Project
+import audio.tembra.core.project.effect
+import kotlinx.coroutines.test.TestDispatcher
 import audio.tembra.core.effects.CompressorSettings
 import audio.tembra.core.effects.DelaySettings
 import audio.tembra.core.effects.DistortionCharacter
@@ -24,6 +31,7 @@ import audio.tembra.core.project.SetRackOn
 import audio.tembra.core.project.TrackField
 import audio.tembra.core.project.rack
 import audio.tembra.engine.perf.AudioHealth
+import audio.tembra.ui.session.AutomationProjects
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -1094,5 +1102,104 @@ class RackControllerTest {
         controller.add(EffectType.Reverb)
         assertEquals(listOf(EffectType.Reverb), chain(bass).map { it.type })
         assertEquals(listOf(EffectType.Distortion), chain(drums).map { it.type })
+    }
+
+    // --- The settings a hand's adjustment names (feature 015; contracts/document-and-session.md §5 rule 7; FR-041) ------
+
+    /** The automated mix with curves on the second band's frequency and width as well, and a controller on the drums' rack. */
+    private class Automated(dispatcher: TestDispatcher) {
+        val frequency = AutomationTarget.EffectKnob(AutomationProjects.drumsRack, AutomationProjects.equaliser, SettingKey.of(EqSettings.frequency(BAND)))
+        val width = AutomationTarget.EffectKnob(AutomationProjects.drumsRack, AutomationProjects.equaliser, SettingKey.of(EqSettings.width(BAND)))
+        val bed = RackTestSession(
+            dispatcher,
+            with(AutomationProjects) { automated().with(frequency, 0.0 to 0.25f, 4.0 to 0.5f).with(width, 0.0 to 0.25f, 4.0 to 0.5f) },
+        )
+        val controller = RackController(bed.session, RackViewStore(), bed.scope, AutomationProjects.drumsRack)
+
+        fun project(): Project = assertNotNull(bed.session.state.value.project)
+
+        fun settings(id: EffectId): EffectSettings = assertNotNull(project().effect(AutomationProjects.drumsRack, id)).settings
+
+        /** Whether [target] has its curve and follows it. */
+        fun follows(target: AutomationTarget): Boolean = assertNotNull(project().automation(target), "$target lost its curve").on
+    }
+
+    private fun automated(block: suspend TestScope.(Automated) -> Unit) = runTest(dispatcher) {
+        val mix = Automated(dispatcher)
+        mix.bed.open(this)
+        try {
+            block(mix)
+        } finally {
+            mix.bed.close()
+        }
+    }
+
+    @Test
+    fun aKnobsAdjustmentNamesItsOwnSettingAndNoOther() = automated { mix ->
+        val distortion = AutomationProjects.distortion
+        assertTrue(mix.follows(AutomationProjects.drive), "the fixture's drive follows its curve")
+
+        // Tone has no curve: turning it takes nothing from the drive's.
+        mix.controller.adjust(distortion, DistortionSettings.Tone.withValue(mix.settings(distortion), 4_000f))
+        mix.controller.settled()
+        assertEquals(4_000f, (mix.settings(distortion) as DistortionSettings).toneHz)
+        assertTrue(mix.follows(AutomationProjects.drive), "a turn of Tone took Drive from its curve")
+
+        // The drive's own knob hands it over, value and switch in one step.
+        mix.controller.adjust(distortion, DistortionSettings.Drive.withValue(mix.settings(distortion), 0.6f))
+        mix.controller.settled()
+        assertFalse(mix.follows(AutomationProjects.drive), "the drive's knob did not take the setting from its curve")
+        assertEquals(0.6f, (mix.settings(distortion) as DistortionSettings).drive)
+        mix.bed.session.undo()
+        assertTrue(mix.follows(AutomationProjects.drive), "Undo did not give the drive back to its curve")
+        assertEquals(DistortionSettings().drive, (mix.settings(distortion) as DistortionSettings).drive, "Undo left the knob's value")
+    }
+
+    @Test
+    fun aPlotsHandleNamesThoseOfItsBandsFrequencyAndGainThatItsDragChanged() = automated { mix ->
+        val equaliser = AutomationProjects.equaliser
+        val gain = AutomationProjects.bandGain
+        assertTrue(mix.follows(gain) && mix.follows(mix.frequency) && mix.follows(mix.width), "the fixture's three curves are on")
+
+        // To the side: the frequency alone. The gain keeps its curve (FR-041).
+        mix.controller.adjust(equaliser, EqSettings.frequency(BAND).withValue(mix.settings(equaliser), 900f))
+        mix.controller.settled()
+        assertFalse(mix.follows(mix.frequency), "a drag to the side did not take the frequency from its curve")
+        assertTrue(mix.follows(gain), "a drag to the side took the gain from its curve")
+        assertTrue(mix.follows(mix.width), "a drag of the handle took the width from its curve")
+
+        // Upward: the gain.
+        mix.controller.adjust(equaliser, EqSettings.gain(BAND).withValue(mix.settings(equaliser), 6f))
+        mix.controller.settled()
+        assertFalse(mix.follows(gain), "a drag upward did not take the gain from its curve")
+        assertTrue(mix.follows(mix.width), "a drag of the handle took the width from its curve")
+    }
+
+    @Test
+    fun aDragOfAHandleAcrossNamesBothAndTheWheelTheWidth() = automated { mix ->
+        val equaliser = AutomationProjects.equaliser
+        val both = EqSettings.gain(BAND).withValue(EqSettings.frequency(BAND).withValue(mix.settings(equaliser), 900f), 6f)
+        mix.controller.adjust(equaliser, both)
+        mix.controller.settled()
+        assertFalse(mix.follows(mix.frequency) || mix.follows(AutomationProjects.bandGain), "a drag across left one of the two with its curve")
+        assertTrue(mix.follows(mix.width), "a drag of the handle took the width from its curve")
+
+        mix.controller.adjust(equaliser, EqSettings.width(BAND).withValue(mix.settings(equaliser), 2f))
+        mix.controller.stepSettled()
+        assertFalse(mix.follows(mix.width), "the wheel did not take the width from its curve")
+    }
+
+    @Test
+    fun anAdjustmentToWhatTheEffectHoldsNamesNothingAndIsNoStep() = automated { mix ->
+        val distortion = AutomationProjects.distortion
+        mix.controller.adjust(distortion, mix.settings(distortion))
+        mix.controller.settled()
+        assertTrue(mix.follows(AutomationProjects.drive), "an adjustment that changed nothing switched a curve off")
+        assertFalse(mix.bed.session.state.value.canUndo, "an adjustment that changed nothing is a step")
+    }
+
+    private companion object {
+        /** The equaliser's band the fixture's gain curve is on, from 0. */
+        const val BAND = 1
     }
 }

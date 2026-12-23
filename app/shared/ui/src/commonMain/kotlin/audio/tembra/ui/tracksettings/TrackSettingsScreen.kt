@@ -98,6 +98,7 @@ fun TrackSettingsScreen(
         spectrumTelemetry = viewModel.spectrumTelemetry,
         scrollState = scrollState,
         snackbarHostState = snackbarHostState,
+        automationValues = viewModel.automationValues,
     )
     MetronomeSheetHost(
         open = metronomeSheetOpen,
@@ -125,4 +126,5 @@ internal fun trackSettingsCallbacks(viewModel: TrackSettingsViewModel, onOpenPad
     onRackLayout = viewModel::rackLayout,
     onRackScroll = viewModel::rackScrolled,
     onOpenPads = onOpenPads,
+    automation = viewModel.automation,
 )

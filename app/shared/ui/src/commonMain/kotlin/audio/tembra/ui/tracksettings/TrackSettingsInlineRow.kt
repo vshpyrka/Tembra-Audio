@@ -29,6 +29,7 @@ import audio.tembra.core.project.TrackId
 import audio.tembra.ui.effects.RackLayout
 import audio.tembra.ui.effects.RackMessage
 import audio.tembra.ui.effects.WatchPlayingSound
+import audio.tembra.ui.session.AutomationTelemetry
 import audio.tembra.ui.session.EffectTelemetry
 import audio.tembra.ui.session.SpectrumTelemetry
 import audio.tembra.ui.theme.TembraIcon
@@ -107,6 +108,7 @@ internal fun TrackSettingsInlineRow(
         modifier = modifier,
         effectTelemetry = viewModel.effectTelemetry,
         spectrumTelemetry = viewModel.spectrumTelemetry,
+        automationValues = viewModel.automationValues,
     )
 }
 
@@ -130,6 +132,8 @@ internal fun TrackSettingsInlineContent(
     modifier: Modifier = Modifier,
     effectTelemetry: EffectTelemetry = EffectTelemetry { _, _ -> },
     spectrumTelemetry: SpectrumTelemetry = SpectrumTelemetry.None,
+    /** The values the curves give their settings, read per frame by a knob of the rack (feature 015, spec FR-040). */
+    automationValues: AutomationTelemetry? = null,
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxWidth().background(TembraTheme.daw.surfaceLevel1).testTag(TrackSettingsTestTags.INLINE)) {
         val rackLayout = RackLayout.from(width = maxWidth, height = Dp.Infinity)
@@ -159,6 +163,7 @@ internal fun TrackSettingsInlineContent(
                 effectTelemetry = effectTelemetry,
                 spectrumTelemetry = spectrumTelemetry,
                 sectionModifier = Modifier.bringIntoViewRequester(sectionInView),
+                automationValues = automationValues,
             )
         }
     }

@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.stateDescription
 import audio.tembra.engine.perf.PerfSection
 import audio.tembra.engine.perf.PerfTrace
 import audio.tembra.ui.platform.wheelDelta
+import audio.tembra.ui.session.LiveValue
 import audio.tembra.ui.shortcuts.EffectShortcuts
 import audio.tembra.ui.shortcuts.KeyInput
 import audio.tembra.ui.shortcuts.LocalShortcutPlatform
@@ -113,6 +114,14 @@ internal fun Knob(
     testTag: String? = null,
     /** The animation section spanning a drag: a setting's `timeline.knobDrag`, the pan knob's `timeline.panTurn`. */
     section: PerfSection = PerfSection.TIMELINE_KNOB_DRAG,
+    /**
+     * The setting's place on the travel, 0…1, while the project plays and the setting follows a curve or is being
+     * written (feature 015, spec FR-040; contracts/automation-ui.md §10); null at every other time. The caller
+     * remembers it. The pointer then stands where the source says at each frame, read in the draw phase, so nothing
+     * composes for it and it is not eased behind the sound; a finger that holds the knob still owns the pointer, and a
+     * drag, a key and the wheel start from the value on show. Without a source the knob is what it was before.
+     */
+    live: LiveValue? = null,
 ) {
     val colors = TembraTheme.colors
     val spacing = TembraTheme.spacing
@@ -134,6 +143,11 @@ internal fun Knob(
     val shown = remember { mutableFloatStateOf(target) }
     val turn = remember { Animatable(target) }
     val held = remember { mutableStateOf(false) }
+    val currentLive by rememberUpdatedState(live)
+    // No tick without a source: a knob that follows no curve asks for no frame and reads no frame in its draw phase.
+    val frame = if (live != null) rememberFrameTick(active = true) else null
+    // The travel last drawn from the source; not a number while none is. Plain: the draw phase writes it, the gestures read it.
+    val drawn = remember { floatArrayOf(Float.NaN) }
     val dial = if (hovered && enabled) colors.surfaceContainerHighest else colors.surfaceContainerHigh
     val track = if (enabled) colors.outlineVariant else colors.outlineVariant.copy(alpha = DISABLED_ALPHA)
     val lit = if (enabled) colors.primary else colors.primary.copy(alpha = DISABLED_ALPHA)
@@ -149,9 +163,15 @@ internal fun Knob(
         return true
     }
 
+    /** Where the pointer is drawn: the source's travel at the last drawn frame while there is one, else the composed one. */
+    fun onShow(): Float {
+        val last = drawn[0]
+        return if (currentLive != null && !last.isNaN()) last else current
+    }
+
     /** A step by [delta] of the travel: [single] for an arrow key or a wheel notch, not for a page. */
     fun stepBy(delta: Float, single: Boolean) {
-        val moved = offer(current + delta)
+        val moved = offer(onShow() + delta)
         if (single && moved) currentOnSingleStep()
         currentOnStepped()
     }
@@ -192,8 +212,15 @@ internal fun Knob(
 
     // The finger owns the pointer while the knob is held: the turn waits, and is cancelled if one was running.
     val turnTo = if (held.value) null else target
-    LaunchedEffect(turnTo) {
+    val following = live != null
+    LaunchedEffect(turnTo, following) {
         val to = turnTo ?: return@LaunchedEffect
+        // A source that has just gone left the pointer where it was last drawn: the turn to the composed value starts there.
+        val left = drawn[0]
+        if (!following && !left.isNaN()) {
+            drawn[0] = Float.NaN
+            shown.floatValue = left
+        }
         val from = shown.floatValue
         if (motion.reduceMotion || currentFollowsAtOnce() || abs(to - from) <= abs(step) * FOLLOWED_STEPS) {
             turn.snapTo(to)
@@ -232,7 +259,15 @@ internal fun Knob(
                     onDrawBehind {
                         drawCircle(dial, radius = radius - stroke, center = centre)
                         drawArc(track, START_ANGLE, SWEEP, useCenter = false, topLeft = arcTopLeft, size = arcSize, style = arc)
-                        val pointerAngle = START_ANGLE + SWEEP * shown.floatValue
+                        // With a source the pointer stands where it says at this frame: the frame's tick is read here, in the
+                        // draw phase, so a frame redraws the knob and composes nothing. A finger on the knob owns the pointer.
+                        val travelOnShow = if (live != null && frame != null && !held.value) {
+                            val read = live.read(frame.longValue)
+                            if (read.isNaN()) shown.floatValue else read.coerceIn(0f, 1f).also { drawn[0] = it }
+                        } else {
+                            shown.floatValue
+                        }
+                        val pointerAngle = START_ANGLE + SWEEP * travelOnShow
                         if (pointerAngle != originAngle) {
                             drawArc(lit, minOf(originAngle, pointerAngle), abs(pointerAngle - originAngle), useCenter = false, topLeft = arcTopLeft, size = arcSize, style = arc)
                         }
@@ -266,7 +301,7 @@ internal fun Knob(
                                     var startY = 0f
                                     val start = awaitVerticalTouchSlopOrCancellation(down.id) { change, overSlop ->
                                         change.consume()
-                                        startTravel = current
+                                        startTravel = onShow()
                                         startY = change.position.y - overSlop
                                         held.value = true
                                         follow(startTravel - overSlop * travelPerPx)

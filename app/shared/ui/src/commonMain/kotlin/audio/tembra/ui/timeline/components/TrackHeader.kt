@@ -15,6 +15,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,14 +32,19 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import audio.tembra.core.project.GainDb
-import audio.tembra.ui.session.InputTelemetry
 import audio.tembra.engine.perf.PerfSection
 import audio.tembra.engine.perf.PerfTrace
+import audio.tembra.ui.automation.AutomatedControl
+import audio.tembra.ui.automation.ControlAutomation
+import audio.tembra.ui.automation.LocalControlMenuRegions
+import audio.tembra.ui.automation.controlMenuRegions
+import audio.tembra.ui.automation.rememberControlMenuRegions
 import audio.tembra.ui.designsystem.focusIdentity
 import audio.tembra.ui.designsystem.onSecondaryClick
 import audio.tembra.ui.designsystem.pointerMenuAnchor
 import audio.tembra.ui.designsystem.pointerMenuItem
 import audio.tembra.ui.designsystem.rememberPointerMenuAnchor
+import audio.tembra.ui.session.InputTelemetry
 import audio.tembra.ui.theme.TembraIcon
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.TimelineCopy
@@ -86,6 +92,8 @@ internal fun TrackHeader(
     onResetClip: () -> Unit = {},
     /** The menu's "Automation" and "Hide automation" (feature 015, spec FR-007): opens or closes the track's lane; null leaves the entry out. */
     onAutomation: (() -> Unit)? = null,
+    /** What the gain readout shares with the screen's other controls for its automation (feature 015, spec FR-008, FR-040): its own menu, its grip and its value while the project plays. */
+    controls: ControlAutomation = ControlAutomation.None,
     menuOpen: Boolean,
     onMenuOpen: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
@@ -98,6 +106,10 @@ internal fun TrackHeader(
     val density = LocalDensity.current
     val menuAnchor = rememberPointerMenuAnchor()
     var menuOffset by remember { mutableStateOf(DpOffset.Zero) }
+    // The header takes every secondary press itself and asks these first: on the gain readout, that control's menu opens (feature 015).
+    val regions = rememberControlMenuRegions()
+    // The readout's source while the project plays and the volume follows a curve or is being written: asked for once for the setting.
+    val volumeLive = remember(controls, track.volume) { controls.liveOf(track.volume) }
     Box(
         modifier = modifier
             .width(spacing.headerColumnWidth)
@@ -107,7 +119,8 @@ internal fun TrackHeader(
             // Keyboard focus follows the track, not the row index or the form (feature 011, spec FR-007).
             .focusIdentity("timeline.track.${track.id.value}")
             .pointerMenuItem(menuAnchor)
-            .onSecondaryClick(track.id) { position ->
+            .controlMenuRegions(regions)
+            .onSecondaryClick(track.id, regions) { position ->
                 PerfTrace.section(PerfSection.TIMELINE_CONTEXT_MENU) {
                     menuOffset = menuAnchor.offsetFor(position, density)
                     onMenuOpen(true)
@@ -189,7 +202,19 @@ internal fun TrackHeader(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(spacing.xs), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             // The gain with the pan under it (feature 012, spec FR-007): the 200 dp column holds no further control here.
-            GainReadout(gain = track.gainDb, onGain = onGain, modifier = Modifier.weight(1f), testTag = TimelineTestTags.gain(index), caption = track.pan.readout)
+            // The readout's own menu, the volume's mark and the ring of an armed one (feature 015, spec FR-008, FR-039): the readout is the one it was.
+            CompositionLocalProvider(LocalControlMenuRegions provides regions) {
+                AutomatedControl(automation = track.volume, controls = controls, modifier = Modifier.weight(1f)) {
+                    GainReadout(
+                        gain = track.gainDb,
+                        onGain = onGain,
+                        modifier = Modifier.fillMaxWidth(),
+                        testTag = TimelineTestTags.gain(index),
+                        caption = track.pan.readout,
+                        live = volumeLive,
+                    )
+                }
+            }
             MuteSoloButton(letter = "M", description = MUTE_DESCRIPTION, checked = track.muted, tint = tint, onCheckedChange = onMute, size = SmallToggle, testTag = TimelineTestTags.mute(index))
             MuteSoloButton(letter = "S", description = SOLO_DESCRIPTION, checked = track.soloed, tint = tint, onCheckedChange = onSolo, size = SmallToggle, testTag = TimelineTestTags.solo(index))
             TransportButton(

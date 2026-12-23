@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -26,8 +27,8 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -36,18 +37,43 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.automation.AutomationTarget
+import audio.tembra.core.automation.SettingKey
+import audio.tembra.core.effects.DistortionSettings
+import audio.tembra.core.effects.EffectSettings
+import audio.tembra.core.effects.EffectType
+import audio.tembra.core.metronome.Tempo
+import audio.tembra.core.metronome.TimeSignature
 import audio.tembra.core.project.GainDb
+import audio.tembra.core.project.Pan
 import audio.tembra.core.project.TrackId
+import audio.tembra.engine.MixSnapshot
 import audio.tembra.ui.designsystem.Fader
 import audio.tembra.ui.designsystem.Knob
 import audio.tembra.ui.designsystem.distanceTo
 import audio.tembra.ui.designsystem.onSecondaryClick
+import audio.tembra.ui.designsystem.rememberFrameTick
+import audio.tembra.ui.effects.EffectCard
+import audio.tembra.ui.effects.EffectsTestTags
+import audio.tembra.ui.effects.RackCallbacks
+import audio.tembra.ui.effects.RackFixtures
+import audio.tembra.ui.effects.RackLayout
+import audio.tembra.ui.mixer.MeterFeed
+import audio.tembra.ui.mixer.MixerLevelMirror
+import audio.tembra.ui.mixer.MixerStrip
+import audio.tembra.ui.mixer.MixerTestTags
+import audio.tembra.ui.mixer.StripForm
+import audio.tembra.ui.mixer.StripUi
+import audio.tembra.ui.session.InputTelemetry
 import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraTheme
+import audio.tembra.ui.timeline.TimelineCallbacks
+import audio.tembra.ui.timeline.TimelineTestTags
+import audio.tembra.ui.timeline.components.MENU_SETTINGS
 import audio.tembra.ui.tracksettings.GainSlider
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.collections.immutable.persistentMapOf
 
 /**
  * `ControlMenu` around a fader, a knob and a slider (feature 015, T065; contracts/automation-ui.md §10; spec FR-008,
@@ -323,6 +349,96 @@ class ControlMenuTest {
         waitForIdle()
         assertEquals(listOf("owner"), calls)
         assertMenuClosed("after a secondary click beside the control")
+    }
+
+    // --- Inside a real strip and a real card (research R25) --------------------------------------------------------------
+
+    /** The mixer's strip takes every secondary press itself; on its fader and its knob the press is that control's. */
+    @Test
+    fun insideAMixerStripASecondaryClickOnTheFaderOrTheKnobOpensItsMenuAndElsewhereTheStrips() = runComposeUiTest {
+        val drums = TrackId("t1")
+        val strip = StripUi(id = drums, index = 0, number = 1, name = "Drums", colorIndex = 0, gainDb = GainDb(-3f), pan = Pan.Centre, muted = false, soloed = false, audible = true)
+        setContent {
+            TembraTheme {
+                val feed = MeterFeed(
+                    levels = remember { MixSnapshot() },
+                    tick = rememberFrameTick(active = true),
+                    mirror = remember { MixerLevelMirror() },
+                    inputTelemetry = remember { InputTelemetry { _, _ -> } },
+                )
+                Box(Modifier.height(520.dp)) {
+                    MixerStrip(strip = strip, form = StripForm.Full, selected = false, callbacks = TimelineCallbacks.None, feed = feed, automation = callbacks)
+                }
+            }
+        }
+        waitForIdle()
+        val trackSettings = "${TimelineTestTags.TRACK_MENU}.$MENU_SETTINGS"
+
+        onNodeWithTag(MixerTestTags.fader(0)).performMouseInput { rightClick(center) }
+        waitForIdle()
+        assertMenuOpen("after a secondary click on the strip's fader")
+        assertEquals(0, onAllNodesWithTagCount(trackSettings), "the strip's menu opened with the fader's")
+        onNodeWithTag(RECORD).performClick()
+        waitForIdle()
+        assertEquals(listOf("arm(${AutomationTarget.TrackVolume(drums)}, true)"), calls)
+
+        calls.clear()
+        onNodeWithTag(MixerTestTags.pan(0)).performMouseInput { rightClick(center) }
+        waitForIdle()
+        assertMenuOpen("after a secondary click on the strip's pan knob")
+        assertEquals(0, onAllNodesWithTagCount(trackSettings), "the strip's menu opened with the knob's")
+        onNodeWithTag(SHOW).performClick()
+        waitForIdle()
+        assertEquals(listOf("show(${AutomationTarget.TrackPan(drums)})"), calls)
+
+        // Elsewhere on the strip, its name here, the strip's own menu opens as it did before (feature 011, spec FR-012).
+        onNodeWithTag(MixerTestTags.name(0)).performMouseInput { rightClick(center) }
+        waitForIdle()
+        assertEquals(1, onAllNodesWithTagCount(trackSettings), "the strip's menu did not open on a secondary click beside its controls")
+        assertMenuClosed("after a secondary click beside the strip's controls")
+    }
+
+    /** An effect's card takes every secondary press itself too; on a knob the press is the knob's. */
+    @Test
+    fun insideAnEffectsCardASecondaryClickOnAKnobOpensItsMenuAndElsewhereTheCards() = runComposeUiTest {
+        val tone = AutomationTarget.EffectKnob(RackFixtures.Track, RackFixtures.id(0), SettingKey.of(DistortionSettings.Tone))
+        val effect = RackFixtures.effect(0, EffectType.Distortion).copy(automation = persistentMapOf(tone.key to ControlAutomationUi(tone)))
+        val adjusted = mutableListOf<EffectSettings>()
+        setContent {
+            TembraTheme {
+                Box(Modifier.width(360.dp)) {
+                    EffectCard(
+                        effect = effect,
+                        index = 0,
+                        callbacks = RackCallbacks.None.copy(onAdjust = { _, settings -> adjusted += settings }),
+                        telemetry = RackFixtures.NoTelemetry,
+                        spectrum = RackFixtures.NoSpectrum,
+                        layout = RackLayout.from(360.dp, 800.dp),
+                        tempo = Tempo.Default,
+                        signature = TimeSignature.Default,
+                        owner = RackFixtures.OWNER,
+                        controls = ControlAutomation(callbacks),
+                    )
+                }
+            }
+        }
+        waitForIdle()
+        val cardsEntry = EffectsTestTags.menuEntry(0, EffectsTestTags.ENTRY_RESET)
+
+        onNodeWithTag(EffectsTestTags.knob(0, "tone")).performMouseInput { rightClick(center) }
+        waitForIdle()
+        assertMenuOpen("after a secondary click on the card's Tone knob")
+        assertEquals(0, onAllNodesWithTagCount(cardsEntry), "the card's menu opened with the knob's")
+        assertTrue(adjusted.isEmpty(), "the secondary click turned the knob: $adjusted")
+        onNodeWithTag(RECORD).performClick()
+        waitForIdle()
+        assertEquals(listOf("arm($tone, true)"), calls)
+
+        // A knob whose setting the card names no automation for has no menu of its own: the card's opens, as before.
+        onNodeWithTag(EffectsTestTags.knob(0, "drive")).performMouseInput { rightClick(center) }
+        waitForIdle()
+        assertEquals(1, onAllNodesWithTagCount(cardsEntry), "the card's menu did not open on a knob without a menu of its own")
+        assertMenuClosed("after a secondary click on a knob without a menu of its own")
     }
 
     // --- "Record moves" ------------------------------------------------------------------------------------------------

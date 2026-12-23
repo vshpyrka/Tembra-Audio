@@ -12,6 +12,8 @@ import audio.tembra.core.project.SetPan
 import audio.tembra.core.project.SetSoloed
 import audio.tembra.core.project.findTrack
 import audio.tembra.core.project.TrackId
+import audio.tembra.ui.automation.AutomationCallbacks
+import audio.tembra.ui.automation.AutomationController
 import audio.tembra.ui.automation.AutomationViewStore
 import audio.tembra.ui.platform.WindowCapabilities
 import audio.tembra.ui.session.AutomationTelemetry
@@ -81,6 +83,16 @@ class MixerWindowViewModel(
 
     /** The values of the settings that follow a curve, read where a strip's fader is drawn (feature 015, spec FR-040). */
     val automationValues: AutomationTelemetry get() = session.automationValues
+
+    /**
+     * Automation's commands for the strips' controls (feature 015, contracts/automation-ui.md §1, §9): what a fader's or
+     * a knob's own menu asks and the grips of an armed setting. The window has no timeline, so "Show automation" leaves
+     * its request with the store for the Timeline in the main window, and this window stays as it is.
+     */
+    private val automationController = AutomationController(session, automationStore)
+
+    /** The commands as the strips take them: one object for the ViewModel's life. */
+    val automation: AutomationCallbacks get() = automationController.callbacks
 
     val inputTelemetry: InputTelemetry get() = session.inputTelemetry
 

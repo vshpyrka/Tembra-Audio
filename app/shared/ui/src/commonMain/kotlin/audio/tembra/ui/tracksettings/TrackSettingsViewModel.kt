@@ -2,23 +2,29 @@ package audio.tembra.ui.tracksettings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import audio.tembra.core.automation.AutomationTarget
 import audio.tembra.core.drums.PadsRequest
 import audio.tembra.core.effects.EffectId
 import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.project.DeleteTrack
 import audio.tembra.core.project.GainDb
 import audio.tembra.core.project.InstrumentLabel
-import audio.tembra.core.project.isDrum
+import audio.tembra.core.project.Pan
 import audio.tembra.core.project.ProjectNames
 import audio.tembra.core.project.RenameTrack
-import audio.tembra.core.project.Pan
 import audio.tembra.core.project.SetGain
-import audio.tembra.core.project.SetPan
 import audio.tembra.core.project.SetLabel
 import audio.tembra.core.project.SetMuted
+import audio.tembra.core.project.SetPan
 import audio.tembra.core.project.SetSoloed
 import audio.tembra.core.project.TrackId
 import audio.tembra.core.project.findTrack
+import audio.tembra.core.project.isDrum
+import audio.tembra.data.metronome.MetronomePreferences
+import audio.tembra.ui.automation.AutomationCallbacks
+import audio.tembra.ui.automation.AutomationController
+import audio.tembra.ui.automation.AutomationUiMapper
+import audio.tembra.ui.automation.AutomationViewStore
 import audio.tembra.ui.effects.EffectUi
 import audio.tembra.ui.effects.EffectsCopy
 import audio.tembra.ui.effects.NestedTransport
@@ -30,14 +36,14 @@ import audio.tembra.ui.effects.RackUi
 import audio.tembra.ui.effects.RackViewStore
 import audio.tembra.ui.pads.PadsCopy
 import audio.tembra.ui.pads.PadsViewStore
+import audio.tembra.ui.session.AutomationTelemetry
 import audio.tembra.ui.session.EffectTelemetry
-import audio.tembra.ui.session.SpectrumTelemetry
-import audio.tembra.data.metronome.MetronomePreferences
 import audio.tembra.ui.session.ProjectSession
+import audio.tembra.ui.session.SessionState
+import audio.tembra.ui.session.SpectrumTelemetry
+import audio.tembra.ui.session.TransportTelemetry
 import audio.tembra.ui.transport.MetronomeSheetController
 import audio.tembra.ui.transport.MetronomeSheetUi
-import audio.tembra.ui.session.SessionState
-import audio.tembra.ui.session.TransportTelemetry
 import audio.tembra.ui.transport.TransportUiState
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
@@ -67,6 +73,7 @@ class TrackSettingsViewModel(
     store: RackViewStore,
     preferences: MetronomePreferences,
     private val pads: PadsViewStore,
+    private val automationStore: AutomationViewStore,
 ) : ViewModel() {
 
     private val view = MutableStateFlow(TrackSettingsViewState())
@@ -77,9 +84,26 @@ class TrackSettingsViewModel(
     val metronomeUi: StateFlow<MetronomeSheetUi?> = metronome.ui.stateIn(viewModelScope, SharingStarted.Eagerly, metronome.current)
 
     /** The track's rack (feature 013): pointed at the track by [open], its cards' state in the store that outlives this ViewModel. */
-    private val rack = RackController(session, store, viewModelScope)
+    private val rack = RackController(session, store, viewModelScope, automation = automationStore)
 
-    val uiState: StateFlow<TrackSettingsUiState> = combine(session.state, view, transport.state, rack.ui, ::mapState)
+    /**
+     * Automation's commands for the form's controls (feature 015, contracts/automation-ui.md §1, §10): what a slider's or
+     * a knob's own menu asks and the grips of an armed setting. The form has no timeline: "Show automation" leaves its
+     * request with the store, which the Timeline answers once the form's host has stepped back to it.
+     */
+    private val automationController = AutomationController(session, automationStore)
+
+    /** The commands as the form's controls take them: one object for the ViewModel's life. */
+    val automation: AutomationCallbacks get() = automationController.callbacks
+
+    /** Draw-phase handle on the values the curves give their settings (feature 015, spec FR-040): a knob of the rack reads it once per frame. */
+    val automationValues: AutomationTelemetry get() = session.automationValues
+
+    // The automation store's state only wakes the mapping, which reads the store itself: a setting armed on another
+    // screen marks this form's control.
+    val uiState: StateFlow<TrackSettingsUiState> = combine(session.state, view, transport.state, rack.ui, automationStore.states) { state, view, transport, rack, _ ->
+        mapState(state, view, transport, rack)
+    }
         .stateIn(viewModelScope, SharingStarted.Eagerly, mapState(session.state.value, view.value, transport.current, rack.current))
 
     val telemetry: TransportTelemetry get() = transport.telemetry
@@ -250,7 +274,8 @@ class TrackSettingsViewModel(
         // The rack and the track shown change in two steps when another track opens: a rack of another track is never
         // paired with this track's fields, the track's empty rack (the state's default) stands in until its own arrives.
         val shown = if (rack != null && rack.target == base.rack?.target) base.copy(rack = rack) else base
-        if (track == null) return shown.copy(closed = view.trackId != null && project != null)
+        if (track == null || project == null) return shown.copy(closed = view.trackId != null && project != null)
+        val automationView = automationStore.state(project)
         return shown.copy(
             name = track.name,
             label = track.label,
@@ -263,6 +288,10 @@ class TrackSettingsViewModel(
             confirmDelete = view.confirmDelete,
             kitName = track.drums?.let { PadsCopy.kitName(it.kit) },
             canOpenPads = historyOpen,
+            volume = AutomationUiMapper.control(project, automationView, AutomationTarget.TrackVolume(track.id)),
+            panAutomation = AutomationUiMapper.control(project, automationView, AutomationTarget.TrackPan(track.id)),
+            playing = state.isPlaying,
+            automationLocked = state.recording.takeRunning,
         )
     }
 

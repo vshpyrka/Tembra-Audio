@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import audio.tembra.ui.designsystem.verticalScrollWithScrollbar
 import audio.tembra.ui.effects.RackLayout
 import audio.tembra.ui.effects.ScrollAtRestEffect
+import audio.tembra.ui.session.AutomationTelemetry
 import audio.tembra.ui.session.EffectTelemetry
 import audio.tembra.ui.session.SpectrumTelemetry
 import audio.tembra.ui.session.TransportTelemetry
@@ -78,6 +79,8 @@ internal fun TrackSettingsScreenContent(
     spectrumTelemetry: SpectrumTelemetry = SpectrumTelemetry.None,
     scrollState: ScrollState = rememberScrollState(),
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    /** The values the curves give their settings, read per frame by a knob of the rack (feature 015, spec FR-040). */
+    automationValues: AutomationTelemetry? = null,
 ) {
     val spacing = TembraTheme.spacing
     val daw = TembraTheme.daw
@@ -146,6 +149,7 @@ internal fun TrackSettingsScreenContent(
                 showHistory = true,
                 viewportHeight = viewportHeight,
                 sectionModifier = Modifier.onPlaced { section.value = it },
+                automationValues = automationValues,
             )
             TransportBar(state = state.transport, callbacks = transportCallbacks, telemetry = telemetry)
         }

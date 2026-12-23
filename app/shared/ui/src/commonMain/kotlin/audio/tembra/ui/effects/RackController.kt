@@ -1,5 +1,7 @@
 package audio.tembra.ui.effects
 
+import audio.tembra.core.automation.AutomationTarget
+import audio.tembra.core.automation.SettingKey
 import audio.tembra.core.effects.Effect
 import audio.tembra.core.effects.EffectId
 import audio.tembra.core.effects.EffectPresets
@@ -12,6 +14,7 @@ import audio.tembra.core.project.AddEffect
 import audio.tembra.core.project.AdjustEffect
 import audio.tembra.core.project.MoveDirection
 import audio.tembra.core.project.MoveEffect
+import audio.tembra.core.project.Project
 import audio.tembra.core.project.ProjectChange
 import audio.tembra.core.project.RemoveEffect
 import audio.tembra.core.project.SetEffectOn
@@ -20,9 +23,14 @@ import audio.tembra.core.project.SetRackOn
 import audio.tembra.core.project.rack
 import audio.tembra.engine.perf.PerfSection
 import audio.tembra.engine.perf.PerfTrace
+import audio.tembra.ui.automation.AutomationUiMapper
+import audio.tembra.ui.automation.AutomationViewState
+import audio.tembra.ui.automation.AutomationViewStore
+import audio.tembra.ui.automation.ControlAutomationUi
 import audio.tembra.ui.session.ProjectSession
 import audio.tembra.ui.session.SessionState
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.PersistentMap
 import kotlinx.collections.immutable.PersistentSet
 import kotlinx.collections.immutable.persistentListOf
@@ -67,6 +75,11 @@ class RackController(
     private val store: RackViewStore,
     private val scope: CoroutineScope,
     target: RackTarget? = null,
+    /**
+     * The open project's automation view (feature 015): with it every knob of a card carries what its mark and its menu
+     * need ([EffectUi.automation]); a host that offers no automation gives none, and its cards name none.
+     */
+    private val automation: AutomationViewStore? = null,
 ) {
     private val marks = MutableStateFlow(Marks(target))
     private val sent = Channel<RackMessage>(Channel.BUFFERED)
@@ -114,7 +127,11 @@ class RackController(
      * once. The store's states only wake it: the view state is read through the store, which is what clears it when
      * another project has opened.
      */
-    val ui: Flow<RackUi?> = combine(session.state, store.states, marks) { state, _, marks -> map(state, marks) }.distinctUntilChanged()
+    val ui: Flow<RackUi?> = when (automation) {
+        null -> combine(session.state, store.states, marks) { state, _, marks -> map(state, marks) }
+        // The automation's states only wake it, as the rack's do: the view state is read through its store.
+        else -> combine(session.state, store.states, marks, automation.states) { state, _, marks, _ -> map(state, marks) }
+    }.distinctUntilChanged()
 
     /** [ui] now: the first value of a ViewModel's state, and what a test reads. */
     val current: RackUi? get() = map(session.state.value, marks.value)
@@ -285,12 +302,31 @@ class RackController(
      * One step of a continuous gesture on a knob or a handle (spec FR-014): the steps of one effect up to [settled], or
      * to half a second after the last [stepSettled], are one undo step. Settings the effect already holds are no edit.
      * While a control is held ([held]) the card is marked as the one it changes.
+     *
+     * The edit names the settings the hand changed (feature 015, spec FR-041; contracts/document-and-session.md §5
+     * rule 7), so that each one's curve hands the setting over and no other does: see [touched].
      */
     fun adjust(id: EffectId, settings: EffectSettings) {
         val target = target ?: return
-        if (!differs(id, settings)) return
+        val effect = effect(id) ?: return
+        if (effect.settings == settings) return
         marks.update { if (it.holds > 0) it.copy(heldCards = it.heldCards.adding(id)) else it }
-        session.edit(AdjustEffect(target, id, settings))
+        session.edit(AdjustEffect(target, id, settings, touched(effect, settings)))
+    }
+
+    /**
+     * The settings of [effect] that [next] changes: what the hand moved. Every hand builds its settings from the
+     * effect's own, a knob with its one value, a handle of an equaliser's plot with those of its band's frequency and
+     * gain that its drag changed, the wheel over it with the width, so the ones that differ are the ones it touched: a
+     * drag to the side names the frequency and leaves the gain with its curve.
+     */
+    private fun touched(effect: Effect, next: EffectSettings): PersistentSet<SettingKey> {
+        val type = effect.type ?: return persistentSetOf()
+        var named = persistentSetOf<SettingKey>()
+        for (setting in EffectSettings.settingsOf(type)) {
+            if (setting.valueIn(next) != setting.valueIn(effect.settings)) named = named.adding(SettingKey.of(setting))
+        }
+        return named
     }
 
     /** A choice that is an undo step by itself (spec FR-014): a chip, a band's switch. What is already chosen is no edit. */
@@ -391,16 +427,24 @@ class RackController(
         if (project == null) return empty
         val rack = project.rack(target) ?: return empty
         val view = store.state(project.id, target)
+        val armed = automation?.state(project)
         return empty.copy(
             on = rack.on,
-            effects = rack.chain.mapIndexed { index, effect -> card(effect, index, rack, view, marks) }.toImmutableList(),
+            effects = rack.chain.mapIndexed { index, effect -> card(effect, index, rack, view, marks, knobs(project, armed, target, effect)) }.toImmutableList(),
             canAdd = rack.chain.size < EffectRack.MAX,
             tempo = project.tempo,
             signature = project.timeSignature,
         )
     }
 
-    private fun card(effect: Effect, index: Int, rack: EffectRack, view: RackViewState, marks: Marks): EffectUi {
+    private fun card(
+        effect: Effect,
+        index: Int,
+        rack: EffectRack,
+        view: RackViewState,
+        marks: Marks,
+        knobs: ImmutableMap<SettingKey, ControlAutomationUi>,
+    ): EffectUi {
         val type = effect.type
         val preset = EffectPresets.nameOf(effect.settings)
         val open = effect.id in view.openCards
@@ -426,7 +470,23 @@ class RackController(
             preset = preset,
             reveal = if (marks.revealed == effect.id) marks.reveal else 0,
             held = effect.id in marks.heldCards,
+            automation = knobs,
         )
+    }
+
+    /**
+     * What each knob of [effect] needs for its mark and its menu (feature 015): one entry for each continuous setting
+     * of its type; none where the host offers no automation ([view] is null) and for an effect of an unknown type.
+     */
+    private fun knobs(project: Project, view: AutomationViewState?, rack: RackTarget, effect: Effect): ImmutableMap<SettingKey, ControlAutomationUi> {
+        val type = effect.type
+        if (view == null || type == null) return persistentMapOf()
+        val knobs = persistentMapOf<SettingKey, ControlAutomationUi>().builder()
+        for (setting in EffectSettings.settingsOf(type)) {
+            val key = SettingKey.of(setting)
+            knobs[key] = AutomationUiMapper.control(project, view, AutomationTarget.EffectKnob(rack, effect.id, key))
+        }
+        return knobs.build()
     }
 
     /**

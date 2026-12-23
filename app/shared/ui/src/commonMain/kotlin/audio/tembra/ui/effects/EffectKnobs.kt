@@ -36,6 +36,7 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
+import audio.tembra.core.automation.SettingKey
 import audio.tembra.core.effects.CompressorSettings
 import audio.tembra.core.effects.DelaySettings
 import audio.tembra.core.effects.DistortionCharacter
@@ -50,12 +51,15 @@ import audio.tembra.core.effects.ReverbSettings
 import audio.tembra.core.effects.UnknownEffectSettings
 import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.metronome.TimeSignature
+import audio.tembra.ui.automation.AutomatedControl
+import audio.tembra.ui.automation.ControlAutomation
 import audio.tembra.ui.designsystem.ChipAccent
 import audio.tembra.ui.designsystem.ChipSpec
 import audio.tembra.ui.designsystem.TembraChipRow
 import audio.tembra.ui.designsystem.drawFocusRing
 import audio.tembra.ui.designsystem.focusIdentity
 import audio.tembra.ui.designsystem.hoverArea
+import audio.tembra.ui.session.LiveValue
 import audio.tembra.ui.theme.TembraShapes
 import audio.tembra.ui.theme.TembraTheme
 import kotlin.math.abs
@@ -77,6 +81,11 @@ import kotlin.math.roundToInt
  * [hold] with the card's plot: it says while a pointer holds it and when a key or a notch made a single step, and it
  * shows in the same frame what a held handle of the plot sets (spec FR-043, FR-044).
  *
+ * A knob whose setting the card's state names in [EffectUi.automation] stands in its [AutomatedControl] (feature 015, spec
+ * FR-008, FR-039, FR-040): it carries the setting's mark and the ring of an armed one, offers "Show automation" and
+ * "Record moves", and while the project plays and the setting follows a curve or is being written its pointer is
+ * drawn from [controls]' values. The note-value knob of a delay in time with the project is a choice, and has none.
+ *
  * [tempo] and [signature] have no default: a composable's default of the value class `Tempo` is built from zero on
  * iOS, which the class refuses.
  */
@@ -89,6 +98,8 @@ internal fun EffectKnobs(
     modifier: Modifier = Modifier,
     owner: String = "",
     hold: CardHold = remember { CardHold {} },
+    /** The automation the rack's screen shares with its controls (feature 015); without it the knobs are what they were. */
+    controls: ControlAutomation = ControlAutomation.None,
 ) {
     if (effect.type == null) return
     // The controls' lambdas read the effect of the moment through this, so a turning knob recomposes itself alone.
@@ -109,7 +120,7 @@ internal fun EffectKnobs(
                     accent = ChipAccent.Primary,
                     testTag = chipRowTag(index),
                 )
-                SettingKnobs(DistortionSettings.Settings, current, callbacks, owner, hold)
+                SettingKnobs(DistortionSettings.Settings, current, callbacks, owner, hold, controls)
             }
             is EqSettings -> {
                 val band = effect.editedBand
@@ -149,6 +160,7 @@ internal fun EffectKnobs(
                             callbacks = callbacks,
                             owner = owner,
                             hold = hold,
+                            controls = controls,
                             band = band,
                             gainUsed = edited.type.hasGain,
                             widthUsed = edited.type.hasWidth,
@@ -156,8 +168,8 @@ internal fun EffectKnobs(
                     }
                 }
             }
-            is CompressorSettings -> SettingKnobs(CompressorSettings.Settings, current, callbacks, owner, hold)
-            is ReverbSettings -> SettingKnobs(ReverbSettings.Settings, current, callbacks, owner, hold)
+            is CompressorSettings -> SettingKnobs(CompressorSettings.Settings, current, callbacks, owner, hold, controls)
+            is ReverbSettings -> SettingKnobs(ReverbSettings.Settings, current, callbacks, owner, hold, controls)
             is DelaySettings -> {
                 val spacing = TembraTheme.spacing
                 CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides spacing.touchTargetMin) {
@@ -183,7 +195,7 @@ internal fun EffectKnobs(
                         )
                     }
                 }
-                SettingKnobs(DelaySettings.Settings, current, callbacks, owner, hold, noteTime = settings.sync)
+                SettingKnobs(DelaySettings.Settings, current, callbacks, owner, hold, controls, noteTime = settings.sync)
             }
             is UnknownEffectSettings -> Unit
         }
@@ -203,6 +215,7 @@ private fun SettingKnobs(
     callbacks: RackCallbacks,
     owner: String,
     hold: CardHold,
+    controls: ControlAutomation,
     band: Int? = null,
     gainUsed: Boolean = true,
     widthUsed: Boolean = true,
@@ -222,37 +235,53 @@ private fun SettingKnobs(
                 NoteKnob(current, callbacks, description, testTag, hold)
             } else {
                 val value = setting.valueIn(effect.settings)
-                KnobField(
-                    name = setting.name,
-                    readout = setting.format(value),
-                    travel = setting.travelOf(value),
-                    onTravel = { travel ->
-                        val now = current.value
-                        val next = setting.withValue(now.settings, setting.valueOf(travel))
-                        hold.asked(next, from = now.settings)
-                        callbacks.onAdjust(now.id, next)
-                    },
-                    onSettled = callbacks.onSettled,
-                    onStepped = callbacks.onStepSettled,
-                    description = description,
-                    home = setting.travelOf(setting.default),
-                    enabled = when (setting.id) {
-                        GAIN -> gainUsed
-                        WIDTH -> widthUsed
-                        else -> true
-                    },
-                    testTag = testTag,
-                    words = setting.words(value),
-                    step = remember(setting) { travelStep(setting, page = false) },
-                    page = remember(setting) { travelStep(setting, page = true) },
-                    onHeld = hold.onHeld,
-                    onSingleStep = hold.onSingleStep,
-                    followsAtOnce = hold.held,
-                )
+                val automation = effect.automation[remember(setting) { SettingKey.of(setting) }]
+                // The knob's source on its own travel: asked for once for the setting, read by the knob in its draw phase.
+                val live = remember(controls, automation, setting) {
+                    automation?.let(controls::liveOf)?.let { source -> LiveValue { frameNanos -> travelOf(setting, source.read(frameNanos)) } }
+                }
+                val knob = @Composable {
+                    KnobField(
+                        name = setting.name,
+                        readout = setting.format(value),
+                        travel = setting.travelOf(value),
+                        onTravel = { travel ->
+                            val now = current.value
+                            val next = setting.withValue(now.settings, setting.valueOf(travel))
+                            hold.asked(next, from = now.settings)
+                            callbacks.onAdjust(now.id, next)
+                        },
+                        onSettled = callbacks.onSettled,
+                        onStepped = callbacks.onStepSettled,
+                        description = description,
+                        home = setting.travelOf(setting.default),
+                        enabled = when (setting.id) {
+                            GAIN -> gainUsed
+                            WIDTH -> widthUsed
+                            else -> true
+                        },
+                        testTag = testTag,
+                        words = setting.words(value),
+                        step = remember(setting) { travelStep(setting, page = false) },
+                        page = remember(setting) { travelStep(setting, page = true) },
+                        onHeld = hold.onHeld,
+                        onSingleStep = hold.onSingleStep,
+                        followsAtOnce = hold.held,
+                        live = live,
+                    )
+                }
+                if (automation == null) {
+                    knob()
+                } else {
+                    AutomatedControl(automation = automation, controls = controls, content = knob)
+                }
             }
         }
     }
 }
+
+/** [value] of [setting] on the knob's travel; not a number stays one, which a knob reads as "no value at this frame". */
+private fun travelOf(setting: EffectSetting, value: Float): Float = if (value.isNaN()) value else setting.travelOf(value)
 
 /**
  * The delay's Time while it is in time with the project (spec FR-034): the ten note values from the shortest to the

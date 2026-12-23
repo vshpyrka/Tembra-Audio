@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import audio.tembra.core.project.Pan
 import audio.tembra.engine.perf.PerfSection
+import audio.tembra.ui.session.LiveValue
 import kotlin.math.roundToInt
 
 /**
@@ -39,8 +40,15 @@ internal fun PanKnob(
     modifier: Modifier = Modifier,
     interactionSource: MutableInteractionSource? = null,
     testTag: String? = null,
+    /**
+     * The pan in percent, −100…100, while the project plays and the pan follows a curve or is being written (feature
+     * 015, spec FR-040); null at every other time. The caller remembers it; the knob reads it in its draw phase.
+     */
+    live: LiveValue? = null,
 ) {
     val current by rememberUpdatedState(pan)
+    // The source on the knob's travel: made once for each source, read once a frame.
+    val travelLive = remember(live) { live?.let { source -> LiveValue { frameNanos -> (source.read(frameNanos) + Pan.MAX) * TRAVEL_PER_PERCENT } } }
     val currentOnPan by rememberUpdatedState(onPan)
     val currentOnSettled by rememberUpdatedState(onSettled)
     // The value the gesture in hand reached, kept here: the composition's copy lags the last report by a frame.
@@ -86,6 +94,7 @@ internal fun PanKnob(
         interactionSource = interactionSource,
         testTag = testTag,
         section = PerfSection.TIMELINE_PAN_TURN,
+        live = travelLive,
     )
 }
 

@@ -20,6 +20,8 @@ import audio.tembra.data.projects.FakeProjectRepository
 import audio.tembra.data.projects.WaveformOverview
 import audio.tembra.data.timeline.FakeTimelinePreferences
 import audio.tembra.engine.FakeAudioEngine
+import audio.tembra.ui.automation.AutomationViewStore
+import audio.tembra.ui.automation.ControlAutomationUi
 import audio.tembra.ui.platform.FakeAudioRouteMonitor
 import audio.tembra.ui.platform.FakeBackgroundPlaybackHost
 import audio.tembra.ui.platform.FakeMicrophonePermission
@@ -28,11 +30,15 @@ import audio.tembra.ui.platform.MicrophonePermissionStatus
 import audio.tembra.ui.session.AppStartup
 import audio.tembra.ui.session.ProjectSession
 import audio.tembra.ui.session.RecordingController
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -43,11 +49,6 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
-import audio.tembra.ui.automation.AutomationViewStore
 
 /**
  * The mixer window's ViewModel over the same session the timeline edits (feature 012, spec FR-021a; T101): its strips
@@ -210,5 +211,33 @@ class MixerWindowViewModelTest {
         advanceTimeBy(10 * MixerWindowViewModel.POLL_MILLIS)
         runCurrent()
         assertEquals(reads, engine.readTransportCount, "nothing asks the engine for the place once the project has stopped")
+    }
+
+
+    // --- Automation on the strips' controls (feature 015, spec FR-008, FR-038; T066) -----------------------------------
+
+    @Test
+    fun eachStripCarriesItsVolumesAndItsPansAutomationAndTheWindowsCommandsArmThem() = test {
+        val viewModel = openDemo()
+        val volume = AutomationTarget.TrackVolume(drums)
+        val pan = AutomationTarget.TrackPan(drums)
+        for (strip in viewModel.uiState.value.strips) {
+            assertEquals(ControlAutomationUi(AutomationTarget.TrackVolume(strip.id)), strip.volume)
+            assertEquals(ControlAutomationUi(AutomationTarget.TrackPan(strip.id)), strip.panAutomation)
+        }
+
+        // "Record moves" from a strip's own menu in this window: the store is told, and the strip is marked.
+        viewModel.automation.onArm(pan, true)
+        runCurrent()
+        assertTrue(automationStore.isArmed(pan))
+        assertTrue(viewModel.uiState.value.strips[0].panAutomation.armed, "the armed pan is not marked on its strip")
+        assertFalse(viewModel.uiState.value.strips[0].volume.armed)
+        assertFalse(viewModel.uiState.value.strips[1].panAutomation.armed, "another strip's pan is marked")
+
+        // "Show automation" leaves its request with the store for the Timeline in the main window; this window stays.
+        viewModel.automation.onShow(volume)
+        runCurrent()
+        assertEquals(volume, automationStore.states.value.request?.target)
+        assertTrue(viewModel.uiState.value.open, "the window closed for a request it only passes on")
     }
 }

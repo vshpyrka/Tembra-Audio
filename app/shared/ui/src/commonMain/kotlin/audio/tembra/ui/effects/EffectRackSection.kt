@@ -42,6 +42,7 @@ import audio.tembra.core.effects.EffectId
 import audio.tembra.core.effects.RackTarget
 import audio.tembra.engine.perf.PerfSection
 import audio.tembra.engine.perf.PerfTrace
+import audio.tembra.ui.automation.ControlAutomation
 import audio.tembra.ui.perf.traceFirstDraw
 import audio.tembra.ui.session.EffectTelemetry
 import audio.tembra.ui.session.SpectrumTelemetry
@@ -82,6 +83,8 @@ internal fun EffectRackSection(
     modifier: Modifier = Modifier,
     showHistory: Boolean = false,
     viewportHeight: Dp = Dp.Unspecified,
+    /** The automation its screen shares with the knobs of the cards (feature 015); none, and they are what they were. */
+    controls: ControlAutomation = ControlAutomation.None,
 ) {
     val spacing = TembraTheme.spacing
     val motion = TembraTheme.motion
@@ -130,6 +133,7 @@ internal fun EffectRackSection(
                 spectrum = spectrum,
                 layout = layout,
                 viewportHeight = viewportHeight,
+                controls = controls,
                 picked = picked,
                 animated = animated,
                 glide = glide,
@@ -165,6 +169,7 @@ private fun RackCards(
     spectrum: SpectrumTelemetry,
     layout: RackLayout,
     viewportHeight: Dp,
+    controls: ControlAutomation,
     picked: BooleanArray,
     animated: Boolean,
     glide: Modifier,
@@ -214,6 +219,7 @@ private fun RackCards(
                     spectrum = spectrum,
                     layout = layout,
                     viewportHeight = viewportHeight,
+                    controls = controls,
                     picked = picked,
                     visible = visible.getValue(id),
                     leaving = id in leaving,
@@ -239,6 +245,7 @@ private fun RackCard(
     spectrum: SpectrumTelemetry,
     layout: RackLayout,
     viewportHeight: Dp,
+    controls: ControlAutomation,
     picked: BooleanArray,
     visible: MutableTransitionState<Boolean>,
     leaving: Boolean,
@@ -292,6 +299,7 @@ private fun RackCard(
                 modifier = Modifier.fillMaxWidth(),
                 owner = rack.owner,
                 viewportHeight = viewportHeight,
+                controls = controls,
             )
         }
     }

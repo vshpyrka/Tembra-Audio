@@ -73,6 +73,7 @@ internal fun MixerWindowScreen(onProjectGone: () -> Unit, modifier: Modifier = M
         onClose = onClose,
         values = viewModel.automationValues,
         playing = state.playing,
+        automation = viewModel.automation,
     )
 }
 

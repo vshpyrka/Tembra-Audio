@@ -7,7 +7,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -54,6 +57,9 @@ import audio.tembra.engine.TransportSnapshot
 import audio.tembra.ui.designsystem.Fader
 import audio.tembra.ui.designsystem.FaderDefaults
 import audio.tembra.ui.designsystem.FaderScale
+import audio.tembra.ui.designsystem.Knob
+import audio.tembra.ui.designsystem.KnobDefaults
+import audio.tembra.ui.designsystem.PanKnob
 import audio.tembra.ui.designsystem.averageColorAt
 import audio.tembra.ui.designsystem.distanceTo
 import audio.tembra.ui.designsystem.isCloserTo
@@ -74,8 +80,11 @@ import audio.tembra.ui.timeline.TimelineCallbacks
 import audio.tembra.ui.timeline.components.GainReadout
 import audio.tembra.ui.timeline.components.GainReadoutText
 import kotlinx.collections.immutable.persistentListOf
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -252,6 +261,167 @@ class LiveControlTest {
         assertTrue(offered.isNotEmpty(), "the drag reported no value")
         assertTrue(abs(offered.last() - expected) < 0.3f, "the drag landed at ${offered.last()} dB, not at $expected: it did not start from the value on show")
         assertEquals(1, settled, "one gesture settles once")
+    }
+
+    // --- The knob and the pan knob (FR-040; T067) ----------------------------------------------------------------------
+
+    private val knobSize = CountingSize(KnobDefaults.Size, KnobDefaults.Size)
+    private val travels = mutableListOf<Float>()
+    private val pans = mutableListOf<Pan>()
+    private var lit = Color.Unspecified
+    private var unlit = Color.Unspecified
+
+    /** A knob, or with [pan] a pan knob, whose composed value stays as given, so that where its arc ends tells the source from the composition. */
+    private fun ComposeUiTest.setKnob(composed: Float, live: LiveValue?, pan: Boolean = false) {
+        mainClock.autoAdvance = false
+        setContent {
+            TembraTheme {
+                pixelDensity = LocalDensity.current
+                slopPx = LocalViewConfiguration.current.touchSlop
+                ground = TembraTheme.colors.surface
+                lit = TembraTheme.colors.primary
+                unlit = TembraTheme.colors.outlineVariant
+                Box(Modifier.background(ground)) {
+                    if (pan) {
+                        PanKnob(
+                            pan = Pan(composed.roundToInt()),
+                            onPan = { pans += it },
+                            onSettled = { settled++ },
+                            description = "Drums, pan",
+                            modifier = knobSize,
+                            testTag = KNOB,
+                            live = live,
+                        )
+                    } else {
+                        Knob(
+                            travel = composed,
+                            onTravel = { travels += it },
+                            onSettled = { settled++ },
+                            description = "Drums, Distortion, Tone",
+                            readout = "",
+                            modifier = knobSize,
+                            testTag = KNOB,
+                            live = live,
+                        )
+                    }
+                }
+            }
+        }
+        mainClock.autoAdvance = false
+    }
+
+    /** Whether the knob's arc is lit where a pointer at [travel] would end: a probe on the arc's centre line. */
+    private fun ComposeUiTest.litAt(travel: Float): Boolean {
+        val node = onNodeWithTag(KNOB)
+        val bounds = node.getUnclippedBoundsInRoot()
+        val size = minOf(bounds.width, bounds.height)
+        val radius = size / 2 - KnobDefaults.ArcStroke
+        val angle = (ARC_START + ARC_SWEEP * travel) * PI / 180.0
+        val at = DpOffset(bounds.left + size / 2 + radius * cos(angle).toFloat(), bounds.top + size / 2 + radius * sin(angle).toFloat())
+        return node.averageColorAt(node.captureToImage(), at, pixelDensity, radius = 0).isCloserTo(lit, unlit)
+    }
+
+    /** True when the arc, lit from the travel's start, ends at [travel]: lit a little before it and not a little after. */
+    private fun ComposeUiTest.pointerAt(travel: Float): Boolean = litAt(travel - NEAR_TRAVEL) && !litAt(travel + NEAR_TRAVEL)
+
+    @Test
+    fun whilePlayingTheKnobsPointerIsDrawnFromItsSourceWithoutComposingAgain() = runComposeUiTest {
+        // A rise of a tenth of the travel a beat from three tenths; the composed value stands far above it.
+        val rise = { at: Double -> 0.3f + 0.1f * at.toFloat() }
+        setKnob(composed = FAR_TRAVEL, live = live(rise))
+        frames(2)
+        assertTrue(pointerAt(0.3f), "the pointer does not stand at the source's value")
+        assertFalse(litAt(FAR_TRAVEL - NEAR_TRAVEL), "the arc is lit up to the composed value while a source is read")
+        val composed = knobSize.chains
+        val read = transport.reads
+        assertTrue(composed > 0 && read > 0)
+        repeat(FRAMES) {
+            beats += 2.0 / FRAMES
+            mainClock.advanceTimeByFrame()
+        }
+        assertTrue(transport.reads >= read + FRAMES - 1, "the source was not read once a frame: ${transport.reads - read} reads in $FRAMES frames")
+        assertEquals(composed, knobSize.chains, "the knob composed again while only its source's value changed")
+        assertTrue(pointerAt(rise(beats)), "the pointer did not follow its source to ${rise(beats)}")
+        assertTrue(travels.isEmpty(), "a knob that only shows its source reported a value: $travels")
+
+        // A jump of the source is on show in the frame it is read in: the knob's own turn is for composed changes.
+        beats += 3.0
+        frames(2)
+        assertTrue(pointerAt(rise(beats)), "the pointer is eased behind its source after a jump to ${rise(beats)}")
+        assertEquals(composed, knobSize.chains, "the knob composed again for its source's jump")
+    }
+
+    @Test
+    fun withoutASourceTheKnobStandsAtItsComposedValue() = runComposeUiTest {
+        setKnob(composed = 0.4f, live = null)
+        frames(2)
+        val composed = knobSize.chains
+        frames(FRAMES)
+        assertTrue(pointerAt(0.4f), "the pointer does not stand at the composed value")
+        assertEquals(0, transport.reads)
+        assertEquals(composed, knobSize.chains, "a knob without a source composed again as frames passed")
+    }
+
+    @Test
+    fun aDragOnAPlayingKnobStartsFromTheValueOnShow() = runComposeUiTest {
+        // The source holds three tenths while the composition still has the value far above it.
+        setKnob(composed = FAR_TRAVEL, live = live { 0.3f })
+        frames(2)
+        val dragPx = with(pixelDensity) { KnobDefaults.DragDistance.toPx() }
+        onNodeWithTag(KNOB).performTouchInput {
+            down(center)
+            moveBy(Offset(0f, -(slopPx + DRAGGED_THROW * dragPx)))
+            up()
+        }
+        val expected = 0.3f + DRAGGED_THROW
+        assertTrue(travels.isNotEmpty(), "the drag reported no value")
+        assertTrue(abs(travels.last() - expected) < 0.03f, "the drag landed at ${travels.last()}, not at $expected: it did not start from the value on show")
+        assertEquals(1, settled, "one gesture settles once")
+    }
+
+    @Test
+    fun whenItsSourceGoesTheKnobStandsAtItsComposedValueAgain() = runComposeUiTest {
+        var source by mutableStateOf<LiveValue?>(live { 0.3f })
+        mainClock.autoAdvance = false
+        setContent {
+            TembraTheme {
+                pixelDensity = LocalDensity.current
+                ground = TembraTheme.colors.surface
+                lit = TembraTheme.colors.primary
+                unlit = TembraTheme.colors.outlineVariant
+                Box(Modifier.background(ground)) {
+                    Knob(travel = 0.8f, onTravel = { travels += it }, onSettled = {}, description = "Tone", readout = "", testTag = KNOB, live = source)
+                }
+            }
+        }
+        frames(2)
+        assertTrue(pointerAt(0.3f), "the pointer does not stand at the source's value")
+        source = null
+        mainClock.autoAdvance = true
+        waitForIdle()
+        assertTrue(pointerAt(0.8f), "the pointer did not come to the composed value once its source went")
+        assertTrue(travels.isEmpty(), "the knob reported a value for its source's going: $travels")
+    }
+
+    @Test
+    fun whilePlayingThePanKnobsPointerIsDrawnFromItsSourceInPercent() = runComposeUiTest {
+        // From the centre to 40 % right over four beats; the composed pan is far left.
+        val sweep = { at: Double -> 10f * at.toFloat() }
+        setKnob(composed = -80f, live = live(sweep), pan = true)
+        frames(2)
+        // At the centre nothing is lit: the lit part runs from the centre to the pointer.
+        assertFalse(litAt(0.3f) || litAt(0.6f), "the pan knob does not stand at its source's centre")
+        val composed = knobSize.chains
+        repeat(FRAMES) {
+            beats += 4.0 / FRAMES
+            mainClock.advanceTimeByFrame()
+        }
+        frames(1)
+        // 40 % right is seven tenths of the travel.
+        assertTrue(litAt(0.6f) && !litAt(0.8f), "the pan knob's pointer did not follow its source to 40 % right")
+        assertFalse(litAt(0.3f), "the pan knob is lit toward its composed value")
+        assertEquals(composed, knobSize.chains, "the pan knob composed again while only its source's value changed")
+        assertTrue(pans.isEmpty(), "a pan knob that only shows its source reported a value: $pans")
     }
 
     // --- The gain readout (FR-040) ------------------------------------------------------------------------------------
@@ -532,6 +702,7 @@ class LiveControlTest {
 
     private companion object {
         const val FADER = "fader"
+        const val KNOB = "knob"
         const val PLAYING = "playing"
         const val STOPPED = "stopped"
         const val FRAMES = 12
@@ -542,6 +713,14 @@ class LiveControlTest {
         /** What the playing readout has composed, and what the readout beside it holds: as many figures each. */
         const val COMPOSED_DB = -6f
         const val HELD_DB = -3.2f
+
+        /** A composed travel far from every value a source gives here, and how near its end a knob's arc is probed. */
+        const val FAR_TRAVEL = 0.95f
+        const val NEAR_TRAVEL = 0.06f
+
+        /** The knob's arc, as `Knob` draws it: from 135° over three quarters of a turn. */
+        const val ARC_START = 135f
+        const val ARC_SWEEP = 270f
 
         /** The part of the throw a drag covers after its slop. */
         const val DRAGGED_THROW = 0.2f

@@ -227,6 +227,7 @@ internal fun TimelineScreenContent(
                     returnFocusTo = mixerFocus,
                     values = values,
                     playing = state.isPlaying,
+                    automation = automation,
                 )
             }
             if (state.overviewStripShown) {

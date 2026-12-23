@@ -22,6 +22,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import audio.tembra.ui.designsystem.Knob
 import audio.tembra.ui.designsystem.KnobDefaults
+import audio.tembra.ui.session.LiveValue
 import audio.tembra.ui.theme.TembraTheme
 
 /**
@@ -59,6 +60,8 @@ internal fun KnobField(
     /** Whether another control of the card is held: the knob then shows a change it did not make in the frame it arrives in (spec FR-043). */
     followsAtOnce: () -> Boolean = { false },
     interactionSource: MutableInteractionSource? = null,
+    /** The setting's place on the knob's travel while the project plays and it follows a curve or is being written (feature 015, spec FR-040); the knob's own `live`. */
+    live: LiveValue? = null,
 ) {
     val colors = TembraTheme.colors
     val currentOnHeld by rememberUpdatedState(onHeld)
@@ -111,6 +114,7 @@ internal fun KnobField(
             enabled = enabled,
             interactionSource = interactionSource,
             testTag = testTag,
+            live = live,
         )
         Text(
             text = name,

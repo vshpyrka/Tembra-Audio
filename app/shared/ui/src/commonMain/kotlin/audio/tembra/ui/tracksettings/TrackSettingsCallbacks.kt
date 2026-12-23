@@ -3,6 +3,7 @@ package audio.tembra.ui.tracksettings
 import audio.tembra.core.project.GainDb
 import audio.tembra.core.project.InstrumentLabel
 import audio.tembra.core.project.Pan
+import audio.tembra.ui.automation.AutomationCallbacks
 import audio.tembra.ui.effects.RackCallbacks
 import audio.tembra.ui.effects.RackLayout
 
@@ -29,6 +30,8 @@ data class TrackSettingsCallbacks(
     val onRackScroll: (Int) -> Unit = {},
     /** Feature 014 (spec FR-011): a drum track's kit row, which opens the sequencer on that track; the form's host knows the way. */
     val onOpenPads: () -> Unit = {},
+    /** Feature 015 (spec FR-008, FR-032): the commands of the sliders' and the knobs' own menus, and the grips of an armed setting. */
+    val automation: AutomationCallbacks = AutomationCallbacks.None,
 ) {
     companion object {
         val None = TrackSettingsCallbacks(

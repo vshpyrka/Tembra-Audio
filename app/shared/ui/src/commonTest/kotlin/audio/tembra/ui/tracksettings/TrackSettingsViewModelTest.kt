@@ -1,41 +1,58 @@
 package audio.tembra.ui.tracksettings
 
-import audio.tembra.data.projects.FakeDrumKitSource
-import audio.tembra.ui.automation.AutomationViewStore
-import audio.tembra.ui.pads.PadsViewStore
-import audio.tembra.ui.session.RecordingController
-import audio.tembra.ui.platform.MicrophonePermissionStatus
-import audio.tembra.ui.platform.FakeMicrophonePermission
-import audio.tembra.ui.platform.FakeAudioRouteMonitor
-import audio.tembra.data.timeline.FakeTimelinePreferences
 import androidx.compose.ui.unit.dp
+import audio.tembra.core.automation.AutomationTarget
+import audio.tembra.core.automation.SettingKey
 import audio.tembra.core.effects.DistortionSettings
 import audio.tembra.core.effects.EffectType
 import audio.tembra.core.effects.RackTarget
+import audio.tembra.core.project.AddAutomationPoint
 import audio.tembra.core.project.AddEffect
+import audio.tembra.core.project.Beats
+import audio.tembra.core.project.GainDb
+import audio.tembra.core.project.InstrumentLabel
+import audio.tembra.core.project.Pan
+import audio.tembra.core.project.PlaybackState
+import audio.tembra.core.project.TrackId
 import audio.tembra.core.project.rack
+import audio.tembra.data.metronome.FakeMetronomePreferences
+import audio.tembra.data.projects.DemoProject
+import audio.tembra.data.projects.DemoProjectIds
+import audio.tembra.data.projects.FakeDrumKitSource
+import audio.tembra.data.projects.FakeProjectRepository
+import audio.tembra.data.projects.WaveformOverview
+import audio.tembra.data.timeline.FakeTimelinePreferences
+import audio.tembra.engine.FakeAudioEngine
 import audio.tembra.engine.perf.AudioHealth
+import audio.tembra.ui.automation.AutomationController
+import audio.tembra.ui.automation.AutomationMark
+import audio.tembra.ui.automation.AutomationViewStore
+import audio.tembra.ui.automation.ControlAutomationUi
 import audio.tembra.ui.effects.EffectUi
 import audio.tembra.ui.effects.EffectsCopy
 import audio.tembra.ui.effects.RackLayout
 import audio.tembra.ui.effects.RackMessage
 import audio.tembra.ui.effects.RackUi
 import audio.tembra.ui.effects.RackViewStore
-import audio.tembra.core.project.GainDb
-import audio.tembra.core.project.InstrumentLabel
-import audio.tembra.core.project.Pan
-import audio.tembra.core.project.PlaybackState
-import audio.tembra.core.project.TrackId
-import audio.tembra.data.metronome.FakeMetronomePreferences
-import audio.tembra.data.projects.DemoProject
-import audio.tembra.data.projects.DemoProjectIds
-import audio.tembra.data.projects.FakeProjectRepository
-import audio.tembra.data.projects.WaveformOverview
-import audio.tembra.engine.FakeAudioEngine
+import audio.tembra.ui.pads.PadsViewStore
+import audio.tembra.ui.platform.FakeAudioRouteMonitor
 import audio.tembra.ui.platform.FakeBackgroundPlaybackHost
+import audio.tembra.ui.platform.FakeMicrophonePermission
+import audio.tembra.ui.platform.MicrophonePermissionStatus
 import audio.tembra.ui.session.AppStartup
 import audio.tembra.ui.session.ProjectSession
+import audio.tembra.ui.session.RecordingController
 import audio.tembra.ui.transport.RecordButtonState
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -50,16 +67,6 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertIs
-import kotlin.test.assertNotEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 /**
  * The track-settings form over the session and the fakes (spec FR-020, FR-023 to FR-025, FR-041, FR-042; T091), and
@@ -76,6 +83,8 @@ class TrackSettingsViewModelTest {
     private val overview = WaveformOverview(channels = 1, frames = 512, completedBaseBuckets = 2, levels = emptyList())
     private val engine = FakeAudioEngine()
     private val repository = FakeProjectRepository(initial = listOf(demo))
+    /** The application's one automation store (feature 015): the session's armed settings and what the form's controls show. */
+    private val automationStore = AutomationViewStore()
     private val session = ProjectSession(
         repository = repository,
         audio = engine,
@@ -98,7 +107,7 @@ class TrackSettingsViewModelTest {
             tokens = { "take-1" },
             mirrorIntervalMs = 100,
         ),
-        armed = AutomationViewStore(),
+        armed = automationStore,
         scope = scope,
         overviewReader = { overview },
         ioDispatcher = dispatcher,
@@ -113,7 +122,7 @@ class TrackSettingsViewModelTest {
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(dispatcher)
-        viewModel = TrackSettingsViewModel(session, store, FakeMetronomePreferences(), PadsViewStore())
+        viewModel = TrackSettingsViewModel(session, store, FakeMetronomePreferences(), PadsViewStore(), automationStore)
     }
 
     @AfterTest
@@ -214,7 +223,7 @@ class TrackSettingsViewModelTest {
         openDrums()
         viewModel.editName("Ki")
         assertEquals("Ki", session.settingsDraft.value?.name)
-        val other = TrackSettingsViewModel(session, store, FakeMetronomePreferences(), PadsViewStore())
+        val other = TrackSettingsViewModel(session, store, FakeMetronomePreferences(), PadsViewStore(), automationStore)
         other.open(drumsTrack)
         runCurrent()
         assertEquals("Ki", other.uiState.value.nameField, "the inline form takes over the typed name")
@@ -474,7 +483,7 @@ class TrackSettingsViewModelTest {
         viewModel.rackScrolled(240)
         assertEquals(240, viewModel.rackScroll)
 
-        val other = TrackSettingsViewModel(session, store, FakeMetronomePreferences(), PadsViewStore())
+        val other = TrackSettingsViewModel(session, store, FakeMetronomePreferences(), PadsViewStore(), automationStore)
         other.open(drumsTrack)
         assertEquals(240, other.rackScroll, "the hand-off between the two forms keeps it")
         other.open(bassTrack)
@@ -582,5 +591,69 @@ class TrackSettingsViewModelTest {
         assertTrue(ui().closed)
         assertEquals(RackTarget.Track(TrackId("gone")), rack().target)
         assertEquals(emptyList(), rack().effects)
+    }
+
+
+    // --- Automation on the form's controls (feature 015, spec FR-008, FR-038, FR-039; T066) ---------------------------
+
+    @Test
+    fun theSlidersAndEachKnobOfTheRackCarryTheirAutomation() = test {
+        assertNull(ui().volume, "a form without a track names no automation")
+        assertNull(ui().panAutomation)
+        openDrums()
+        viewModel.rackCallbacks.onAdd(EffectType.Distortion)
+        val id = chain().single().id
+        val volume = AutomationTarget.TrackVolume(drumsTrack)
+        val pan = AutomationTarget.TrackPan(drumsTrack)
+        assertEquals(ControlAutomationUi(volume), ui().volume)
+        assertEquals(ControlAutomationUi(pan), ui().panAutomation)
+        val knobs = rack().effects.single().automation
+        assertEquals(DistortionSettings.Settings.map { SettingKey.of(it) }.toSet(), knobs.keys, "one entry for each knob of the card")
+        val tone = AutomationTarget.EffectKnob(drumsRack, id, SettingKey.of(DistortionSettings.Tone))
+        assertEquals(ControlAutomationUi(tone), knobs[tone.key])
+
+        // A curve on the volume marks its slider, and "Record moves" from the form's own menu marks the knob it was asked for.
+        session.edit(AddAutomationPoint(volume, Beats(0.0)))
+        session.closeEditGroup()
+        viewModel.automation.onArm(tone, true)
+        val marked = assertNotNull(ui().volume)
+        assertTrue(marked.hasCurve && marked.on, "the volume's slider does not show its curve: $marked")
+        assertEquals(AutomationMark.On, marked.mark)
+        assertTrue(rack().effects.single().automation.getValue(tone.key).armed, "the armed knob is not marked")
+        assertFalse(rack().effects.single().automation.getValue(SettingKey.of(DistortionSettings.Drive)).armed, "a knob that was not armed is marked")
+        assertFalse(assertNotNull(ui().panAutomation).armed)
+    }
+
+    /** The store is the application's one (research R22): what Timeline armed is marked here without this form's doing. */
+    @Test
+    fun aSettingArmedOnAnotherScreenMarksTheFormsControl() = test {
+        openDrums()
+        val pan = AutomationTarget.TrackPan(drumsTrack)
+        assertFalse(assertNotNull(ui().panAutomation).armed)
+        AutomationController(session, automationStore).arm(pan, true)
+        assertTrue(assertNotNull(ui().panAutomation).armed, "the form did not follow the store")
+        assertTrue(automationStore.isArmed(pan))
+    }
+
+    @Test
+    fun theFormSaysWhetherTheProjectPlaysAndThatATakeLocksArming() = recordingTest {
+        openDrums()
+        assertFalse(ui().playing)
+        assertFalse(ui().automationLocked)
+        viewModel.playPause()
+        assertTrue(ui().playing, "the form does not say that the project plays")
+        viewModel.playPause()
+        assertFalse(ui().playing)
+
+        session.arm(drumsTrack)
+        runCurrent()
+        viewModel.record()
+        runCurrent()
+        advanceTimeBy(101)
+        assertTrue(session.state.value.recording.takeRunning, "a take should run: ${session.state.value.recording.phase}")
+        assertTrue(ui().automationLocked, "a count-in or a take does not lock arming on the form")
+        val volume = AutomationTarget.TrackVolume(drumsTrack)
+        viewModel.automation.onArm(volume, true)
+        assertFalse(assertNotNull(ui().volume).armed, "a setting was armed while a take runs")
     }
 }

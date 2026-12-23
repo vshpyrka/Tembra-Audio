@@ -1,5 +1,6 @@
 package audio.tembra.ui.automation
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
@@ -23,11 +24,11 @@ import audio.tembra.ui.designsystem.MenuItemSpec
 import audio.tembra.ui.designsystem.TembraMenu
 import audio.tembra.ui.designsystem.menuOffsetAt
 import audio.tembra.ui.designsystem.onSecondaryClick
+import kotlin.math.abs
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.abs
 
 /**
  * A fader, a slider or a knob of an automatable setting, with what automation adds around it (feature 015, spec
@@ -113,6 +114,26 @@ internal fun ControlMenu(
         offset = state.offset,
         anchor = content,
     )
+}
+
+/**
+ * [content] as the control of [automation]'s setting on a screen that shares [controls] (contracts/automation-ui.md
+ * §10): in its own [ControlMenu] where the screen offers automation's commands, and where it offers none in a plain box
+ * that carries the setting's mark alone. Either way [modifier] is the root's, which takes [content]'s size, so a
+ * control that filled what it was given gives [modifier] that and fills the root.
+ */
+@Composable
+internal fun AutomatedControl(
+    automation: ControlAutomationUi,
+    controls: ControlAutomation,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    if (controls.offered) {
+        ControlMenu(automation = automation, callbacks = controls.callbacks, modifier = modifier, playing = controls.playing, locked = controls.locked, content = content)
+    } else {
+        Box(modifier = modifier.automationMark(automation.mark, automation.armed)) { content() }
+    }
 }
 
 /** Whether one control's menu is open and where, and the control's height in pixels, which the menu's place is counted from. */

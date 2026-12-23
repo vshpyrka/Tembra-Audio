@@ -6,10 +6,18 @@ import audio.tembra.core.drums.KitRef
 import audio.tembra.core.drums.PadsRequest
 import audio.tembra.core.project.TrackId
 import audio.tembra.data.metronome.FakeMetronomePreferences
+import audio.tembra.ui.automation.AutomationViewStore
 import audio.tembra.ui.effects.RackViewStore
 import audio.tembra.ui.pads.PadsViewStore
 import audio.tembra.ui.session.DrumProjects
 import audio.tembra.ui.session.DrumsTestSession
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -19,13 +27,6 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 /**
  * A drum track's settings (feature 014, T063; spec FR-011, FR-013; contracts/pads-ui.md §10): the row that names its
@@ -48,7 +49,7 @@ class TrackSettingsViewModelDrumsTest {
         val project = DrumProjects.withDrums().let { it.copy(tracks = persistentListOf(it.tracks[0], DrumProjects.drumTrack(drums = drums))) }
         val bed = DrumsTestSession(dispatcher, project)
         bed.open(this, project)
-        viewModel = TrackSettingsViewModel(bed.session, RackViewStore(), FakeMetronomePreferences(), store)
+        viewModel = TrackSettingsViewModel(bed.session, RackViewStore(), FakeMetronomePreferences(), store, AutomationViewStore())
         try {
             block(bed)
         } finally {

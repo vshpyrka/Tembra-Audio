@@ -6,6 +6,7 @@ import audio.tembra.core.project.GainDb
 import audio.tembra.core.project.InstrumentLabel
 import audio.tembra.core.project.Pan
 import audio.tembra.core.project.TrackId
+import audio.tembra.ui.automation.ControlAutomationUi
 import audio.tembra.ui.effects.RackUi
 import audio.tembra.ui.transport.TransportUiState
 
@@ -51,6 +52,16 @@ data class TrackSettingsUiState(
     val kitName: String? = null,
     /** The kit row opens the sequencer; false while a count-in or a take runs (spec FR-013). */
     val canOpenPads: Boolean = true,
+    /**
+     * Feature 015 (spec FR-008, FR-039): what the gain and the pan sliders need for their marks and their own menus;
+     * null while no track is shown, when the sliders are what they were.
+     */
+    val volume: ControlAutomationUi? = null,
+    val panAutomation: ControlAutomationUi? = null,
+    /** The project plays: a touch held on an armed control is then a hand that performs, and a knob of the rack reads its value at each frame. */
+    val playing: Boolean = false,
+    /** A count-in or a take runs: no setting is armed (spec FR-038). */
+    val automationLocked: Boolean = false,
 ) {
     /** What the name field shows: the draft while typing, the document's name otherwise. */
     val nameField: String get() = nameDraft ?: name

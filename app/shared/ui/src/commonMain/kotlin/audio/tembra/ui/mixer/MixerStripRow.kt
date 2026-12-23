@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import audio.tembra.ui.automation.AutomationCallbacks
 import audio.tembra.ui.designsystem.ScrollbarAdapter
 import audio.tembra.ui.designsystem.tembraScrollbar
 import audio.tembra.ui.session.AutomationTelemetry
@@ -39,6 +40,8 @@ internal fun MixerStripRow(
     /** The values of the settings that follow a curve, and whether the project plays (feature 015, spec FR-040): each strip's own. */
     values: AutomationTelemetry? = null,
     playing: Boolean = false,
+    /** The commands of the strips' own menus on the fader and the knob, and their grips (feature 015, spec FR-008, FR-032). */
+    automation: AutomationCallbacks = AutomationCallbacks.None,
 ) {
     val spacing = TembraTheme.spacing
     LaunchedEffect(listState) {
@@ -67,6 +70,7 @@ internal fun MixerStripRow(
                 canReorder = canReorder,
                 values = values,
                 playing = playing,
+                automation = automation,
             )
         }
     }

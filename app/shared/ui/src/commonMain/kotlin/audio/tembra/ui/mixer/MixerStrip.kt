@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,8 +36,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import audio.tembra.engine.CaptureSnapshot
 import audio.tembra.engine.perf.PerfSection
+import audio.tembra.engine.perf.PerfTrace
+import audio.tembra.ui.automation.AutomatedControl
+import audio.tembra.ui.automation.AutomationCallbacks
 import audio.tembra.ui.automation.AutomationCopy
-import audio.tembra.ui.automation.automationMark
+import audio.tembra.ui.automation.ControlAutomation
+import audio.tembra.ui.automation.LocalControlMenuRegions
+import audio.tembra.ui.automation.controlMenuRegions
+import audio.tembra.ui.automation.rememberControlMenuRegions
 import audio.tembra.ui.designsystem.Fader
 import audio.tembra.ui.designsystem.FaderScale
 import audio.tembra.ui.designsystem.LevelMeter
@@ -47,10 +54,8 @@ import audio.tembra.ui.designsystem.onSecondaryClick
 import audio.tembra.ui.designsystem.pointerMenuAnchor
 import audio.tembra.ui.designsystem.pointerMenuItem
 import audio.tembra.ui.designsystem.rememberPointerMenuAnchor
-import audio.tembra.engine.perf.PerfTrace
 import audio.tembra.ui.perf.traceFirstDraw
 import audio.tembra.ui.session.AutomationTelemetry
-import audio.tembra.ui.session.LiveValue
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.TimelineCallbacks
 import audio.tembra.ui.timeline.TimelineTestTags
@@ -82,6 +87,8 @@ internal fun MixerStrip(
     values: AutomationTelemetry? = null,
     /** The project plays: only then does a control read [values]; stopped, its value comes through composition. */
     playing: Boolean = false,
+    /** The commands of the fader's and the knob's own menus and their grips (feature 015, spec FR-008, FR-032); none, and the two are without a menu. */
+    automation: AutomationCallbacks = AutomationCallbacks.None,
 ) {
     val daw = TembraTheme.daw
     val colors = TembraTheme.colors
@@ -105,11 +112,11 @@ internal fun MixerStrip(
         MeterSource.Playback -> ({ callbacks.onResetTrackClip(strip.id) })
         MeterSource.Input -> ({ callbacks.onResetClip(strip.id) })
     }
-    // The fader's source while the project plays and the volume follows its curve: asked for here, once for the strip's
-    // setting, and read by the fader in its draw phase alone.
-    val volumeLive = remember(values, strip.volume.target, strip.volume.on, playing) {
-        if (playing && strip.volume.on) values?.valueOf(strip.volume.target) else null
-    }
+    // What the strip's two controls share for their automation. No setting is armed while a count-in or a take runs,
+    // which is also when the strip's tracks keep their order.
+    val controls = remember(automation, values, playing, canReorder) { ControlAutomation(automation, values, playing, locked = !canReorder) }
+    // The strip takes every secondary press itself and asks these first: on the fader or the knob, that control's menu opens.
+    val regions = rememberControlMenuRegions()
     Box(
         modifier = modifier
             // 72 dp at every font size: the labels grow in height and the name ellipsises (spec FR-025, FR-026).
@@ -122,7 +129,8 @@ internal fun MixerStrip(
             .mixerKeyHandling(remember(strip, callbacks) { StripKeyTargets(strip, callbacks) })
             // A secondary click anywhere on the strip opens the track menu at the pointer (feature 011, spec FR-012).
             .pointerMenuItem(menuAnchor)
-            .onSecondaryClick(strip.id) { position ->
+            .controlMenuRegions(regions)
+            .onSecondaryClick(strip.id, regions) { position ->
                 PerfTrace.section(PerfSection.TIMELINE_CONTEXT_MENU) {
                     menuOffset = menuAnchor.offsetFor(position, density)
                     menuOpen = true
@@ -159,18 +167,20 @@ internal fun MixerStrip(
         ) {
             Box(Modifier.pointerMenuAnchor(menuAnchor))
         }
-        StripBody(
-            strip = strip,
-            form = form,
-            selected = selected,
-            callbacks = callbacks,
-            feed = feed,
-            reading = reading,
-            onResetClip = onResetClip,
-            onSelect = onSelect,
-            text = text,
-            volumeLive = volumeLive,
-        )
+        CompositionLocalProvider(LocalControlMenuRegions provides regions) {
+            StripBody(
+                strip = strip,
+                form = form,
+                selected = selected,
+                callbacks = callbacks,
+                feed = feed,
+                reading = reading,
+                onResetClip = onResetClip,
+                onSelect = onSelect,
+                text = text,
+                controls = controls,
+            )
+        }
     }
 }
 
@@ -186,11 +196,15 @@ private fun StripBody(
     onResetClip: () -> Unit,
     onSelect: () -> Unit,
     text: Color,
-    volumeLive: LiveValue?,
+    controls: ControlAutomation,
 ) {
     val colors = TembraTheme.colors
     val spacing = TembraTheme.spacing
     val index = strip.index
+    // Each control's source while the project plays and its setting follows a curve or is being written: asked for
+    // here, once for the setting, and read by the control in its draw phase alone.
+    val volumeLive = remember(controls, strip.volume) { controls.liveOf(strip.volume) }
+    val panLive = remember(controls, strip.panAutomation) { controls.liveOf(strip.panAutomation) }
     Column(
         modifier = Modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -208,13 +222,17 @@ private fun StripBody(
             VuDial(levels = feed.levels, index = index, tick = feed.tick, level = feed.mirror.strip(index), testTag = MixerTestTags.vu(index))
         }
         if (form.showsPan) {
-            PanKnob(
-                pan = strip.pan,
-                onPan = { callbacks.onPan(strip.id, it) },
-                onSettled = callbacks.onPanSettled,
-                description = MixerCopy.panDescription(strip.name),
-                testTag = MixerTestTags.pan(index),
-            )
+            // The knob's own menu, its mark and the ring of an armed pan (feature 015, spec FR-008, FR-039); the knob is the one it was.
+            AutomatedControl(automation = strip.panAutomation, controls = controls) {
+                PanKnob(
+                    pan = strip.pan,
+                    onPan = { callbacks.onPan(strip.id, it) },
+                    onSettled = callbacks.onPanSettled,
+                    description = MixerCopy.panDescription(strip.name),
+                    testTag = MixerTestTags.pan(index),
+                    live = panLive,
+                )
+            }
         }
         // The design's verdicts (contracts/mixer-ui.md): Solo lit in lavender, Mute dim; the same state as the header's S and M (FR-010).
         Row(horizontalArrangement = Arrangement.Center) {
@@ -239,17 +257,21 @@ private fun StripBody(
             )
         }
         Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(spacing.xs, Alignment.CenterHorizontally)) {
-            Fader(
-                value = FaderScale.Gain.valueOf(strip.gainDb),
-                onValue = { callbacks.onGain(strip.id, FaderScale.Gain.gainOf(it)) },
-                onSettled = callbacks.onGainSettled,
-                description = MixerCopy.gainDescription(strip.name),
-                // The volume's mark is said after its value and drawn in the fader's top corner (feature 015, spec FR-039, FR-058); without a curve both are as they were.
-                readout = AutomationCopy.marked(strip.gainDb.readout, strip.volume.mark, strip.volume.armed),
-                modifier = Modifier.fillMaxHeight().automationMark(strip.volume.mark, strip.volume.armed),
-                testTag = MixerTestTags.fader(index),
-                live = volumeLive,
-            )
+            // The fader's own menu; the volume's mark and the ring of an armed one are drawn over the fader, in its top
+            // corner (feature 015, spec FR-008, FR-039), and nothing of the fader is placed or sized anew.
+            AutomatedControl(automation = strip.volume, controls = controls, modifier = Modifier.fillMaxHeight()) {
+                Fader(
+                    value = FaderScale.Gain.valueOf(strip.gainDb),
+                    onValue = { callbacks.onGain(strip.id, FaderScale.Gain.gainOf(it)) },
+                    onSettled = callbacks.onGainSettled,
+                    description = MixerCopy.gainDescription(strip.name),
+                    // The volume's mark is said after its value (spec FR-058); without a curve the readout is as it was.
+                    readout = AutomationCopy.marked(strip.gainDb.readout, strip.volume.mark, strip.volume.armed),
+                    modifier = Modifier.fillMaxHeight(),
+                    testTag = MixerTestTags.fader(index),
+                    live = volumeLive,
+                )
+            }
             LevelMeter(
                 reading = reading,
                 tick = feed.tick,

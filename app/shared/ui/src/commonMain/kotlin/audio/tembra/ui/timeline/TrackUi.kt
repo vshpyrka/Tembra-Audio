@@ -1,10 +1,12 @@
 package audio.tembra.ui.timeline
 
 import androidx.compose.runtime.Immutable
+import audio.tembra.core.automation.AutomationTarget
 import audio.tembra.core.project.GainDb
 import audio.tembra.core.project.InstrumentLabel
 import audio.tembra.core.project.Pan
 import audio.tembra.core.project.TrackId
+import audio.tembra.ui.automation.ControlAutomationUi
 import audio.tembra.ui.automation.LaneUi
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -40,6 +42,8 @@ data class TrackUi(
     val automationCount: Int = 0,
     /** The track's automation lane while it is open (spec FR-004); the row is then as tall as `RowGeometry` says. */
     val lane: LaneUi? = null,
+    /** What the expanded header's gain readout needs for its mark and its own menu (spec FR-008, FR-039). */
+    val volume: ControlAutomationUi = ControlAutomationUi(AutomationTarget.TrackVolume(id)),
 ) {
     /** "Track 2, Guitar, −2.4dB, L 35, muted, armed" (contracts/timeline-screen.md "Semantics"; FR-029 adds "armed"; feature 012 the pan when not centred). */
     val description: String

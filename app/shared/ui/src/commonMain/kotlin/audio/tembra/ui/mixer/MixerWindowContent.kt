@@ -11,23 +11,24 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.runtime.Composable
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import audio.tembra.engine.perf.PerfSection
 import audio.tembra.engine.perf.PerfTrace
+import audio.tembra.ui.automation.AutomationCallbacks
 import audio.tembra.ui.designsystem.FocusMemory
 import audio.tembra.ui.designsystem.focusRestoringRoot
 import audio.tembra.ui.perf.MeterFrameCounter
@@ -36,8 +37,8 @@ import audio.tembra.ui.session.InputTelemetry
 import audio.tembra.ui.session.MixTelemetry
 import audio.tembra.ui.theme.TembraIcon
 import audio.tembra.ui.theme.TembraTheme
-import audio.tembra.ui.transport.TransportButton
 import audio.tembra.ui.timeline.TimelineCallbacks
+import audio.tembra.ui.transport.TransportButton
 
 /**
  * The mixer filling a window of its own (feature 012, spec FR-021a; contracts/mixer-ui.md): the strip row and the pinned
@@ -63,6 +64,8 @@ internal fun MixerWindowContent(
      */
     values: AutomationTelemetry? = null,
     playing: Boolean = false,
+    /** The commands of the strips' own menus on the fader and the knob, and their grips (feature 015, spec FR-008, FR-032). */
+    automation: AutomationCallbacks = AutomationCallbacks.None,
 ) {
     val daw = TembraTheme.daw
     val spacing = TembraTheme.spacing
@@ -120,6 +123,7 @@ internal fun MixerWindowContent(
                     canReorder = state.canReorder,
                     values = values,
                     playing = playing,
+                    automation = automation,
                 )
                 MasterStrip(master = state.master, callbacks = callbacks, feed = feed, modifier = Modifier.padding(end = spacing.pageMargin))
             }

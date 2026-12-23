@@ -33,6 +33,7 @@ import audio.tembra.core.timeline.RowGeometry
 import audio.tembra.core.timeline.RowKind
 import audio.tembra.ui.automation.AutomationCallbacks
 import audio.tembra.ui.automation.AutomationLane
+import audio.tembra.ui.automation.ControlAutomation
 import audio.tembra.ui.automation.LaneStrip
 import audio.tembra.ui.automation.LaneUi
 import audio.tembra.ui.session.AutomationTelemetry
@@ -119,6 +120,9 @@ internal fun TrackRow(
     // The value the setting takes from its curve at the playhead, for the header's readout and the lane; a reader is
     // made once for the setting on show, never per frame.
     val live = remember(values, lane?.target, lane?.playing) { if (lane != null && lane.playing) values?.valueOf(lane.target) else null }
+    // What the header's own control shares for its automation: the commands of its menu and its grip, the values it
+    // draws from while the project plays, and that no setting is armed while a count-in or a take runs.
+    val controls = remember(automation, values, state.isPlaying, state.takeRunning) { ControlAutomation(automation, values, state.isPlaying, state.takeRunning) }
     // One layout modifier for the row's life: made anew at each composition it would measure the row again at each.
     val grown = remember(closedHeight, openHeight, growth) { Modifier.grownHeight(closedHeight, openHeight, growth) }
 
@@ -151,6 +155,7 @@ internal fun TrackRow(
                     inputTelemetry = inputTelemetry,
                     onResetClip = { callbacks.onResetClip(track.id) },
                     onAutomation = onAutomation,
+                    controls = controls,
                     menuOpen = trackMenuOpen,
                     onMenuOpen = { trackMenuOpen = it },
                     modifier = Modifier.height(spacing.laneHeightExpanded),

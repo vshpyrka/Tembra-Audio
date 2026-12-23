@@ -1,11 +1,15 @@
 package audio.tembra.ui.effects
 
 import androidx.compose.runtime.Immutable
+import audio.tembra.core.automation.SettingKey
 import audio.tembra.core.effects.EffectId
 import audio.tembra.core.effects.EffectSettings
 import audio.tembra.core.effects.EffectType
+import audio.tembra.ui.automation.ControlAutomationUi
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
 
 /**
  * One effect as its card renders it (feature 013, data-model.md §4; spec FR-016, FR-017): the effect's fields from the
@@ -54,6 +58,12 @@ data class EffectUi(
      * a glide (data-model.md §9 "Glide"). False again once every held control of the rack is let go.
      */
     val held: Boolean = false,
+    /**
+     * What each knob of the card needs for its mark and its menu, by its setting (feature 015, spec FR-008, FR-039);
+     * empty where the rack's host offers no automation, and for an effect of an unknown type. A knob whose setting is
+     * not named is the knob it was before.
+     */
+    val automation: ImmutableMap<SettingKey, ControlAutomationUi> = persistentMapOf(),
 ) {
     /**
      * Whether this card shows the sound that plays through its effect (spec FR-030, FR-073 to FR-076): it is open, its

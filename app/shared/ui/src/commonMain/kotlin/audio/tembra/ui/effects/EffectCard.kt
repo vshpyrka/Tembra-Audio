@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -35,6 +36,10 @@ import audio.tembra.core.effects.EqSettings
 import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.metronome.TimeSignature
 import audio.tembra.core.project.MoveDirection
+import audio.tembra.ui.automation.ControlAutomation
+import audio.tembra.ui.automation.LocalControlMenuRegions
+import audio.tembra.ui.automation.controlMenuRegions
+import audio.tembra.ui.automation.rememberControlMenuRegions
 import audio.tembra.ui.designsystem.TembraCard
 import audio.tembra.ui.designsystem.onSecondaryClick
 import audio.tembra.ui.designsystem.pointerMenuItem
@@ -80,6 +85,8 @@ internal fun EffectCard(
     modifier: Modifier = Modifier,
     owner: String = "",
     viewportHeight: Dp = Dp.Unspecified,
+    /** The automation the rack's screen shares with the card's knobs (feature 015); none, and they are what they were. */
+    controls: ControlAutomation = ControlAutomation.None,
 ) {
     val motion = TembraTheme.motion
     // Read in the layer block only: a switch dims the card without recomposing it.
@@ -93,12 +100,15 @@ internal fun EffectCard(
     val hold = remember { CardHold { now -> currentCallbacks.onHeld(now) } }
     val menu = rememberEffectMenuState()
     val density = LocalDensity.current
+    // The card takes every secondary press itself and asks these first: on a knob with a menu, that menu opens (feature 015).
+    val regions = rememberControlMenuRegions()
     val open = effect.open && effect.type != null
     TembraCard(
         modifier = modifier
             .focusGroup()
             .pointerMenuItem(menu.anchor)
-            .onSecondaryClick(effect.id) { position -> menu.openAt(position, density) },
+            .controlMenuRegions(regions)
+            .onSecondaryClick(effect.id, regions) { position -> menu.openAt(position, density) },
         testTag = EffectsTestTags.card(index),
     ) {
         HeaderAndBody(
@@ -137,18 +147,21 @@ internal fun EffectCard(
                     shrinkVertically(tween(motion.standardDuration, easing = motion.standardEasing)) + fadeOut(tween(motion.standardDuration, easing = motion.standardEasing))
                 },
             ) {
-                EffectCardBody(
-                    effect = effect,
-                    callbacks = callbacks,
-                    telemetry = telemetry,
-                    spectrum = spectrum,
-                    layout = layout,
-                    owner = owner,
-                    tempo = tempo,
-                    signature = signature,
-                    viewportHeight = viewportHeight,
-                    hold = hold,
-                )
+                CompositionLocalProvider(LocalControlMenuRegions provides regions) {
+                    EffectCardBody(
+                        effect = effect,
+                        callbacks = callbacks,
+                        telemetry = telemetry,
+                        spectrum = spectrum,
+                        layout = layout,
+                        owner = owner,
+                        tempo = tempo,
+                        signature = signature,
+                        viewportHeight = viewportHeight,
+                        hold = hold,
+                        controls = controls,
+                    )
+                }
             }
         }
     }
@@ -211,6 +224,7 @@ private fun EffectCardBody(
     signature: TimeSignature,
     viewportHeight: Dp,
     hold: CardHold,
+    controls: ControlAutomation,
 ) {
     val spacing = TembraTheme.spacing
     // The plot tells the card, not the rack, that one of its handles is held: the card's knobs then follow it (spec FR-043).
@@ -238,6 +252,7 @@ private fun EffectCardBody(
                 tempo = tempo,
                 signature = signature,
                 hold = hold,
+                controls = controls,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
@@ -266,6 +281,7 @@ private fun EffectCardBody(
                 tempo = tempo,
                 signature = signature,
                 hold = hold,
+                controls = controls,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.md),
             )
         }
@@ -281,6 +297,7 @@ private fun EffectControls(
     tempo: Tempo,
     signature: TimeSignature,
     hold: CardHold,
+    controls: ControlAutomation,
     modifier: Modifier = Modifier,
 ) {
     val settings = effect.settings
@@ -295,6 +312,6 @@ private fun EffectControls(
                 index = effect.index,
             )
         }
-        EffectKnobs(effect = effect, callbacks = callbacks, tempo = tempo, signature = signature, owner = owner, hold = hold)
+        EffectKnobs(effect = effect, callbacks = callbacks, tempo = tempo, signature = signature, owner = owner, hold = hold, controls = controls)
     }
 }

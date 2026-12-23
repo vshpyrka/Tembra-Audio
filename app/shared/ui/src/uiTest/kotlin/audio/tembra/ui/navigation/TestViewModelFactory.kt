@@ -112,7 +112,7 @@ class TestViewModelFactory : MetroViewModelFactory() {
     override val viewModelProviders: Map<KClass<out ViewModel>, () -> ViewModel>
         get() = mapOf(
             TimelineViewModel::class to { TimelineViewModel(session, FakeAudioFilePicker(), preferences, timelinePreferences, FakeWindowControls(), FakeWindowCapabilities(), rackStore, padsStore, automationStore) },
-            TrackSettingsViewModel::class to { TrackSettingsViewModel(session, rackStore, preferences, padsStore) },
+            TrackSettingsViewModel::class to { TrackSettingsViewModel(session, rackStore, preferences, padsStore, automationStore) },
             MasterEffectsViewModel::class to { MasterEffectsViewModel(session, rackStore, preferences) },
             PadsViewModel::class to { PadsViewModel(session, padsStore, preferences) },
             ProjectsViewModel::class to { ProjectsViewModel(repository, session, holder) },
