@@ -340,6 +340,7 @@ the second, whose indexes start again at 0001 ("new").
 | 231 | Does :androidApp:assembleRelease build this branch's release APK with no warnings, for installing on every attached Android device and the desktop emulator? | yes: BUILD SUCCESSFUL, no warning, no failed task (workflow bd84a29a, log 0001) |
 | 232 | Do the perf APK and the benchmarks APK build with the regenerated baseline profile and the journeys' labelOf change, with no warnings, for the Pixel 6 Pro's profile check and round? | yes: exit 0 in 30 s, no warning, no failed task (workflow bd84a29a, log 0002) |
 | 233 | Does the benchmarks APK build with the Pads journey's closeOverflowSheet fix, with no warnings, for rerunning the Pads journey on the Pixel 6 Pro? | yes: exit 0 in 14 s, no warning, no failed task (workflow bd84a29a, log 0003) |
+| 234 | Do the perf APK and the benchmarks APK build from PR #60's head (main's dependency updates merged in), with no warnings, for the Pixel 6 Pro's Pads-only round and comparison? | yes: exit 0 in 59 s, no warning, no failed task (workflow bd84a29a, log 0004) |
 
 ## Phase 3: the device lane on the Fold emulator (2026-12-14)
 
@@ -1235,3 +1236,27 @@ with `--no-publish`: recorded under the card's `rounds/`, nothing pushed.
   `PadsJourney.closeOverflowSheet` presses Back while the sheet stands, at most three times, each followed by the 2 s
   wait, and fails loudly when it stays (Gradle row 233). The app is not at fault: the sheet closes on a Back that
   reaches it.
+- 2026-12-22/23, after PR #60 merged (6fffe5fb), on the perf APK and the benchmarks APK of PR #60's head (Gradle row
+  234; the build is recorded as `a2f1d13d2fb9 (dirty)`, the dirt being this file), run conditions applied before each
+  step, `--no-publish`:
+  - Pads-only round `20261222T195020Z_014-drum-sequencer` (`tracepulse run --device pixel6 --journeys pads`, 21:50 to
+    23:20 by the Mac's clock): succeeded, `pads` and `pads-load` with 20 iterations each, thermal 30.5, battery 100.
+    The Pads journey's fix of row 233 held: both phases ran through with no retry. One gate line above its limit:
+    `app.size_bytes` +22.5 % (limit 2 %), 32,937,561 bytes against a median of about 26.9 MB over the five baseline
+    rounds (012's three of 11-13, 013's two of 12-01/12-02), so about 6.0 MB more. The 32 bundled kit sounds
+    (`composeResources/files/kits`) are 1.8 MB of it. The rest is not attributed here: main's Android changes since
+    013's rounds (Crashlytics with Firebase, present in local builds through the git-ignored `google-services.json`;
+    compileSdk 37.2, Compose 1.13 and Material 3, Oboe 1.11.2, Kotlin 2.5.0, Metro 1.6.1) were not measured apart, for
+    the owner to decide whether the size limit's baseline moves. The other gate lines are inactive (fewer than 5 clean
+    rounds for the new Pads metrics).
+  - Pads-only profile comparison `20261222T212037Z_19021FDEE001AH` (`tracepulse profile compare --device pixel6
+    --journeys pads --iterations 10`, 23:20 to 00:21, each state within the 90-minute window): exit 0, no metric
+    confirmed (Mann-Whitney p < 0.01) in either direction. Frames p50 7.7 / 7.8 ms, p90 10.5 / 10.5 ms, p99 14.7 /
+    14.5 ms (none / profile); journey 104.2 / 106.3 s; the largest unconfirmed moves are `pads.stepFrame` sum +22.6 %
+    (71.6 / 87.8 ms over about 3,820 frames), `timeline.projectSave` sum -13.0 % and `pads.open` sum -10.9 %; memory
+    at the end +11.4 %, peak -0.3 %. `startup.ttid_ms` is not measured in a Pads-only comparison. The same picture as
+    the scoped comparisons of 010 (recording), 012 (mixer) and 013 (effects): on a journey the profile's gain is not
+    visible in the frames; the confirmed gains of 008 (startup -15 to -18 %, tuner p99 -25 to -29 %) came from the cold
+    paths. With the profile verified on the perf APK (row 232's note), T147 is done; the phone keeps the comparison's
+    perf build (installed 2026-12-22 23:51), which serves as the app until the release build goes back on it.
+  - The full round of T168 (about 7.5 hours) waits for the owner's word.
