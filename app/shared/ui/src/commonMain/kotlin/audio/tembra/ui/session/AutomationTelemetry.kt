@@ -5,7 +5,7 @@ import audio.tembra.core.automation.AutomationTarget
 import audio.tembra.core.automation.EffectSettingScale
 import audio.tembra.core.automation.SettingKey
 import audio.tembra.core.automation.SettingScale
-import audio.tembra.core.automation.automation
+import audio.tembra.core.automation.followed
 import audio.tembra.core.automation.plain
 import audio.tembra.core.automation.scale
 import audio.tembra.core.effects.Effect
@@ -14,7 +14,7 @@ import audio.tembra.core.effects.EffectSettings
 import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.project.Beats
 import audio.tembra.core.project.Project
-import audio.tembra.core.project.rack
+import audio.tembra.core.project.effect
 
 /**
  * The values of the settings that follow a curve, at display rate (feature 015, spec FR-040; research R19). Nothing is
@@ -46,27 +46,16 @@ class AutomationTelemetry(
     /** The live value of the setting at [target]; null while it follows no curve. */
     fun valueOf(target: AutomationTarget): LiveValue? {
         val now = project() ?: return null
-        if (following(now, target) == null) return null
+        if (now.followed(target) == null) return null
         return ValueReader(target)
     }
 
     /** The live settings of [effect] in the rack of [rack]; null while none of its knobs follows a curve. */
     fun settingsOf(rack: RackTarget, effect: EffectId): LiveSettings? {
         val now = project() ?: return null
-        val held = now.rack(rack)?.chain?.firstOrNull { it.id == effect } ?: return null
-        if (knobsOf(held).none { following(now, AutomationTarget.EffectKnob(rack, effect, it)) != null }) return null
+        val held = now.effect(rack, effect) ?: return null
+        if (knobsOf(held).none { now.followed(AutomationTarget.EffectKnob(rack, effect, it)) != null }) return null
         return SettingsReader(rack, effect)
-    }
-
-    /** The curve the setting at [target] follows in [project]: one that is on, of a setting its effect is using. */
-    private fun following(project: Project, target: AutomationTarget): AutomationCurve? {
-        val curve = project.automation(target)?.takeIf { it.on } ?: return null
-        if (target is AutomationTarget.EffectKnob) {
-            val effect = project.rack(target.rack)?.chain?.firstOrNull { it.id == target.effect } ?: return null
-            val setting = effect.type?.let { target.key.settingOf(it) } ?: return null
-            if (!setting.usedBy(effect.settings)) return null
-        }
-        return curve
     }
 
     private fun knobsOf(effect: Effect): List<SettingKey> = effect.type?.let { type -> EffectSettings.settingsOf(type).map { SettingKey.of(it) } }.orEmpty()
@@ -88,7 +77,7 @@ class AutomationTelemetry(
 
         private fun look(now: Project?) {
             seen = now
-            curve = now?.let { following(it, target) }
+            curve = now?.followed(target)
             scale = now?.scale(target)
             stored = now?.plain(target) ?: stored
         }
@@ -121,7 +110,7 @@ class AutomationTelemetry(
             seen = now
             count = 0
             val open = now ?: return
-            val held = open.rack(rack)?.chain?.firstOrNull { it.id == effect } ?: return
+            val held = open.effect(rack, effect) ?: return
             val type = held.type ?: return
             stored = held.settings.values(open.timeSignature)
             val knobs = EffectSettings.settingsOf(type)
@@ -132,7 +121,7 @@ class AutomationTelemetry(
             }
             for (setting in knobs) {
                 val target = AutomationTarget.EffectKnob(rack, effect, SettingKey.of(setting))
-                val curve = following(open, target) ?: continue
+                val curve = open.followed(target) ?: continue
                 params[count] = AutomationMapper.parameterOf(type, target) ?: continue
                 curves[count] = curve
                 scales[count] = EffectSettingScale.of(setting)

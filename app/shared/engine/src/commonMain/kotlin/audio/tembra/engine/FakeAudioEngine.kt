@@ -854,7 +854,7 @@ class FakeAudioEngine(
         if (curve.law == TravelLaw.Logarithmic && (curve.low <= 0f || curve.high <= 0f)) return false
         for (index in 0 until points.count) {
             val place = points.beats[index]
-            if (place.isNaN() || (index > 0 && place < points.beats[index - 1])) return false
+            if (!place.isFinite() || (index > 0 && place < points.beats[index - 1])) return false
             if (index > 1 && place == points.beats[index - 2]) return false
             if (!points.values[index].isFinite() || points.travels[index] !in 0f..1f) return false
             if (points.bendX[index] !in 0f..1f || points.bendY[index] !in 0f..1f) return false

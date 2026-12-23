@@ -24,8 +24,9 @@ data class AutomationCurve(
 ) {
     /**
      * True when this is a curve the document may hold for a setting of [scale]: 1 to [MAX_POINTS] points; places that
-     * are at or after zero and never decrease; at most two points at one place (a sudden change); every value in the
-     * scale's range; no bend on the last point.
+     * are at or after zero, finite and never decrease; at most two points at one place (a sudden change); every value
+     * in the scale's range; no bend on the last point. It is what the engine accepts: a place that is not finite would
+     * have the engine refuse the whole table.
      */
     fun holds(scale: SettingScale): Boolean {
         if (points.isEmpty() || points.size > MAX_POINTS) return false
@@ -35,7 +36,7 @@ data class AutomationCurve(
         for (point in points) {
             val beats = point.beats.value
             // The comparisons are written so that a place or a value that is not a number fails them.
-            if (!(beats >= place) || !(point.value in scale.range)) return false
+            if (!(beats >= place) || beats == Double.POSITIVE_INFINITY || !(point.value in scale.range)) return false
             atPlace = if (beats == place) atPlace + 1 else 1
             if (atPlace > MAX_AT_ONE_PLACE) return false
             place = beats
@@ -45,8 +46,9 @@ data class AutomationCurve(
 
     /**
      * This curve as the reader mends it (data-model.md §1.7), or null when no point is left: a value outside the range
-     * is held to it and a place before zero at zero; a point that goes back in place, a third point at one place and
-     * a point whose place or value is not a number are dropped; so are the points after the 4 000th; the last point
+     * is held to it and a place before zero at zero; a point that goes back in place, a third point at one place, a
+     * point whose place or value is not a number and a point at no finite place (a document can spell one, `1e999`)
+     * are dropped; so are the points after the 4 000th; the last point
      * loses its bend, and a bend that is the straight line is no bend. A curve that [holds] is returned as it is.
      */
     fun clamped(scale: SettingScale): AutomationCurve? {
@@ -56,7 +58,7 @@ data class AutomationCurve(
         var atPlace = 0
         for (point in points) {
             if (kept.size == MAX_POINTS) break
-            if (point.beats.value.isNaN() || point.value.isNaN()) continue
+            if (point.beats.value.isNaN() || point.beats.value == Double.POSITIVE_INFINITY || point.value.isNaN()) continue
             val beats = point.beats.value.coerceAtLeast(0.0)
             if (beats < place || (beats == place && atPlace == MAX_AT_ONE_PLACE)) continue
             atPlace = if (beats == place) atPlace + 1 else 1
@@ -64,7 +66,7 @@ data class AutomationCurve(
             kept += AutomationPoint(
                 beats = Beats(beats),
                 value = point.value.coerceIn(scale.range.start, scale.range.endInclusive),
-                bend = point.bend.takeUnless { it == Bend.Straight },
+                bend = point.bend?.stored(),
             )
         }
         if (kept.isEmpty()) return null
@@ -120,6 +122,6 @@ data class AutomationCurve(
         const val MAX_POINTS = 4_000
 
         /** Two points at one place are a sudden change; a third would mean nothing (spec FR-026). */
-        private const val MAX_AT_ONE_PLACE = 2
+        internal const val MAX_AT_ONE_PLACE = 2
     }
 }

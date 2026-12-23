@@ -215,6 +215,12 @@ class BendTest {
         }
     }
 
+    /** Skill review of Phase 2, finding 17: a height that is no number is no height to reach. */
+    @Test
+    fun mouldedToNoNumberIsTheBendItself() {
+        for (bend in bends) assertEquals(bend, bend.moulded(Float.NaN))
+    }
+
     @Test
     fun mouldedStopsAtTheSquareWhereItCannot() {
         for (bend in bends) {

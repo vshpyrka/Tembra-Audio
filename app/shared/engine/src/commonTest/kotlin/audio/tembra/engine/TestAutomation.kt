@@ -53,6 +53,7 @@ internal object TestAutomation {
         "places out of order" to volume(0, points(4.0, 2.0)),
         "a third point at one place" to volume(0, points(2.0, 2.0, 2.0)),
         "a place that is no number" to volume(0, points(0.0, Double.NaN)),
+        "a place that is not finite" to volume(0, points(0.0, Double.POSITIVE_INFINITY)),
         "a value that is not finite" to volume(0, points(0.0, 4.0, value = Float.POSITIVE_INFINITY)),
         "a travel that is no number" to volume(0, points(0.0, 4.0, travel = Float.NaN)),
         "a travel above one" to volume(0, points(0.0, 4.0, travel = 1.5f)),

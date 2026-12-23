@@ -108,7 +108,8 @@ each; `ProjectChange.between` and `AutomationCopy.step` name them.
 | `RecordAutomation` | `setAutomation(curve)` for each written setting | No |
 | `SetGain`, `SetPan`, `SetMasterVolume`, `AdjustEffect`, `SetEffectSettings` that switched a curve off | Their own setter as today, then `setAutomation` without points for each curve switched off | As today |
 | `AddTrack`, `DeleteTrack`, `MoveTrack`, the imports, `AddEffect`, `RemoveEffect`, `MoveEffect`, a change that makes an effect use or stop using a setting (a band's type, "Sync") | As today, then `setAutomationTable(all, withNextArrangement)`, `withNextArrangement` when the step published an arrangement | As today |
-| Undo, redo, opening the transport | `restore` as today, then `setAutomationTable(all, withNextArrangement = true)` | |
+| Opening the transport | The strips' curves as `setAutomationTable(all, withNextArrangement = true)` with the first arrangement; the whole table again, alone, once the racks' bind has given the effects their handles | |
+| Undo, redo | `restore` as today, then `setAutomationTable(all, withNextArrangement = false)`: last, after every stored value the step restored (rule 2). A step that changed the tracks' order also sends the table with `withNextArrangement = true` in the block of its arrangement, so no curve meets a track at its old index. Either call is skipped when the engine already holds exactly these curves | |
 
 Rules:
 

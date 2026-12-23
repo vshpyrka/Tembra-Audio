@@ -28,7 +28,7 @@ data class AutomationWrite(
             val beats = point.beats.value
             if (!(beats >= place) || !(beats <= to.value) || !(point.value in scale.range)) return false
             atPlace = if (beats == place) atPlace + 1 else 1
-            if (atPlace > 2) return false
+            if (atPlace > AutomationCurve.MAX_AT_ONE_PLACE) return false
             place = beats
         }
         return true

@@ -15,7 +15,7 @@ import kotlinx.serialization.json.JsonNull
  * The project's `"masterAutomation"` (feature 015, contracts/document-and-session.md §1): an array of the same form
  * as a track's, with `"volume"` as its one known setting. It answers no holder for an array that leaves nothing.
  */
-object MasterAutomationSerializer : KSerializer<MasterAutomation?> {
+internal object MasterAutomationSerializer : KSerializer<MasterAutomation?> {
 
     override val descriptor: SerialDescriptor = buildClassSerialDescriptor("audio.tembra.core.automation.MasterAutomation").nullable
 

@@ -67,7 +67,8 @@ object EffectSerializer : KSerializer<Effect> {
         val settings = type?.let { readSettings(it, raw[SETTINGS]) } ?: return Effect(EffectId(id), on, UnknownEffectSettings(wireType, raw))
         val automation = when (val element = raw[AUTOMATION]) {
             null, JsonNull -> EffectAutomation.None
-            else -> EffectAutomationSerializer.of(type).fromJson(element)
+            // Anything else is the reader's to judge: it takes an array and refuses the rest.
+            is JsonArray, is JsonObject, is JsonPrimitive -> EffectAutomationSerializer.of(type).fromJson(element)
         }
         return Effect(EffectId(id), on, settings, automation)
     }

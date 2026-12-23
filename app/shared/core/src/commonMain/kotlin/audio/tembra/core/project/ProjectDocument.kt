@@ -24,10 +24,10 @@ data class ProjectDocument(
         const val VERSION_WITHOUT_DRUMS = 1
 
         /** The version of a project with a drum track and no automation: feature 014's. */
-        const val VERSION_WITH_DRUMS = 2
+        private const val VERSION_WITH_DRUMS = 2
 
         /** The version of a project that holds a curve, or a curve object kept from a later version: feature 015's. */
-        const val VERSION_WITH_AUTOMATION = 3
+        private const val VERSION_WITH_AUTOMATION = 3
 
         /**
          * The format version [project] is written at, the lowest that can hold it: 3 when any holder holds a curve or

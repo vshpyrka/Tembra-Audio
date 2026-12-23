@@ -3,7 +3,9 @@ package audio.tembra.ui.session
 import audio.tembra.core.automation.AutomationTarget
 import audio.tembra.core.automation.SettingKey
 import audio.tembra.core.automation.plain
+import audio.tembra.core.effects.Effect
 import audio.tembra.core.effects.EffectId
+import audio.tembra.core.effects.EffectSettings
 import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.project.AddAutomationPoint
 import audio.tembra.core.project.AddDrumTrack
@@ -56,6 +58,7 @@ import audio.tembra.core.project.SetSwing
 import audio.tembra.core.project.SetTempo
 import audio.tembra.core.project.SetTimeSignature
 import audio.tembra.core.project.SplitClip
+import audio.tembra.core.project.effect
 import audio.tembra.engine.AutomationAudio
 import audio.tembra.engine.EngineCurve
 import audio.tembra.engine.EnginePoints
@@ -69,7 +72,7 @@ import audio.tembra.engine.EnginePoints
  * - **One curve, one call** (rule 3). The mapper packs a curve's points once, so a curve an edit did not touch is
  *   equal to the one remembered and is not sent again.
  * - **The plain value goes first** (rule 2). Before a curve leaves the engine by one of automation's own edits, the
- *   setting's stored value is sent by its own setter ([plain]), so the setting never falls back to a value the engine
+ *   setting's stored value is sent by its own setter ([sendPlain]), so the setting never falls back to a value the engine
  *   kept from an earlier hand. A change by hand has sent its value already.
  * - **The table** goes when settings come, leave or change their address together: with the arrangement that moves
  *   the tracks ([table] with `paired`, sent just before it, so both are the callback's in one block), after the
@@ -85,7 +88,7 @@ class AutomationEngineSync(
     /** The engine's handle of every effect it holds now: [EffectsEngineSync.handles]. */
     private val handles: () -> Map<EffectId, Int>,
     /** Sends the stored value of a setting by its own setter. */
-    private val plain: (Project, AutomationTarget) -> Unit,
+    private val sendPlain: (Project, AutomationTarget) -> Unit,
 ) {
     private val mapper = AutomationMapper()
 
@@ -126,8 +129,8 @@ class AutomationEngineSync(
             is SetGain -> one(after, AutomationTarget.TrackVolume(edit.id))
             is SetPan -> one(after, AutomationTarget.TrackPan(edit.id))
             is SetMasterVolume -> one(after, AutomationTarget.MasterVolume)
-            is SetEffectSettings -> knobs(after, edit.target, edit.id, edit.moved)
-            is AdjustEffect -> knobs(after, edit.target, edit.id, edit.moved)
+            is SetEffectSettings -> knobs(before, after, edit.target, edit.id, edit.moved)
+            is AdjustEffect -> knobs(before, after, edit.target, edit.id, edit.moved)
             // An effect that left took its curves with it; one that came or moved changed none, and [table] then sends nothing.
             is AddEffect, is RemoveEffect, is MoveEffect -> table(after, paired = false)
             // A switch (a band's, an effect's, a rack's, a track's) takes no curve from the engine: its controls keep moving.
@@ -164,7 +167,7 @@ class AutomationEngineSync(
         val now = mapper.curve(after, target, handles())
         if (now != null) return send(target, now, was)
         // A curve that was not playing (off, or of a setting its effect does not use) can still have given its value.
-        if (was != null || before.plain(target) != after.plain(target)) plain(after, target)
+        if (was != null || before.plain(target) != after.plain(target)) sendPlain(after, target)
         if (was != null) remove(target, was)
     }
 
@@ -177,11 +180,24 @@ class AutomationEngineSync(
 
     /**
      * The knobs a hand moved on one effect, then the table when the change made the effect use or stop using a
-     * setting (a band's type, "Sync"): [table] sends nothing when the moved knobs were all there was.
+     * setting (a band's type, "Sync"). A knob is dragged at the pointer's rate, so the table, which walks every curve
+     * of the project, is looked at only then (skill review of Phase 2).
      */
-    private fun knobs(after: Project, rack: RackTarget, effect: EffectId, moved: Set<SettingKey>) {
+    private fun knobs(before: Project, after: Project, rack: RackTarget, effect: EffectId, moved: Set<SettingKey>) {
         for (key in moved) one(after, AutomationTarget.EffectKnob(rack, effect, key))
-        table(after, paired = false)
+        if (usesAnother(before.effect(rack, effect), after.effect(rack, effect))) table(after, paired = false)
+    }
+
+    /** True when [now] uses a setting [was] did not, or the other way round; and when either is not there to ask. */
+    private fun usesAnother(was: Effect?, now: Effect?): Boolean {
+        val type = now?.type
+        if (was == null || now == null || type == null || was.type != type) return true
+        val settings = EffectSettings.settingsOf(type)
+        for (index in settings.indices) {
+            val setting = settings[index]
+            if (setting.usedBy(was.settings) != setting.usedBy(now.settings)) return true
+        }
+        return false
     }
 
     private fun send(target: AutomationTarget, now: EngineCurve, was: EngineCurve?) {

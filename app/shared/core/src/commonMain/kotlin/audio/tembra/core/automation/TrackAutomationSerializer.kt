@@ -16,7 +16,7 @@ import kotlinx.serialization.json.JsonNull
  * its curves, volume then pan, then the kept objects in the order read. It answers no holder for an array that leaves
  * nothing, so a track never holds an empty one.
  */
-object TrackAutomationSerializer : KSerializer<TrackAutomation?> {
+internal object TrackAutomationSerializer : KSerializer<TrackAutomation?> {
 
     override val descriptor: SerialDescriptor = buildClassSerialDescriptor("audio.tembra.core.automation.TrackAutomation").nullable
 

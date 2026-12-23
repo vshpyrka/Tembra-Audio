@@ -63,6 +63,14 @@ class AutomationCurveTest {
         assertFalse(curve(point(Double.NaN, 0f)).holds(PanScale))
     }
 
+    /** Skill review of Phase 2, finding 1: the engine refuses a table with a place that is not finite, so no curve holds one. */
+    @Test
+    fun aPlaceIsFinite() {
+        assertFalse(curve(point(Double.POSITIVE_INFINITY, 0f)).holds(PanScale))
+        assertFalse(curve(point(0.0, 0f), point(Double.POSITIVE_INFINITY, 10f)).holds(PanScale))
+        assertTrue(curve(point(0.0, 0f), point(Double.MAX_VALUE, 10f)).holds(PanScale), "the largest number is a place")
+    }
+
     @Test
     fun everyValueLiesInItsSettingsRange() {
         assertTrue(curve(point(0.0, -100f), point(1.0, 100f)).holds(PanScale))
@@ -102,6 +110,8 @@ class AutomationCurveTest {
         assertEquals(curve(point(0.0, 5f), point(2.0, 9f)), curve(point(-3.0, 5f), point(2.0, 9f)).clamped(PanScale), "a place before zero is zero")
         assertEquals(curve(point(2.0, 9f)), curve(point(1.0, Float.NaN), point(Double.NaN, 5f), point(2.0, 9f)).clamped(PanScale), "no number, no point")
         assertNull(curve(point(1.0, Float.NaN)).clamped(PanScale))
+        assertEquals(curve(point(2.0, 9f)), curve(point(2.0, 9f), point(Double.POSITIVE_INFINITY, 5f)).clamped(PanScale), "no finite place, no point")
+        assertNull(curve(point(Double.POSITIVE_INFINITY, 5f)).clamped(PanScale))
         assertEquals(curve(point(1.0, 5f), point(2.0, 9f)), curve(point(1.0, 5f, Bend.Straight), point(2.0, 9f)).clamped(PanScale), "straight is no bend")
         val sound = curve(point(1.0, -6f), point(2.0, 0f))
         assertTrue(sound.clamped(VolumeScale) === sound, "a curve that holds is returned as it is")

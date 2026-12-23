@@ -10,6 +10,8 @@ import audio.tembra.core.project.Pan
 import audio.tembra.core.project.Percent
 import audio.tembra.core.project.Project
 import audio.tembra.core.project.Track
+import audio.tembra.core.project.TrackId
+import audio.tembra.core.project.effect
 import audio.tembra.core.project.findTrack
 import audio.tembra.core.project.rack
 import kotlin.math.roundToInt
@@ -25,7 +27,7 @@ import kotlin.math.roundToInt
  * True when any holder holds a curve or a kept curve object: the document is then written at version 3
  * (data-model.md §1.6).
  */
-val Project.hasAutomation: Boolean
+internal val Project.hasAutomation: Boolean
     get() = masterAutomation != null ||
         masterEffects.chain.any { !it.automation.isEmpty } ||
         tracks.any { track -> track.automation != null || track.effects.chain.any { !it.automation.isEmpty } }
@@ -58,14 +60,31 @@ fun Project.plain(target: AutomationTarget): Float? = when (target) {
 }
 
 /**
+ * The curve the setting at [target] follows now, which the engine plays and every control shows (spec FR-040, FR-046):
+ * its curve while that is on, and for an effect's knob only while the effect is using the setting (a delay's time
+ * while it is synced follows none). Null for a setting that follows no curve and for an address that does not resolve.
+ */
+fun Project.followed(target: AutomationTarget): AutomationCurve? {
+    val curve = automation(target)?.takeIf { it.on } ?: return null
+    return when (target) {
+        is AutomationTarget.TrackVolume, is AutomationTarget.TrackPan, AutomationTarget.MasterVolume -> curve
+        is AutomationTarget.EffectKnob -> {
+            val effect = effect(target) ?: return null
+            val setting = setting(effect, target) ?: return null
+            curve.takeIf { setting.usedBy(effect.settings) }
+        }
+    }
+}
+
+/**
  * This project with [value] stored as the plain value of the setting at [target] (data-model.md §1.5): a value a
  * curve had when it was switched off or cleared. It is held to the setting's range; a pan and the master volume are
  * whole numbers in the document and take the nearest one, a gain and an effect's setting keep the number. An address
  * that does not resolve leaves the project as it is.
  */
-fun Project.withPlain(target: AutomationTarget, value: Float): Project = when (target) {
-    is AutomationTarget.TrackVolume -> withTrack(target.owner) { it.copy(gainDb = GainDb.clamped(value)) }
-    is AutomationTarget.TrackPan -> withTrack(target.owner) { it.copy(pan = Pan(PanScale.held(value).roundToInt())) }
+internal fun Project.withPlain(target: AutomationTarget, value: Float): Project = when (target) {
+    is AutomationTarget.TrackVolume -> withTrack(target.track) { it.copy(gainDb = GainDb.clamped(value)) }
+    is AutomationTarget.TrackPan -> withTrack(target.track) { it.copy(pan = Pan(PanScale.held(value).roundToInt())) }
     AutomationTarget.MasterVolume -> copy(masterVolume = Percent.clamped(MasterVolumeScale.held(value).roundToInt()))
     is AutomationTarget.EffectKnob -> withEffect(target) { effect, setting -> effect.copy(settings = setting.withValue(effect.settings, value)) }
 }
@@ -76,8 +95,8 @@ fun Project.withPlain(target: AutomationTarget, value: Float): Project = when (t
  * not resolve leaves the project as it is.
  */
 fun Project.withAutomation(target: AutomationTarget, curve: AutomationCurve?): Project = when (target) {
-    is AutomationTarget.TrackVolume -> withTrack(target.owner) { it.copy(automation = (it.automation ?: TrackAutomation()).copy(volume = curve).orNull()) }
-    is AutomationTarget.TrackPan -> withTrack(target.owner) { it.copy(automation = (it.automation ?: TrackAutomation()).copy(pan = curve).orNull()) }
+    is AutomationTarget.TrackVolume -> withTrack(target.track) { it.copy(automation = (it.automation ?: TrackAutomation()).copy(volume = curve).orNull()) }
+    is AutomationTarget.TrackPan -> withTrack(target.track) { it.copy(automation = (it.automation ?: TrackAutomation()).copy(pan = curve).orNull()) }
     AutomationTarget.MasterVolume -> copy(masterAutomation = (masterAutomation ?: MasterAutomation()).copy(volume = curve).orNull())
     is AutomationTarget.EffectKnob -> withEffect(target) { effect, _ ->
         val curves = if (curve == null) effect.automation.curves.removing(target.key) else effect.automation.curves.putting(target.key, curve)
@@ -117,19 +136,18 @@ val Project.automatedTargets: List<AutomationTarget>
     get() = tracks.flatMap { automated(RackTarget.Track(it.id)) } + automated(RackTarget.Master)
 
 /** The effect [target] names; null when its rack or the effect is not in the project. */
-private fun Project.effect(target: AutomationTarget.EffectKnob): Effect? = rack(target.rack)?.chain?.firstOrNull { it.id == target.effect }
+private fun Project.effect(target: AutomationTarget.EffectKnob): Effect? = effect(target.rack, target.effect)
 
 /** The knob [target] names on [effect]; null for an effect of an unknown type and for a key its type does not have. */
 private fun setting(effect: Effect, target: AutomationTarget.EffectKnob): EffectSetting? = effect.type?.let { target.key.settingOf(it) }
 
-private inline fun Project.withTrack(owner: RackTarget, change: (Track) -> Track): Project {
-    val id = (owner as? RackTarget.Track)?.id ?: return this
+private inline fun Project.withTrack(id: TrackId, change: (Track) -> Track): Project {
     val index = tracks.indexOfFirst { it.id == id }
     return if (index < 0) this else copy(tracks = tracks.replacingAt(index, change(tracks[index])))
 }
 
 private inline fun Project.withRack(owner: RackTarget, change: (EffectRack) -> EffectRack): Project = when (owner) {
-    is RackTarget.Track -> withTrack(owner) { it.copy(effects = change(it.effects)) }
+    is RackTarget.Track -> withTrack(owner.id) { it.copy(effects = change(it.effects)) }
     RackTarget.Master -> copy(masterEffects = change(masterEffects))
 }
 

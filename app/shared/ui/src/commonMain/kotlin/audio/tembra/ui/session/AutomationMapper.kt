@@ -9,7 +9,7 @@ import audio.tembra.core.automation.PanScale
 import audio.tembra.core.automation.SettingScale
 import audio.tembra.core.automation.VolumeScale
 import audio.tembra.core.automation.automatedTargets
-import audio.tembra.core.automation.automation
+import audio.tembra.core.automation.followed
 import audio.tembra.core.curve.Bend
 import audio.tembra.core.effects.EffectId
 import audio.tembra.core.effects.EffectType
@@ -17,7 +17,7 @@ import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.project.GainDb
 import audio.tembra.core.project.Pan
 import audio.tembra.core.project.Project
-import audio.tembra.core.project.rack
+import audio.tembra.core.project.effect
 import audio.tembra.engine.AutomationAudio
 import audio.tembra.engine.EngineCurve
 import audio.tembra.engine.EngineCurveKind
@@ -69,7 +69,7 @@ class AutomationMapper {
 
     /** The curve of the setting at [target] as the engine plays it; null when it plays none. */
     fun curve(project: Project, target: AutomationTarget, handles: Map<EffectId, Int>): EngineCurve? {
-        val curve = project.automation(target)?.takeIf { it.on } ?: return null
+        val curve = project.followed(target) ?: return null
         return when (target) {
             is AutomationTarget.TrackVolume -> {
                 val index = trackIndex(project, target.owner) ?: return null
@@ -83,14 +83,22 @@ class AutomationMapper {
                 EngineCurve(AutomationAudio.MASTER_TARGET, EngineCurveKind.Volume, law = MasterVolumeScale.law, low = 0f, high = 1f, points = points(target, curve, MasterVolumeScale))
             is AutomationTarget.EffectKnob -> {
                 val index = trackIndex(project, target.rack) ?: return null
-                val effect = project.rack(target.rack)?.chain?.firstOrNull { it.id == target.effect } ?: return null
+                val effect = project.effect(target.rack, target.effect) ?: return null
                 val type = effect.type ?: return null
                 val setting = target.key.settingOf(type) ?: return null
-                if (!setting.usedBy(effect.settings)) return null
                 val handle = handles[effect.id] ?: return null
                 val param = parameterOf(type, target) ?: return null
                 val scale = EffectSettingScale.of(setting)
-                EngineCurve(index, EngineCurveKind.Effect, handle, param, scale.law, setting.range.start, setting.range.endInclusive, points(target, curve, scale))
+                EngineCurve(
+                    target = index,
+                    kind = EngineCurveKind.Effect,
+                    effect = handle,
+                    param = param,
+                    law = scale.law,
+                    low = setting.range.start,
+                    high = setting.range.endInclusive,
+                    points = points(target, curve, scale),
+                )
             }
         }
     }

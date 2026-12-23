@@ -226,6 +226,26 @@ the wrapper is given `./app/gradlew -p app …`.
 | 39 | 0039 | targeted | Do `RowGeometryTest` and the automation store's and controller's tests pass? | `:shared:core:testAndroidHostTest --tests …RowGeometryTest :shared:ui:testAndroidHostTest --tests "audio.tembra.ui.automation.*" --warning-mode all` | `RowGeometryTest` 8 of 8; FAILED in `:shared:ui`: four cases set up wrongly (below) and one warning in a test |
 | 40 | 0040 | targeted | the same for `:shared:ui`, the four cases set right | `:shared:ui:testAndroidHostTest --tests "audio.tembra.ui.automation.*" --warning-mode all` | BUILD SUCCESSFUL, no warning: `AutomationViewStoreTest` 12, `AutomationControllerTest` 19, `AutomationCopyTest` |
 | 41 | 0041 | targeted | Does `:shared:ui` compile with Timeline's automation wiring? | `:shared:ui:compileAndroidHostTest --warning-mode all` | FAILED on one line of `AutomationLane.kt`, a file an agent was still writing; nothing of the wiring was named |
+| 42 | 0042 | targeted | the same, the agents' three composables on disk | `:shared:ui:compileAndroidHostTest --warning-mode all` | FAILED: a local `alpha` in `TrackLane.kt` hid `Paint.alpha` inside `apply`; renamed `strength` |
+| 43 | 0043 | targeted | Do Timeline's, the mixer's and automation's host tests pass with the wiring? | `:shared:ui:testAndroidHostTest --tests "audio.tembra.ui.timeline.*" --tests "audio.tembra.ui.mixer.*" --tests "audio.tembra.ui.automation.*" --warning-mode all` | 231 tests, 1 failed: `AutomationAllocationTest.aFrameOfASettingWithoutACurveAllocatesNothing`, the lane agent's own, still being written; no warning. `TimelineViewModelAutomationTest` 13, `AutomationControllerTest` 19, `AutomationViewStoreTest` 12, `AutomationCopyTest` 26, `MixerWindowViewModelTest` 4 |
+| 44 | 0044 | targeted | Do the host-test and the device-test sources of `:shared:ui` compile? | `:shared:ui:compileAndroidHostTest :shared:ui:compileAndroidDeviceTest --warning-mode all` | FAILED inside Kotlin's incremental compiler ("FqNames can't be derived from DirtyData"), no source named: two builds had compiled into one build directory at once |
+| 45 | 0045 | targeted | the same | the same | FAILED on `AutomationLaneGestureTest.kt:176` alone (`vararg` of `Offset`), the lane agent's test in progress |
+| 46 | 0046 | targeted | Does `ThinPointsTest` fail against a stub that keeps every point? | `:shared:core:testAndroidHostTest --tests "audio.tembra.core.curve.ThinPointsTest" --warning-mode all` | FAILED as meant: 11 of 14 cases red (the three that hold for any marks stay green) |
+| 47 | 0047 | targeted | Does it pass against the reduction? | the same | BUILD SUCCESSFUL, 14 of 14, no warning |
+| 48 | 0048 | targeted | Does the thinning allocate nothing after its first use, and do the tokens' and the layout's new cases pass? | `:shared:ui:testAndroidHostTest --tests "audio.tembra.ui.curve.CurveAllocationTest" --tests "audio.tembra.ui.theme.AutomationTokensTest" --tests "audio.tembra.ui.timeline.TimelineLayoutTest" --warning-mode all` | BUILD SUCCESSFUL, no warning |
+| 49 | 0049 | targeted | Do `:shared:ui`'s device-test sources compile? | `:shared:ui:compileAndroidDeviceTest --warning-mode all` | FAILED on `AutomationLaneGestureTest.kt:177` alone, as row 45 |
+| 50 | 0050 | targeted | the same, with the gallery's thinning panel | the same | FAILED on one import of mine: `Tempo` lives in `core.metronome`, not `core.project` (`TimelineAutomationTest.kt:32`) |
+| 51 | 0051 | targeted | the same | the same | exit 0; the one `w:` line is Kotlin's "Detected multiple Kotlin daemon sessions" (an agent's build beside this one), not a source warning |
+| 52 | 0052 | targeted | Does `engineHostTest` pass with the engine agent's final files? | `engineHostTest --warning-mode all` | UP-TO-DATE: Gradle found the engine's sources as they were when the agent's own run passed 680 of 680 with no warning (its workflow, finished) |
+| 53 | 0053 | targeted | Does the engine's device test pass on the Pixel 6 Pro with the final engine? | `tools/gradlew-device.sh 19021FDEE001AH :shared:engine:connectedAndroidDeviceTest --warning-mode all` | BUILD SUCCESSFUL in 2m 14s, the JNI library rebuilt, no warning |
+| 54 | 0054 | targeted | Does the engine's device test pass on all five attached Android devices with the final engine? | `:shared:engine:connectedAndroidDeviceTest --warning-mode all` (bare: every attached device at once) | FAILED on three of five. Pixel 6 Pro and Pixel 7 Pro: every suite green. OPPO: 120 of 176 received, then "Test failed with status -1" on `aToneReportsToneAsSoonAsItsStartReturns`; adb's log has 36 "127.0.0.1:7104: connection terminated: read failed" lines in those two minutes, so the tunnel dropped the phone, not the engine. Pixel Tablet: `TransportTimingEndToEndTest.audibleSecondsFollowWallTimeWithoutStarvation`, "fifo starvation during playback (5 after settling)". Redmi Note 5: the same case, "xruns during playback expected:<0> but was:<1>". Rows 55 and 60 run each device alone |
+| 55 | 0055 | targeted | Does the engine's device test pass on the Pixel Tablet alone? | `tools/gradlew-device.sh 127.0.0.1:7103 :shared:engine:connectedAndroidDeviceTest --warning-mode all` | BUILD SUCCESSFUL in 2m 39s: the starvation of row 54 did not come back with the tablet run alone |
+| 56 | 0056 | targeted | With the infinite-place defect put back, do the new cases fail? | `:shared:core:testAndroidHostTest --tests …AutomationCurveTest :shared:engine:testAndroidHostTest --tests …FakeAudioEngineAutomationTest :shared:data:testAndroidHostTest --tests …AutomationReadingTest --continue --warning-mode all` | FAILED as meant: `aPlaceIsFinite`, `whatADocumentHoldsIsReadForgivingly`, `aPointAtNoFinitePlaceIsDropped`. `:shared:engine:compileAndroidHostTest` did not compile for a reason of the tool's: Kotlin's incremental compiler ("FqNames can't be derived from DirtyData"), gone in the next run |
+| 57 | 0057 | targeted | With the fake engine's old rule put back, does its test fail on the place that is not finite? | `:shared:engine:testAndroidHostTest --tests …FakeAudioEngineAutomationTest --warning-mode all` | FAILED as meant: `theEnginesArgumentRulesRefuseACurveAndLeaveTheOneBeforeIt` |
+| 58 | 0058 | broad | After the Phase 2 review's fixes, do the host lanes of the four shared modules pass with no warning? | `:shared:core:testAndroidHostTest :shared:engine:testAndroidHostTest :shared:data:testAndroidHostTest :shared:ui:testAndroidHostTest --continue --warning-mode all` | BUILD SUCCESSFUL: core 1 026 tests, engine 118, data 241, ui 1 266, no failure, no warning. It also compiled the mixer window's wiring and `AutomationCopy.pointReadout` for the first time |
+| 59 | 0059 | targeted | With the table looked at only when an effect starts or stops using a setting, do the `:shared:ui` host tests pass and do the device tests of `:shared:ui` and `:androidApp` compile? | `:shared:ui:testAndroidHostTest :shared:ui:compileAndroidDeviceTest :androidApp:compileDebugAndroidTestKotlin --continue --warning-mode all` | exit 0, no warning (`MemoryLeakTest.aLaneOpenedAndClosedIsCollected` compiled for the first time) |
+| 60 | 0060 | targeted | Does the engine's device test pass on the Redmi Note 5 alone? | `tools/gradlew-device.sh 127.0.0.1:7105 :shared:engine:connectedAndroidDeviceTest --warning-mode all` | BUILD SUCCESSFUL in 2m 22s: 176 tests, 2 skipped, no failure; the xrun of row 54 did not come back |
+| 61 | 0061 | targeted | Does the engine's device test pass on the OPPO CPH2239 alone? | `tools/gradlew-device.sh 127.0.0.1:7104 :shared:engine:connectedAndroidDeviceTest --warning-mode all` | BUILD SUCCESSFUL in 2m 43s: 176 tests, 1 skipped (`OutputCallbackHintTest`, which needs Android 13), no failure, the connection held |
 
 ## Where the work stood when the session's usage limit was reached (2026-12-22, late)
 
@@ -267,6 +287,13 @@ Pixel 6 Pro `19021FDEE001AH` (USB, API 37); through the tunnel Pixel 7 Pro `127.
 `127.0.0.1:7103` (API 37), OPPO CPH2239 `127.0.0.1:7104` (API 30), Redmi Note 5 `127.0.0.1:7105` (API 28);
 `127.0.0.1:7101` (the Pixel 6 Pro's tunnel twin) is offline and not used; iPhone 14 over the wire. Run conditions
 were applied on the Pixel 6 Pro before row 37.
+
+Later the same day the tunnel had closed (`remote-phones.sh status`: "tunnel: closed", only the Pixel 6 Pro listed)
+and was opened again with the owner's `~/Tools/adb-remote-phones/laptop/remote-phones.sh up`: the four phones came
+back, the offline twin `127.0.0.1:7101` was disconnected again. `app/tools/apply-device-run-conditions.sh` was then
+run on all five: applied on the three Pixels; the OPPO refused both brightness settings (dim it by hand, as
+CLAUDE.md says) and the Redmi refused `cmd notification set_dnd on` (API 28). `stay_on_while_plugged_in` reads 15
+on the Pixels and 7 on the OPPO and the Redmi; all five awake and unlocked before row 53.
 
 ### Phase 3 (US1), decisions taken while building
 
@@ -316,3 +343,89 @@ were applied on the Pixel 6 Pro before row 37.
 - **Pinned headers (Expanded) until US8**: `LaneLayout.Column` (a 272 dp row, the lane beside the header column)
   with `LaneStrip` under the track's header in the 200 dp column; every other window `LaneLayout.Strip` until
   US3 adds `Short`. To be confirmed by the owner at T061.
+
+### The two agents' reports on the lane and on the header (Phase 3)
+
+Both finished; their screen tests compile and, at the time of writing, have run on no target and were not seen
+red. What they decided, and what they left:
+
+- **The lane** (`AutomationLane.kt`, `LaneDraw.kt`, `LaneGestures.kt`, `ui/curve/CurveHandleDraw.kt`). A dragged
+  point jumps under the finger once the touch slop is passed. The lane sends the beats the finger wants and the
+  controller places them (Snap, the neighbours). `onSettle()` is called once, also when the gesture is cancelled.
+  A secondary press is ignored. Of two points at one place a touch takes the later. A tap in the lead-in adds at
+  beat 0. The discs go out as one `drawRawPoints`. The guide line of a dragged point is drawn from the lane's top
+  only, not up to the ruler: continuing it wants a layer of Timeline's, which the lane does not own. `grid`, `live`
+  and `writing` are parameters already and unused until US2/US3. The pixel test allows 0.75 px and its lanes are
+  320 dp wide. Two small allocations remain per touch-down (finding the nearest point); a `nearest` on
+  `MutableCurve` would remove them. Not built, by scope: everything outside US1 (the mouse's column, a held touch,
+  bend handles, keys, a point's own semantics). No test asserts the three perf sections
+  (`AUTOMATION_LANE_OPEN`, `AUTOMATION_POINT_ADD`, `AUTOMATION_LANE_FRAME`) and two-finger gestures over a lane are
+  untested: both are owed to US9's and US3's tasks.
+- **`AutomationToolkitOnlyTest`** (host, 6 cases) reads every `.kt` under `ui/automation/` and refuses `Path(`, most
+  `drawLine(`, and curve arithmetic written by hand (`hypot`, `sqrt`, `pow`, `lerp`, squares), so the lane draws
+  through the curve toolkit alone (FR-070).
+- **The header** (`LaneHeader.kt`, `LaneStrip.kt`, `AutomationMarkModifier.kt`) and the live controls (`Fader`,
+  `GainReadout`, `MixerStrip` and its row, sheet and window). The switch is named "Automation". The setting button
+  is `surfaceContainerHigh` with 4 dp corners and no tooltip. `LaneStrip` packs from the leading edge. The
+  unavailable switch is a workaround, 0.38 alpha with `disabled()` semantics and the change swallowed, because
+  `TembraToggle` has no `enabled` parameter; the component was left as it is (a follow-up for the design system,
+  to be asked of the owner, not taken here). `AutomationCopy.switchState` has no reader yet. On a mixer strip the
+  mark's words are in the semantics only, since the strip's fader is the upright form without a readout. Not done,
+  by scope: `live` and the mark on the track header's `GainReadout` (T072), the pan knob, the sliders,
+  `MasterStrip`.
+- **Mine, beside them.** `MixerWindowUiState.playing`, `MixerWindowViewModel.automationValues` and the two call
+  sites that pass `values` and `playing` to the strips (the agents added the parameters with defaults; without the
+  wiring the mixer's faders would not have moved). `AutomationCopy.pointReadout` owns the readout's words
+  ("−6.0 dB · 3.1.1"), which the lane's file had written for itself. `TimelineViewModelAutomationTest` is its own
+  file beside `TimelineViewModelTest`. `LaneUi.title` comes from `AutomationCopy.listed`. `TrackList` takes a
+  hoisted `listState` and a `dropZoneAt`.
+
+### The engine counts what it wrote late (rule 13), and reads a point on its frame
+
+**On devices.** With this engine `:shared:engine:connectedAndroidDeviceTest` is green on all five Android devices
+when each runs alone (rows 53, 55, 60, 61 and the Pixel 7 Pro's part of row 54). Run on all five at once (row 54) it
+failed on three: the OPPO's connection dropped, and the real-time health case
+`audibleSecondsFollowWallTimeWithoutStarvation` saw starvation on the Pixel Tablet and one xrun on the Redmi. Neither
+came back alone a few minutes later, on the same build. The cause under the all-at-once run is not established; the
+later lanes of this feature run one device at a time.
+
+`automation_late` was reported and never counted; it is now a
+measurement: a follower remembers what it has seen of its curve (`CurveCursor::seen`) and, when a block passes a
+sudden change, counts it if the change was written more than `kLateFrames` (48) after its frame
+(`lateChanges` in `curve_eval.h`; the followers' `takeLate()`, `TransportRenderer::countLate`, the health record).
+Readings taken, for the owner to see:
+
+- Two points at one place with the same value are no sudden change and are never counted.
+- 48 frames at every sample rate (1 ms at 48 kHz), not a time.
+- The count is a lower bound when one write passes more than four points.
+- **A bug found on the way and fixed.** A point lying exactly on a frame was read one frame early where
+  `frame / framesPerBeat` rounds a double step short (beat 3.25 at 130 BPM): `valueAtFrame` reads the frame the
+  point lies on. Kept, with its test.
+- The test-only seams (`holdBackForTest`, `holdFollowerBackForTest`) exist under `TEMBRA_BUILD_TESTS` alone.
+
+### Thinning (T063, T068)
+
+- `ThinPoints` is a **class**, where contracts/curve-toolkit-additions.md writes `ThinPoints.within(…)` as on an
+  object: the stack of spans it keeps between calls has to belong to someone, so there is one instance per
+  thread that thins (the recorder's, the gallery's), and after its first use a call allocates nothing
+  (`CurveAllocationTest.thinningARunAllocatesNothingAfterItsFirstUse`).
+- Distance is vertical (the value's), as the contract says; two neighbours at one place are both kept; `atMost`
+  doubles the tolerance until the count fits and keeps sudden changes regardless.
+- **A reading of the contract's "a sine of one period keeps at most twelve".** At the default tolerance (0.9 % of
+  the travel) that holds up to a swing of about 0.38 of the travel; a sine over half the travel keeps 15 and over
+  the whole travel 17. `ThinPointsTest` asserts 5..12 for a swing of 0.3 and says so. If twelve is meant for a
+  full-travel sine, the tolerance has to rise to about 2 %: the owner's word at T074's listening step.
+- The gallery's fourth panel, "Thinning", draws a stroke by hand or a built-in sweep, the kept points as beads
+  and "Kept 11 of 161 points", with the tolerance on a slider (0…10 %). A developer view only.
+
+### Phase 2's skill review (T045)
+
+`specs/015-automation/evidence/skill-review.md`, section "Phase 2": seventeen findings, all fixed, one of them a
+defect (a point at an infinite place passed the document's rules and would have had the engine refuse the whole
+table). Beside the skills: a knob's drag no longer walks every curve of the project at each step, and the
+contract's row on undo and redo (document-and-session.md §5) now says what the session does: the table is paired
+with the arrangement only when the step changed the tracks' order.
+
+### Small things
+
+- `python3 -m unittest discover -s tools/tests` from `app/`: 125 tests, OK (the first third of T043).

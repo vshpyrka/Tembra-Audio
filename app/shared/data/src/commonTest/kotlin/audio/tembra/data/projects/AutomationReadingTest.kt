@@ -83,6 +83,15 @@ class AutomationReadingTest {
         assertEquals(Beats0, beforeZero.tracks[0].automation?.pan?.points?.first()?.beats?.value)
     }
 
+    /** Skill review of Phase 2, finding 1: a document can spell a place no number reaches, and the engine would refuse the whole table for it. */
+    @Test
+    fun aPointAtNoFinitePlaceIsDropped() {
+        val written = text(pan = curve(true, point(1.0, 10f), point(2.0, 20f), point(5.0, 50f)))
+        val read = decoded(written.replace("\"beats\": 5.0", "\"beats\": 1e999"))
+        assertEquals(curve(true, point(1.0, 10f), point(2.0, 20f)), read.tracks[0].automation?.pan)
+        assertEquals(true, read.tracks[0].automation?.pan?.holds(PanScale))
+    }
+
     @Test
     fun thePointsAfterTheFourThousandthAreDropped() {
         val long = AutomationCurve(true, List(4_050) { point(it * 0.25, (it % 100).toFloat()) }.toPersistentList())

@@ -20,7 +20,7 @@ import kotlinx.serialization.json.JsonEncoder
  * settings are known depends on the effect's [type], so there is one serializer for each ([of]); `EffectSerializer`
  * calls it for an effect whose type it knows and writes nothing for an effect without automation.
  */
-class EffectAutomationSerializer private constructor(private val type: EffectType) : KSerializer<EffectAutomation> {
+internal class EffectAutomationSerializer private constructor(private val type: EffectType) : KSerializer<EffectAutomation> {
 
     override val descriptor: SerialDescriptor = buildClassSerialDescriptor("audio.tembra.core.automation.EffectAutomation")
 

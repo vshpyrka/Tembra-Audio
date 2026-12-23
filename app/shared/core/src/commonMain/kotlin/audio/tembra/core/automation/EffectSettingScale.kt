@@ -42,7 +42,7 @@ class EffectSettingScale private constructor(val setting: EffectSetting) : Setti
         private val scales: Map<EffectSetting, EffectSettingScale> =
             EffectType.entries.flatMap { EffectSettings.settingsOf(it) }.associateWith { EffectSettingScale(it) }
 
-        /** The scale of [setting]. */
-        fun of(setting: EffectSetting): EffectSettingScale = scales[setting] ?: EffectSettingScale(setting)
+        /** The scale of [setting]: every setting of every effect type has its one. */
+        fun of(setting: EffectSetting): EffectSettingScale = scales.getValue(setting)
     }
 }

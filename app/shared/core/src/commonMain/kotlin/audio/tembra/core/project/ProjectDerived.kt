@@ -3,6 +3,8 @@ package audio.tembra.core.project
 import audio.tembra.core.drums.Drums
 import audio.tembra.core.drums.PatternClip
 import audio.tembra.core.drums.StepGrid
+import audio.tembra.core.effects.Effect
+import audio.tembra.core.effects.EffectId
 import audio.tembra.core.effects.EffectRack
 import audio.tembra.core.effects.RackTarget
 
@@ -93,6 +95,9 @@ fun Project.rack(target: RackTarget): EffectRack? = when (target) {
     is RackTarget.Track -> findTrack(target.id)?.effects
     RackTarget.Master -> masterEffects
 }
+
+/** The effect [id] in the rack of [target]; null when the rack or the effect is not in the project. */
+fun Project.effect(target: RackTarget, id: EffectId): Effect? = rack(target)?.chain?.firstOrNull { it.id == id }
 
 /** How many effects the rack of [target] holds, whatever their switches: the track menu's and the master strip's count. */
 fun Project.effectCount(target: RackTarget): Int = rack(target)?.chain?.size ?: 0

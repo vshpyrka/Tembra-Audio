@@ -112,7 +112,8 @@ object ProjectEditor {
 
     /** As above for the knobs [moved] names on the effect [id] of [rack]; a key the effect does not have names nothing. */
     private fun handedOver(result: EditResult, rack: RackTarget, id: EffectId, moved: Set<SettingKey>): EditResult = when (result) {
-        is EditResult.Applied -> if (moved.isEmpty()) result else EditResult.Applied(AutomationEdits.handedOver(result.project, moved.map { AutomationTarget.EffectKnob(rack, id, it) }))
+        is EditResult.Applied if moved.isEmpty() -> result
+        is EditResult.Applied -> EditResult.Applied(AutomationEdits.handedOver(result.project, moved.map { AutomationTarget.EffectKnob(rack, id, it) }))
         is EditResult.Rejected -> result
     }
 

@@ -1,6 +1,5 @@
 package audio.tembra.core.automation
 
-import audio.tembra.core.curve.Bend
 import audio.tembra.core.curve.BendPair
 import kotlinx.collections.immutable.toPersistentList
 
@@ -41,7 +40,7 @@ object AutomationSplice {
             val bend = last.bend
             if (bend != null) {
                 bend.split(((from - last.beats.value) / (next.beats.value - last.beats.value)).toFloat(), parts)
-                result[before - 1] = last.copy(bend = parts.left.orNull())
+                result[before - 1] = last.copy(bend = parts.left.stored())
             }
         } else if (before == old.size && before > 0) {
             // Every old point lies before the write: the old last point leads to what was written in a straight line.
@@ -68,7 +67,7 @@ object AutomationSplice {
                 null
             } else {
                 bend.split(((to - cut.beats.value) / (old[after].beats.value - cut.beats.value)).toFloat(), parts)
-                parts.right.orNull()
+                parts.right.stored()
             }
             result[end] = result[end].copy(bend = right)
             for (index in after until old.size) result += old[index]
@@ -77,7 +76,4 @@ object AutomationSplice {
         }
         return AutomationCurve(on = true, points = result.toPersistentList())
     }
-
-    /** This bend as a point stores it: nothing for the straight line. */
-    private fun Bend.orNull(): Bend? = takeUnless { it == Bend.Straight }
 }

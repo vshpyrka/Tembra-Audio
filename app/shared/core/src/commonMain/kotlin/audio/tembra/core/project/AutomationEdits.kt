@@ -10,7 +10,6 @@ import audio.tembra.core.automation.plain
 import audio.tembra.core.automation.scale
 import audio.tembra.core.automation.withAutomation
 import audio.tembra.core.automation.withPlain
-import audio.tembra.core.curve.Bend
 import audio.tembra.core.curve.BendPair
 import audio.tembra.core.effects.RackTarget
 import kotlinx.collections.immutable.persistentListOf
@@ -44,8 +43,7 @@ internal object AutomationEdits {
         val after = points.getOrNull(index)
         val bend = before?.bend
         val added = when {
-            before == null || after == null -> points.addingAt(index, AutomationPoint(edit.beats, value))
-            bend == null -> points.addingAt(index, AutomationPoint(edit.beats, value))
+            before == null || after == null || bend == null -> points.addingAt(index, AutomationPoint(edit.beats, value))
             else -> {
                 val parts = BendPair()
                 bend.split(((place - before.beats.value) / (after.beats.value - before.beats.value)).toFloat(), parts)
@@ -61,16 +59,16 @@ internal object AutomationEdits {
         val count = edit.points.size
         if (count == 0 || edit.first < 0 || edit.first > curve.points.size - count) return rejected(EditRejection.AutomationOutOfRange)
         val points = curve.points.toMutableList()
-        for (offset in 0 until count) points[edit.first + offset] = edit.points[offset].let { it.copy(bend = it.bend.stored()) }
+        for (offset in 0 until count) points[edit.first + offset] = edit.points[offset].let { it.copy(bend = it.bend?.stored()) }
         points[points.lastIndex] = points.last().copy(bend = null)
         return validated(project, edit.target, curve.copy(points = points.toPersistentList()), setting)
     }
 
     fun removePoints(project: Project, edit: RemoveAutomationPoints): EditResult {
-        resolve(project, edit.target) ?: return unresolved(project, edit.target)
+        val setting = resolve(project, edit.target) ?: return unresolved(project, edit.target)
         val curve = project.automation(edit.target) ?: return rejected(EditRejection.NoAutomation)
         if (edit.count < 1 || edit.first < 0 || edit.first > curve.points.size - edit.count) return rejected(EditRejection.AutomationOutOfRange)
-        if (edit.count == curve.points.size) return removed(project, edit.target, curve, edit.at)
+        if (edit.count == curve.points.size) return removed(project, edit.target, curve, edit.at, setting)
         val points = curve.points.toMutableList()
         repeat(edit.count) { points.removeAt(edit.first) }
         if (edit.first > 0) points[edit.first - 1] = points[edit.first - 1].copy(bend = null)
@@ -83,7 +81,7 @@ internal object AutomationEdits {
         // The last point has no stretch after it.
         if (edit.index < 0 || edit.index >= curve.points.lastIndex) return rejected(EditRejection.AutomationOutOfRange)
         val point = curve.points[edit.index]
-        val bend = edit.bend.stored()
+        val bend = edit.bend?.stored()
         if (point.bend == bend) return EditResult.Applied(project)
         return applied(project, edit.target, curve.copy(points = curve.points.replacingAt(edit.index, point.copy(bend = bend))))
     }
@@ -97,9 +95,9 @@ internal object AutomationEdits {
     }
 
     fun clear(project: Project, edit: ClearAutomation): EditResult {
-        resolve(project, edit.target) ?: return unresolved(project, edit.target)
+        val setting = resolve(project, edit.target) ?: return unresolved(project, edit.target)
         val curve = project.automation(edit.target) ?: return rejected(EditRejection.NoAutomation)
-        return removed(project, edit.target, curve, edit.at)
+        return removed(project, edit.target, curve, edit.at, setting)
     }
 
     fun record(project: Project, edit: RecordAutomation): EditResult {
@@ -141,11 +139,10 @@ internal object AutomationEdits {
         is AutomationTarget.TrackVolume -> rejected(EditRejection.UnknownTrack(target.track))
         is AutomationTarget.TrackPan -> rejected(EditRejection.UnknownTrack(target.track))
         AutomationTarget.MasterVolume -> rejected(EditRejection.UnknownAutomationSetting)
-        is AutomationTarget.EffectKnob -> {
-            val rack = project.rack(target.rack)
-            when {
-                rack == null -> rejected(EditRejection.UnknownTrack((target.rack as RackTarget.Track).id))
-                rack.chain.none { it.id == target.effect } -> rejected(EditRejection.UnknownEffect(target.effect))
+        is AutomationTarget.EffectKnob -> when (val owner = target.rack) {
+            is RackTarget.Track if project.findTrack(owner.id) == null -> rejected(EditRejection.UnknownTrack(owner.id))
+            is RackTarget.Track, RackTarget.Master -> when {
+                project.rack(owner)?.chain.orEmpty().none { it.id == target.effect } -> rejected(EditRejection.UnknownEffect(target.effect))
                 else -> rejected(EditRejection.UnknownAutomationSetting)
             }
         }
@@ -164,15 +161,11 @@ internal object AutomationEdits {
     }
 
     /** The curve gone; if it was on, the setting keeps the value it had at [at]. */
-    private fun removed(project: Project, target: AutomationTarget, curve: AutomationCurve, at: Beats): EditResult {
+    private fun removed(project: Project, target: AutomationTarget, curve: AutomationCurve, at: Beats, setting: Setting): EditResult {
         val without = project.withAutomation(target, null)
-        val scale = project.scale(target)
-        return EditResult.Applied(if (curve.on && scale != null) without.withPlain(target, curve.valueAt(place(at), scale)) else without)
+        return EditResult.Applied(if (curve.on) without.withPlain(target, curve.valueAt(place(at), setting.scale)) else without)
     }
 
     /** A place a curve can be read at: a playhead that is not a number reads as the start. */
     private fun place(at: Beats): Beats = if (at.value.isNaN()) Beats.Zero else at
-
-    /** A bend as a point stores it: nothing for the straight line. */
-    private fun Bend?.stored(): Bend? = this?.takeUnless { it == Bend.Straight }
 }

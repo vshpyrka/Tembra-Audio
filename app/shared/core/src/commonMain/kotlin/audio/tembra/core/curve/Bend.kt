@@ -63,11 +63,16 @@ data class Bend(val x: Float, val y: Float) {
         }
     }
 
+    /** This bend as a point stores it: nothing for the straight line (data-model.md §1.3). */
+    internal fun stored(): Bend? = takeUnless { it == Straight }
+
     /**
      * The bend whose [handle] lies at [height], a fraction of the stretch's height: [x] is kept and [y] alone moves,
-     * held in 0…1, so a height the square does not let the handle reach gives the nearest it can.
+     * held in 0…1, so a height the square does not let the handle reach gives the nearest it can. A height that is not
+     * a number leaves the bend as it is.
      */
     fun moulded(height: Float): Bend {
+        if (height.isNaN()) return this
         val t = parameter(HALF)
         return Bend(x, ((height - t * t) / (2f * (1f - t) * t)).coerceIn(0f, 1f))
     }
