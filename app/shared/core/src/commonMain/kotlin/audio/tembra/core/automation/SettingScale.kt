@@ -36,6 +36,13 @@ interface SettingScale {
     /** The readout of [value], as the setting's own control writes it. */
     fun format(value: Float): String
 
+    /**
+     * A number that is the same for two values exactly when [format] writes them alike: the value counted in the
+     * readout's last figure. A readout that is drawn at every frame compares it before it writes its words again, so
+     * a value that glides writes them only when a figure changes (spec FR-040).
+     */
+    fun shownAs(value: Float): Int
+
     /** [value] as a screen reader says it. */
     fun words(value: Float): String
 }

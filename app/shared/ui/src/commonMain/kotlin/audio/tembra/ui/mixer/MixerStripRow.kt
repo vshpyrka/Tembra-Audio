@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import audio.tembra.ui.designsystem.ScrollbarAdapter
 import audio.tembra.ui.designsystem.tembraScrollbar
+import audio.tembra.ui.session.AutomationTelemetry
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.TimelineCallbacks
 import kotlinx.collections.immutable.ImmutableList
@@ -35,6 +36,9 @@ internal fun MixerStripRow(
     listState: LazyListState = rememberLazyListState(),
     /** False while a take runs: the strips' menus offer no move or delete (feature 010, spec FR-018). */
     canReorder: Boolean = true,
+    /** The values of the settings that follow a curve, and whether the project plays (feature 015, spec FR-040): each strip's own. */
+    values: AutomationTelemetry? = null,
+    playing: Boolean = false,
 ) {
     val spacing = TembraTheme.spacing
     LaunchedEffect(listState) {
@@ -61,6 +65,8 @@ internal fun MixerStripRow(
                 isFirst = strip.index == 0,
                 isLast = strip.index == strips.lastIndex,
                 canReorder = canReorder,
+                values = values,
+                playing = playing,
             )
         }
     }

@@ -2,11 +2,13 @@ package audio.tembra.ui.timeline
 
 import audio.tembra.core.project.EditRejection
 import audio.tembra.core.recording.TakeStopReason
+import audio.tembra.ui.automation.AutomationCopy
 import audio.tembra.ui.drop.DropCopy
 import audio.tembra.ui.drop.SkippedItem
 import audio.tembra.ui.effects.EffectsCopy
 import audio.tembra.ui.effects.RackMessage
 import audio.tembra.ui.pads.PadsCopy
+import audio.tembra.ui.session.AutomationNotice
 import audio.tembra.ui.session.SessionMessage
 
 /** One-shot messages the timeline shows in its snackbar (contracts/project-session.md "Messages", spec FR-044, FR-005). */
@@ -48,6 +50,10 @@ sealed interface TimelineMessage {
     /** "2 drum sounds could not be loaded": they are silent in every kit that holds them. */
     data class DrumSoundsFailed(val count: Int) : TimelineMessage
 
+    // Feature 015 (contracts/automation-ui.md §11, §12).
+    /** Automation's [notice] in its [words] ("A curve holds at most 4,000 points"), with the notice's action where it has one. */
+    data class Automation(val notice: AutomationNotice, val words: String) : TimelineMessage
+
     val text: String
         get() = when (this) {
             is ImportRefused -> TimelineCopy.filesRefused(refusals)
@@ -67,6 +73,7 @@ sealed interface TimelineMessage {
             NoMicrophone -> TimelineCopy.noMicrophone
             is Rack -> words
             is DrumSoundsFailed -> PadsCopy.soundsFailed(count)
+            is Automation -> words
         }
 
     /** The snackbar's action label, or null for messages without one. */
@@ -77,6 +84,7 @@ sealed interface TimelineMessage {
                 is RackMessage.Removed -> EffectsCopy.undo
                 is RackMessage.Undone, is RackMessage.Redone, RackMessage.Overloaded -> null
             }
+            is Automation -> AutomationCopy.action(notice)
             is ImportRefused, StartFailed, is DocumentUnavailable, is AssetsMissing, SaveFailed, ProjectTooLarge, is EditRejected, PickFailed,
             is NoAudioFound, CustomSoundFromMetronome, MonitorNeedsHeadphones, RecordRefused, is TakeEnded, NoMicrophone, is DrumSoundsFailed -> null
         }

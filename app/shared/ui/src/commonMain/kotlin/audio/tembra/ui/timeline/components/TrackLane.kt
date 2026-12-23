@@ -141,6 +141,20 @@ internal fun TrackLane(
     onHandleDrag: (ClipId, Beats) -> Unit = { _, _ -> },
     onHandleDragEnd: () -> Unit = {},
     onHandleDragCancel: () -> Unit = {},
+    /**
+     * The clips lie under an open automation lane (feature 015, spec FR-004, FR-017): they are drawn at [clipAlpha]
+     * and take no touch, no pointer and no key, so none of them is selected, moved, split, lengthened, duplicated,
+     * opened or deleted until the lane closes. The grid and a growing take stay drawn.
+     */
+    dimmed: Boolean = false,
+    /** How strongly the clips are drawn, read in the draw phase so that the row's transition recomposes nothing: 1 in a closed row, [DIMMED_CLIP_ALPHA] under a lane. */
+    clipAlpha: () -> Float = { if (dimmed) DIMMED_CLIP_ALPHA else 1f },
+    /**
+     * How many rows a pointer has crossed that went the given pixels down from where it lifted a clip (feature 015):
+     * the list's answer, since its rows are of several heights. Null divides by [rowPitch], which is right where every
+     * row is as tall as this one.
+     */
+    rowsCrossed: ((dyPx: Float) -> Int)? = null,
 ) {
     val daw = TembraTheme.daw
     val colors = TembraTheme.colors
@@ -168,9 +182,11 @@ internal fun TrackLane(
     val snapColor = daw.gridOverlay
     val dropTarget = drag?.takeIf { it.toTrack == track.id }
     val background = if (dropTarget != null) daw.surfaceLevel1 else daw.canvasLevel0
-    val selectedClipId = (selection as? Selection.ClipSelected)?.takeIf { it.trackId == track.id }?.clipId
+    val selectedClipId = (selection as? Selection.ClipSelected)?.takeIf { it.trackId == track.id && !dimmed }?.clipId
     val heightPx = with(density) { height.toPx() }
     val rowPitchPx = with(density) { rowPitch.toPx() }
+    val currentRowsCrossed = rememberUpdatedState(rowsCrossed ?: { dyPx: Float -> (dyPx / rowPitchPx).roundToInt() })
+    val dimPaint = remember { Paint() }
     val edgePx = with(density) { EDGE_DP.dp.toPx() }
     val currentViewport = rememberUpdatedState(viewport)
     val currentOnScrollBy = rememberUpdatedState(onScrollBy)
@@ -214,6 +230,13 @@ internal fun TrackLane(
             }
             snapLineStep(grid, signature, viewport.devicePixelsPerBeat, MIN_SNAP_SPACING_DP.dp.toPx().toDouble())?.let { step ->
                 drawSnapLines(viewport, step, snapColor)
+            }
+            // Under an open automation lane the clips are drawn through one layer at the row's dimming (feature 015).
+            val strength = clipAlpha()
+            val dim = strength < 1f
+            if (dim) {
+                dimPaint.alpha = strength
+                drawContext.canvas.saveLayer(Rect(0f, 0f, size.width, size.height), dimPaint)
             }
             for (clip in track.clips) {
                 val left = viewport.xOf(clip.startBeats).toFloat()
@@ -260,6 +283,7 @@ internal fun TrackLane(
                     if (right >= 0f && left <= size.width) drawLiveTake(takeClip, left, right, frames, tint, style, measurer)
                 }
             }
+            if (dim) drawContext.canvas.restore()
             // The lifted copy on the lane under the finger (spec FR-033): the drop position, snapped, outlined.
             val liftedPattern = dropTarget?.miniature
             if (dropTarget != null && liftedPattern != null) {
@@ -296,7 +320,9 @@ internal fun TrackLane(
                 )
             }
         }
-        track.clips.forEachIndexed { clipIndex, clip ->
+        // Under an open automation lane no clip has a node: nothing of it is reached by a touch, a pointer, a key or a
+        // screen reader's action until the lane closes (feature 015, spec FR-017).
+        if (!dimmed) track.clips.forEachIndexed { clipIndex, clip ->
             val left = viewport.xOf(clip.startBeats)
             val right = viewport.xOf(clip.endBeats)
             if (viewport.widthPx <= 0.0 || right < 0.0 || left > viewport.widthPx) return@forEachIndexed
@@ -348,12 +374,12 @@ internal fun TrackLane(
                         // An open hand over a clip, a closed one while it is lifted (feature 011, spec FR-015).
                         .pointerHoverIcon(if (drag?.clipId == clip.id) PointerShapes.grabbing else PointerShapes.grab)
                         .clickable(interactionSource = interaction, indication = null, role = Role.Button) { onSelectClip(clip.id) }
-                        .clipLift(clip.id, left, rowPitchPx, edgePx, currentViewport, currentOnScrollBy, onClipDragStart, onClipDrag, onClipDragEnd, onClipDragCancel),
+                        .clipLift(clip.id, left, currentRowsCrossed, edgePx, currentViewport, currentOnScrollBy, onClipDragStart, onClipDrag, onClipDragEnd, onClipDragCancel),
                 )
             }
         }
         // A drum track's pattern clips (feature 014): one node each, then the selected one's handle above them all.
-        track.patternClips.forEachIndexed { clipIndex, clip ->
+        if (!dimmed) track.patternClips.forEachIndexed { clipIndex, clip ->
             val left = viewport.xOf(clip.startBeats)
             val right = viewport.xOf(clip.endBeats)
             if (viewport.widthPx <= 0.0 || right < 0.0 || left > viewport.widthPx) return@forEachIndexed
@@ -378,10 +404,10 @@ internal fun TrackLane(
                 onSplit = onSplit,
                 onDelete = { onDeleteClip(clip.id) },
                 onHover = { over -> if (over) hoveredClip = clip.id else if (hoveredClip == clip.id) hoveredClip = null },
-                gesture = Modifier.clipLift(clip.id, left, rowPitchPx, edgePx, currentViewport, currentOnScrollBy, onClipDragStart, onClipDrag, onClipDragEnd, onClipDragCancel),
+                gesture = Modifier.clipLift(clip.id, left, currentRowsCrossed, edgePx, currentViewport, currentOnScrollBy, onClipDragStart, onClipDrag, onClipDragEnd, onClipDragCancel),
             )
         }
-        val handled = if (canEditPatterns && drag == null) track.patternClips.firstOrNull { it.id == selectedClipId } else null
+        val handled = if (canEditPatterns && drag == null && !dimmed) track.patternClips.firstOrNull { it.id == selectedClipId } else null
         if (handled != null && viewport.widthPx > 0.0) {
             PatternClipHandle(
                 clipId = handled.id,
@@ -460,6 +486,9 @@ internal const val UNAVAILABLE = "audio unavailable"
 internal const val LOADING_WAVEFORM = "Loading waveform"
 private const val OUTLINE_WIDTH_DP = 2
 private const val GHOST_ALPHA = 0.35f
+
+/** How strongly a row's clips are drawn under its open automation lane (feature 015, spec FR-004; contracts/automation-ui.md §2). */
+internal const val DIMMED_CLIP_ALPHA = 0.35f
 private const val MIN_SNAP_SPACING_DP = 4
 private const val SNAP_STROKE_PX = 1f
 private const val HALF_PIXEL = 0.5f

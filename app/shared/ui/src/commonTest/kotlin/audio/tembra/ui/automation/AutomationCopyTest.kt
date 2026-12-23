@@ -290,8 +290,8 @@ class AutomationCopyTest {
             tone to "Tone automation, Track 1",
         )) {
             val change = ProjectChange.AutomationChanged(target, AutomationChange.Points)
-            assertEquals("Undone: $words", AutomationCopy.undone(change, project))
-            assertEquals("Redone: $words", AutomationCopy.redone(change, project))
+            assertEquals("Undone: $words", EffectsCopy.undone(change, project))
+            assertEquals("Redone: $words", EffectsCopy.redone(change, project))
             // The racks' and the Timeline's messages go through the same words.
             assertEquals(words, EffectsCopy.step(change, project))
             assertEquals("Undone: $words", EffectsCopy.undone(change, project))

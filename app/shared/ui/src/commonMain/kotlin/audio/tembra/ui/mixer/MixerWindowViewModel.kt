@@ -12,7 +12,9 @@ import audio.tembra.core.project.SetPan
 import audio.tembra.core.project.SetSoloed
 import audio.tembra.core.project.findTrack
 import audio.tembra.core.project.TrackId
+import audio.tembra.ui.automation.AutomationViewStore
 import audio.tembra.ui.platform.WindowCapabilities
+import audio.tembra.ui.session.AutomationTelemetry
 import audio.tembra.ui.session.InputTelemetry
 import audio.tembra.ui.session.MixTelemetry
 import audio.tembra.ui.session.ProjectSession
@@ -21,8 +23,14 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
@@ -32,15 +40,47 @@ import kotlinx.coroutines.flow.stateIn
  * timeline's edit (one undo history, one coalesced run per gesture until [gestureSettled], spec FR-005). It holds one
  * of the session's metering counts while it lives (spec FR-013). The state ends with the project: [MixerWindowUiState.open]
  * false closes the window.
+ *
+ * A fader or a pan knob whose setting follows a curve shows the curve's value at the place the listener is (feature
+ * 015, spec FR-039), and the strips' marks come from the application's one automation store, so this window marks
+ * what Timeline armed (research R22).
  */
 @Inject
 @ContributesIntoMap(AppScope::class)
 @ViewModelKey
-class MixerWindowViewModel(private val session: ProjectSession, private val windowCapabilities: WindowCapabilities) : ViewModel() {
+class MixerWindowViewModel(
+    private val session: ProjectSession,
+    private val windowCapabilities: WindowCapabilities,
+    private val automationStore: AutomationViewStore,
+) : ViewModel() {
 
-    val uiState: StateFlow<MixerWindowUiState> = session.state.map(::mapState).stateIn(viewModelScope, SharingStarted.Eagerly, mapState(session.state.value))
+    /**
+     * One beat of this flow maps the strips again: once whenever playback starts or stops, and every [POLL_MILLIS]
+     * while the project plays, which is when a value that follows a curve moves and nothing else tells the window so
+     * (feature 015, spec FR-039; contracts/automation-ui.md §10). The faders' handles are drawn from the telemetry at
+     * every frame; this is the rate of what is composed: the pan knobs, the words a screen reader is given and the
+     * value a key steps from. `kotlin-concurrency-and-flow`: a cold flow inside the state's own pipeline, so it runs
+     * while [uiState] is shared, and the loop of one playing is cancelled by the stop that follows it; nothing is
+     * launched for it.
+     */
+    private val whilePlaying: Flow<Unit> = channelFlow {
+        session.state.map { it.isPlaying }.distinctUntilChanged().collectLatest { playing ->
+            send(Unit)
+            while (playing) {
+                delay(POLL_MILLIS)
+                send(Unit)
+            }
+        }
+    }
+
+    // The store's state rides along so that a setting armed elsewhere maps the strips again; the mapping reads the store itself.
+    val uiState: StateFlow<MixerWindowUiState> = combine(session.state, automationStore.states, whilePlaying) { state, _, _ -> mapState(state) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, mapState(session.state.value))
 
     val mixTelemetry: MixTelemetry get() = session.mixTelemetry
+
+    /** The values of the settings that follow a curve, read where a strip's fader is drawn (feature 015, spec FR-040). */
+    val automationValues: AutomationTelemetry get() = session.automationValues
 
     val inputTelemetry: InputTelemetry get() = session.inputTelemetry
 
@@ -91,9 +131,15 @@ class MixerWindowViewModel(private val session: ProjectSession, private val wind
         val project = state.project ?: return MixerWindowUiState()
         return MixerWindowUiState(
             open = true,
-            strips = StripUi.forProject(project, state.recording.armedTrack),
+            strips = StripUi.forProject(project, state.recording.armedTrack, automationStore.state(project), session.audiblePosition()),
             master = MasterUi.of(project),
             canReorder = !state.recording.takeRunning,
+            playing = state.isPlaying,
         )
+    }
+
+    companion object {
+        /** How often the strips' composed values follow their curves while the project plays: Timeline's rate. */
+        const val POLL_MILLIS = 100L
     }
 }

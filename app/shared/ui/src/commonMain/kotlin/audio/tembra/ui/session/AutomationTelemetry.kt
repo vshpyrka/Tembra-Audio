@@ -1,5 +1,6 @@
 package audio.tembra.ui.session
 
+import androidx.compose.runtime.Stable
 import audio.tembra.core.automation.AutomationCurve
 import audio.tembra.core.automation.AutomationTarget
 import audio.tembra.core.automation.EffectSettingScale
@@ -28,7 +29,11 @@ import audio.tembra.core.project.effect
  *
  * `kotlin-concurrency-and-flow`: no coroutine and no flow. [project] and [place] are read on the thread that draws,
  * the session's own.
+ *
+ * `compose-performance`: stable. The session has one for its life, the screens pass it down by identity, and nothing
+ * of it is read in composition but the two lookups, whose answers their callers remember.
  */
+@Stable
 class AutomationTelemetry(
     /** The open project as it is now; null when none is open. */
     private val project: () -> Project?,

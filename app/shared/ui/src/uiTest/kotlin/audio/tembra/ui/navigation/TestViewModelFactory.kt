@@ -33,6 +33,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlin.reflect.KClass
+import audio.tembra.ui.automation.AutomationViewStore
 
 /**
  * The ViewModel factory a shell test installs in place of the Metro graph: the Timeline's ViewModel over the fakes,
@@ -51,6 +52,9 @@ class TestViewModelFactory : MetroViewModelFactory() {
 
     /** What Pads keeps between visits (feature 014): one for the factory's life, as the graph's is for the app's. */
     private val padsStore = PadsViewStore()
+
+    /** One automation store for the factory's life, as the application's is (feature 015): a lane outlives the screens above Timeline. */
+    private val automationStore = AutomationViewStore()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val session = ProjectSession(
         repository = repository,
@@ -106,7 +110,7 @@ class TestViewModelFactory : MetroViewModelFactory() {
 
     override val viewModelProviders: Map<KClass<out ViewModel>, () -> ViewModel>
         get() = mapOf(
-            TimelineViewModel::class to { TimelineViewModel(session, FakeAudioFilePicker(), preferences, timelinePreferences, FakeWindowControls(), FakeWindowCapabilities(), rackStore, padsStore) },
+            TimelineViewModel::class to { TimelineViewModel(session, FakeAudioFilePicker(), preferences, timelinePreferences, FakeWindowControls(), FakeWindowCapabilities(), rackStore, padsStore, automationStore) },
             TrackSettingsViewModel::class to { TrackSettingsViewModel(session, rackStore, preferences, padsStore) },
             MasterEffectsViewModel::class to { MasterEffectsViewModel(session, rackStore, preferences) },
             PadsViewModel::class to { PadsViewModel(session, padsStore, preferences) },

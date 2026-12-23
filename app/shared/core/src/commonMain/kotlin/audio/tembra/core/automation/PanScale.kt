@@ -24,6 +24,8 @@ data object PanScale : SettingScale {
 
     override fun format(value: Float): String = Pan(held(value).roundToInt()).readout
 
+    override fun shownAs(value: Float): Int = held(value).roundToInt()
+
     override fun words(value: Float): String {
         val percent = held(value).roundToInt()
         return when {

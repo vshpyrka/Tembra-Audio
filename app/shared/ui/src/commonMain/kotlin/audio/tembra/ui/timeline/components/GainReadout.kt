@@ -13,13 +13,17 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.hoverable
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LongState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -33,11 +37,19 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import audio.tembra.core.project.GainDb
 import audio.tembra.ui.designsystem.TembraTooltipOverlay
 import audio.tembra.ui.designsystem.drawFocusRing
+import audio.tembra.ui.designsystem.rememberFrameTick
+import audio.tembra.ui.session.LiveValue
 import audio.tembra.ui.theme.TembraShapes
 import audio.tembra.ui.theme.TembraTheme
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -46,6 +58,12 @@ import kotlin.math.roundToInt
  * arrow keys move it [ARROW_STEP_DB], the page keys [PAGE_STEP_DB], a double tap returns to 0 dB; below
  * [SILENCE_DB] it reads "−∞". Range semantics (`progressBarRangeInfo`, `setProgress`) over [SILENCE_DB]..+6 so
  * screen readers can adjust it. Named "Gain" with its readout as the state; the name is also its hover and focus tooltip.
+ *
+ * With [live] (feature 015, spec FR-040; contracts/automation-ui.md §10) the readout is written in the draw phase from
+ * what the source says at each frame, in the composed text's place and its look, and made again only when its last
+ * shown digit changes ([GainReadoutText]); nothing composes for it, and the state a screen reader is given stays the
+ * composed [gain]. A drag and the keys then start from the value on show. At a frame where the source says no number
+ * the composed readout is on show. Without a source the readout is what it was before.
  */
 @Composable
 internal fun GainReadout(
@@ -56,6 +74,8 @@ internal fun GainReadout(
     testTag: String? = null,
     /** A second, smaller line under the readout (feature 012: the expanded header's pan, "L 35"); read after the gain. */
     caption: String? = null,
+    /** The gain in decibels while the project plays and the gain follows a curve; null at every other time. The caller remembers it. */
+    live: LiveValue? = null,
 ) {
     val colors = TembraTheme.colors
     val spacing = TembraTheme.spacing
@@ -68,6 +88,10 @@ internal fun GainReadout(
     val ring = spacing.focusRingWidth
     val ringColor = colors.primary
     val readout = gain.readout
+    val readoutStyle = TembraTheme.typographyExtras.tabularParam
+    // No tick and no second layout without a source: a readout that follows no curve is the composed text alone.
+    val drawn = if (live != null) rememberDrawnGain(live, readoutStyle, colors.onSurface) else null
+    val currentDrawn by rememberUpdatedState(drawn)
 
     fun offer(valueDb: Float) {
         val next = if (valueDb <= SILENCE_DB) GainDb.Silence else GainDb.clamped(valueDb)
@@ -75,6 +99,12 @@ internal fun GainReadout(
     }
 
     fun numeric(value: GainDb): Float = if (value == GainDb.Silence) SILENCE_DB else value.value
+
+    /** The gain on show, as the drag and the keys count it: the source's at the last drawn frame while there is one, else the composed one. */
+    fun onShow(): Float {
+        val shown = currentDrawn?.shownDb ?: Float.NaN
+        return if (shown.isNaN()) numeric(current) else shown
+    }
 
     Box(
         modifier = modifier
@@ -89,9 +119,26 @@ internal fun GainReadout(
                 if (focused) drawFocusRing(ringColor, ring.toPx(), radius)
             }
             .pointerInput(Unit) {
-                detectVerticalDragGestures { change, dragAmount ->
+                // Without a source each move counts from the composed gain, as ever. While a source is read the value on
+                // show does not follow the finger, so the drag counts from where it began: the gain it began from and how
+                // far it has gone since, kept in step with what was last offered so that a source that comes or goes in
+                // the middle of a drag (the first value hands the setting over) moves nothing by itself.
+                var from = 0f
+                var travelled = 0f
+                detectVerticalDragGestures(
+                    onDragStart = {
+                        from = onShow()
+                        travelled = 0f
+                    },
+                ) { change, dragAmount ->
                     change.consume()
-                    offer(numeric(current) - dragAmount / density * DRAG_DB_PER_DP)
+                    if (currentDrawn == null) {
+                        from = numeric(current) - dragAmount / density * DRAG_DB_PER_DP
+                        travelled = 0f
+                    } else {
+                        travelled += dragAmount
+                    }
+                    offer(from - travelled / density * DRAG_DB_PER_DP)
                 }
             }
             .pointerInput(Unit) {
@@ -107,7 +154,7 @@ internal fun GainReadout(
                     else -> 0f
                 }
                 if (delta == 0f) return@onKeyEvent false
-                offer(numeric(current) + delta)
+                offer(onShow() + delta)
                 true
             }
             .semantics(mergeDescendants = true) {
@@ -121,16 +168,112 @@ internal fun GainReadout(
             },
         contentAlignment = Alignment.Center,
     ) {
+        // The composed text keeps its room in either case; with a source it is not drawn and the source's is, in its place.
+        val written = drawn?.modifier ?: Modifier
         if (caption == null) {
-            Text(readout, style = TembraTheme.typographyExtras.tabularParam, color = colors.onSurface, maxLines = 1)
+            Text(readout, modifier = written, style = readoutStyle, color = colors.onSurface, maxLines = 1)
         } else {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(readout, style = TembraTheme.typographyExtras.tabularParam, color = colors.onSurface, maxLines = 1)
+                Text(readout, modifier = written, style = readoutStyle, color = colors.onSurface, maxLines = 1)
                 Text(caption, style = TembraTheme.typographyExtras.microLabel, color = colors.onSurfaceVariant, maxLines = 1)
             }
         }
         TembraTooltipOverlay(text = GAIN_DESCRIPTION, interactionSource = source)
     }
+}
+
+/**
+ * The readout of a gain that is read again each frame (feature 015, contracts/automation-ui.md §10): the words are
+ * made again only when their last shown digit changes, so a frame in which the gain moved by less than a tenth writes
+ * nothing. At or below [SILENCE_DB] it reads as silence and above the range as its top, as the control's own values do.
+ */
+internal class GainReadoutText {
+    private var digits = NOTHING_SHOWN
+    private var words = ""
+
+    /** The readout of [db]: the same words as at the last call unless a shown digit differs. No number reads as unity. */
+    fun of(db: Float): String {
+        val gain = if (db.isNaN()) 0f else db
+        val next = digitsOf(gain)
+        if (next != digits) {
+            digits = next
+            words = (if (gain <= SILENCE_DB) GainDb.Silence else GainDb.clamped(gain)).readout
+        }
+        return words
+    }
+
+    /** What a readout shows of [db] as one number: its tenths with their sign, and a number of its own for silence. */
+    private fun digitsOf(db: Float): Int {
+        if (db <= SILENCE_DB) return SILENT
+        val held = db.coerceAtMost(GainDb.MAX)
+        val tenths = (abs(held) * 10f).roundToInt()
+        return if (held < 0f) -tenths else tenths
+    }
+
+    private companion object {
+        const val NOTHING_SHOWN = Int.MAX_VALUE
+        const val SILENT = Int.MIN_VALUE
+    }
+}
+
+/**
+ * A gain written in the draw phase in the composed readout's place (feature 015, spec FR-040): [modifier] goes on the
+ * composed text, which then keeps its room and is not drawn, and writes what [live] says at each frame over the
+ * middle of that room. The text is laid out again only when its words change. [shownDb] is what was written last, in
+ * decibels with the bottom of the throw for silence, for a drag to start from; NaN before the first frame and while
+ * the source says no number, when the composed readout is on show.
+ */
+private class DrawnGain(
+    private val live: LiveValue,
+    private val frame: LongState,
+    private val measurer: TextMeasurer,
+    private val style: TextStyle,
+    private val color: Color,
+) {
+    private val text = GainReadoutText()
+    private var laidOut: String? = null
+    private var layout: TextLayoutResult? = null
+
+    var shownDb = Float.NaN
+        private set
+
+    val modifier: Modifier = Modifier.drawWithContent {
+        // The frame's tick is read here, in the draw phase: a frame redraws the readout and composes nothing.
+        val db = live.read(frame.longValue)
+        if (db.isNaN()) {
+            // A source that has no number to say: the composed readout stands, and a drag starts from it.
+            shownDb = Float.NaN
+            drawContent()
+            return@drawWithContent
+        }
+        shownDb = db.coerceIn(SILENCE_DB, GainDb.MAX)
+        val written = layoutOf(text.of(db))
+        // Whole pixels, as a composed text is placed.
+        drawText(
+            textLayoutResult = written,
+            color = color,
+            topLeft = Offset(((size.width - written.size.width) / 2f).roundToInt().toFloat(), ((size.height - written.size.height) / 2f).roundToInt().toFloat()),
+        )
+    }
+
+    private fun layoutOf(words: String): TextLayoutResult {
+        val held = layout
+        // The words are the same object until a shown digit changes ([GainReadoutText]).
+        if (held != null && words === laidOut) return held
+        return measurer.measure(words, style, maxLines = 1).also {
+            laidOut = words
+            layout = it
+        }
+    }
+}
+
+/** [DrawnGain] for [live], kept while the source, the style and the colour are the same; its frames tick only while it is composed. */
+@Composable
+private fun rememberDrawnGain(live: LiveValue, style: TextStyle, color: Color): DrawnGain {
+    val frame = rememberFrameTick(active = true)
+    // The one text on show is kept by the readout itself: the measurer's own cache would hold what is never asked again.
+    val measurer = rememberTextMeasurer(cacheSize = 0)
+    return remember(live, frame, measurer, style, color) { DrawnGain(live, frame, measurer, style, color) }
 }
 
 internal const val GAIN_DESCRIPTION = "Gain"

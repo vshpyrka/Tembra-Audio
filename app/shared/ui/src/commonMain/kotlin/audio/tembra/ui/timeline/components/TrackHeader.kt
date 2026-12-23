@@ -84,6 +84,8 @@ internal fun TrackHeader(
     /** The armed track's input, read per frame by the meter beneath row 2 (feature 010, spec FR-005); null leaves it out. */
     inputTelemetry: InputTelemetry? = null,
     onResetClip: () -> Unit = {},
+    /** The menu's "Automation" and "Hide automation" (feature 015, spec FR-007): opens or closes the track's lane; null leaves the entry out. */
+    onAutomation: (() -> Unit)? = null,
     menuOpen: Boolean,
     onMenuOpen: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
@@ -169,6 +171,9 @@ internal fun TrackHeader(
                 onPads = onPads,
                 onAddPattern = onAddPattern,
                 canOpenPads = canOpenPads,
+                automationCount = track.automationCount,
+                laneOpen = track.lane != null,
+                onAutomation = onAutomation,
             ) {
                 TransportButton(
                 icon = TembraIcon.MoreVert,

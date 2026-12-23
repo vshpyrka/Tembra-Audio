@@ -101,6 +101,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import okio.Buffer
+import audio.tembra.ui.automation.AutomationViewStore
 
 /** The Timeline ViewModel over the session and the fakes (contracts/timeline-screen.md; T077, User Story 1). */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -124,6 +125,9 @@ class TimelineViewModelTest {
     private val windowControls = FakeWindowControls()
     private val windowCapabilities = FakeWindowCapabilities()
     private val racks = RackViewStore()
+
+    /** Application-scoped, as the racks' store is: every ViewModel a test makes shares it. */
+    private val automationStore = AutomationViewStore()
     private val session = ProjectSession(
         repository = repository,
         audio = engine,
@@ -156,7 +160,7 @@ class TimelineViewModelTest {
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(dispatcher)
-        viewModel = TimelineViewModel(session, picker, preferences, timelinePreferences, windowControls, windowCapabilities, racks, PadsViewStore())
+        viewModel = TimelineViewModel(session, picker, preferences, timelinePreferences, windowControls, windowCapabilities, racks, PadsViewStore(), automationStore)
     }
 
     @AfterTest
@@ -792,7 +796,7 @@ class TimelineViewModelTest {
         assertFalse(session.state.value.canUndo, "zoom and grid are not edits")
         assertEquals(demo, repository.saved.getValue(demo.id), "the document is untouched")
         // A fresh ViewModel after a relaunch measures the same lane and lands on the stored zoom.
-        val later = TimelineViewModel(session, picker, preferences, timelinePreferences, windowControls, windowCapabilities, racks, PadsViewStore())
+        val later = TimelineViewModel(session, picker, preferences, timelinePreferences, windowControls, windowCapabilities, racks, PadsViewStore(), automationStore)
         later.screenVisible(true)
         later.viewportMeasured(1000.0, 2.0)
         runCurrent()
@@ -820,7 +824,7 @@ class TimelineViewModelTest {
         assertEquals("Second", ui().projectName)
         assertFalse(ui().overviewStripShown)
         // A fresh ViewModel after a relaunch reads the stored choice once the timeline shows.
-        val later = TimelineViewModel(session, picker, preferences, timelinePreferences, windowControls, windowCapabilities, racks, PadsViewStore())
+        val later = TimelineViewModel(session, picker, preferences, timelinePreferences, windowControls, windowCapabilities, racks, PadsViewStore(), automationStore)
         later.screenVisible(true)
         runCurrent()
         assertFalse(later.uiState.value.overviewStripShown)
@@ -835,7 +839,7 @@ class TimelineViewModelTest {
     @Test
     fun aStoredHiddenStripIsReadWhenTheTimelineShows() = test {
         val hidden = FakeTimelinePreferences(initialShown = false)
-        val fresh = TimelineViewModel(session, picker, preferences, hidden, windowControls, windowCapabilities, racks, PadsViewStore())
+        val fresh = TimelineViewModel(session, picker, preferences, hidden, windowControls, windowCapabilities, racks, PadsViewStore(), automationStore)
         fresh.screenVisible(true)
         runCurrent()
         assertFalse(fresh.uiState.value.overviewStripShown, "the stored choice hides the strip")
@@ -1058,7 +1062,7 @@ class TimelineViewModelTest {
     @Test
     fun openMixerWindowClosesTheSheetAndAsksTheCapabilities() = test {
         val capable = FakeWindowCapabilities(multipleWindows = true)
-        val windowed = TimelineViewModel(session, picker, preferences, timelinePreferences, windowControls, capable, racks, PadsViewStore())
+        val windowed = TimelineViewModel(session, picker, preferences, timelinePreferences, windowControls, capable, racks, PadsViewStore(), automationStore)
         openDemo()
         windowed.screenVisible(true)
         runCurrent()

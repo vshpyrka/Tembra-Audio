@@ -199,6 +199,8 @@ fun TimelineScreen(
             telemetry = viewModel.telemetry,
             inputTelemetry = viewModel.inputTelemetry,
             mixTelemetry = viewModel.mixTelemetry,
+            automation = viewModel.automation,
+            values = viewModel.automationValues,
             layout = layout,
             snackbarHostState = snackbarHostState,
             modifier = Modifier.fillMaxSize(),

@@ -64,7 +64,16 @@ internal fun MixerWindowScreen(onProjectGone: () -> Unit, modifier: Modifier = M
             onMasterEffects = viewModel::openMasterEffects,
         )
     }
-    MixerWindowContent(state = state, callbacks = callbacks, telemetry = viewModel.mixTelemetry, inputTelemetry = viewModel.inputTelemetry, modifier = modifier, onClose = onClose)
+    MixerWindowContent(
+        state = state,
+        callbacks = callbacks,
+        telemetry = viewModel.mixTelemetry,
+        inputTelemetry = viewModel.inputTelemetry,
+        modifier = modifier,
+        onClose = onClose,
+        values = viewModel.automationValues,
+        playing = state.playing,
+    )
 }
 
 /** How long the session may be without a project before the window takes it as closed (a switch reopens within a frame or two). */

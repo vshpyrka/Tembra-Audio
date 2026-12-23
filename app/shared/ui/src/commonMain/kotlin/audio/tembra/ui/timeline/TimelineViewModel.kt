@@ -1,5 +1,13 @@
 package audio.tembra.ui.timeline
 
+import audio.tembra.core.automation.AutomationTarget
+import audio.tembra.ui.automation.AutomationCallbacks
+import audio.tembra.ui.automation.AutomationController
+import audio.tembra.ui.automation.AutomationCopy
+import audio.tembra.ui.automation.AutomationUiMapper
+import audio.tembra.ui.automation.AutomationViewStore
+import audio.tembra.ui.automation.PointGrid
+import audio.tembra.ui.session.AutomationTelemetry
 import androidx.lifecycle.ViewModel
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -121,6 +129,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 /**
  * The Timeline's state holder (contracts/timeline-screen.md; Constitution II): maps the session's project and the
@@ -151,6 +160,7 @@ class TimelineViewModel(
     private val windowCapabilities: WindowCapabilities,
     private val racks: RackViewStore,
     private val pads: PadsViewStore,
+    private val automationStore: AutomationViewStore,
 ) : ViewModel() {
 
     private val view = MutableStateFlow(TimelineViewState())
@@ -180,13 +190,32 @@ class TimelineViewModel(
     /** The lanes box as the screen measured it (feature 012, spec FR-016, FR-021): the mixer's anchors and strip form follow it. */
     private val lanes = MutableStateFlow(LanesBox())
 
-    /** The window's chrome: the bar's width, the full-screen row and the lanes box, grouped so the state combines five flows. */
-    private val chrome = combine(barWidth, fullScreenItem, lanes, ::Triple)
+    /**
+     * The window's chrome: the bar's width, the full-screen row and the lanes box, grouped so the state combines five
+     * flows. The automation store's state rides with it (feature 015): a lane that opens or a point that is selected
+     * maps the state again, and the mapping reads the store itself, which is what drops what the project no longer has.
+     */
+    private val chrome = combine(barWidth, fullScreenItem, lanes, automationStore.states) { width, fullScreen, lanes, _ -> Triple(width, fullScreen, lanes) }
 
     val uiState: StateFlow<TimelineUiState> = combine(session.state, view, overviewStripShown, metronomeSettings, chrome) { state, view, strip, metronome, (width, fullScreen, lanes) ->
         mapState(state, view, strip, metronome, width, fullScreen, lanes)
     }
         .stateIn(viewModelScope, SharingStarted.Eagerly, currentUi())
+
+    /**
+     * Automation's commands for what the Timeline shows of it (feature 015, contracts/automation-ui.md §1, §11): the
+     * lanes, their headers and the controls' menus. A point is placed by the Timeline's Snap at its present zoom, and
+     * what a command has to say ("A curve holds at most 4,000 points") joins the Timeline's own messages.
+     */
+    private val automationController = AutomationController(session, automationStore, grid = ::pointGrid) { notice ->
+        local.trySend(TimelineMessage.Automation(notice, AutomationCopy.notice(notice, session.state.value.project)))
+    }
+
+    /** The commands as the lanes and the controls take them: one object for the ViewModel's life. */
+    val automation: AutomationCallbacks get() = automationController.callbacks
+
+    /** Draw-phase handle on the values the curves give their settings (feature 015): a lane's header and a control read it once per frame. */
+    val automationValues: AutomationTelemetry get() = session.automationValues
 
     /** One-shot snackbar messages: the session's, mapped, merged with the ViewModel's own, to the one collector. */
     private val local = Channel<TimelineMessage>(Channel.BUFFERED)
@@ -889,8 +918,15 @@ class TimelineViewModel(
         is ProjectChange.EffectSettingChanged -> rackOnShow(change.target)
         ProjectChange.ClipsChanged, ProjectChange.TracksChanged, is ProjectChange.TrackChanged, is ProjectChange.ProjectFieldChanged -> true
         is ProjectChange.PatternChanged, is ProjectChange.DrumSettingChanged -> false
-        // Feature 015: a curve is on show while its lane is open with that setting; until a lane can be, the step is named.
-        is ProjectChange.AutomationChanged -> false
+        // Feature 015 (spec FR-030): a curve's step is on show while its row's lane is open on that setting; elsewhere
+        // it is named ("Undone: Volume automation, Track 1").
+        is ProjectChange.AutomationChanged -> laneOnShow(change.target)
+    }
+
+    private fun laneOnShow(target: AutomationTarget): Boolean {
+        val project = session.state.value.project ?: return false
+        val view = automationStore.state(project)
+        return target.owner in view.lanes && view.settingOf(target.owner) == target
     }
 
     private fun rackOnShow(target: RackTarget): Boolean = when (target) {
@@ -953,6 +989,7 @@ class TimelineViewModel(
                 is RackMessage.Removed -> rack.undo()
                 is RackMessage.Undone, is RackMessage.Redone, RackMessage.Overloaded -> Unit
             }
+            is TimelineMessage.Automation -> automation.onNoticeAction(message.notice)
             is TimelineMessage.ImportRefused, TimelineMessage.StartFailed, is TimelineMessage.DocumentUnavailable, is TimelineMessage.AssetsMissing,
             TimelineMessage.SaveFailed, TimelineMessage.ProjectTooLarge, is TimelineMessage.EditRejected, TimelineMessage.PickFailed,
             is TimelineMessage.NoAudioFound, TimelineMessage.CustomSoundFromMetronome, TimelineMessage.MonitorNeedsHeadphones,
@@ -986,21 +1023,32 @@ class TimelineViewModel(
         val recordInBar = barWidth >= RecordInBarFrom
         val takeRunning = recording.takeRunning
         val stepGrid = project.stepGrid
+        // The place the values on show are taken at (feature 015, research R24): the stopped playhead, or the 10 Hz
+        // mirror of the playing one, which serves the semantics while the controls draw the live value per frame.
+        val positionBeats = when (val playback = state.playback) {
+            is PlaybackState.Stopped -> playback.positionBeats
+            is PlaybackState.Starting -> playback.positionBeats
+            PlaybackState.Playing, PlaybackState.Pausing -> view.positionBeats
+        }
+        val automationView = automationStore.state(project)
         val tracks = project.tracks.map { track ->
+            val owner = RackTarget.Track(track.id)
             TrackUi(
                 id = track.id,
                 name = track.name,
                 label = track.label,
                 colorIndex = track.colorIndex,
-                gainDb = track.gainDb,
+                gainDb = AutomationUiMapper.shown(project, AutomationTarget.TrackVolume(track.id), positionBeats)?.let(GainDb::clamped) ?: track.gainDb,
                 muted = track.muted,
                 soloed = track.soloed,
                 audible = track.id in audible,
                 armed = track.id == armedTrack,
                 recordHere = track.id == armedTrack && !recordInBar,
-                pan = track.pan,
+                pan = AutomationUiMapper.shown(project, AutomationTarget.TrackPan(track.id), positionBeats)?.let { Pan(it.roundToInt()) } ?: track.pan,
                 effectCount = track.effects.chain.size,
                 drum = track.isDrum,
+                automationCount = AutomationUiMapper.count(project, owner),
+                lane = AutomationUiMapper.lane(project, automationView, owner, positionBeats, locked = takeRunning),
                 patternClips = track.drums?.patternClips.orEmpty().map { clip ->
                     PatternClipUi(
                         id = clip.id,
@@ -1040,13 +1088,12 @@ class TimelineViewModel(
         val lengthSeconds = max(project.lengthSeconds, takeEndBeats?.let(tempoMap::beatsToSeconds) ?: 0.0)
         val viewport = view.viewport.copy(projectLengthBeats = lengthBeats, beatsPerBar = project.timeSignature.beats)
         val playing = state.isPlaying
-        val positionBeats = when (val playback = state.playback) {
-            is PlaybackState.Stopped -> playback.positionBeats
-            is PlaybackState.Starting -> playback.positionBeats
-            PlaybackState.Playing, PlaybackState.Pausing -> view.positionBeats
-        }
         val positionSeconds = if (playing) view.positionSeconds else tempoMap.beatsToSeconds(positionBeats)
-        val selection = view.selection.validated(project)
+        // A clip under an open automation lane is not selected (feature 015, spec FR-017): its track is, until the lane
+        // closes and the clip is the selection again.
+        val selection = view.selection.validated(project).let { current ->
+            if (current is Selection.ClipSelected && RackTarget.Track(current.trackId) in automationView.lanes) Selection.TrackSelected(current.trackId) else current
+        }
         val selectedClip = (selection as? Selection.ClipSelected)?.let { project.findClip(it.clipId) }
         val grid = view.grid ?: state.viewState.grid
         val selectedPattern = (selection as? Selection.ClipSelected)?.let { project.findPatternClip(it.clipId) }
@@ -1075,7 +1122,7 @@ class TimelineViewModel(
             height = mixerHeight,
             form = StripForm.of(mixerHeight, anchors.heightOf(mixerHeight).value),
             anchors = anchors,
-            strips = StripUi.forProject(project, armedTrack),
+            strips = StripUi.forProject(project, armedTrack, automationView, positionBeats),
             master = MasterUi.of(project),
             selectedIndex = selection.trackIdOrNull?.let { id -> tracks.indexOfFirst { it.id == id }.takeIf { it >= 0 } },
             canReorder = !takeRunning,
@@ -1172,6 +1219,18 @@ class TimelineViewModel(
         fullScreenItemOf(windowControls.fullScreenAvailable.value, windowControls.isFullScreen.value),
         lanes.value,
     )
+
+    /**
+     * How a point is placed just now (feature 015, spec FR-018, FR-026): the Timeline's Snap, and the beats 4 dp span
+     * at the present zoom, which is how far a point stays from a place two points share while Snap is off.
+     */
+    private fun pointGrid(): PointGrid {
+        val current = view.value
+        // The viewport's zoom is in dp for a beat, so the gap needs no density.
+        val zoom = current.viewport.pixelsPerBeat
+        val gap = if (zoom > 0.0 && zoom.isFinite()) POINT_GAP_DP / zoom else 0.0
+        return PointGrid(snap = current.grid ?: session.state.value.viewState.grid, fourDp = Beats(gap))
+    }
 
     private fun fullScreenItemOf(available: Boolean, fullScreen: Boolean): FullScreenItem = when {
         !available -> FullScreenItem.Hidden
@@ -1300,6 +1359,8 @@ class TimelineViewModel(
         const val DEFAULT_SAMPLE_RATE = 48_000
         /** Absorbs the last-bit error of beat arithmetic where a pattern clip's bars are counted. */
         const val BAR_EPSILON = 1e-9
+        /** How far, in dp, a point stays from a place two points already share while Snap is off (feature 015, research R18). */
+        const val POINT_GAP_DP = 4.0
         val STEP_FACTOR = 2.0.pow(0.5)
     }
 }

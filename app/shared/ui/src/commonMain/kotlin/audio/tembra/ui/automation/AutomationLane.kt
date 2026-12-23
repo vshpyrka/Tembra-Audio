@@ -1,0 +1,219 @@
+package audio.tembra.ui.automation
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.AbsoluteAlignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
+import audio.tembra.core.automation.AutomationPoint
+import audio.tembra.core.automation.SettingScale
+import audio.tembra.core.effects.RackTarget
+import audio.tembra.core.metronome.TimeSignature
+import audio.tembra.core.project.GridSize
+import audio.tembra.core.timeline.TimelineViewport
+import audio.tembra.engine.perf.PerfSection
+import audio.tembra.engine.perf.PerfTrace
+import audio.tembra.ui.curve.HandlePlaces
+import audio.tembra.ui.curve.PlotTransform
+import audio.tembra.ui.effects.PlotCanvas
+import audio.tembra.ui.effects.PlotReadout
+import audio.tembra.ui.perf.traceFirstDraw
+import audio.tembra.ui.session.LiveValue
+import audio.tembra.ui.theme.TembraTheme
+import audio.tembra.ui.timeline.components.EDGE_DP
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/**
+ * The automation lane of one row (feature 015, contracts/automation-ui.md §1, §3, §4, §7, §13; spec FR-013 to FR-015,
+ * FR-019 to FR-023, FR-059; research R22, R23): the line of one setting on the timeline's own time scale, with its
+ * height the control's travel. Stateless: [lane] in, [callbacks] out. One draw node and one pointer handler, whatever
+ * the number of points, and everything it draws and measures goes through the curve toolkit (spec FR-015).
+ *
+ * **What it draws**, from the back ([drawLaneReference], [drawLaneLine], [drawLaneSelection]): the default's line and
+ * the scale's labels at the leading edge; the setting's line, dashed at its value while it has no curve, with the
+ * help line "Tap the line to add a point" by it, else the curve through its points with its tint and its points; and
+ * the selected points as the toolkit's handles, one selected point with its readout ("−6.0 dB · 9.1", clear of the
+ * finger: above the point or beside it, never under it) and a guide line from the lane's top. Everything of the
+ * line is drawn in the draw phase from [lane] and [viewport]: a scroll, a zoom or a dragged point redraws and never
+ * lays out, save the readout that follows the point.
+ *
+ * **What it answers** ([laneGestures]): a tap on a point, on the line and elsewhere, and the drag of a selected point;
+ * every other gesture is the timeline's. The caller lays the lane over the row's dimmed clips inside the box that
+ * carries `viewportGestures`, gives it its height through [modifier] and takes the edge scroll of a drag through
+ * [onScrollBy].
+ *
+ * The lane's tag is [AutomationTestTags.lane] of [row], the Master row's [AutomationTestTags.LANE_MASTER]; a screen
+ * reader hears it as "Track 1, Volume automation, 4 points, on". Its first draw is the draw slice of
+ * `automation.laneOpen`, its next draw after its curve gained a point that of `automation.pointAdd`, and while the
+ * project is [playing] its draw block runs inside `automation.laneFrame`.
+ *
+ * [grid], [live] and [writing] are the seams of what later stories draw and place here: the stretch that grows while
+ * a move is written reads [writing] (and [live]) in this draw block. The value at the playhead is the header's.
+ */
+@Composable
+internal fun AutomationLane(
+    lane: LaneUi,
+    row: Int,
+    viewport: TimelineViewport,
+    grid: GridSize,
+    signature: TimeSignature,
+    live: LiveValue?,
+    writing: WritingSource?,
+    callbacks: AutomationCallbacks,
+    modifier: Modifier = Modifier,
+    playing: Boolean = false,
+    onScrollBy: (px: Double) -> Unit = {},
+) {
+    val spacing = TembraTheme.spacing
+    val motion = TembraTheme.motion
+    val style = rememberLaneStyle(lane.colorIndex)
+    val labels = rememberLaneLabels(lane.scale, style)
+    // One line's geometry and paths: a lane that shows another setting starts from nothing.
+    val frame = remember(lane.target) { LaneFrame() }
+    val canvas = remember { PlotCanvas() }
+    val edge = with(LocalDensity.current) { EDGE_DP.dp.toPx() }
+    val currentLane = rememberUpdatedState(lane)
+    val currentViewport = rememberUpdatedState(viewport)
+    val currentCallbacks = rememberUpdatedState(callbacks)
+    val currentOnScrollBy = rememberUpdatedState(onScrollBy)
+
+    // The selection the curve has; a selected point grows to the handle's marked size as a handle does (013's motion).
+    val selection = lane.selection?.takeIf { it.first >= 0 && it.last < lane.pointCount }
+    val mark = animateFloatAsState(
+        targetValue = if (selection != null) 1f else 0f,
+        animationSpec = if (motion.reduceMotion) snap() else tween(motion.standardDuration, easing = motion.standardEasing),
+        label = "automationPointMark",
+    )
+    val tag = if (lane.owner == RackTarget.Master) AutomationTestTags.LANE_MASTER else AutomationTestTags.lane(row)
+    val name = remember(lane.ownerName, lane.title, lane.pointCount, lane.on, lane.unused) {
+        AutomationCopy.lane(row = lane.ownerName, setting = lane.title, points = lane.pointCount, on = lane.on, unused = lane.unused)
+    }
+
+    Box(
+        modifier = modifier
+            .testTag(tag)
+            .semantics { contentDescription = name }
+            .traceFirstDraw(PerfSection.AUTOMATION_LANE_OPEN)
+            // The travel is placed when the lane is measured, before the readout is placed, and again when it is drawn.
+            .onSizeChanged { frame.measure(it.width.toFloat(), it.height.toFloat(), style.inset, style.reach) }
+            .laneGestures(frame, currentLane, currentViewport, currentCallbacks, currentOnScrollBy, style.reach, edge)
+            .drawBehind {
+                val added = frame.gains(lane.curve)
+                when {
+                    playing && added -> PerfTrace.section(PerfSection.AUTOMATION_LANE_FRAME) {
+                        PerfTrace.section(PerfSection.AUTOMATION_POINT_ADD) { drawLane(lane, viewport, frame, canvas, style, labels, selection, mark) }
+                    }
+                    playing -> PerfTrace.section(PerfSection.AUTOMATION_LANE_FRAME) { drawLane(lane, viewport, frame, canvas, style, labels, selection, mark) }
+                    added -> PerfTrace.section(PerfSection.AUTOMATION_POINT_ADD) { drawLane(lane, viewport, frame, canvas, style, labels, selection, mark) }
+                    else -> drawLane(lane, viewport, frame, canvas, style, labels, selection, mark)
+                }
+                frame.drawn(lane.curve)
+            },
+        // The help line and the readout are laid out from the lane's top left corner, whichever way the text runs.
+        contentAlignment = AbsoluteAlignment.TopLeft,
+    ) {
+        if (lane.curve == null) LaneHelp(frame, lane.scale.travelOf(lane.plain))
+        val point = selection?.takeIf { it.count == 1 }?.let { lane.curve?.points?.getOrNull(it.first) }
+        // A point that is out of view has no readout.
+        if (point != null && viewport.xOf(point.beats) in 0.0..viewport.widthPx) {
+            // As a selected band's readout stands by its node: the handle's half and a little air away.
+            val reach = spacing.touchTargetMin / 2 + spacing.xs
+            val under = with(LocalDensity.current) { reach.toPx() + spacing.touchTargetMin.toPx() / 2 }
+            val x = viewport.xOf(point.beats).toFloat()
+            val travel = lane.scale.travelOf(point.value)
+            // Kept while the point stands where it stood, so that the readout is skipped when the lane composes for anything else.
+            val place = remember(frame, x, travel, under) { PointPlace(frame.plot, x, travel, under) }
+            val anchor = remember(place) { { place.anchor() } }
+            PlotReadout(
+                text = remember(point, lane.scale, signature) { readoutText(point, lane.scale, signature) },
+                anchor = anchor,
+                transform = frame.plot,
+                reach = reach,
+                others = place,
+                testTag = remember(tag) { "$tag.readout" },
+            )
+        }
+    }
+}
+
+/** One frame of the lane: its geometry for the size, the line and the view of now, then the layers from the back. */
+private fun DrawScope.drawLane(
+    lane: LaneUi,
+    viewport: TimelineViewport,
+    frame: LaneFrame,
+    canvas: PlotCanvas,
+    style: LaneStyle,
+    labels: LaneLabels,
+    selection: PointSelection?,
+    mark: State<Float>,
+) {
+    frame.measure(size.width, size.height, style.inset, style.reach)
+    frame.write(lane.curve, lane.plain, lane.scale, viewport)
+    drawLaneReference(frame, style, labels)
+    drawLaneLine(frame, canvas, style, lane.look())
+    if (selection != null) drawLaneSelection(frame, style, selection, mark.value)
+}
+
+/** A selected point's readout: its value in the setting's own unit, then its place as bar and beat (spec FR-023). */
+private fun readoutText(point: AutomationPoint, scale: SettingScale, signature: TimeSignature): String =
+    AutomationCopy.pointReadout(PointReadout.of(point.beats, point.value, scale, signature))
+
+/**
+ * The one line of help of a lane whose setting has no curve (spec FR-059), by the dashed line at [travel]: centred
+ * across the lane, above the line where there is room and under it otherwise. It takes no room in the lane and no
+ * touch; it leaves with the first point.
+ */
+@Composable
+private fun LaneHelp(frame: LaneFrame, travel: Float) {
+    val gap = TembraTheme.spacing.xs
+    Text(
+        text = AutomationCopy.emptyLane,
+        style = TembraTheme.typography.bodySmall,
+        color = TembraTheme.colors.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.layout { measurable, constraints ->
+            val help = measurable.measure(Constraints(maxWidth = constraints.maxWidth))
+            layout(0, 0) {
+                val row = frame.rowOf(travel).roundToInt()
+                val above = row - gap.roundToPx() - help.height
+                help.place(max(0, (frame.width.roundToInt() - help.width) / 2), if (above >= 0) above else row + gap.roundToPx())
+            }
+        },
+    )
+}
+
+/**
+ * Where a selected point stands in the lane, read when its readout is placed: [x] across it and [travel] up it. It
+ * is also the one place the readout keeps clear of beside the point itself: the finger, [under] pixels below the
+ * point, so that the readout stands above the point or, near the lane's top, beside it, and never under the finger
+ * (spec FR-023). A point that is out of view has no place and shows no readout.
+ */
+private class PointPlace(private val plot: PlotTransform, private val x: Float, private val travel: Float, private val under: Float) : HandlePlaces {
+    fun anchor(): Offset = if (x < 0f || x > plot.width) Offset.Unspecified else Offset(x, plot.pixelY(travel))
+
+    override val count: Int = 1
+
+    override fun x(index: Int): Float = plot.unitX(x)
+
+    override fun y(index: Int): Float = plot.unitY(plot.pixelY(travel) + under)
+}

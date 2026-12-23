@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.DpOffset
 import audio.tembra.ui.designsystem.MenuItemSpec
+import audio.tembra.ui.automation.AutomationCopy
 import audio.tembra.ui.designsystem.TembraMenu
 import audio.tembra.ui.effects.EffectsCopy
 import audio.tembra.ui.theme.TembraIcon
@@ -20,6 +21,11 @@ import audio.tembra.ui.timeline.TimelineCopy
  * A [drum] track's menu (feature 014, spec FR-011) holds "Drum sequencer" and "Add pattern" in "Add audio…"'s place,
  * since a drum track takes no audio: rows `.pads` and `.addPattern`, both unavailable while a count-in or a take runs
  * ([canOpenPads]). The mixer's strip opens the same menu.
+ *
+ * "Automation" comes after "Effects" where [onAutomation] is given (feature 015, spec FR-007; row `.automation`, the
+ * journeys' `timeline.track.menu.automation`): it opens the track's lane and reads "Automation · 2" while two of the
+ * track's settings have a curve ([automationCount]); while the lane is open ([laneOpen]) it reads "Hide automation"
+ * and closes it. Available while a take runs, as the lanes are.
  */
 @Composable
 internal fun TrackMenu(
@@ -42,6 +48,9 @@ internal fun TrackMenu(
     onPads: () -> Unit = {},
     onAddPattern: () -> Unit = {},
     canOpenPads: Boolean = true,
+    automationCount: Int = 0,
+    laneOpen: Boolean = false,
+    onAutomation: (() -> Unit)? = null,
     anchor: @Composable () -> Unit,
 ) {
     val own = if (drum) {
@@ -55,9 +64,10 @@ internal fun TrackMenu(
     TembraMenu(
         expanded = expanded,
         onDismiss = onDismiss,
-        items = listOf(
+        items = listOfNotNull(
             MenuItemSpec(MENU_SETTINGS, TimelineCopy.trackSettings, TembraIcon.Settings),
             MenuItemSpec(MENU_EFFECTS, EffectsCopy.trackMenuEffects(effectCount), TembraIcon.Equalizer),
+            if (onAutomation != null) MenuItemSpec(MENU_AUTOMATION, AutomationCopy.trackMenuEntry(laneOpen, automationCount), TembraIcon.Automation) else null,
         ) + own + listOf(
             MenuItemSpec(MENU_MOVE_UP, TimelineCopy.moveUp, TembraIcon.ExpandLess, enabled = canReorder && !isFirst),
             MenuItemSpec(MENU_MOVE_DOWN, TimelineCopy.moveDown, TembraIcon.ExpandMore, enabled = canReorder && !isLast),
@@ -67,6 +77,7 @@ internal fun TrackMenu(
             when (id) {
                 MENU_SETTINGS -> onSettings()
                 MENU_EFFECTS -> onEffects()
+                MENU_AUTOMATION -> onAutomation?.invoke()
                 MENU_ADD_AUDIO -> onAddAudio()
                 MENU_PADS -> onPads()
                 MENU_ADD_PATTERN -> onAddPattern()
@@ -86,6 +97,9 @@ internal const val MENU_SETTINGS = "settings"
 
 /** The row of "Effects": with the menu's tag it is the journeys' `timeline.track.menu.effects`. */
 internal const val MENU_EFFECTS = "effects"
+
+/** The row of "Automation" and "Hide automation" (feature 015): with the menu's tag, the journeys' `timeline.track.menu.automation`. */
+internal const val MENU_AUTOMATION = "automation"
 internal const val MENU_ADD_AUDIO = "addAudio"
 
 /** A drum track's two rows: with the menu's tag, the journeys' `timeline.track.menu.pads` and `timeline.track.menu.addPattern`. */

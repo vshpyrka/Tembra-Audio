@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.windowInsetsStartWidth
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListItemInfo
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -31,7 +33,10 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import audio.tembra.core.project.TrackId
+import audio.tembra.core.timeline.RowGeometry
+import audio.tembra.core.timeline.RowKind
 import audio.tembra.core.timeline.Snap
+import audio.tembra.ui.automation.AutomationCallbacks
 import audio.tembra.ui.designsystem.ScrollbarAdapter
 import audio.tembra.ui.designsystem.tembraScrollbar
 import audio.tembra.ui.drop.AudioDropState
@@ -41,11 +46,13 @@ import audio.tembra.ui.drop.DropPreview
 import audio.tembra.ui.drop.DropZone
 import audio.tembra.ui.drop.audioDropTarget
 import audio.tembra.ui.theme.TembraTheme
+import audio.tembra.ui.session.AutomationTelemetry
 import audio.tembra.ui.session.InputTelemetry
 import audio.tembra.ui.timeline.TimelineCallbacks
 import audio.tembra.ui.timeline.TimelineLayout
 import audio.tembra.ui.timeline.TimelineTestTags
 import audio.tembra.ui.timeline.TimelineUiState
+import audio.tembra.ui.timeline.TrackUi
 import audio.tembra.ui.tracksettings.TrackSettingsInlineRow
 
 /**
@@ -58,6 +65,9 @@ import audio.tembra.ui.tracksettings.TrackSettingsInlineRow
  * layout's header column no zone is left, and the minimum is what remains. A track just added is selected (009 FR-019)
  * and lands below the visible rows on a phone: the list scrolls it into view, so its arm toggle is at hand (feature
  * 010, FR-008; the recording journey arms it right after "+ Track").
+ *
+ * A row with an open automation lane is taller than the others (feature 015, spec FR-053), so the rows' heights are
+ * added up in one place, `RowGeometry`: a clip dragged up or down asks it which track lies under the pointer.
  */
 @Composable
 internal fun TrackList(
@@ -67,6 +77,12 @@ internal fun TrackList(
     modifier: Modifier = Modifier,
     inputTelemetry: InputTelemetry = InputTelemetry { _, _ -> },
     playheadMask: PlayheadMask? = null,
+    /** Automation's commands for the rows' lanes and the menus' "Automation" (feature 015). */
+    automation: AutomationCallbacks = AutomationCallbacks.None,
+    /** The values the curves give their settings, read per frame by the lanes; null in previews and tests without a session. */
+    values: AutomationTelemetry? = null,
+    /** The list's scroll and its rows as they are laid out; a caller that asks where a row lies gives its own. */
+    listState: LazyListState = rememberLazyListState(),
 ) {
     val density = LocalDensity.current
     val headerWidthPx = if (layout.pinnedHeaders) with(density) { TembraTheme.spacing.headerColumnWidth.toPx() } else 0f
@@ -97,7 +113,11 @@ internal fun TrackList(
         var running = 0
         state.tracks.map { track -> running.also { running += track.patternClips.size } }
     }
-    val listState = rememberLazyListState()
+    // The rows as they are laid out (feature 015): made again when a lane opens or closes or a track comes or goes,
+    // not when anything else of a track changes.
+    val laneLayout = layout.laneLayout
+    val rowKinds = state.tracks.map { if (it.lane != null) RowKind.TrackWithLane else RowKind.Track }
+    val geometry = remember(rowKinds, laneLayout) { RowGeometry(rowKinds, laneLayout) }
     val selectedTrack = state.selection.trackIdOrNull
     var knownTracks by remember { mutableIntStateOf(state.tracks.size) }
     LaunchedEffect(state.tracks.size) {
@@ -128,12 +148,7 @@ internal fun TrackList(
     val currentState by rememberUpdatedState(state)
     val drops = remember(listState, headerWidthPx) {
         AudioDropState(
-            zoneAt = { position ->
-                val row = position?.let { listState.layoutInfo.visibleItemsInfo.firstOrNull { item -> it.y >= item.offset && it.y < item.offset + item.size } }
-                // A drum track holds no audio (feature 014, spec FR-012): files over its row are dropped on empty space.
-                val track = (row?.key as? String)?.let { key -> currentState.tracks.firstOrNull { it.id.value == key } }
-                if (track == null || track.drum) DropZone.TimelineSpace else DropZone.TrackLane(track.id)
-            },
+            zoneAt = { position -> dropZoneAt(position?.y, listState.layoutInfo.visibleItemsInfo, currentState.tracks) },
             beatsAt = { position ->
                 val now = currentState
                 // Without a position (iOS, research R12 follow-up) the files go where the playhead stands.
@@ -165,6 +180,13 @@ internal fun TrackList(
                     callbacks = callbacks,
                     inputTelemetry = inputTelemetry,
                     firstPatternIndex = firstPatternIndices[index],
+                    automation = automation,
+                    values = values,
+                    // A clip is lifted from this row: the pointer is taken to have stood at the row's middle, as it was
+                    // while every row had one height.
+                    rowsCrossed = remember(geometry, index, density) {
+                        { dyPx: Float -> geometry.rowNear(geometry.top(index) + geometry.height(index) / 2f + dyPx / density.density) - index }
+                    },
                 )
                 // The expanded layout's inline settings under the open track (spec FR-041); the chevron collapses it. The
                 // playhead leaves the form out (feature 011): the form reports where it is, and clears it when it goes.
@@ -205,6 +227,19 @@ internal fun TrackList(
         )
         drops.hover?.let { hover -> DropHoverBanner(hoverText(hover.preview, state), Modifier.align(Alignment.TopCenter)) }
     }
+}
+
+/**
+ * The zone a drop at the height [y] of the list falls in (feature 011, spec FR-026): the track whose row lies there,
+ * by the [rows] as the list has laid them out, so a row made taller by its automation lane (feature 015) or followed
+ * by its inline settings takes the drops over all of it. Files over a drum track's row are dropped on empty space,
+ * since a drum track holds no audio (feature 014, spec FR-012), as are files below the rows and a drop whose place
+ * the platform does not say ([y] null).
+ */
+internal fun dropZoneAt(y: Float?, rows: List<LazyListItemInfo>, tracks: List<TrackUi>): DropZone {
+    val row = y?.let { rows.firstOrNull { item -> it >= item.offset && it < item.offset + item.size } }
+    val track = (row?.key as? String)?.let { key -> tracks.firstOrNull { it.id.value == key } }
+    return if (track == null || track.drum) DropZone.TimelineSpace else DropZone.TrackLane(track.id)
 }
 
 /** What the hover banner says: "Add to Drums at bar 5", "New track" (feature 011, spec FR-026). */

@@ -12,6 +12,7 @@ import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
+import androidx.test.uiautomator.By
 import audio.tembra.android.desktop.DesktopApp
 import audio.tembra.ui.perf.PerfAnchors
 import audio.tembra.ui.platform.PlaybackNotification
@@ -83,6 +84,17 @@ class MemoryLeakTest {
         LeakAssertions.assertNoLeaks()
     }
 
+    /**
+     * A lane opened and closed (feature 015): the lane, its header and what they hand the application's objects (the
+     * automation store's state, the readers of the curves' values, the controller's commands) let go of the window
+     * once the lane is closed and the window goes. The store itself lives as long as the application and is no leak.
+     */
+    @Test
+    fun aLaneOpenedAndClosedIsCollected() {
+        openAndCloseALane()
+        LeakAssertions.assertNoLeaks()
+    }
+
     /** The playback service is collected once it stops, even after something bound it. */
     @Test
     fun aStoppedPlaybackServiceIsCollected() {
@@ -113,6 +125,19 @@ class MemoryLeakTest {
         SystemClock.sleep(1_000)
         DesktopApp.tap(PerfAnchors.NAV_TIMELINE)
         DesktopApp.find(PerfAnchors.TIMELINE_ROOT)
+        close(main, "the main window")
+    }
+
+    private fun openAndCloseALane() {
+        val main = launchMainWindow()
+        DesktopApp.tap(PerfAnchors.TIMELINE_TRACK_MENU_FIRST)
+        DesktopApp.tap(PerfAnchors.TIMELINE_TRACK_MENU_AUTOMATION)
+        DesktopApp.find(PerfAnchors.automationLane(0))
+        // A moment of the lane on show: its row grows and its first frames are drawn.
+        SystemClock.sleep(1_000)
+        DesktopApp.tap(PerfAnchors.automationClose(0))
+        // The row closes over its lane, which leaves when the row has shrunk.
+        waitUntil("the lane to go") { !DesktopApp.device.hasObject(By.res(PerfAnchors.automationLane(0))) }
         close(main, "the main window")
     }
 

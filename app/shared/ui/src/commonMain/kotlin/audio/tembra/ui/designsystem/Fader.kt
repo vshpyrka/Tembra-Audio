@@ -57,6 +57,7 @@ import audio.tembra.core.project.FaderTick
 import audio.tembra.engine.perf.PerfSection
 import audio.tembra.engine.perf.PerfTrace
 import audio.tembra.ui.platform.wheelDelta
+import audio.tembra.ui.session.LiveValue
 import audio.tembra.ui.theme.TembraShapes
 import audio.tembra.ui.theme.TembraTheme
 import kotlinx.coroutines.launch
@@ -73,6 +74,11 @@ import kotlinx.coroutines.launch
  * tooltip ([description]) and the hover layer over the whole control and tints the
  * handle, keyboard focus draws the `primary` ring around it. Semantics: [description] names the control, [readout]
  * is its state, `progressBarRangeInfo` and `setProgress` work in the scale's own domain (decibels, percent).
+ *
+ * With [live] (feature 015, spec FR-040; contracts/automation-ui.md §10) the handle stands where the source says at
+ * each frame, read in the draw phase, so a setting that follows a curve moves its fader at the display's rate and
+ * nothing composes for it. A drag, a key, the wheel and the double tap then start from the value on show, and report
+ * values as ever. Without a source the fader is what it was before: its place comes from [value] alone.
  */
 @Composable
 internal fun Fader(
@@ -90,6 +96,12 @@ internal fun Fader(
     form: FaderForm = FaderForm.Full,
     /** False where the fader shows its value and takes nothing: no gesture, no key and no request moves it. */
     enabled: Boolean = true,
+    /**
+     * The setting's value while the project plays and the setting follows a curve, in [scale]'s own domain (for
+     * [FaderScale.Gain] decibels, where anything at or below −60 is silence); null at every other time. The caller
+     * remembers it; the flat form's [readout] stays the caller's words.
+     */
+    live: LiveValue? = null,
 ) {
     val colors = TembraTheme.colors
     val spacing = TembraTheme.spacing
@@ -101,6 +113,10 @@ internal fun Fader(
     val currentOnValue by rememberUpdatedState(onValue)
     val currentOnSettled by rememberUpdatedState(onSettled)
     val currentEnabled by rememberUpdatedState(enabled)
+    val currentLive by rememberUpdatedState(live)
+    // No tick without a source: a fader that follows no curve asks for no frame and reads no state in its draw phase.
+    val frame = if (live != null) rememberFrameTick(active = true) else null
+    val shown = remember { ShownValue() }
     val scope = rememberCoroutineScope()
     val returning = remember { Animatable(value) }
     val textMeasurer = rememberTextMeasurer()
@@ -120,7 +136,7 @@ internal fun Fader(
     val tickColor = colors.onSurfaceVariant
     val ringColor = colors.primary
     val ringWidth = spacing.focusRingWidth
-    val throwPosition = scale.throwOf(value)
+    val composedThrow = scale.throwOf(value)
 
     fun offer(next: Float): Boolean {
         if (!currentEnabled) return false
@@ -134,8 +150,14 @@ internal fun Fader(
         if (currentEnabled) currentOnSettled()
     }
 
+    /** The value the handle is drawn at: the source's at the last drawn frame while there is one, else the composed one. */
+    fun onShow(): Float {
+        val drawn = shown.value
+        return if (currentLive != null && !drawn.isNaN()) drawn else current
+    }
+
     fun step(delta: Float) {
-        offer(current + delta)
+        offer(onShow() + delta)
         settle()
     }
 
@@ -144,7 +166,7 @@ internal fun Fader(
             if (motion.reduceMotion) {
                 offer(scale.unity)
             } else {
-                returning.snapTo(current)
+                returning.snapTo(onShow())
                 returning.animateTo(scale.unity, tween(motion.standardDuration, easing = motion.standardEasing)) { offer(this.value) }
                 offer(scale.unity)
             }
@@ -164,6 +186,17 @@ internal fun Fader(
                 .focusable(interactionSource = source)
                 .pointerHoverIcon(PointerIcon.Hand)
                 .drawBehind {
+                    // With a source the handle stands where it says at this frame: the frame's tick is read here, in the draw
+                    // phase, so a frame redraws the fader and composes nothing. What was drawn is kept for the gestures.
+                    val throwPosition = if (live != null && frame != null) {
+                        val read = live.read(frame.longValue)
+                        val drawn = if (read.isNaN()) value else read
+                        shown.value = drawn
+                        scale.throwOf(drawn)
+                    } else {
+                        shown.value = Float.NaN
+                        composedThrow
+                    }
                     if (readoutLayout != null) {
                         // The bar is no higher than a small control; what the node has beyond it is the finger's.
                         inset(horizontal = 0f, vertical = ((size.height - FaderDefaults.CompactBarHeight.toPx()) / 2).coerceAtLeast(0f)) {
@@ -217,7 +250,7 @@ internal fun Fader(
                         var startAt = 0f
                         val begin: (PointerInputChange, Float) -> Unit = { change, overSlop ->
                             change.consume()
-                            startThrow = scale.throwOf(current)
+                            startThrow = scale.throwOf(onShow())
                             startAt = (if (compact) change.position.x else change.position.y) - overSlop
                             offer(scale.valueOf((startThrow + rise * overSlop / throwPx).coerceIn(0f, 1f)))
                         }
@@ -311,6 +344,14 @@ private const val DISABLED_ALPHA = 0.38f
 
 /** How strongly the flat form's lit part is drawn: the readout stays the plainest thing on the bar. */
 private const val COMPACT_LIT_ALPHA = 0.38f
+
+/**
+ * What a fader's source read at the frame drawn last, for the gestures to start from; NaN while no source is read. A
+ * plain holder written in the draw phase: no snapshot state, so writing it invalidates nothing.
+ */
+private class ShownValue {
+    var value = Float.NaN
+}
 
 /** One scale mark with its label laid out once per scale and style. */
 private class MeasuredTick(val tick: FaderTick, val layout: TextLayoutResult)

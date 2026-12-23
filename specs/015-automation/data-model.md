@@ -66,8 +66,11 @@ type does not have).
 
 `SettingScale` (interface, `core.automation`): `range`, `default`, `law: TravelLaw`,
 `travelOf(value)`, `valueAt(travel)`, `step(value, steps)`, `page(value, pages)`, `format(value)`,
-`words(value)`, `settlesOnDefault`, `centred`. `TravelLaw` is `Linear`, `Logarithmic`, `RatioCubic`
-or `Fader`.
+`words(value)`, `shownAs(value): Int`, `settlesOnDefault`, `centred`. `TravelLaw` is `Linear`,
+`Logarithmic`, `RatioCubic` or `Fader`. `shownAs` is the same number for two values exactly when
+`format` writes them alike (the value counted in the readout's last figure): a readout drawn at
+every frame compares it before it writes its words again (FR-040; added with Phase 3's review,
+2026-12-23).
 
 | Setting | Scale | Unit of a point's value | Range | Default | Step / page | Settles |
 |---|---|---|---|---|---|---|

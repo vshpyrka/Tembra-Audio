@@ -13,7 +13,6 @@ import androidx.compose.ui.input.pointer.positionChange
 import audio.tembra.core.project.ClipId
 import audio.tembra.core.timeline.TimelineViewport
 import audio.tembra.ui.designsystem.dragByPointer
-import kotlin.math.roundToInt
 
 /**
  * The lift and move of a clip of either kind (spec FR-033; clarification 3): a mouse lifts it past the touch slop, a
@@ -21,13 +20,15 @@ import kotlin.math.roundToInt
  * the rows the pointer has gone ([onDrag]), a release as [onEnd], and a gesture that ends any other way as [onCancel]:
  * a consumed change, or the lane leaving composition or changing form under the drag (a window crossed a layout
  * class, feature 011 FR-007), so the clip returns and never stays half moved. Near the lane's edges, [edgePx] from
- * each, the view scrolls on under the pointer. [left] is the clip's left edge in lane pixels; [viewport] and
- * [onScrollBy] are read at every move.
+ * each, the view scrolls on under the pointer. [left] is the clip's left edge in lane pixels; [viewport],
+ * [onScrollBy] and [rowsCrossed] are read at every move. [rowsCrossed] says how many rows a pointer has crossed that
+ * went the given pixels down from where it lifted the clip (up is negative): the rows are of several heights since a
+ * row can hold an open automation lane (feature 015), so the answer is the list's and not a division.
  */
 internal fun Modifier.clipLift(
     clipId: ClipId,
     left: Double,
-    rowPitchPx: Float,
+    rowsCrossed: State<(dyPx: Float) -> Int>,
     edgePx: Float,
     viewport: State<TimelineViewport>,
     onScrollBy: State<(Double) -> Unit>,
@@ -35,7 +36,7 @@ internal fun Modifier.clipLift(
     onDrag: (ClipId, deltaBeats: Double, deltaTracks: Int) -> Unit,
     onEnd: () -> Unit,
     onCancel: () -> Unit,
-): Modifier = pointerInput(clipId, rowPitchPx) {
+): Modifier = pointerInput(clipId) {
     awaitEachGesture {
         var event = awaitPointerEvent()
         while (event.changes.none { it.changedToDown() }) event = awaitPointerEvent()
@@ -54,7 +55,7 @@ internal fun Modifier.clipLift(
                 total += change.positionChange()
                 change.consume()
                 val port = viewport.value
-                onDrag(clipId, total.x / port.devicePixelsPerBeat, (total.y / rowPitchPx).roundToInt())
+                onDrag(clipId, total.x / port.devicePixelsPerBeat, rowsCrossed.value(total.y))
                 // Auto-scroll when the finger nears the lane's edges.
                 val laneX = left.toFloat() + change.position.x
                 if (laneX < edgePx) onScrollBy.value(-EDGE_SCROLL_PX) else if (laneX > port.widthPx - edgePx) onScrollBy.value(EDGE_SCROLL_PX)

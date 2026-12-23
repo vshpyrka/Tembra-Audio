@@ -1,9 +1,15 @@
 package audio.tembra.ui.mixer
 
+import audio.tembra.core.automation.AutomationPoint
+import audio.tembra.core.automation.AutomationTarget
 import audio.tembra.core.effects.EffectType
 import audio.tembra.core.effects.RackTarget
+import audio.tembra.core.project.AddAutomationPoint
 import audio.tembra.core.project.AddEffect
+import audio.tembra.core.project.Beats
 import audio.tembra.core.project.GainDb
+import audio.tembra.core.project.MoveAutomationPoints
+import audio.tembra.core.project.Pan
 import audio.tembra.core.project.ProjectId
 import audio.tembra.core.project.SetRackOn
 import audio.tembra.data.metronome.FakeMetronomePreferences
@@ -26,10 +32,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -39,6 +47,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import audio.tembra.ui.automation.AutomationViewStore
 
 /**
  * The mixer window's ViewModel over the same session the timeline edits (feature 012, spec FR-021a; T101): its strips
@@ -99,7 +108,7 @@ class MixerWindowViewModelTest {
         runCurrent()
         AppStartup(session, repository, scope).start()
         advanceUntilIdle()
-        val viewModel = MixerWindowViewModel(session, capabilities)
+        val viewModel = MixerWindowViewModel(session, capabilities, AutomationViewStore())
         runCurrent()
         return viewModel
     }
@@ -161,5 +170,43 @@ class MixerWindowViewModelTest {
         assertFalse(viewModel.uiState.value.master.effectsSounding, "nothing sounds while the rack is off")
         viewModel.openMasterEffects()
         assertEquals(1, capabilities.masterEffectsOpens)
+    }
+
+    /**
+     * Feature 015 (spec FR-039; contracts/automation-ui.md §10): a strip whose pan follows a curve shows the curve's value
+     * where the listener is, ten times a second while the project plays, as Timeline's rows do. The window has no other
+     * reason to map its state again while the project plays, so without its own tick the knob stood still.
+     */
+    @Test
+    fun aStripsValueFollowsItsCurveWhileTheProjectPlays() = test {
+        val viewModel = openDemo()
+        val pan = AutomationTarget.TrackPan(drums)
+        // The pan goes from the centre at the start to hard right at beat 8.
+        session.edit(AddAutomationPoint(pan, Beats(0.0)))
+        session.edit(AddAutomationPoint(pan, Beats(8.0)))
+        session.edit(MoveAutomationPoints(pan, 1, persistentListOf(AutomationPoint(Beats(8.0), 100f))))
+        session.closeEditGroup()
+        runCurrent()
+        assertEquals(Pan(0), viewModel.uiState.value.strips[0].pan, "stopped at the start")
+
+        session.play()
+        runCurrent()
+        assertTrue(session.state.value.isPlaying)
+        // 124 BPM: beat 4 is 60 / 124 * 4 seconds in, half way up the curve.
+        engine.nextTransport.audiblePositionSeconds = 4 * 60.0 / 124
+        advanceTimeBy(MixerWindowViewModel.POLL_MILLIS)
+        runCurrent()
+        assertEquals(Pan(50), viewModel.uiState.value.strips[0].pan, "a tenth of a second on, at beat 4")
+        engine.nextTransport.audiblePositionSeconds = 6 * 60.0 / 124
+        advanceTimeBy(MixerWindowViewModel.POLL_MILLIS)
+        runCurrent()
+        assertEquals(Pan(75), viewModel.uiState.value.strips[0].pan, "and at beat 6")
+
+        session.pause()
+        runCurrent()
+        val reads = engine.readTransportCount
+        advanceTimeBy(10 * MixerWindowViewModel.POLL_MILLIS)
+        runCurrent()
+        assertEquals(reads, engine.readTransportCount, "nothing asks the engine for the place once the project has stopped")
     }
 }

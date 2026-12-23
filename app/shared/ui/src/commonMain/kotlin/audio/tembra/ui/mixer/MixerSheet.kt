@@ -45,6 +45,7 @@ import androidx.navigationevent.compose.rememberNavigationEventState
 import audio.tembra.engine.perf.PerfSection
 import audio.tembra.engine.perf.PerfTrace
 import audio.tembra.ui.perf.MeterFrameCounter
+import audio.tembra.ui.session.AutomationTelemetry
 import audio.tembra.ui.session.InputTelemetry
 import audio.tembra.ui.session.MixTelemetry
 import audio.tembra.ui.shortcuts.RegisterOverlay
@@ -85,6 +86,12 @@ internal fun MixerSheet(
     modifier: Modifier = Modifier,
     /** Where the keyboard focus goes back to when the sheet closes (the toolbar's Mixer button); null keeps the platform's default. */
     returnFocusTo: FocusRequester? = null,
+    /**
+     * The values of the settings that follow a curve, and whether the project plays (feature 015, spec FR-040): a
+     * strip's fader is drawn from them while it plays. Without them every strip is what it was before.
+     */
+    values: AutomationTelemetry? = null,
+    playing: Boolean = false,
 ) {
     val density = LocalDensity.current
     val motion = TembraTheme.motion
@@ -236,7 +243,17 @@ internal fun MixerSheet(
                 modifier = Modifier.focusRequester(handleFocus),
             )
             Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                MixerStripRow(strips = ui.strips, form = ui.form, selectedIndex = ui.selectedIndex, callbacks = callbacks, feed = feed, modifier = Modifier.weight(1f), canReorder = ui.canReorder)
+                MixerStripRow(
+                    strips = ui.strips,
+                    form = ui.form,
+                    selectedIndex = ui.selectedIndex,
+                    callbacks = callbacks,
+                    feed = feed,
+                    modifier = Modifier.weight(1f),
+                    canReorder = ui.canReorder,
+                    values = values,
+                    playing = playing,
+                )
                 MasterStrip(master = ui.master, callbacks = callbacks, feed = feed, modifier = Modifier.padding(end = spacing.pageMargin))
             }
         }

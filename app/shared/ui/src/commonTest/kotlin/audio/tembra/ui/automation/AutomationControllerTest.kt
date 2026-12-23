@@ -1,0 +1,401 @@
+package audio.tembra.ui.automation
+
+import audio.tembra.core.automation.AutomationCurve
+import audio.tembra.core.automation.AutomationPoint
+import audio.tembra.core.automation.AutomationTarget
+import audio.tembra.core.automation.SettingKey
+import audio.tembra.core.automation.automation
+import audio.tembra.core.automation.plain
+import audio.tembra.core.automation.scale
+import audio.tembra.core.automation.withAutomation
+import audio.tembra.core.effects.EffectId
+import audio.tembra.core.effects.RackTarget
+import audio.tembra.core.project.Beats
+import audio.tembra.core.project.GridSize
+import audio.tembra.core.project.Pan
+import audio.tembra.core.project.Project
+import audio.tembra.ui.session.AutomationNotice
+import audio.tembra.ui.session.AutomationProjects
+import audio.tembra.ui.session.AutomationProjects.with
+import audio.tembra.ui.session.DrumsTestSession
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toPersistentList
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+
+/**
+ * Automation's commands over the session and the store (feature 015, T046; contracts/automation-ui.md §11): the first
+ * story's eight, on the fake engine. What a command changes is read from the project, the store and the engine's
+ * calls: one edit is one `setAutomation` of that curve.
+ *
+ * The mix of [AutomationProjects.automated]: the drums are track 0, their volume runs from a quarter of the fader's
+ * travel at beat 0 to three quarters at beat 8, their pan from the centre at beat 0 to the right at beat 4.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class AutomationControllerTest {
+
+    private val dispatcher = StandardTestDispatcher()
+    private val volume = AutomationProjects.drumsVolume
+    private val pan = AutomationProjects.drumsPan
+    private val drums = AutomationProjects.drumsRack
+    private val store = AutomationViewStore()
+    private val reported = mutableListOf<AutomationNotice>()
+    private var grid = PointGrid()
+
+    private class Bed(val t: DrumsTestSession, val controller: AutomationController) {
+        fun project(): Project = checkNotNull(t.session.state.value.project)
+        fun curve(target: AutomationTarget): AutomationCurve? = project().automation(target)
+        fun places(target: AutomationTarget): List<Double> = curve(target)?.points.orEmpty().map { it.beats.value }
+
+        /** The automation calls the engine got from call number [from] on. */
+        fun automationCalls(from: Int): List<String> = t.engine.calls.drop(from).filter { it.startsWith("setAutomation") }
+    }
+
+    private fun test(project: Project = AutomationProjects.automated(), block: suspend TestScope.(Bed) -> Unit) = runTest(dispatcher) {
+        val t = DrumsTestSession(dispatcher, project)
+        try {
+            t.open(this, project)
+            block(Bed(t, AutomationController(t.session, store, grid = { grid }, report = { reported += it })))
+        } finally {
+            t.close()
+        }
+    }
+
+    // --- Lanes -------------------------------------------------------------------------------------------------------
+
+    @Test
+    fun aLaneOpensOnTheVolumeAndAgainOnTheSettingTheRowShowedLast() = test { bed ->
+        bed.controller.openLane(drums)
+        var view = store.state(bed.project())
+        assertEquals(persistentListOf<RackTarget>(drums), view.lanes)
+        assertEquals(volume, view.settingOf(drums))
+
+        store.update { it.showing(drums, pan) }
+        bed.controller.closeLane(drums)
+        assertTrue(store.state(bed.project()).lanes.isEmpty())
+        bed.controller.openLane(drums)
+        view = store.state(bed.project())
+        assertEquals(persistentListOf<RackTarget>(drums), view.lanes)
+        assertEquals(pan, view.settingOf(drums))
+
+        bed.controller.openLane(RackTarget.Master)
+        assertEquals(AutomationTarget.MasterVolume, store.state(bed.project()).settingOf(RackTarget.Master))
+    }
+
+    @Test
+    fun aLaneOfAnotherProjectIsNotCarriedOver() = test { bed ->
+        store.state(AutomationProjects.mix("before"))
+        store.update { it.opened(AutomationProjects.bassRack) }
+        bed.controller.openLane(drums)
+        assertEquals(persistentListOf<RackTarget>(drums), store.state(bed.project()).lanes)
+    }
+
+    @Test
+    fun closingALaneEndsADragAsTheStepItIsAndDropsTheSelection() = test { bed ->
+        bed.controller.openLane(drums)
+        bed.controller.select(volume, 1, 1)
+        bed.controller.movePoints(volume, 1, listOf(point(6.0, bed.valueOf(volume, 1))))
+        bed.controller.closeLane(drums)
+        assertNull(store.state(bed.project()).selection)
+        // A move after the lane closed is a step of its own.
+        bed.controller.movePoints(volume, 1, listOf(point(7.0, bed.valueOf(volume, 1))))
+        bed.t.session.undo()
+        assertEquals(listOf(0.0, 6.0), bed.places(volume))
+    }
+
+    // --- Adding a point ----------------------------------------------------------------------------------------------
+
+    @Test
+    fun aPointIsPlacedBySnapSentAsOneEditAndSelected() = test { bed ->
+        bed.controller.openLane(drums)
+        grid = PointGrid(snap = GridSize.Quarter, fourDp = Beats(0.05))
+        val from = bed.t.mark()
+        bed.controller.addPoint(volume, Beats(2.3))
+        runCurrent()
+
+        assertEquals(listOf(0.0, 2.0, 8.0), bed.places(volume))
+        assertEquals(listOf("setAutomation(0,volume,0,0,n=3)"), bed.automationCalls(from), "one edit")
+        assertEquals(PointSelection(volume, first = 1), store.state(bed.project()).selection)
+        // The new point lies on the line: the curve sounds as it did.
+        val scale = checkNotNull(bed.project().scale(volume))
+        assertEquals(0.375f, scale.travelOf(checkNotNull(bed.curve(volume)).points[1].value), 1e-4f)
+
+        // With Snap off a point stays where it is put.
+        grid = PointGrid(snap = GridSize.Off, fourDp = Beats(0.05))
+        bed.controller.addPoint(volume, Beats(5.3))
+        assertEquals(listOf(0.0, 2.0, 5.3, 8.0), bed.places(volume))
+        assertEquals(PointSelection(volume, first = 2), store.state(bed.project()).selection)
+        assertTrue(reported.isEmpty())
+    }
+
+    @Test
+    fun theFirstPointOfASettingMakesItsCurveAtTheValueItHas() = test { bed ->
+        val keys = AutomationTarget.TrackVolume(AutomationProjects.keys)
+        bed.controller.openLane(RackTarget.Track(AutomationProjects.keys))
+        val from = bed.t.mark()
+        bed.controller.addPoint(keys, Beats(3.0))
+        runCurrent()
+        val curve = assertNotNull(bed.curve(keys))
+        assertTrue(curve.on)
+        assertEquals(listOf(AutomationPoint(Beats(3.0), checkNotNull(AutomationProjects.automated().plain(keys)))), curve.points)
+        assertEquals(listOf("setAutomation(2,volume,0,0,n=1)"), bed.automationCalls(from))
+        assertEquals(PointSelection(keys, first = 0), store.state(bed.project()).selection)
+    }
+
+    @Test
+    fun besideAPointTheNewOneIsTheLaterOfTheTwoAndAPlaceTwoShareTakesNone() = test { bed ->
+        bed.controller.openLane(drums)
+        bed.controller.addPoint(volume, Beats(8.0))
+        assertEquals(listOf(0.0, 8.0, 8.0), bed.places(volume))
+        assertEquals(PointSelection(volume, first = 2), store.state(bed.project()).selection)
+
+        val from = bed.t.mark()
+        val before = bed.project()
+        bed.controller.addPoint(volume, Beats(8.0))
+        runCurrent()
+        assertSame(before, bed.project(), "nothing is sent that the editor would refuse")
+        assertTrue(bed.automationCalls(from).isEmpty())
+        assertEquals(PointSelection(volume, first = 2), store.state(bed.project()).selection)
+    }
+
+    @Test
+    fun aCurveAtFourThousandPointsTakesNoneAndSaysSo() {
+        val mix = AutomationProjects.mix("full")
+        val value = checkNotNull(mix.plain(volume))
+        val full = mix.withAutomation(volume, AutomationCurve(on = true, points = List(AutomationCurve.MAX_POINTS) { AutomationPoint(Beats(it.toDouble()), value) }.toPersistentList()))
+        test(full) { bed ->
+            val from = bed.t.mark()
+            val before = bed.project()
+            bed.controller.addPoint(volume, Beats(0.5))
+            runCurrent()
+            assertSame(before, bed.project())
+            assertTrue(bed.automationCalls(from).isEmpty())
+            assertEquals(listOf<AutomationNotice>(AutomationNotice.CurveFull(volume)), reported)
+            assertEquals("A curve holds at most 4,000 points", AutomationCopy.notice(reported.single(), bed.project()))
+            assertNull(store.state(bed.project()).selection)
+        }
+    }
+
+    @Test
+    fun aSettingThatNamesNothingTakesNoPoint() = test { bed ->
+        val gone = AutomationTarget.EffectKnob(drums, EffectId("gone"), SettingKey("mix"))
+        val before = bed.project()
+        bed.controller.addPoint(gone, Beats(1.0))
+        bed.controller.movePoints(gone, 0, listOf(point(1.0, 0f)))
+        bed.controller.setOn(gone, false)
+        assertSame(before, bed.project())
+        assertTrue(reported.isEmpty())
+    }
+
+    // --- The selection -----------------------------------------------------------------------------------------------
+
+    @Test
+    fun aRunOfPointsIsSelectedAndClearedAndOneTheCurveDoesNotHaveSelectsNothing() = test { bed ->
+        bed.controller.openLane(drums)
+        bed.controller.select(volume, 0, 2)
+        assertEquals(PointSelection(volume, 0, 2), store.state(bed.project()).selection)
+
+        bed.controller.select(volume, 1, 2)
+        bed.controller.select(volume, -1, 1)
+        bed.controller.select(volume, 0, 0)
+        bed.controller.select(AutomationTarget.TrackPan(AutomationProjects.keys), 0, 1)
+        assertEquals(PointSelection(volume, 0, 2), store.state(bed.project()).selection)
+
+        bed.controller.clearSelection()
+        assertNull(store.state(bed.project()).selection)
+    }
+
+    // --- Moving ------------------------------------------------------------------------------------------------------
+
+    @Test
+    fun aMoveIsPlacedBetweenItsNeighboursAndSentAsOneEditFollowedByOneCurve() = test(threePoints()) { bed ->
+        val scale = checkNotNull(bed.project().scale(volume))
+        val touched = checkNotNull(bed.curve(volume)).points[1]
+        grid = PointGrid(snap = GridSize.Quarter, fourDp = Beats(0.05))
+
+        var from = bed.t.mark()
+        bed.controller.movePoints(volume, 1, listOf(touched.copy(beats = Beats(5.4), value = scale.valueAt(0.6f))))
+        runCurrent()
+        assertEquals(listOf(0.0, 5.0, 8.0), bed.places(volume), "on the grid")
+        assertEquals(scale.valueAt(0.6f), bed.valueOf(volume, 1))
+        assertEquals(listOf("setAutomation(0,volume,0,0,n=3)"), bed.automationCalls(from))
+
+        // Every move is made from the curve as it was at the touch: past the neighbour it stops at the neighbour's place.
+        from = bed.t.mark()
+        bed.controller.movePoints(volume, 1, listOf(touched.copy(beats = Beats(9.5))))
+        runCurrent()
+        assertEquals(listOf(0.0, 8.0, 8.0), bed.places(volume))
+        assertEquals(listOf("setAutomation(0,volume,0,0,n=3)"), bed.automationCalls(from))
+
+        bed.controller.movePoints(volume, 1, listOf(touched.copy(beats = Beats(-3.0))))
+        assertEquals(listOf(0.0, 0.0, 8.0), bed.places(volume))
+
+        // A value beyond the setting's range is held at its end.
+        bed.controller.movePoints(volume, 1, listOf(touched.copy(value = scale.range.endInclusive + 40f)))
+        assertEquals(scale.range.endInclusive, bed.valueOf(volume, 1))
+        bed.controller.movePoints(volume, 1, listOf(touched.copy(value = scale.range.start - 40f)))
+        assertEquals(scale.range.start, bed.valueOf(volume, 1))
+        bed.controller.settle()
+    }
+
+    @Test
+    fun withSnapOffAPointStaysWhereItIsPutAndAGapShortOfAPlaceTwoShare() = test(threePoints().with(volume, 0.0 to 0.25f, 4.0 to 0.5f, 8.0 to 0.75f, 8.0 to 0.25f, 12.0 to 0.25f)) { bed ->
+        grid = PointGrid(snap = GridSize.Off, fourDp = Beats(0.125))
+        val touched = checkNotNull(bed.curve(volume)).points[1]
+        bed.controller.movePoints(volume, 1, listOf(touched.copy(beats = Beats(5.37))))
+        assertEquals(5.37, bed.places(volume)[1])
+        bed.controller.movePoints(volume, 1, listOf(touched.copy(beats = Beats(9.0))))
+        assertEquals(7.875, bed.places(volume)[1], "beat 8 already holds two points")
+    }
+
+    @Test
+    fun aRunMovesAsOneAndKeepsItsShape() = test(threePoints().with(volume, 0.0 to 0.25f, 2.0 to 0.5f, 3.0 to 0.75f, 8.0 to 0.25f)) { bed ->
+        val points = checkNotNull(bed.curve(volume)).points
+        val run = listOf(points[1].copy(beats = Beats(9.0)), points[2].copy(beats = Beats(10.0)))
+        val from = bed.t.mark()
+        bed.controller.movePoints(volume, 1, run)
+        runCurrent()
+        assertEquals(listOf(0.0, 7.0, 8.0, 8.0), bed.places(volume), "the run stops where its last point meets the neighbour")
+        assertEquals(1, bed.automationCalls(from).size)
+    }
+
+    @Test
+    fun aMoveTheCurveHasNoPointsForIsNotSent() = test { bed ->
+        val before = bed.project()
+        bed.controller.movePoints(volume, 1, listOf(point(1.0, 0f), point(2.0, 0f)))
+        bed.controller.movePoints(volume, -1, listOf(point(1.0, 0f)))
+        bed.controller.movePoints(volume, 0, emptyList())
+        bed.controller.movePoints(AutomationTarget.TrackPan(AutomationProjects.keys), 0, listOf(point(1.0, 0f)))
+        assertSame(before, bed.project())
+    }
+
+    @Test
+    fun aWholeDragIsOneUndoStep() = test(threePoints()) { bed ->
+        val touched = checkNotNull(bed.curve(volume)).points[1]
+        for (beats in listOf(4.5, 5.0, 5.5, 6.0)) bed.controller.movePoints(volume, 1, listOf(touched.copy(beats = Beats(beats))))
+        bed.controller.settle()
+
+        // The next drag is a step of its own.
+        val again = checkNotNull(bed.curve(volume)).points[1]
+        for (beats in listOf(6.5, 7.0)) bed.controller.movePoints(volume, 1, listOf(again.copy(beats = Beats(beats))))
+        bed.controller.settle()
+        assertEquals(listOf(0.0, 7.0, 8.0), bed.places(volume))
+
+        bed.t.session.undo()
+        assertEquals(listOf(0.0, 6.0, 8.0), bed.places(volume))
+        bed.t.session.undo()
+        assertEquals(listOf(0.0, 4.0, 8.0), bed.places(volume))
+    }
+
+    // --- The switch --------------------------------------------------------------------------------------------------
+
+    @Test
+    fun switchedOffTheSettingTakesTheValueAtTheStoppedPlayheadAndTheEngineHearsItFirst() = test { bed ->
+        bed.t.session.seek(Beats(4.0))
+        runCurrent()
+        val from = bed.t.mark()
+        bed.controller.setOn(pan, false)
+        runCurrent()
+        assertEquals(false, bed.curve(pan)?.on)
+        assertEquals(Pan(100), bed.project().tracks[0].pan, "the pan the curve had at beat 4")
+        assertEquals(listOf("setPan(0,1.0)", "setAutomation(0,pan,0,0,n=0)"), bed.t.engine.calls.drop(from).filter { it.startsWith("setPan") || it.startsWith("setAutomation") })
+
+        val back = bed.t.mark()
+        bed.controller.setOn(pan, true)
+        runCurrent()
+        assertEquals(true, bed.curve(pan)?.on)
+        assertEquals(listOf("setAutomation(0,pan,0,0,n=2)"), bed.automationCalls(back))
+    }
+
+    @Test
+    fun whileTheProjectPlaysTheSwitchUsesThePlaceThatIsHeard() = test { bed ->
+        bed.t.session.play()
+        runCurrent()
+        bed.t.engine.nextTransport.audiblePositionSeconds = 1.0 // beat 2 at 120 BPM
+        bed.t.engine.nextTransport.positionBeats = 2.4
+        bed.controller.setOn(pan, false)
+        runCurrent()
+        assertEquals(Pan(50), bed.project().tracks[0].pan, "half way from the centre at beat 0 to the right at beat 4")
+    }
+
+    @Test
+    fun theSwitchDoesNothingWithoutACurveOrWhenItIsAlreadySo() = test { bed ->
+        val before = bed.project()
+        bed.controller.setOn(AutomationTarget.TrackPan(AutomationProjects.keys), false)
+        bed.controller.setOn(AutomationTarget.TrackPan(AutomationProjects.keys), true)
+        bed.controller.setOn(pan, true)
+        bed.controller.setOn(AutomationProjects.bassVolume, false)
+        assertSame(before, bed.project())
+    }
+
+    // --- A take ------------------------------------------------------------------------------------------------------
+
+    @Test
+    fun whileATakeRunsNoPointIsAddedOrMovedAndTheLanesAndTheSwitchStayAvailable() = test(threePoints()) { bed ->
+        bed.t.session.arm(AutomationProjects.keys)
+        runCurrent()
+        bed.t.session.record()
+        runCurrent()
+        advanceTimeBy(TAKE_STARTS_MS)
+        runCurrent()
+        assertTrue(bed.t.session.state.value.recording.takeRunning)
+
+        val before = bed.project()
+        bed.controller.addPoint(volume, Beats(2.0))
+        bed.controller.movePoints(volume, 1, listOf(point(5.0, bed.valueOf(volume, 1))))
+        assertSame(before, bed.project())
+        assertTrue(reported.isEmpty())
+
+        bed.controller.openLane(drums)
+        assertEquals(persistentListOf<RackTarget>(drums), store.state(bed.project()).lanes)
+        bed.controller.select(volume, 1, 1)
+        assertEquals(PointSelection(volume, 1), store.state(bed.project()).selection)
+        bed.controller.setOn(pan, false)
+        assertEquals(false, bed.curve(pan)?.on)
+        bed.controller.closeLane(drums)
+        assertTrue(store.state(bed.project()).lanes.isEmpty())
+    }
+
+    // --- The callbacks -----------------------------------------------------------------------------------------------
+
+    @Test
+    fun theCallbacksAreOneObjectThatReachesTheCommands() = test { bed ->
+        val callbacks = bed.controller.callbacks
+        assertSame(callbacks, bed.controller.callbacks)
+        callbacks.onOpenLane(drums)
+        callbacks.onAddPoint(volume, Beats(4.0))
+        callbacks.onSelect(volume, 0, 1)
+        assertEquals(PointSelection(volume, 0), store.state(bed.project()).selection)
+        callbacks.onMovePoints(volume, 1, listOf(point(5.0, bed.valueOf(volume, 1))))
+        callbacks.onSettle()
+        assertEquals(listOf(0.0, 5.0, 8.0), bed.places(volume))
+        callbacks.onSetOn(volume, false)
+        assertEquals(false, bed.curve(volume)?.on)
+        callbacks.onClearSelection()
+        assertNull(store.state(bed.project()).selection)
+        callbacks.onCloseLane(drums)
+        assertTrue(store.state(bed.project()).lanes.isEmpty())
+    }
+
+    private fun Bed.valueOf(target: AutomationTarget, index: Int): Float = checkNotNull(curve(target)).points[index].value
+
+    private fun point(beats: Double, value: Float) = AutomationPoint(Beats(beats), value)
+
+    /** [AutomationProjects.automated] with a third point on the drums' volume, half way up at beat 4. */
+    private fun threePoints(): Project = AutomationProjects.automated().with(volume, 0.0 to 0.25f, 4.0 to 0.5f, 8.0 to 0.75f)
+
+    private companion object {
+        /** One tick of the recording mirror, after which the session's state carries the count-in. */
+        const val TAKE_STARTS_MS = 101L
+    }
+}

@@ -44,6 +44,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import audio.tembra.ui.automation.AutomationViewStore
 
 /**
  * SC-012 (feature 013, T120): a rack on the settings screen and in the inline form, and the master's on its screen,
@@ -77,7 +78,7 @@ class RackAgreementTest {
         screen = TrackSettingsViewModel(session, store, FakeMetronomePreferences(), PadsViewStore())
         inline = TrackSettingsViewModel(session, store, FakeMetronomePreferences(), PadsViewStore())
         master = MasterEffectsViewModel(session, store, FakeMetronomePreferences())
-        timeline = TimelineViewModel(session, FakeAudioFilePicker(), FakeMetronomePreferences(), FakeTimelinePreferences(), FakeWindowControls(), FakeWindowCapabilities(), store, PadsViewStore())
+        timeline = TimelineViewModel(session, FakeAudioFilePicker(), FakeMetronomePreferences(), FakeTimelinePreferences(), FakeWindowControls(), FakeWindowCapabilities(), store, PadsViewStore(), AutomationViewStore())
     }
 
     @AfterTest

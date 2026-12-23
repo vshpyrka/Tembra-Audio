@@ -3,6 +3,8 @@ package audio.tembra.core.automation
 import audio.tembra.core.effects.SettingUnit
 import audio.tembra.core.project.FaderTaper
 import audio.tembra.core.project.GainDb
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * A track's volume (feature 015, data-model.md §1.5): a gain in dB from silence (negative infinity) to +6, on feature
@@ -26,6 +28,14 @@ data object VolumeScale : SettingScale {
 
     override fun format(value: Float): String = GainDb.clamped(value).readout
 
+    // Tenths of a decibel with their sign, as the readout rounds them; silence is a figure of its own.
+    override fun shownAs(value: Float): Int {
+        val held = GainDb.clamped(value).value
+        if (held == Float.NEGATIVE_INFINITY) return Int.MIN_VALUE
+        val tenths = (abs(held) * TENTHS).roundToInt()
+        return if (held < 0f) -tenths else tenths
+    }
+
     override fun words(value: Float): String = if (value == Float.NEGATIVE_INFINITY) SILENT else SettingUnit.Decibel.words(value)
 
     private fun moved(value: Float, by: Float): Float {
@@ -38,4 +48,5 @@ data object VolumeScale : SettingScale {
     }
 
     private const val SILENT = "silent"
+    private const val TENTHS = 10f
 }

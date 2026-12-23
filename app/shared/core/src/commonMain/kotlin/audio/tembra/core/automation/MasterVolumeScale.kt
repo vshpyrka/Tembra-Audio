@@ -24,6 +24,8 @@ data object MasterVolumeScale : SettingScale {
 
     override fun format(value: Float): String = "${held(value).roundToInt()} %"
 
+    override fun shownAs(value: Float): Int = held(value).roundToInt()
+
     override fun words(value: Float): String = "${held(value).roundToInt()} percent"
 
     /** [value] inside the range; the default for a value that is not a number. */

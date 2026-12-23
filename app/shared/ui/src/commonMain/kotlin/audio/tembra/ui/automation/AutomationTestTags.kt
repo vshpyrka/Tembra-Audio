@@ -1,0 +1,47 @@
+package audio.tembra.ui.automation
+
+import audio.tembra.ui.perf.PerfAnchors
+
+/**
+ * Every `testTag` of automation's parts (feature 015, contracts/automation-ui.md §13): aliases of [PerfAnchors], which
+ * the journeys on both platforms mirror. Rows and places count from 0; the Master row's lane has a tag of its own.
+ */
+object AutomationTestTags {
+    const val TRACK_MENU_ENTRY = PerfAnchors.TIMELINE_TRACK_MENU_AUTOMATION
+    const val OVERFLOW_MASTER = PerfAnchors.TIMELINE_OVERFLOW_MASTER_AUTOMATION
+    const val LANE_MASTER = PerfAnchors.AUTOMATION_LANE_MASTER
+
+    const val BAR_LOWER = PerfAnchors.AUTOMATION_BAR_LOWER
+    const val BAR_RAISE = PerfAnchors.AUTOMATION_BAR_RAISE
+    const val BAR_EARLIER = PerfAnchors.AUTOMATION_BAR_EARLIER
+    const val BAR_LATER = PerfAnchors.AUTOMATION_BAR_LATER
+    const val BAR_DELETE = PerfAnchors.AUTOMATION_BAR_DELETE
+
+    const val NOTICE_SHOW = PerfAnchors.AUTOMATION_NOTICE_SHOW
+    const val NOTICE_TURN_ON = PerfAnchors.AUTOMATION_NOTICE_TURN_ON
+    const val NOTICE_UNDO = PerfAnchors.AUTOMATION_NOTICE_UNDO
+
+    /** The lane of the track in row [row]: the plot that takes the taps and the drags. */
+    fun lane(row: Int): String = PerfAnchors.automationLane(row)
+
+    /** The parts of a lane's header, by the row. */
+    fun setting(row: Int): String = PerfAnchors.automationSetting(row)
+    fun switch(row: Int): String = PerfAnchors.automationSwitch(row)
+    fun record(row: Int): String = PerfAnchors.automationRecord(row)
+    fun menu(row: Int): String = PerfAnchors.automationMenu(row)
+    fun close(row: Int): String = PerfAnchors.automationClose(row)
+
+    /** A row of the lane's menu: `selectAll`, `clear`, `addPoint`. */
+    fun laneMenuEntry(entry: String): String = PerfAnchors.automationLaneMenuEntry(entry)
+
+    /** A row of the list of settings (`volume`, `pan`, `effect.0.mix`) and an effect's row in it. */
+    fun listEntry(key: String): String = PerfAnchors.automationListEntry(key)
+    fun listEffect(index: Int): String = PerfAnchors.automationListEffect(index)
+
+    /** The point at [index] of the curve in row [row], and the bend handle after it. */
+    fun point(row: Int, index: Int): String = PerfAnchors.automationPoint(row, index)
+    fun bend(row: Int, index: Int): String = PerfAnchors.automationBend(row, index)
+
+    /** A row of a control's menu: `show`, `record`, `switch`, `clear`. */
+    fun controlMenuEntry(entry: String): String = PerfAnchors.automationControlMenuEntry(entry)
+}

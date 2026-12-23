@@ -31,6 +31,7 @@ import audio.tembra.engine.perf.PerfTrace
 import audio.tembra.ui.designsystem.FocusMemory
 import audio.tembra.ui.designsystem.focusRestoringRoot
 import audio.tembra.ui.perf.MeterFrameCounter
+import audio.tembra.ui.session.AutomationTelemetry
 import audio.tembra.ui.session.InputTelemetry
 import audio.tembra.ui.session.MixTelemetry
 import audio.tembra.ui.theme.TembraIcon
@@ -56,6 +57,12 @@ internal fun MixerWindowContent(
     inputTelemetry: InputTelemetry,
     modifier: Modifier = Modifier,
     onClose: () -> Unit = {},
+    /**
+     * The values of the settings that follow a curve, and whether the project plays (feature 015, spec FR-040): a
+     * strip's fader is drawn from them while it plays. Without them every strip is what it was before.
+     */
+    values: AutomationTelemetry? = null,
+    playing: Boolean = false,
 ) {
     val daw = TembraTheme.daw
     val spacing = TembraTheme.spacing
@@ -103,7 +110,17 @@ internal fun MixerWindowContent(
                 )
             }
             Row(modifier = Modifier.weight(1f).fillMaxWidth().padding(vertical = spacing.sm)) {
-                MixerStripRow(strips = state.strips, form = form, selectedIndex = null, callbacks = callbacks, feed = feed, modifier = Modifier.weight(1f), canReorder = state.canReorder)
+                MixerStripRow(
+                    strips = state.strips,
+                    form = form,
+                    selectedIndex = null,
+                    callbacks = callbacks,
+                    feed = feed,
+                    modifier = Modifier.weight(1f),
+                    canReorder = state.canReorder,
+                    values = values,
+                    playing = playing,
+                )
                 MasterStrip(master = state.master, callbacks = callbacks, feed = feed, modifier = Modifier.padding(end = spacing.pageMargin))
             }
         }

@@ -26,6 +26,14 @@ import audio.tembra.core.metronome.TimeSignature
 import audio.tembra.core.project.GainDb
 import audio.tembra.core.project.Pan
 import audio.tembra.core.project.TrackId
+import audio.tembra.ui.automation.LaneUi
+import audio.tembra.ui.automation.AutomationCopy
+import audio.tembra.core.project.Beats
+import audio.tembra.core.effects.RackTarget
+import audio.tembra.core.automation.VolumeScale
+import audio.tembra.core.automation.AutomationTarget
+import audio.tembra.core.automation.AutomationPoint
+import audio.tembra.core.automation.AutomationCurve
 import audio.tembra.ui.effects.RackFixtures
 import audio.tembra.ui.metronome.MetronomeCallbacks
 import audio.tembra.ui.metronome.MetronomeLayout
@@ -146,6 +154,33 @@ class TooltipCoverageTest {
                 state = TimelineUiState(
                     loaded = true, timeSignature = TimeSignature.FourFour,
                     tracks = persistentListOf(TrackUi(TrackId("t1"), "Drums", null, 0, GainDb.Unity, false, false, true, persistentListOf())),
+                ),
+                callbacks = TimelineCallbacks.None,
+                telemetry = ScriptedTransportTelemetry.stopped(0.0),
+                layout = TimelineLayout.Expanded,
+                snackbarHostState = remember { SnackbarHostState() },
+            )
+        }
+    }
+
+    /**
+     * The Timeline with a track's automation lane open (feature 015, spec FR-042): the lane's switch and its Close show
+     * no name, so each names itself on hover; the setting's button shows the setting's name as text.
+     */
+    @Test
+    fun timelineWithAnOpenLane() = runComposeUiTest {
+        val track = TrackId("t1")
+        val volume = AutomationTarget.TrackVolume(track)
+        val curve = AutomationCurve(on = true, points = persistentListOf(AutomationPoint(Beats.Zero, -6f), AutomationPoint(Beats(8.0), 0f)))
+        val lane = LaneUi(
+            owner = RackTarget.Track(track), target = volume, title = AutomationCopy.volume, ownerName = "Drums",
+            curve = curve, scale = VolumeScale, plain = 0f, on = true, value = -6f,
+        )
+        assertEveryUnnamedControlHasATooltip("Timeline with an open lane") {
+            TimelineScreenContent(
+                state = TimelineUiState(
+                    loaded = true, timeSignature = TimeSignature.FourFour,
+                    tracks = persistentListOf(TrackUi(track, "Drums", null, 0, GainDb.Unity, false, false, true, persistentListOf(), automationCount = 1, lane = lane)),
                 ),
                 callbacks = TimelineCallbacks.None,
                 telemetry = ScriptedTransportTelemetry.stopped(0.0),

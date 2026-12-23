@@ -1,0 +1,101 @@
+package audio.tembra.ui.automation
+
+import androidx.compose.runtime.Immutable
+import audio.tembra.core.automation.AutomationTarget
+import audio.tembra.core.automation.automation
+import audio.tembra.core.automation.scale
+import audio.tembra.core.effects.RackTarget
+import audio.tembra.core.project.Project
+import audio.tembra.core.project.findTrack
+import kotlinx.collections.immutable.PersistentList
+import kotlinx.collections.immutable.PersistentMap
+import kotlinx.collections.immutable.PersistentSet
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
+import kotlinx.collections.immutable.persistentSetOf
+import kotlinx.collections.immutable.toPersistentList
+import kotlinx.collections.immutable.toPersistentSet
+
+/**
+ * What the screens remember of the open project's automation beside the document (feature 015, data-model.md §4.1;
+ * spec FR-062): held by [AutomationViewStore] while the project is open and never saved.
+ */
+@Immutable
+data class AutomationViewState(
+    /** The rows whose lane is open, in the order they were opened. */
+    val lanes: PersistentList<RackTarget> = persistentListOf(),
+    /** The setting each row's lane shows, and showed last: a lane that is opened again shows it again. */
+    val shown: PersistentMap<RackTarget, AutomationTarget> = persistentMapOf(),
+    val selection: PointSelection? = null,
+    val cursor: PointCursor? = null,
+    /** The settings "Record moves" is on for. */
+    val armed: PersistentSet<AutomationTarget> = persistentSetOf(),
+    val request: ShowRequest? = null,
+) {
+    /** The setting the lane of [owner]'s row shows or would show: the one it showed last, else the row's volume. */
+    fun settingOf(owner: RackTarget): AutomationTarget = shown[owner] ?: volumeOf(owner)
+
+    /** [owner]'s lane open, after those that were; one that is open stays where it is. */
+    fun opened(owner: RackTarget): AutomationViewState = if (owner in lanes) this else copy(lanes = lanes.adding(owner))
+
+    /** [owner]'s lane closed, and with it its selection and the keys' point; the setting it showed is remembered. */
+    fun closed(owner: RackTarget): AutomationViewState = if (owner !in lanes) {
+        this
+    } else {
+        copy(
+            lanes = lanes.removing(owner),
+            selection = selection?.takeUnless { it.target.owner == owner },
+            cursor = cursor?.takeUnless { it.target.owner == owner },
+        )
+    }
+
+    /**
+     * [owner]'s lane showing [target], a setting of that row; a selection and the keys' point on the setting it showed
+     * before are dropped, since their points are no longer on show.
+     */
+    fun showing(owner: RackTarget, target: AutomationTarget): AutomationViewState {
+        if (target.owner != owner || settingOf(owner) == target) return this
+        return copy(
+            shown = shown.putting(owner, target),
+            selection = selection?.takeUnless { it.target.owner == owner },
+            cursor = cursor?.takeUnless { it.target.owner == owner },
+        )
+    }
+
+    /**
+     * This state with what [project] no longer has taken out (data-model.md §4.1): the lane of a row that is gone, the
+     * remembered setting of such a row and one that names nothing any more (its lane shows the volume again), a
+     * selection and a keys' point whose points are gone or whose lane is closed or shows another setting, an armed
+     * setting that no longer resolves, and a request for one. The same object when nothing goes.
+     */
+    fun reconciled(project: Project): AutomationViewState {
+        val lanes = if (lanes.all { project.has(it) }) lanes else lanes.filter { project.has(it) }.toPersistentList()
+        var shown = shown
+        for ((owner, target) in this.shown) if (!project.has(owner) || project.scale(target) == null) shown = shown.removing(owner)
+        fun onShow(target: AutomationTarget, last: Int): Boolean {
+            val owner = target.owner
+            if (owner !in lanes || (shown[owner] ?: volumeOf(owner)) != target) return false
+            return last < (project.automation(target)?.points?.size ?: 0)
+        }
+        val selection = selection?.takeIf { it.count > 0 && it.first >= 0 && onShow(it.target, it.last) }
+        val cursor = cursor?.takeIf { it.index >= 0 && onShow(it.target, it.index) }
+        val armed = if (armed.all { project.scale(it) != null }) armed else armed.filter { project.scale(it) != null }.toPersistentSet()
+        val request = request?.takeIf { project.scale(it.target) != null }
+        val same = lanes === this.lanes && shown === this.shown && selection == this.selection && cursor == this.cursor && armed === this.armed && request == this.request
+        return if (same) this else AutomationViewState(lanes, shown, selection, cursor, armed, request)
+    }
+
+    companion object {
+        /** The setting a row's lane opens on the first time: the track's volume, the master's volume. */
+        fun volumeOf(owner: RackTarget): AutomationTarget = when (owner) {
+            is RackTarget.Track -> AutomationTarget.TrackVolume(owner.id)
+            RackTarget.Master -> AutomationTarget.MasterVolume
+        }
+
+        /** The row of [owner] exists in this project: the master's always does. */
+        private fun Project.has(owner: RackTarget): Boolean = when (owner) {
+            is RackTarget.Track -> findTrack(owner.id) != null
+            RackTarget.Master -> true
+        }
+    }
+}

@@ -186,6 +186,46 @@ class SettingScaleTest {
         }
     }
 
+    // --- What a readout shows ----------------------------------------------------------------------------------------
+
+    /**
+     * Spec FR-040 (contracts/automation-ui.md §10): a readout drawn at every frame writes its words again only when
+     * they change, so every scale says which values read alike. Over each scale's whole range, in steps far finer than
+     * any readout: two values that are shown as the same number are written with the same words, and two that are
+     * written with the same words are shown as the same number.
+     */
+    @Test
+    fun twoValuesAreShownAsTheSameNumberExactlyWhenTheyReadAlike() {
+        val scales: List<Pair<String, SettingScale>> = listOf("volume" to VolumeScale, "pan" to PanScale, "master volume" to MasterVolumeScale) +
+            EffectType.entries.flatMap { type -> EffectSettings.settingsOf(type).map { "$type $it" to EffectSettingScale.of(it) } }
+        for ((name, scale) in scales) {
+            // The volume's range starts at silence: its finite part starts well under the fader's last figure.
+            val low = if (scale.range.start == Float.NEGATIVE_INFINITY) -80f else scale.range.start
+            val high = scale.range.endInclusive
+            val wordsOf = HashMap<Int, String>()
+            val numberOf = HashMap<String, Int>()
+            val values = (0..SWEEP).map { low + (high - low) * it / SWEEP } +
+                listOf(scale.range.start, high, scale.default, low - 1f, high + 1f, 0f, -0f, Float.NaN)
+            for (value in values) {
+                val number = scale.shownAs(value)
+                val words = scale.format(value)
+                assertEquals(words, wordsOf.getOrPut(number) { words }, "$name: $value is shown as $number, as a value that reads otherwise")
+                assertEquals(number, numberOf.getOrPut(words) { number }, "$name: $value reads \"$words\", as a value that is shown as another number")
+            }
+            assertTrue(wordsOf.size > 2, "$name: the sweep met ${wordsOf.size} readouts")
+        }
+    }
+
+    @Test
+    fun aReadoutsNumberMovesWithItsLastFigure() {
+        assertEquals(VolumeScale.shownAs(-6.0f), VolumeScale.shownAs(-6.04f), "−6.0dB twice")
+        assertTrue(VolumeScale.shownAs(-6.0f) != VolumeScale.shownAs(-6.06f), "−6.0dB and −6.1dB")
+        assertTrue(VolumeScale.shownAs(Float.NEGATIVE_INFINITY) != VolumeScale.shownAs(-60f), "silence and −60.0dB")
+        assertEquals(PanScale.shownAs(49.6f), PanScale.shownAs(50.4f), "R50 twice")
+        assertTrue(PanScale.shownAs(50.4f) != PanScale.shownAs(50.6f), "R50 and R51")
+        assertEquals(MasterVolumeScale.shownAs(79.6f), MasterVolumeScale.shownAs(80.4f), "80 % twice")
+    }
+
     @Test
     fun theLawsAreInTheEnginesOrder() {
         assertEquals(listOf(TravelLaw.Linear, TravelLaw.Logarithmic, TravelLaw.RatioCubic, TravelLaw.Fader), TravelLaw.entries)
@@ -220,5 +260,10 @@ class SettingScaleTest {
         for (setting in ReverbSettings.Settings) assertTrue(setting.usedBy(ReverbSettings()))
         // Settings of another effect are not this setting's: it reads as used, as its value reads as its default.
         assertTrue(EqSettings.gain(1).usedBy(DistortionSettings()))
+    }
+
+    private companion object {
+        /** The steps of a sweep across a scale: a pan of 200 figures is crossed in steps of a hundredth of one. */
+        const val SWEEP = 20_000
     }
 }

@@ -36,6 +36,8 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.project.Beats
 import audio.tembra.core.project.TempoMap
+import audio.tembra.ui.automation.AutomationCallbacks
+import audio.tembra.ui.session.AutomationTelemetry
 import audio.tembra.ui.session.InputTelemetry
 import audio.tembra.ui.session.MixTelemetry
 import audio.tembra.ui.designsystem.FocusMemory
@@ -88,6 +90,10 @@ internal fun TimelineScreenContent(
     inputTelemetry: InputTelemetry = InputTelemetry { _, _ -> },
     /** The mixer's meters (feature 012): the sheet reads it once per frame; silent by default for previews and tests. */
     mixTelemetry: MixTelemetry = MixTelemetry { _, _ -> },
+    /** Automation's commands for the lanes and the controls' menus (feature 015, contracts/automation-ui.md §11): nothing by default. */
+    automation: AutomationCallbacks = AutomationCallbacks.None,
+    /** The values the curves give their settings (feature 015): a lane and a control read it once per frame; null leaves the stored values on show. */
+    values: AutomationTelemetry? = null,
 ) {
     val spacing = TembraTheme.spacing
     val daw = TembraTheme.daw
@@ -200,7 +206,7 @@ internal fun TimelineScreenContent(
                         if (drops.hover != null) DropHoverBanner(DropCopy.newTrack, Modifier.align(Alignment.TopCenter))
                     }
                 } else {
-                    TrackList(state = state, layout = layout, callbacks = callbacks, inputTelemetry = inputTelemetry, playheadMask = playheadMask)
+                    TrackList(state = state, layout = layout, callbacks = callbacks, inputTelemetry = inputTelemetry, playheadMask = playheadMask, automation = automation, values = values)
                 }
                 PlayheadOverlay(
                     viewport = state.viewport,
@@ -212,7 +218,16 @@ internal fun TimelineScreenContent(
                     mask = playheadMask,
                 )
                 // The mixer sheet slides up over the lanes, inside this box, so the strip and the transport bar stay in reach (feature 012, FR-016).
-                MixerSheet(ui = state.mixer, callbacks = callbacks, telemetry = mixTelemetry, inputTelemetry = inputTelemetry, layout = layout, returnFocusTo = mixerFocus)
+                MixerSheet(
+                    ui = state.mixer,
+                    callbacks = callbacks,
+                    telemetry = mixTelemetry,
+                    inputTelemetry = inputTelemetry,
+                    layout = layout,
+                    returnFocusTo = mixerFocus,
+                    values = values,
+                    playing = state.isPlaying,
+                )
             }
             if (state.overviewStripShown) {
                 // The strip adds its own side inset to this: the page margin, plus the part of the back-gesture zone that

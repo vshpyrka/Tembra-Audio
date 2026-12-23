@@ -35,6 +35,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import audio.tembra.engine.CaptureSnapshot
 import audio.tembra.engine.perf.PerfSection
+import audio.tembra.ui.automation.AutomationCopy
+import audio.tembra.ui.automation.automationMark
 import audio.tembra.ui.designsystem.Fader
 import audio.tembra.ui.designsystem.FaderScale
 import audio.tembra.ui.designsystem.LevelMeter
@@ -47,6 +49,8 @@ import audio.tembra.ui.designsystem.pointerMenuItem
 import audio.tembra.ui.designsystem.rememberPointerMenuAnchor
 import audio.tembra.engine.perf.PerfTrace
 import audio.tembra.ui.perf.traceFirstDraw
+import audio.tembra.ui.session.AutomationTelemetry
+import audio.tembra.ui.session.LiveValue
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.TimelineCallbacks
 import audio.tembra.ui.timeline.TimelineTestTags
@@ -74,6 +78,10 @@ internal fun MixerStrip(
     isFirst: Boolean = false,
     isLast: Boolean = false,
     canReorder: Boolean = true,
+    /** The values of the settings that follow a curve (feature 015, spec FR-040); null where a strip shows none. */
+    values: AutomationTelemetry? = null,
+    /** The project plays: only then does a control read [values]; stopped, its value comes through composition. */
+    playing: Boolean = false,
 ) {
     val daw = TembraTheme.daw
     val colors = TembraTheme.colors
@@ -96,6 +104,11 @@ internal fun MixerStrip(
     val onResetClip: () -> Unit = when (strip.meterSource) {
         MeterSource.Playback -> ({ callbacks.onResetTrackClip(strip.id) })
         MeterSource.Input -> ({ callbacks.onResetClip(strip.id) })
+    }
+    // The fader's source while the project plays and the volume follows its curve: asked for here, once for the strip's
+    // setting, and read by the fader in its draw phase alone.
+    val volumeLive = remember(values, strip.volume.target, strip.volume.on, playing) {
+        if (playing && strip.volume.on) values?.valueOf(strip.volume.target) else null
     }
     Box(
         modifier = modifier
@@ -156,6 +169,7 @@ internal fun MixerStrip(
             onResetClip = onResetClip,
             onSelect = onSelect,
             text = text,
+            volumeLive = volumeLive,
         )
     }
 }
@@ -172,6 +186,7 @@ private fun StripBody(
     onResetClip: () -> Unit,
     onSelect: () -> Unit,
     text: Color,
+    volumeLive: LiveValue?,
 ) {
     val colors = TembraTheme.colors
     val spacing = TembraTheme.spacing
@@ -229,9 +244,11 @@ private fun StripBody(
                 onValue = { callbacks.onGain(strip.id, FaderScale.Gain.gainOf(it)) },
                 onSettled = callbacks.onGainSettled,
                 description = MixerCopy.gainDescription(strip.name),
-                readout = strip.gainDb.readout,
-                modifier = Modifier.fillMaxHeight(),
+                // The volume's mark is said after its value and drawn in the fader's top corner (feature 015, spec FR-039, FR-058); without a curve both are as they were.
+                readout = AutomationCopy.marked(strip.gainDb.readout, strip.volume.mark, strip.volume.armed),
+                modifier = Modifier.fillMaxHeight().automationMark(strip.volume.mark, strip.volume.armed),
                 testTag = MixerTestTags.fader(index),
+                live = volumeLive,
             )
             LevelMeter(
                 reading = reading,

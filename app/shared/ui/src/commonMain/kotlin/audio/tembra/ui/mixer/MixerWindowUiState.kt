@@ -16,4 +16,6 @@ data class MixerWindowUiState(
     val master: MasterUi = MasterUi(),
     /** False while a take runs: the strips' menus offer no move or delete (feature 010, spec FR-018). */
     val canReorder: Boolean = true,
+    /** Whether the project plays (feature 015, spec FR-040): only then is a strip's fader drawn from the curve it follows. */
+    val playing: Boolean = false,
 )

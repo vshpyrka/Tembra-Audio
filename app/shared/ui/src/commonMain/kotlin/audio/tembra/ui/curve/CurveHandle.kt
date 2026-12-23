@@ -34,8 +34,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -58,12 +56,10 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import audio.tembra.core.curve.HandleLimit
 import audio.tembra.engine.perf.PerfSection
@@ -327,34 +323,10 @@ internal fun CurveHandle(
                     .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier.alpha(DISABLED_ALPHA))
                     .drawWithCache {
                         val middle = Offset(size.width / 2, size.height / 2)
-                        val rest = RestRadius.toPx()
-                        val grown = MarkedRadius.toPx()
-                        val rim = RimWidth.toPx()
-                        val rimStroke = Stroke(rim)
-                        val glowRadius = grown + glowReach.toPx()
-                        // Solid under the marked node, fading to nothing at its reach: drawn, never a shadow.
-                        val glowBrush = Brush.radialGradient(
-                            0f to glow,
-                            grown / glowRadius to glow,
-                            1f to glow.copy(alpha = 0f),
-                            center = middle,
-                            radius = glowRadius,
-                        )
-                        val ring = ringWidth.toPx()
-                        val ringStroke = Stroke(ring)
-                        val numberAt = numberLayout?.let { Offset(middle.x - it.size.width / 2f, middle.y - it.size.height / 2f) }
+                        // The drawing is the toolkit's (`drawCurveHandle`), shared with a lane's points (feature 015).
+                        val style = curveHandleStyle(node, centre, glow, glowReach, ringColor, ringWidth, box = size.minDimension)
                         onDrawBehind {
-                            val amount = mark.value
-                            val radius = rest + (grown - rest) * amount
-                            if (amount > 0f) drawCircle(glowBrush, radius = glowRadius, center = middle, alpha = amount)
-                            if (on) {
-                                drawCircle(node, radius = radius, center = middle)
-                                drawCircle(centre, radius = radius - rim, center = middle)
-                            } else {
-                                drawCircle(node, radius = radius - rim / 2, center = middle, style = rimStroke)
-                            }
-                            if (numberLayout != null && numberAt != null) drawText(numberLayout, color = digit, topLeft = numberAt)
-                            if (focused) drawCircle(ringColor, radius = size.minDimension / 2 - ring / 2, center = middle, style = ringStroke)
+                            drawCurveHandle(middle, style, amount = mark.value, focused = focused, on = on, number = numberLayout, numberColor = digit)
                         }
                     }
                     .then(
@@ -534,11 +506,6 @@ private fun Float.toPixel(): Int = if (isNaN()) 0 else roundToInt()
 
 /** A plot coordinate as the semantics' progress: inside `0..1`, and 0 for one that is not a number. */
 private fun Float.toProgress(): Float = if (isNaN()) 0f else coerceIn(0f, 1f)
-
-/** The node at rest and marked (pressed, dragged or focused), and the lavender rim around its centre. */
-private val RestRadius = 9.dp
-private val MarkedRadius = 12.dp
-private val RimWidth = 3.dp
 
 /** The opacity of a disabled handle: Material's disabled content. */
 private const val DISABLED_ALPHA = 0.38f

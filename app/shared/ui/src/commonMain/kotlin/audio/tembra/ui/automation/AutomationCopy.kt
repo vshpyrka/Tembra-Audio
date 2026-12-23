@@ -9,6 +9,7 @@ import audio.tembra.core.effects.EffectType
 import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.project.Project
 import audio.tembra.core.project.ProjectChange
+import audio.tembra.core.project.effect
 import audio.tembra.core.project.rack
 import audio.tembra.ui.effects.EffectsCopy
 import audio.tembra.ui.session.AutomationNotice
@@ -58,6 +59,9 @@ object AutomationCopy {
 
     /** The one line of a lane whose setting has no curve yet (spec FR-018). */
     const val emptyLane = "Tap the line to add a point"
+
+    /** A selected point's readout (spec FR-023): its value in the setting's unit, then its place as bar and beat: "−6.0 dB · 9.1". */
+    fun pointReadout(readout: PointReadout): String = "${readout.value} · ${readout.place}"
 
     /** The list's first group: the settings that have a curve (spec FR-012). */
     const val automated = "Automated"
@@ -110,7 +114,7 @@ object AutomationCopy {
     /** The row a setting belongs to: its track's name, "Master", or plain "Track" for a track [project] does not hold. */
     fun owner(target: AutomationTarget, project: Project?): String = EffectsCopy.name(target.owner, project)
 
-    private fun effect(target: AutomationTarget.EffectKnob, project: Project?): Effect? = project?.rack(target.rack)?.chain?.firstOrNull { it.id == target.effect }
+    private fun effect(target: AutomationTarget.EffectKnob, project: Project?): Effect? = project?.effect(target.rack, target.effect)
 
     /** The word under the knob [key] names, with its band; of an effect of [type], or of whichever type has such a knob. */
     private fun knob(key: SettingKey, type: EffectType?): String {
@@ -180,10 +184,6 @@ object AutomationCopy {
      * alike, so the words read the same after "Undone:" and after "Redone:".
      */
     fun step(change: ProjectChange.AutomationChanged, project: Project?): String = "${title(change.target, project)} automation, ${owner(change.target, project)}"
-
-    fun undone(change: ProjectChange.AutomationChanged, project: Project?): String = EffectsCopy.undone(step(change, project))
-
-    fun redone(change: ProjectChange.AutomationChanged, project: Project?): String = EffectsCopy.redone(step(change, project))
 
     // --- What a screen reader is given (§7; spec FR-058) -------------------------------------------------------------
 

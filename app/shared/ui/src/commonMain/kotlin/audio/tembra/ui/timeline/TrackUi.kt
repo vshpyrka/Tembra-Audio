@@ -5,6 +5,7 @@ import audio.tembra.core.project.GainDb
 import audio.tembra.core.project.InstrumentLabel
 import audio.tembra.core.project.Pan
 import audio.tembra.core.project.TrackId
+import audio.tembra.ui.automation.LaneUi
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 
@@ -33,6 +34,12 @@ data class TrackUi(
     // Feature 014 (spec FR-009, FR-017): a drum track holds pattern clips and no audio, and is never armed.
     val drum: Boolean = false,
     val patternClips: ImmutableList<PatternClipUi> = persistentListOf(),
+    // Feature 015 (data-model.md §4.2). [gainDb] and [pan] are the values on show: the curve's at the playhead while the
+    // setting follows one (spec FR-039), the stored ones otherwise.
+    /** How many of the track's settings have a curve, which the menu's "Automation" entry and the dot on "…" read (spec FR-007). */
+    val automationCount: Int = 0,
+    /** The track's automation lane while it is open (spec FR-004); the row is then as tall as `RowGeometry` says. */
+    val lane: LaneUi? = null,
 ) {
     /** "Track 2, Guitar, −2.4dB, L 35, muted, armed" (contracts/timeline-screen.md "Semantics"; FR-029 adds "armed"; feature 012 the pan when not centred). */
     val description: String

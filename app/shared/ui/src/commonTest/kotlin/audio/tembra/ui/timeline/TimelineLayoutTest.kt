@@ -1,6 +1,7 @@
 package audio.tembra.ui.timeline
 
 import androidx.compose.ui.unit.dp
+import audio.tembra.core.timeline.LaneLayout
 import audio.tembra.ui.navigation.LayoutMode
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -48,5 +49,14 @@ class TimelineLayoutTest {
             assertFalse(layout.pinnedHeaders, "$layout pins headers")
             assertFalse(layout.inlineSettings, "$layout opens settings inline")
         }
+    }
+
+    /** Feature 015: the lane lies beside the header column where the headers are pinned, under the track's strip elsewhere. */
+    @Test
+    fun aLaneLiesBesideThePinnedHeadersAndUnderTheStripElsewhere() {
+        assertEquals(LaneLayout.Column, TimelineLayout.Expanded.laneLayout)
+        assertEquals(LaneLayout.Strip, TimelineLayout.Compact.laneLayout)
+        assertEquals(LaneLayout.Strip, TimelineLayout.Medium.laneLayout)
+        assertEquals(LaneLayout.Strip, TimelineLayout.Landscape.laneLayout)
     }
 }

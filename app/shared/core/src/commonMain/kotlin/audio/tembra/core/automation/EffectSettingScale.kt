@@ -31,6 +31,8 @@ class EffectSettingScale private constructor(val setting: EffectSetting) : Setti
 
     override fun format(value: Float): String = setting.format(value)
 
+    override fun shownAs(value: Float): Int = setting.unit.shownAs(value)
+
     override fun words(value: Float): String = setting.words(value)
 
     override fun toString(): String = "EffectSettingScale($setting)"
