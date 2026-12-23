@@ -206,9 +206,10 @@ class TimelineViewModel(
     /**
      * Automation's commands for what the Timeline shows of it (feature 015, contracts/automation-ui.md §1, §11): the
      * lanes, their headers and the controls' menus. A point is placed by the Timeline's Snap at its present zoom, and
-     * what a command has to say ("A curve holds at most 4,000 points") joins the Timeline's own messages.
+     * what a command has to say ("A curve holds at most 4,000 points") joins the Timeline's own messages. Its one job,
+     * the wait that closes a run of the point bar's steps, runs in `viewModelScope` and ends with it.
      */
-    private val automationController = AutomationController(session, automationStore, grid = ::pointGrid) { notice ->
+    private val automationController = AutomationController(session, automationStore, viewModelScope, grid = ::pointGrid) { notice ->
         local.trySend(TimelineMessage.Automation(notice, AutomationCopy.notice(notice, session.state.value.project)))
     }
 
@@ -709,14 +710,21 @@ class TimelineViewModel(
     /** The track list has brought the row it was asked for into view. */
     fun rowRevealed() = view.update { if (it.revealRow == null) it else it.copy(revealRow = null) }
 
-    /** The lanes box measured under [layout] (spec FR-016, FR-021, FR-022): the anchors and the strip form derive from it. */
+    /**
+     * The lanes box measured under [layout] (spec FR-016, FR-021, FR-022): the anchors and the strip form derive from
+     * it. The automation store hears the window's layout here too (feature 015, spec FR-005): in a window that takes
+     * one lane at a time the lane opened last stays open and the others close, now and for as long as the window is so.
+     */
     fun lanesMeasured(layout: TimelineLayout, height: Dp) {
         lanes.value = LanesBox(layout, height)
+        automationStore.takeOneLane(layout.oneLaneAtATime)
     }
 
     override fun onCleared() {
         // The sheet dies with the ViewModel: its metering count is released so the engine stops measuring (FR-013).
         if (view.value.mixer.open) session.setMetering(false)
+        // A run of the point bar's steps that still waits is one undo step now: its wait goes with this scope (feature 015).
+        automationController.close()
     }
 
     /**
@@ -1073,9 +1081,10 @@ class TimelineViewModel(
         val takeRunning = recording.takeRunning
         val stepGrid = project.stepGrid
         val positionBeats = positionOnShow(state, view)
-        val automationView = automationStore.state(project)
-        // What the pass that is being recorded has written so far: its settings show their working curves (feature 015).
+        // What the pass that is being recorded has written so far: its settings show their working curves, and a
+        // selection of their points goes, since the pass replaces what it runs over (feature 015).
         val pass = state.passCurves
+        val automationView = automationStore.state(project, pass.keys)
         val tracks = project.tracks.map { track ->
             val owner = RackTarget.Track(track.id)
             TrackUi(

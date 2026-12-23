@@ -1,10 +1,13 @@
 package audio.tembra.ui.timeline.components
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.DpOffset
 import audio.tembra.ui.designsystem.MenuItemSpec
 import audio.tembra.ui.automation.AutomationCopy
+import audio.tembra.ui.automation.AutomationMark
+import audio.tembra.ui.automation.automationMark
 import audio.tembra.ui.designsystem.TembraMenu
 import audio.tembra.ui.effects.EffectsCopy
 import audio.tembra.ui.theme.TembraIcon
@@ -25,7 +28,8 @@ import audio.tembra.ui.timeline.TimelineCopy
  * "Automation" comes after "Effects" where [onAutomation] is given (feature 015, spec FR-007; row `.automation`, the
  * journeys' `timeline.track.menu.automation`): it opens the track's lane and reads "Automation · 2" while two of the
  * track's settings have a curve ([automationCount]); while the lane is open ([laneOpen]) it reads "Hide automation"
- * and closes it. Available while a take runs, as the lanes are.
+ * and closes it. Available while a take runs, as the lanes are. While the track has curves and its lane is closed, the
+ * button that opens the menu carries a dot ([trackMenuDot]).
  */
 @Composable
 internal fun TrackMenu(
@@ -92,6 +96,18 @@ internal fun TrackMenu(
         anchor = anchor,
     )
 }
+
+/**
+ * The dot on the "…" button that opens a track's menu (feature 015, spec FR-007; contracts/automation-ui.md §9): shown
+ * while [automationCount] of the track's settings have a curve and its lane is closed ([laneOpen] false), so that
+ * automation is found again where nothing else of it is on show; the menu's entry then counts the curves. It is the
+ * mark a control carries for a curve it follows ([automationMark]), at the button's top end corner: drawn over the
+ * button inside its own 44 dp, so nothing is measured or placed for it and the header keeps its layout; it takes no
+ * touch and adds no semantics, and the button keeps its name.
+ */
+@Composable
+internal fun Modifier.trackMenuDot(automationCount: Int, laneOpen: Boolean): Modifier =
+    automationMark(if (automationCount > 0 && !laneOpen) AutomationMark.On else AutomationMark.None, alignment = Alignment.TopEnd)
 
 internal const val MENU_SETTINGS = "settings"
 

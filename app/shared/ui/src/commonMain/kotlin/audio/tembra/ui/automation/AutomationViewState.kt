@@ -50,6 +50,21 @@ data class AutomationViewState(
     }
 
     /**
+     * The lane opened last alone (spec FR-005): what a window that takes one lane at a time holds. The others close as
+     * [closed] closes them, each with its selection and the keys' point, the setting it showed remembered and its
+     * settings left armed. The same state with one lane open or none.
+     */
+    fun onlyLastLane(): AutomationViewState {
+        if (lanes.size <= 1) return this
+        val last = lanes.last()
+        return copy(
+            lanes = persistentListOf(last),
+            selection = selection?.takeIf { it.target.owner == last },
+            cursor = cursor?.takeIf { it.target.owner == last },
+        )
+    }
+
+    /**
      * [owner]'s lane showing [target], a setting of that row; a selection and the keys' point on the setting it showed
      * before are dropped, since their points are no longer on show.
      */
@@ -81,17 +96,24 @@ data class AutomationViewState(
      * remembered setting of such a row and one that names nothing any more (its lane shows the volume again), a
      * selection and a keys' point whose points are gone or whose lane is closed or shows another setting, an armed
      * setting that no longer resolves, and a request for one. The same object when nothing goes.
+     *
+     * A selection names its points by their places, so it goes as well when its curve has another number of points
+     * than it was made on ([PointSelection.of]): a point was added or removed behind it, by an undo, a redo or a
+     * recorded pass, and its places may name other points now. For the same reason a selection and a keys' point of a
+     * setting in [written], what the pass that is being recorded has written so far, go at once: the pass replaces
+     * the points it runs over, whatever their number is afterwards.
      */
-    fun reconciled(project: Project): AutomationViewState {
+    fun reconciled(project: Project, written: Set<AutomationTarget> = emptySet()): AutomationViewState {
         val lanes = if (lanes.all { project.has(it) }) lanes else lanes.filter { project.has(it) }.toPersistentList()
         var shown = shown
         for ((owner, target) in this.shown) if (!project.has(owner) || project.scale(target) == null) shown = shown.removing(owner)
-        fun onShow(target: AutomationTarget, last: Int): Boolean {
+        fun onShow(target: AutomationTarget, last: Int, of: Int = PointSelection.UNCOUNTED): Boolean {
             val owner = target.owner
-            if (owner !in lanes || (shown[owner] ?: volumeOf(owner)) != target) return false
-            return last < (project.automation(target)?.points?.size ?: 0)
+            if (target in written || owner !in lanes || (shown[owner] ?: volumeOf(owner)) != target) return false
+            val points = project.automation(target)?.points?.size ?: 0
+            return last < points && (of == PointSelection.UNCOUNTED || of == points)
         }
-        val selection = selection?.takeIf { it.count > 0 && it.first >= 0 && onShow(it.target, it.last) }
+        val selection = selection?.takeIf { it.count > 0 && it.first >= 0 && onShow(it.target, it.last, it.of) }
         val cursor = cursor?.takeIf { it.index >= 0 && onShow(it.target, it.index) }
         val armed = if (armed.all { project.scale(it) != null }) armed else armed.filter { project.scale(it) != null }.toPersistentSet()
         val request = request?.takeIf { project.scale(it.target) != null }

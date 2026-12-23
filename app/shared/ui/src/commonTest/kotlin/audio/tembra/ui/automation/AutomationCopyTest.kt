@@ -212,6 +212,19 @@ class AutomationCopyTest {
         assertEquals("2 points", AutomationCopy.points(2))
     }
 
+    /** Where the bar is too narrow for its readout on one line (spec FR-024, FR-053): the value over the place, the number over the word. */
+    @Test
+    fun theBarsReadoutIsSetInTwoLinesAtTheMarkBetweenItsValueAndItsPlace() {
+        assertEquals(listOf("−6.0dB", "9.1"), AutomationCopy.readoutLines(AutomationCopy.pointReadout(PointReadout("−6.0dB", "9.1"))))
+        // A value in two words is kept in one line: the pan's side and its amount, a frequency and its unit.
+        assertEquals(listOf("L 35", "1.3.3"), AutomationCopy.readoutLines(AutomationCopy.pointReadout(PointReadout("L 35", "1.3.3"))))
+        assertEquals(listOf("3.2 kHz", "12.4"), AutomationCopy.readoutLines(AutomationCopy.pointReadout(PointReadout("3.2 kHz", "12.4"))))
+        assertEquals(listOf("12", "points"), AutomationCopy.readoutLines(AutomationCopy.points(12)))
+        assertEquals(listOf("1", "point"), AutomationCopy.readoutLines(AutomationCopy.points(1)))
+        // Words with nothing to part at stay as they are.
+        assertEquals(listOf("−∞"), AutomationCopy.readoutLines("−∞"))
+    }
+
     // --- The notices (§12; contracts/document-and-session.md §7) -----------------------------------------------------
 
     @Test

@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.lerp
 import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.project.ClipId
 import audio.tembra.core.project.TempoMap
+import audio.tembra.core.timeline.LaneLayout
 import audio.tembra.core.timeline.RowGeometry
 import audio.tembra.core.timeline.RowKind
 import audio.tembra.ui.automation.AutomationCallbacks
@@ -54,12 +55,15 @@ import audio.tembra.ui.timeline.TrackUi
  * 88 dp lane, as the phone design draws it. The header's intents are the track's; the lane's are the clips'.
  *
  * While the track's automation lane is open (feature 015, spec FR-004, FR-053; contracts/automation-ui.md §2) the row
- * is as tall as `RowGeometry` says: under the header strip the lane's own strip of controls and a 168 dp lane, or
- * beside the header column a lane of the row's whole height with the controls under the track's header. The clips are
- * drawn dimmed under the [AutomationLane] and take no touch; scrolling and zooming go on through the box that holds
- * both. One transition runs the row's height and the dimming together over the standard duration, and the rows below
- * move with it; under reduce motion it is complete on the next frame (spec FR-057). Its value is read where the row is
- * measured and where the clips are drawn, so the transition recomposes nothing.
+ * is as tall as `RowGeometry` says for [laneLayout]: under the header strip the lane's own strip of controls and a
+ * 168 dp lane; beside the header column a lane of the row's whole height with the controls under the track's header;
+ * and in a window shorter than 480 dp ([LaneLayout.Short]) the lane's strip in the place of the track's header strip,
+ * led by the track's colour and name, over a lane of 112 dp, so that the ruler, the strip, the lane and the transport
+ * bar are in view together on a phone held sideways. The clips are drawn dimmed under the [AutomationLane] and take no
+ * touch; scrolling and zooming go on through the box that holds both. One transition runs the row's height and the
+ * dimming together over the standard duration, and the rows below move with it; under reduce motion it is complete on
+ * the next frame (spec FR-057). Its value is read where the row is measured and where the clips are drawn, so the
+ * transition recomposes nothing.
  */
 @Composable
 internal fun TrackRow(
@@ -79,6 +83,8 @@ internal fun TrackRow(
     values: AutomationTelemetry? = null,
     /** How many rows a pointer has crossed that went the given pixels down from this row's middle: the list's answer; null where every row is as tall as this one. */
     rowsCrossed: ((dyPx: Float) -> Int)? = null,
+    /** How the row is arranged while its lane is open (feature 015, spec FR-053): the [layout]'s own arrangement, or the short one where the window's height asks for it. */
+    laneLayout: LaneLayout = layout.laneLayout,
 ) {
     val spacing = TembraTheme.spacing
     val motion = TembraTheme.motion
@@ -98,7 +104,6 @@ internal fun TrackRow(
 
     // The automation lane (feature 015). The transition's one value is kept as a State and read in the layout and the
     // draw phase only.
-    val laneLayout = layout.laneLayout
     val owner = remember(track.id) { RackTarget.Track(track.id) }
     val onAutomation: () -> Unit = { if (track.lane != null) automation.onCloseLane(owner) else automation.onOpenLane(owner) }
     val transition = updateTransition(targetState = track.lane != null, label = "automationLane")
@@ -195,38 +200,58 @@ internal fun TrackRow(
             )
         }
     } else {
+        // The short arrangement (spec FR-053): the lane's strip stands in the place of the track's own. Which of the two
+        // is composed follows the lane on show alone, the frames in which the row closes over it included: the strips
+        // change places in the frame the row begins to grow and in the one in which it has closed, so every frame has
+        // one of them at the row's top and none has both. From the first frame of the transition to its last the
+        // content is the open row's, and what the row has not grown to show of it is clipped, as in the other
+        // arrangements.
+        val inTracksPlace = laneLayout == LaneLayout.Short
         Column(modifier = modifier.fillMaxWidth().then(grown)) {
-            TrackHeaderCompact(
-                track = track,
-                index = index,
-                selected = selected,
-                isFirst = isFirst,
-                isLast = isLast,
-                onSelect = { callbacks.onSelectTrack(track.id) },
-                onMute = { callbacks.onToggleMute(track.id) },
-                onSolo = { callbacks.onToggleSolo(track.id) },
-                onSettings = { callbacks.onTrackSettings(track.id) },
-                onEffects = { callbacks.onTrackEffects(track.id) },
-                onAddAudio = { callbacks.onAddAudio(track.id) },
-                onMoveUp = { callbacks.onMoveTrack(track.id, -1) },
-                onMoveDown = { callbacks.onMoveTrack(track.id, 1) },
-                onDelete = { callbacks.onDeleteTrack(track.id) },
-                onArm = { callbacks.onArm(track.id) },
-                onPads = { callbacks.onOpenPads(track.id) },
-                onAddPattern = { callbacks.onAddPattern(track.id) },
-                canOpenPads = state.canOpenPads,
-                onRecord = callbacks.onRecord,
-                recordState = state.recordPhase,
-                canReorder = state.canMoveOrDeleteTrack,
-                inputTelemetry = inputTelemetry,
-                onResetClip = { callbacks.onResetClip(track.id) },
-                onAutomation = onAutomation,
-                menuOpen = trackMenuOpen,
-                onMenuOpen = { trackMenuOpen = it },
-                // Just past 0:00, so the playhead at rest falls between the dot and the name.
-                nameStart = with(LocalDensity.current) { state.viewport.leadInPx.toFloat().toDp() } + spacing.sm,
-            )
-            if (header != null) LaneStrip(lane = header, row = index, live = live, callbacks = laneCallbacks, modifier = Modifier.fillMaxWidth(), playing = state.isPlaying)
+            if (header == null || !inTracksPlace) {
+                TrackHeaderCompact(
+                    track = track,
+                    index = index,
+                    selected = selected,
+                    isFirst = isFirst,
+                    isLast = isLast,
+                    onSelect = { callbacks.onSelectTrack(track.id) },
+                    onMute = { callbacks.onToggleMute(track.id) },
+                    onSolo = { callbacks.onToggleSolo(track.id) },
+                    onSettings = { callbacks.onTrackSettings(track.id) },
+                    onEffects = { callbacks.onTrackEffects(track.id) },
+                    onAddAudio = { callbacks.onAddAudio(track.id) },
+                    onMoveUp = { callbacks.onMoveTrack(track.id, -1) },
+                    onMoveDown = { callbacks.onMoveTrack(track.id, 1) },
+                    onDelete = { callbacks.onDeleteTrack(track.id) },
+                    onArm = { callbacks.onArm(track.id) },
+                    onPads = { callbacks.onOpenPads(track.id) },
+                    onAddPattern = { callbacks.onAddPattern(track.id) },
+                    canOpenPads = state.canOpenPads,
+                    onRecord = callbacks.onRecord,
+                    recordState = state.recordPhase,
+                    canReorder = state.canMoveOrDeleteTrack,
+                    inputTelemetry = inputTelemetry,
+                    onResetClip = { callbacks.onResetClip(track.id) },
+                    onAutomation = onAutomation,
+                    menuOpen = trackMenuOpen,
+                    onMenuOpen = { trackMenuOpen = it },
+                    // Just past 0:00, so the playhead at rest falls between the dot and the name.
+                    nameStart = with(LocalDensity.current) { state.viewport.leadInPx.toFloat().toDp() } + spacing.sm,
+                )
+            }
+            if (header != null) {
+                LaneStrip(
+                    lane = header,
+                    row = index,
+                    live = live,
+                    callbacks = laneCallbacks,
+                    modifier = Modifier.fillMaxWidth(),
+                    playing = state.isPlaying,
+                    signature = state.timeSignature,
+                    leadsWithTrack = inTracksPlace,
+                )
+            }
             LaneArea(
                 track = track,
                 lane = lane,

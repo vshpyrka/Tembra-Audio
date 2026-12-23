@@ -9,6 +9,7 @@ import audio.tembra.core.automation.scale
 import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.project.Beats
 import audio.tembra.core.project.GainDb
+import audio.tembra.core.project.GridSize
 import audio.tembra.core.project.Project
 import audio.tembra.core.project.RemoveEffect
 import audio.tembra.core.project.SetGain
@@ -27,6 +28,7 @@ import audio.tembra.ui.platform.FakeWindowCapabilities
 import audio.tembra.ui.platform.FakeWindowControls
 import audio.tembra.ui.session.AutomationNotice
 import audio.tembra.ui.session.AutomationProjects
+import audio.tembra.ui.session.AutomationProjects.with
 import audio.tembra.ui.session.DrumsTestSession
 import kotlin.math.round
 import kotlin.test.AfterTest
@@ -246,6 +248,23 @@ class TimelineViewModelAutomationTest {
     // --- Points --------------------------------------------------------------------------------------------------------
 
     @Test
+    fun withSnapOffAMovedPointStaysFourDpShortOfAPlaceTwoShareAtThePresentZoom() = test(
+        AutomationProjects.automated().with(AutomationProjects.drumsVolume, 0.0 to 0.25f, 4.0 to 0.5f, 8.0 to 0.75f, 8.0 to 0.25f, 12.0 to 0.25f),
+    ) { bed ->
+        val volume = AutomationProjects.drumsVolume
+        viewModel.setGrid(GridSize.Off)
+        viewModel.automation.onOpenLane(drumsRow)
+        // The viewport's zoom is in dp for a beat, so 4 dp are this many beats whatever the display's density is.
+        val zoom = ui().viewport.pixelsPerBeat
+        val touched = assertNotNull(project(bed).automation(volume)).points[1]
+
+        viewModel.automation.onMovePoints(volume, 1, listOf(touched.copy(beats = Beats(9.0))))
+        viewModel.automation.onSettle()
+
+        assertEquals(8.0 - 4.0 / zoom, assertNotNull(project(bed).automation(volume)).points[1].beats.value, 1e-9, "beat 8 already holds two points")
+    }
+
+    @Test
     fun aPointBeyondTheLastClipIsKeptAndShownAndTheProjectIsNoLonger() = test {
         viewModel.automation.onOpenLane(keysRow)
         val before = ui().lengthBeats
@@ -254,7 +273,7 @@ class TimelineViewModelAutomationTest {
 
         val lane = assertNotNull(track(2).lane)
         assertEquals(listOf(Beats(64.0)), lane.curve?.points?.map { it.beats })
-        assertEquals(PointSelection(AutomationTarget.TrackVolume(keys), 0, 1), lane.selection, "the new point is selected")
+        assertEquals(PointSelection(AutomationTarget.TrackVolume(keys), 0, 1, of = 1), lane.selection, "the new point is selected, on the curve it made")
         assertEquals(before, ui().lengthBeats)
         assertEquals(1, track(2).automationCount)
     }
@@ -519,6 +538,7 @@ class TimelineViewModelAutomationTest {
         assertFalse(after.armed, "the pass disarmed what it wrote")
         assertEquals(project(bed).automation(volume), after.curve)
         assertNotEquals(stored, after.curve)
+        assertNull(after.selection, "what was selected before the pass does not come back: its place may name another point now")
     }
 
     // --- Undo ----------------------------------------------------------------------------------------------------------

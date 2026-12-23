@@ -4,13 +4,16 @@ import audio.tembra.core.automation.AutomationCurve
 import audio.tembra.core.automation.AutomationPoint
 import audio.tembra.core.automation.AutomationTarget
 import audio.tembra.core.automation.PointPlacement
+import audio.tembra.core.automation.SettingScale
 import audio.tembra.core.automation.automation
 import audio.tembra.core.automation.scale
 import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.project.AddAutomationPoint
 import audio.tembra.core.project.Beats
+import audio.tembra.core.project.GridSize
 import audio.tembra.core.project.MoveAutomationPoints
 import audio.tembra.core.project.Project
+import audio.tembra.core.project.RemoveAutomationPoints
 import audio.tembra.core.project.SetAutomationOn
 import audio.tembra.core.timeline.Snap
 import audio.tembra.engine.perf.PerfSection
@@ -18,10 +21,15 @@ import audio.tembra.engine.perf.PerfTrace
 import audio.tembra.ui.session.AutomationNotice
 import audio.tembra.ui.session.ProjectSession
 import kotlinx.collections.immutable.toPersistentList
+import kotlinx.coroutines.CoroutineName
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 /**
  * Automation's commands over the session and the store (feature 015, contracts/automation-ui.md §1, §11;
@@ -32,14 +40,26 @@ import kotlinx.coroutines.flow.map
  * Every command refuses what a running take locks and what the editor would refuse, so no edit is sent that comes back
  * rejected. [grid] is Timeline's Snap and zoom as they are now; a screen without a timeline leaves the default, which
  * places a point where it is put. [report] takes what the screen in front is to say ("A curve holds at most 4,000
- * points"). Nothing is launched here; main thread only, like the session.
+ * points").
+ *
+ * `kotlin-concurrency-and-flow`: [notices] is cold and collected by the screen, so nothing is launched by the
+ * constructor. The one launch is `closeStepRun`, the wait that ends a run of the point bar's steps ([step], [nudge]),
+ * owned by [scope], which is the scope of the ViewModel that built the controller and is cancelled with it; each step
+ * starts the wait again, [settle] and a drag's first move end it, and one that ends after another edit closes nothing.
+ * The owner calls [close] when it goes, so a run its scope can no longer close is closed there. Main thread only,
+ * like the session.
  */
 class AutomationController(
     private val session: ProjectSession,
     private val store: AutomationViewStore,
+    /** The owner's scope: the one job the controller has, the 500 ms that close a run of steps, runs in it. */
+    private val scope: CoroutineScope,
     private val grid: () -> PointGrid = { PointGrid() },
     private val report: (AutomationNotice) -> Unit = {},
 ) {
+    /** The wait that ends the run of steps in the air; null when no run waits. */
+    private var stepRun: Job? = null
+
     /** The commands as the lane, its header and the controls take them: built once, the same object for the controller's life. */
     val callbacks: AutomationCallbacks = AutomationCallbacks.None.copy(
         onOpenLane = ::openLane,
@@ -49,6 +69,9 @@ class AutomationController(
         onClearSelection = ::clearSelection,
         onMovePoints = ::movePoints,
         onSettle = ::settle,
+        onStep = ::step,
+        onNudge = ::nudge,
+        onDeleteSelection = ::deleteSelection,
         onSetOn = ::setOn,
         onShow = ::show,
         onArm = ::arm,
@@ -101,16 +124,21 @@ class AutomationController(
         settle()
         PerfTrace.section(PerfSection.AUTOMATION_POINT_ADD) { session.edit(AddAutomationPoint(target, placed)) }
         // Beside a point at the same place the new one is the later of the two.
-        val index = project()?.automation(target)?.points?.indexOfLast { it.beats == placed } ?: return
-        if (index >= 0) store.update { it.copy(selection = PointSelection(target, index)) }
+        val points = project()?.automation(target)?.points ?: return
+        val index = points.indexOfLast { it.beats == placed }
+        if (index >= 0) store.update { it.copy(selection = PointSelection(target, index, of = points.size)) }
     }
 
-    /** Selects the run of [count] points of [target]'s curve from [first]; one that the curve does not have selects nothing. */
+    /**
+     * Selects the run of [count] points of [target]'s curve from [first]; one that the curve does not have selects
+     * nothing. The selection is made on the curve as it is now ([PointSelection.of]): it goes when a point comes or
+     * goes behind it.
+     */
     fun select(target: AutomationTarget, first: Int, count: Int) {
         if (written(target)) return
         val points = project()?.automation(target)?.points?.size ?: return
         if (count < 1 || first < 0 || first + count > points) return
-        store.update { it.copy(selection = PointSelection(target, first, count)) }
+        store.update { it.copy(selection = PointSelection(target, first, count, of = points)) }
     }
 
     fun clearSelection() = store.update { it.copy(selection = null) }
@@ -126,34 +154,138 @@ class AutomationController(
         if (locked() || written(target) || points.isEmpty()) return
         val scale = project.scale(target) ?: return
         val curve = project.automation(target) ?: return
-        val last = first + points.size - 1
-        if (first < 0 || last > curve.points.lastIndex) return
-        PerfTrace.section(PerfSection.AUTOMATION_POINT_DRAG) {
-            val signature = project.timeSignature
-            val now = grid()
-            val (before, after) = PointPlacement.neighbours(curve.points, first, last)
-            // A place holds two points: a run that begins or ends with two at one place leaves no room for a third.
-            val earlier = before?.let { it.copy(full = it.full || points.size > 1 && points[1].beats == points[0].beats) }
-            val later = after?.let { it.copy(full = it.full || points.size > 1 && points[points.lastIndex - 1].beats == points.last().beats) }
-            // The run keeps its length: the room its first point has ends that much before the neighbour after it.
-            val span = points.last().beats.value - points.first().beats.value
-            val room = later?.let { PointPlacement.Neighbour(Beats(it.beats.value - span), it.full) }
-            val start = PointPlacement.place(points.first().beats, earlier, room, now.step(signature), now.gap(signature))
-            val shift = start.value - points.first().beats.value
-            val low = scale.range.start
-            val high = scale.range.endInclusive
-            val placed = points.mapIndexed { index, point ->
-                point.copy(
-                    beats = if (index == 0) start else Beats(point.beats.value + shift),
-                    value = if (point.value.isNaN()) curve.points[first + index].value else point.value.coerceIn(low, high),
-                )
-            }
-            session.edit(MoveAutomationPoints(target, first, placed.toPersistentList()))
-        }
+        if (first < 0 || first + points.size - 1 > curve.points.lastIndex) return
+        // A drag that begins while a run of steps waits ends the run: the drag is a step of its own (spec FR-030), and
+        // the wait cannot end in the middle of it.
+        if (stepRun != null) settle()
+        PerfTrace.section(PerfSection.AUTOMATION_POINT_DRAG) { place(project, target, first, points, curve, scale) }
     }
 
-    /** A drag released: the undo step closes, so the next move starts a new one (spec FR-029). */
-    fun settle() = session.closeEditGroup()
+    /**
+     * The selected points' value one step of the setting's scale down ([direction] -1) or up (1), the step of an arrow
+     * key on the setting's own control (spec FR-024): 0.5 dB, 1 %, a semitone, a hundredth of the travel. Several
+     * points take the step together or not at all: where one of them stands at the end of the range the selection
+     * stays, as a dragged one stops together, so that the shape between its points is kept (spec FR-028). The places
+     * are left as they are, so a point that lies off the grid, as a recorded one does, stays there with Snap on. One
+     * edit; a run of steps is one undo step, which ends [STEP_RUN_MILLIS] after the last or at [settle].
+     */
+    fun step(direction: Int) {
+        val project = project() ?: return
+        val selection = selection(project) ?: return
+        val scale = project.scale(selection.target) ?: return
+        val curve = project.automation(selection.target) ?: return
+        val stepped = curve.points.subList(selection.first, selection.last + 1).map { it.copy(value = scale.step(it.value, direction)) }
+        if (stepped.indices.any { stepped[it].value == curve.points[selection.first + it].value }) return
+        session.edit(MoveAutomationPoints(selection.target, selection.first, stepped.toPersistentList()))
+        stepSettled()
+    }
+
+    /**
+     * The selected points one grid step earlier ([direction] -1) or later (1), a sixteenth note with Snap off (spec
+     * FR-024). They are wanted that far from where they lie and placed as a drag's move is ([movePoints]): on the grid
+     * with Snap on, as one run that keeps its shape, stopping at a neighbour's place and never passing it (spec
+     * FR-026). One edit; a run of steps is one undo step, as for [step].
+     */
+    fun nudge(direction: Int) {
+        val project = project() ?: return
+        val selection = selection(project) ?: return
+        val scale = project.scale(selection.target) ?: return
+        val curve = project.automation(selection.target) ?: return
+        val signature = project.timeSignature
+        val by = (grid().step(signature) ?: GridSize.Sixteenth.beatsOf(signature) ?: return).value * direction
+        val wanted = curve.points.subList(selection.first, selection.last + 1).map { it.copy(beats = Beats(it.beats.value + by)) }
+        place(project, selection.target, selection.first, wanted, curve, scale)
+        stepSettled()
+    }
+
+    /**
+     * Removes the selected points at once (spec FR-025), as one edit and one undo step, and clears the selection: the
+     * line then runs straight between the neighbours that remain. With a curve's last point the curve goes: the
+     * setting keeps the value the curve had at the playhead's place, the place [setOn] reads, and its controls lose
+     * their mark.
+     */
+    fun deleteSelection() {
+        val project = project() ?: return
+        val selection = selection(project) ?: return
+        settle()
+        if (session.edit(RemoveAutomationPoints(selection.target, selection.first, selection.count, session.audiblePosition())) != null) return
+        store.update { it.copy(selection = null) }
+    }
+
+    /**
+     * A drag released, or a run of steps over: the undo step closes, so the next move starts a new one (spec FR-029),
+     * and the wait of a run of steps is ended with it.
+     */
+    fun settle() {
+        stepRun?.cancel()
+        stepRun = null
+        session.closeEditGroup()
+    }
+
+    /**
+     * The owner is going (its `onCleared`): a run of steps that still waits is closed now, since its wait ends with
+     * the owner's scope and would close nothing, and the session, which outlives the owner, would count the next step
+     * of the same points into this run. Nothing when no run waits: a drag in the air is not this controller's to end.
+     */
+    fun close() {
+        if (stepRun != null) settle()
+    }
+
+    /**
+     * The selected points as the point bar's commands may change them: null without a selection, while a count-in or a
+     * take runs, and for a setting the pass that is being recorded has written. The store drops a selection whose
+     * points the project no longer has, so the run it gives lies inside the curve.
+     */
+    private fun selection(project: Project): PointSelection? {
+        if (locked()) return null
+        return store.state(project).selection?.takeUnless { written(it.target) }
+    }
+
+    /**
+     * The run of [curve], the curve of [target], from [first] placed where [points] want it and sent as one edit: what
+     * a drag's move and a nudge share. The run keeps its shape: its first point is placed by `PointPlacement` between
+     * the run's neighbours, the others follow at their distances, and every value is held inside [scale]'s range; a
+     * value that is not a number keeps the point's own.
+     */
+    private fun place(project: Project, target: AutomationTarget, first: Int, points: List<AutomationPoint>, curve: AutomationCurve, scale: SettingScale) {
+        val last = first + points.size - 1
+        val signature = project.timeSignature
+        val now = grid()
+        val (before, after) = PointPlacement.neighbours(curve.points, first, last)
+        // A place holds two points: a run that begins or ends with two at one place leaves no room for a third.
+        val earlier = before?.let { it.copy(full = it.full || points.size > 1 && points[1].beats == points[0].beats) }
+        val later = after?.let { it.copy(full = it.full || points.size > 1 && points[points.lastIndex - 1].beats == points.last().beats) }
+        // The run keeps its length: the room its first point has ends that much before the neighbour after it.
+        val span = points.last().beats.value - points.first().beats.value
+        val room = later?.let { PointPlacement.Neighbour(Beats(it.beats.value - span), it.full) }
+        val start = PointPlacement.place(points.first().beats, earlier, room, now.step(signature), now.gap(signature))
+        val shift = start.value - points.first().beats.value
+        val low = scale.range.start
+        val high = scale.range.endInclusive
+        val placed = points.mapIndexed { index, point ->
+            point.copy(
+                beats = if (index == 0) start else Beats(point.beats.value + shift),
+                value = if (point.value.isNaN()) curve.points[first + index].value else point.value.coerceIn(low, high),
+            )
+        }
+        session.edit(MoveAutomationPoints(target, first, placed.toPersistentList()))
+    }
+
+    /**
+     * A step or a nudge done: the undo step ends [STEP_RUN_MILLIS] after the last one, so a run of them, a held
+     * button's repeats included, is one step of the history (spec FR-030). Each call starts the wait again. A wait
+     * that ends after the history has changed again closes nothing: that edit did not join the run, which it ended by
+     * being made, and it may be a drag still in the air, a fader's on another track, whose step its own release closes.
+     */
+    private fun stepSettled() {
+        stepRun?.cancel()
+        val latest = session.state.value.historyStep
+        stepRun = scope.launch(CoroutineName("closeStepRun")) {
+            delay(STEP_RUN_MILLIS)
+            stepRun = null
+            if (session.state.value.historyStep == latest) session.closeEditGroup()
+        }
+    }
 
     // --- The switch --------------------------------------------------------------------------------------------------
 
@@ -239,5 +371,8 @@ class AutomationController(
     private companion object {
         /** How many points one place holds: two, which is a sudden change. */
         const val PLACE_HOLDS = 2
+
+        /** How long after the last step of the point bar a run of them ends (spec FR-030; the racks' key steps wait as long). */
+        const val STEP_RUN_MILLIS = 500L
     }
 }

@@ -18,6 +18,7 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -28,6 +29,8 @@ import audio.tembra.core.project.Pan
 import audio.tembra.core.project.TrackId
 import audio.tembra.ui.automation.LaneUi
 import audio.tembra.ui.automation.AutomationCopy
+import audio.tembra.ui.automation.AutomationTestTags
+import audio.tembra.ui.automation.PointSelection
 import audio.tembra.core.project.Beats
 import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.automation.VolumeScale
@@ -188,6 +191,38 @@ class TooltipCoverageTest {
                 snackbarHostState = remember { SnackbarHostState() },
             )
         }
+    }
+
+    /**
+     * The Timeline with a point of the open lane selected (feature 015, spec FR-011, FR-024): the point bar stands in
+     * the lane's strip, and none of its buttons shows a name, so "Lower", "Raise", "Earlier", "Later" and "Delete
+     * point" each name themselves on hover. In the layout whose lanes have a strip: beside pinned headers the lane's
+     * header is the column, which has no bar.
+     */
+    @Test
+    fun timelineWithASelectedPoint() = runComposeUiTest {
+        val track = TrackId("t1")
+        val volume = AutomationTarget.TrackVolume(track)
+        val curve = AutomationCurve(on = true, points = persistentListOf(AutomationPoint(Beats.Zero, -6f), AutomationPoint(Beats(8.0), 0f)))
+        val lane = LaneUi(
+            owner = RackTarget.Track(track), target = volume, title = AutomationCopy.volume, ownerName = "Drums",
+            curve = curve, scale = VolumeScale, plain = 0f, on = true, selection = PointSelection(volume, first = 0), value = -6f,
+        )
+        assertEveryUnnamedControlHasATooltip("Timeline with a selected point") {
+            TimelineScreenContent(
+                state = TimelineUiState(
+                    loaded = true, timeSignature = TimeSignature.FourFour,
+                    tracks = persistentListOf(TrackUi(track, "Drums", null, 0, GainDb.Unity, false, false, true, persistentListOf(), automationCount = 1, lane = lane)),
+                ),
+                callbacks = TimelineCallbacks.None,
+                telemetry = ScriptedTransportTelemetry.stopped(0.0),
+                layout = TimelineLayout.Medium,
+                snackbarHostState = remember { SnackbarHostState() },
+            )
+        }
+        // The walk's own ground: the bar was among what it met.
+        val bar = listOf(AutomationTestTags.BAR_LOWER, AutomationTestTags.BAR_RAISE, AutomationTestTags.BAR_EARLIER, AutomationTestTags.BAR_LATER, AutomationTestTags.BAR_DELETE)
+        for (tag in bar) onNodeWithTag(tag).assertExists()
     }
 
     @Test

@@ -531,7 +531,8 @@ internal fun DrawScope.drawLaneWriting(frame: LaneFrame, canvas: PlotCanvas, sty
 /**
  * The selected points that are in view (contracts/automation-ui.md §3; spec FR-022, FR-023): each as the toolkit's
  * handle, [amount] of the way from its size at rest to its marked size, and for one selected point the guide line
- * from the lane's top down to it, under the handle.
+ * from the point up to the lane's top, toward the ruler, under the handle. The line ends where the lane ends: a lane
+ * draws inside its own bounds, and what lies between it and the ruler is its row's and the rows' above it.
  */
 internal fun DrawScope.drawLaneSelection(frame: LaneFrame, style: LaneStyle, selection: PointSelection, amount: Float) {
     clipRect {

@@ -51,12 +51,70 @@ class TimelineLayoutTest {
         }
     }
 
-    /** Feature 015: the lane lies beside the header column where the headers are pinned, under the track's strip elsewhere. */
+    /**
+     * Feature 015 (contracts/automation-ui.md §2): the lane lies beside the header column where the headers are pinned
+     * and under the track's strip elsewhere; in the layout of a phone held sideways the lane's strip stands in the
+     * track's place, the short arrangement.
+     */
     @Test
-    fun aLaneLiesBesideThePinnedHeadersAndUnderTheStripElsewhere() {
+    fun aLaneLiesBesideThePinnedHeadersUnderTheStripElsewhereAndInTheTracksPlaceInAShortWindow() {
         assertEquals(LaneLayout.Column, TimelineLayout.Expanded.laneLayout)
         assertEquals(LaneLayout.Strip, TimelineLayout.Compact.laneLayout)
         assertEquals(LaneLayout.Strip, TimelineLayout.Medium.laneLayout)
-        assertEquals(LaneLayout.Strip, TimelineLayout.Landscape.laneLayout)
+        assertEquals(LaneLayout.Short, TimelineLayout.Landscape.laneLayout)
+    }
+
+    /** Spec FR-053: a window shorter than 480 dp has the short arrangement whatever its width and its layout; from 480 dp it has the layout's own. */
+    @Test
+    fun aWindowShorterThan480dpHasTheShortArrangementWhateverItsLayout() {
+        for (layout in TimelineLayout.entries) {
+            for (height in listOf(0.dp, 320.dp, 479.dp, 479.9.dp)) {
+                assertEquals(LaneLayout.Short, layout.laneLayout(height), "$layout at $height")
+            }
+        }
+        for (height in listOf(480.dp, 481.dp, 740.dp, 1200.dp)) {
+            assertEquals(LaneLayout.Strip, TimelineLayout.Compact.laneLayout(height), "Compact at $height")
+            assertEquals(LaneLayout.Strip, TimelineLayout.Medium.laneLayout(height), "Medium at $height")
+            assertEquals(LaneLayout.Column, TimelineLayout.Expanded.laneLayout(height), "Expanded at $height")
+            // The layout itself says that the window is short: it is never taken for a taller one.
+            assertEquals(LaneLayout.Short, TimelineLayout.Landscape.laneLayout(height), "Landscape at $height")
+        }
+    }
+
+    /** The window's own layout and its height agree with the arrangement of data-model.md §5 at every size around the two lines. */
+    @Test
+    fun theArrangementFollowsTheWindowAroundTheLinesOf480And840dp() {
+        fun arrangement(width: Int, height: Int): LaneLayout = TimelineLayout.from(width.dp, height.dp, LayoutMode.Rail).laneLayout(height.dp)
+        assertEquals(LaneLayout.Strip, arrangement(360, 740))
+        assertEquals(LaneLayout.Short, arrangement(568, 320), "a narrow phone held sideways is a compact window that is short")
+        assertEquals(LaneLayout.Short, arrangement(740, 360))
+        assertEquals(LaneLayout.Short, arrangement(740, 479))
+        assertEquals(LaneLayout.Strip, arrangement(740, 480))
+        assertEquals(LaneLayout.Strip, arrangement(839, 900))
+        assertEquals(LaneLayout.Short, arrangement(1200, 479), "a wide window that is short has the strip of the shorter windows")
+        assertEquals(LaneLayout.Column, arrangement(840, 480))
+        assertEquals(LaneLayout.Column, arrangement(1200, 800))
+        // The iPhone Duo's end rail is a compact window whatever its size, and short only when it is.
+        assertEquals(LaneLayout.Strip, TimelineLayout.from(700.dp, 700.dp, LayoutMode.EndRail).laneLayout(700.dp))
+        assertEquals(LaneLayout.Short, TimelineLayout.from(700.dp, 400.dp, LayoutMode.EndRail).laneLayout(400.dp))
+    }
+
+    /** Spec FR-005: one lane at a time where the window is narrower than 600 dp or shorter than 480 dp, any number elsewhere. */
+    @Test
+    fun oneLaneAtATimeInACompactWindowAndInAShortOne() {
+        assertTrue(TimelineLayout.Compact.oneLaneAtATime)
+        assertTrue(TimelineLayout.Landscape.oneLaneAtATime)
+        assertFalse(TimelineLayout.Medium.oneLaneAtATime)
+        assertFalse(TimelineLayout.Expanded.oneLaneAtATime)
+
+        fun one(width: Int, height: Int): Boolean = TimelineLayout.from(width.dp, height.dp, LayoutMode.Rail).oneLaneAtATime
+        assertTrue(one(360, 740))
+        assertTrue(one(599, 900), "narrower than 600 dp")
+        assertFalse(one(600, 480))
+        assertTrue(one(600, 479), "shorter than 480 dp")
+        assertTrue(one(1200, 479))
+        assertFalse(one(840, 480))
+        assertFalse(one(1200, 800))
+        assertTrue(TimelineLayout.from(700.dp, 700.dp, LayoutMode.EndRail).oneLaneAtATime, "the end rail is a compact window")
     }
 }

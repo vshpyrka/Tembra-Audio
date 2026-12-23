@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.project.Beats
 import audio.tembra.core.project.TempoMap
+import audio.tembra.core.timeline.LaneLayout
 import audio.tembra.ui.automation.AutomationCallbacks
 import audio.tembra.ui.designsystem.FocusMemory
 import audio.tembra.ui.designsystem.TaggedSnackbar
@@ -74,6 +75,10 @@ import audio.tembra.ui.transport.TransportCallbacks
  * [TimelineUiState.overviewStripShown] is false it is not composed and takes no height. The root is tagged
  * `screen.timeline` with `stateDescription` "ready" once every visible overview is drawn
  * (contracts/perf-instrumentation.md), plus the 1 dp `screen.timeline.ready` marker the Android journey waits on.
+ *
+ * A row with an open automation lane is arranged per [laneLayout] (feature 015, spec FR-053;
+ * contracts/automation-ui.md §2), which the screen derives from the layout and the window's height: a window shorter
+ * than 480 dp has the short arrangement whatever its width.
  */
 @Composable
 internal fun TimelineScreenContent(
@@ -90,6 +95,8 @@ internal fun TimelineScreenContent(
     automation: AutomationCallbacks = AutomationCallbacks.None,
     /** The values the curves give their settings (feature 015): a lane and a control read it once per frame; null leaves the stored values on show. */
     values: AutomationTelemetry? = null,
+    /** How a row with an open lane is arranged (feature 015, spec FR-053): the [layout]'s own arrangement, or the short one where the window's height asks for it. */
+    laneLayout: LaneLayout = layout.laneLayout,
 ) {
     val spacing = TembraTheme.spacing
     val daw = TembraTheme.daw
@@ -202,7 +209,16 @@ internal fun TimelineScreenContent(
                         if (drops.hover != null) DropHoverBanner(DropCopy.newTrack, Modifier.align(Alignment.TopCenter))
                     }
                 } else {
-                    TrackList(state = state, layout = layout, callbacks = callbacks, inputTelemetry = inputTelemetry, playheadMask = playheadMask, automation = automation, values = values)
+                    TrackList(
+                        state = state,
+                        layout = layout,
+                        callbacks = callbacks,
+                        inputTelemetry = inputTelemetry,
+                        playheadMask = playheadMask,
+                        automation = automation,
+                        values = values,
+                        laneLayout = laneLayout,
+                    )
                 }
                 PlayheadOverlay(
                     viewport = state.viewport,

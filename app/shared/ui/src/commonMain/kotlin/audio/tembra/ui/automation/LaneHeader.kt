@@ -6,9 +6,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,13 +26,22 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasurePolicy
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.automation.SettingScale
 import audio.tembra.ui.designsystem.TembraToggle
@@ -48,6 +55,7 @@ import audio.tembra.ui.theme.TembraIcon
 import audio.tembra.ui.theme.TembraShapes
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.transport.TransportButton
+import kotlin.math.max
 
 // The parts of a lane's header (feature 015, contracts/automation-ui.md §2 and §5; spec FR-011, FR-016, FR-031,
 // FR-042): the setting button, the automation switch, "Record moves" and Close. Each is stateless and stands by itself,
@@ -68,6 +76,22 @@ import audio.tembra.ui.transport.TransportButton
  * composed value's place, and made again only when a figure of its readout changes; nothing composes for it, and the
  * words a screen reader is given stay the composed ones. The caller passes the source only while the project plays and the
  * setting follows its curve.
+ *
+ * **Beside the point bar** (spec FR-024, FR-053) the caller passes the readout's rooms as [beside] and gives the
+ * button the width that the two share. The name says which setting is edited and stands nowhere else, and the
+ * setting's value is the least needed of the three while a point is stepped, so the button takes the first of these
+ * arrangements that fits and leaves the readout the rest:
+ * 1. the name whole with the value, the readout on one line;
+ * 2. the name whole with the value, the readout in two lines, where the height holds them;
+ * 3. the name whole, the value left out, the readout on one line;
+ * 4. the name whole, the value left out, the readout in two lines;
+ * 5. the name shortened, the value left out, the readout in two lines, with the button a touch target wide at the least;
+ * 6. no readout, and the button as it is without a bar: the value whole and the name shortened as needed.
+ *
+ * Which of them holds depends on the width the button is given, so it is settled when the button is measured and
+ * nothing composes for it. A value that is left out takes no room, is not drawn and its [live] source is not read;
+ * the words for a screen reader are the name and the value all the same. The button is no wider than the arrangement
+ * needs, so what it leaves of its width holds the readout as [ReadoutRoom.within] sets it.
  */
 @Composable
 internal fun LaneSettingButton(
@@ -79,6 +103,8 @@ internal fun LaneSettingButton(
     live: LiveValue? = null,
     interactionSource: MutableInteractionSource? = null,
     testTag: String? = null,
+    /** The rooms of the point bar's readout while the bar stands after the button and shares its width; null without a bar. */
+    beside: ReadoutRoom? = null,
 ) {
     val colors = TembraTheme.colors
     val spacing = TembraTheme.spacing
@@ -94,7 +120,28 @@ internal fun LaneSettingButton(
     val room = rememberValueRoom(scale, valueStyle)
     // No tick and no second layout without a source: a value that follows no curve is the composed text alone.
     val drawn = if (live != null) rememberDrawnValue(live, scale, valueStyle, colors.onSurface) else null
-    Row(
+    val gap = with(LocalDensity.current) { spacing.sm.roundToPx() }
+    Layout(
+        content = {
+            Text(
+                text = name,
+                modifier = Modifier.semantics { hideFromAccessibility() },
+                style = TembraTheme.typography.labelMedium,
+                color = if (hovered || pressed) colors.onSurface else colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.MiddleEllipsis,
+            )
+            // The composed value keeps its room in either case; with a source it is not drawn and the source's is, in its place.
+            // The node's bounds are the value's whole place: the room of the scale's widest reading, and what a reading
+            // longer than that was given when it came.
+            Text(
+                text = written,
+                modifier = Modifier.semantics { hideFromAccessibility() }.leastWidth(room).then(drawn?.modifier ?: Modifier),
+                style = valueStyle,
+                color = colors.onSurface,
+                maxLines = 1,
+            )
+        },
         modifier = modifier
             .testTagIfSet(testTag)
             .focusIdentity(testTag)
@@ -110,28 +157,67 @@ internal fun LaneSettingButton(
             }
             .semantics { contentDescription = AutomationCopy.settingButton(name, written) }
             .padding(horizontal = spacing.sm),
-        horizontalArrangement = Arrangement.spacedBy(spacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        // The value is measured first and whole; the name has what is left and gives way in its middle.
-        Text(
-            text = name,
-            modifier = Modifier.weight(1f, fill = false).semantics { hideFromAccessibility() },
-            style = TembraTheme.typography.labelMedium,
-            color = if (hovered || pressed) colors.onSurface else colors.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.MiddleEllipsis,
-        )
-        // The composed value keeps its room in either case; with a source it is not drawn and the source's is, in its place.
-        // The node's bounds are the value's whole place: the room of the scale's widest reading, and what a reading
-        // longer than that was given when it came.
-        Text(
-            text = written,
-            modifier = Modifier.semantics { hideFromAccessibility() }.leastWidth(room).then(drawn?.modifier ?: Modifier),
-            style = valueStyle,
-            color = colors.onSurface,
-            maxLines = 1,
-        )
+        measurePolicy = remember(gap, room, beside) { SettingButtonPolicy(gap, room, beside) },
+    )
+}
+
+/**
+ * The setting button's one row inside its padding: the name, then the value [gap] after it, each in the middle of the
+ * button's height. The value is measured first and whole and the name has what is left, where it gives way in its
+ * middle.
+ *
+ * With a readout [beside] the button, the two share the width the button is given, in the order the button's
+ * documentation sets out. The value's width is taken as [room], its scale's widest reading, since the arrangement is
+ * chosen before anything is measured: a value that is left out is neither measured nor placed, so that nothing is
+ * drawn for it and a playing value's source is not read.
+ */
+private class SettingButtonPolicy(private val gap: Int, private val room: Int, private val beside: ReadoutRoom?) : MeasurePolicy {
+    override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
+        val nameWords = measurables[NAME]
+        val valueWords = measurables[VALUE]
+        val wide = constraints.maxWidth
+        val tall = constraints.maxHeight
+        val bounded = constraints.hasBoundedWidth
+
+        // The least the button is comes with the constraints: its touch target's width, less the padding.
+        val alone = if (beside != null && bounded) nameAlone(beside, nameWords.maxIntrinsicWidth(tall), wide, tall, constraints.minWidth) else VALUE_STAYS
+        val value = if (alone == VALUE_STAYS) valueWords.measure(Constraints(maxWidth = wide, maxHeight = tall)) else null
+        val nameRoom = when {
+            value == null -> alone
+            bounded -> (wide - value.width - gap).coerceAtLeast(0)
+            else -> Constraints.Infinity
+        }
+        val name = nameWords.measure(Constraints(maxWidth = nameRoom, maxHeight = tall))
+        val valueWidth = if (value == null) 0 else gap + value.width
+        val width = constraints.constrainWidth(name.width + valueWidth)
+        val height = constraints.constrainHeight(max(name.height, value?.height ?: 0))
+        return layout(width, height) {
+            name.placeRelative(0, Alignment.CenterVertically.align(name.height, height))
+            if (value != null) value.placeRelative(name.width + gap, Alignment.CenterVertically.align(value.height, height))
+        }
+    }
+
+    /**
+     * The width the name is given where the value is left out for the sake of [readout], in a button that has [wide]
+     * by [tall] pixels, is [least] wide whatever it holds and whose name is [whole] pixels long: all of it where the
+     * name whole leaves the readout a place, and what the readout's two lines leave where the name has to be
+     * shortened for them. [VALUE_STAYS] where the value does not give way: the name whole and the value leave the
+     * readout a place, or nothing the button gives up does.
+     */
+    private fun nameAlone(readout: ReadoutRoom, whole: Int, wide: Int, tall: Int, least: Int): Int = when {
+        readout.within(wide - max(whole + gap + room, least), tall) > 0 -> VALUE_STAYS
+        readout.within(wide - max(whole, least), tall) > 0 -> wide
+        readout.stacks(tall) && wide - readout.stacked >= least -> wide - readout.stacked
+        else -> VALUE_STAYS
+    }
+
+    private companion object {
+        /** The button's words in the order they are composed in. */
+        const val NAME = 0
+        const val VALUE = 1
+
+        /** [nameAlone]'s answer where the value is on show: no width, which no name is given. */
+        const val VALUE_STAYS = -1
     }
 }
 

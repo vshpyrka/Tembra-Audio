@@ -636,7 +636,7 @@ class TrackSettingsViewModelTest {
         openDrums()
         val pan = AutomationTarget.TrackPan(drumsTrack)
         assertFalse(assertNotNull(ui().panAutomation).armed)
-        AutomationController(session, automationStore).arm(pan, true)
+        AutomationController(session, automationStore, backgroundScope).arm(pan, true)
         assertTrue(assertNotNull(ui().panAutomation).armed, "the form did not follow the store")
         assertTrue(automationStore.isArmed(pan))
     }

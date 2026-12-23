@@ -5,6 +5,7 @@ import audio.tembra.core.automation.withAutomation
 import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.project.Beats
 import audio.tembra.ui.session.AutomationProjects
+import audio.tembra.ui.session.AutomationProjects.with
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.collections.immutable.toPersistentList
@@ -20,7 +21,8 @@ import kotlin.test.assertTrue
  * What the screens remember of the open project's automation beside the document (feature 015, T046; data-model.md
  * §4.1; spec FR-062): the open lanes in the order they were opened, the setting each row showed last, a selection as a
  * run of points of one lane, the keys' point, what is armed and a request to show a curve; what the project no longer
- * has is dropped when the state is read, and another project starts empty.
+ * has is dropped when the state is read, and another project starts empty. And the one lane a small window takes at a
+ * time (T078; spec FR-005).
  */
 class AutomationViewStoreTest {
 
@@ -149,6 +151,55 @@ class AutomationViewStoreTest {
     }
 
     @Test
+    fun aSelectionGoesWhenItsCurveHasAnotherNumberOfPointsThanItWasMadeOn() {
+        val volume = AutomationProjects.drumsVolume
+        store.state(project)
+        val counted = PointSelection(volume, first = 1, of = 2)
+        store.update { it.opened(drums).copy(selection = counted) }
+        assertEquals(counted, store.state(project).selection, "the curve has the two points it was made on")
+
+        // Other values at other places are the same number of points: a move, and its undo, keep the selection.
+        val moved = project.with(volume, 1.0 to 0.5f, 6.0 to 0.25f)
+        assertEquals(counted, store.state(moved).selection)
+
+        // A third point, wherever it lies: the second place may name another point now.
+        val more = project.with(volume, 0.0 to 0.25f, 4.0 to 0.5f, 8.0 to 0.75f)
+        assertNull(store.state(more).selection)
+        assertNull(store.state(project).selection, "and it does not come back with the two points")
+
+        // One point fewer, with the selected place still on the curve.
+        store.update { it.copy(selection = PointSelection(volume, first = 0, of = 2)) }
+        assertNull(store.state(project.with(volume, 0.0 to 0.25f)).selection)
+    }
+
+    @Test
+    fun aSelectionThatSaysNoNumberHoldsWhileItsPlacesAreOnTheCurve() {
+        val volume = AutomationProjects.drumsVolume
+        store.state(project)
+        store.update { it.opened(drums).copy(selection = PointSelection(volume, first = 1)) }
+        val more = project.with(volume, 0.0 to 0.25f, 4.0 to 0.5f, 8.0 to 0.75f)
+        assertEquals(PointSelection(volume, first = 1), store.state(more).selection)
+        assertNull(store.state(project.with(volume, 0.0 to 0.25f)).selection, "its place is gone")
+    }
+
+    @Test
+    fun aSelectionAndTheKeysPointOfASettingThePassHasWrittenGo() {
+        val volume = AutomationProjects.drumsVolume
+        store.state(project)
+        store.update { it.opened(drums).copy(selection = PointSelection(volume, first = 1, of = 2), cursor = PointCursor(volume, 0)) }
+
+        val beside = store.state(project, written = setOf(AutomationProjects.drumsPan))
+        assertNotNull(beside.selection, "a pass over another setting leaves them")
+        assertNotNull(beside.cursor)
+
+        val during = store.state(project, written = setOf(volume))
+        assertNull(during.selection, "the pass replaces the points it runs over")
+        assertNull(during.cursor)
+        assertNull(store.state(project).selection, "and they do not come back when the pass has ended, whatever number of points it left")
+        assertNull(store.state(project).cursor)
+    }
+
+    @Test
     fun aSelectionWhoseCurveIsClearedIsDropped() {
         store.state(project)
         store.update { it.opened(drums).copy(selection = PointSelection(AutomationProjects.drumsVolume, 1), cursor = PointCursor(AutomationProjects.drumsVolume, 1)) }
@@ -167,6 +218,144 @@ class AutomationViewStoreTest {
         assertTrue(keys !in state.shown, "and nothing is remembered for a row that is gone")
         // The deletion is undone: the track is back with its curves, its lane closed.
         assertEquals(persistentListOf<RackTarget>(drums), store.state(project).lanes)
+    }
+
+    // --- One lane at a time (FR-005; T078) ---------------------------------------------------------------------------------
+
+    @Test
+    fun whereTheWindowTakesOneLaneOpeningALaneClosesTheOthers() {
+        store.takeOneLane(true)
+        store.state(project)
+        store.update {
+            it.opened(drums).showing(drums, AutomationProjects.drumsPan).copy(
+                selection = PointSelection(AutomationProjects.drumsPan, 1),
+                cursor = PointCursor(AutomationProjects.drumsPan, 0),
+            )
+        }
+        assertEquals(persistentListOf<RackTarget>(drums), store.state(project).lanes)
+        assertEquals(PointSelection(AutomationProjects.drumsPan, 1), store.state(project).selection, "the one open lane keeps its selection")
+
+        store.update { it.opened(bass) }
+        val state = store.state(project)
+        assertEquals(persistentListOf<RackTarget>(bass), state.lanes, "the lane opened last stays, the other closes")
+        assertNull(state.selection, "the selection of a lane closed this way goes with it")
+        assertNull(state.cursor, "and so does the keys' point")
+        assertEquals(state, store.states.value, "the flow carries the state that was read")
+
+        // The Master row counts as a lane (spec FR-006).
+        store.update { it.opened(RackTarget.Master) }
+        assertEquals(persistentListOf<RackTarget>(RackTarget.Master), store.state(project).lanes)
+
+        // A lane closed this way is closed as any other: opened again it shows the setting it showed last.
+        store.update { it.opened(drums) }
+        assertEquals(persistentListOf<RackTarget>(drums), store.state(project).lanes)
+        assertEquals(AutomationProjects.drumsPan, store.state(project).settingOf(drums))
+    }
+
+    @Test
+    fun theSelectionOfTheLaneThatStaysIsKept() {
+        store.takeOneLane(true)
+        store.state(project)
+        store.update { it.opened(bass) }
+        // One write that opens the drums' lane and marks a point of it: the bass's lane closes, the mark is the drums'.
+        store.update { it.opened(drums).copy(selection = PointSelection(AutomationProjects.drumsVolume, 1), cursor = PointCursor(AutomationProjects.drumsVolume, 0)) }
+        val state = store.state(project)
+        assertEquals(persistentListOf<RackTarget>(drums), state.lanes)
+        assertEquals(PointSelection(AutomationProjects.drumsVolume, 1), state.selection)
+        assertEquals(PointCursor(AutomationProjects.drumsVolume, 0), state.cursor)
+    }
+
+    @Test
+    fun whenTheWindowBecomesTooSmallTheLaneOpenedLastStaysAndTheOthersClose() {
+        store.state(project)
+        store.update {
+            it.opened(bass).opened(drums).opened(keys).copy(
+                selection = PointSelection(AutomationProjects.drumsVolume, 1),
+                cursor = PointCursor(AutomationProjects.bassVolume, 0),
+                armed = persistentSetOf(AutomationProjects.drumsPan),
+            )
+        }
+        assertEquals(persistentListOf<RackTarget>(bass, drums, keys), store.state(project).lanes, "a larger window holds any number")
+        assertNotNull(store.state(project).selection)
+
+        store.takeOneLane(true)
+
+        assertEquals(persistentListOf<RackTarget>(keys), store.states.value.lanes, "told at once, before the state is read again")
+        val state = store.state(project)
+        assertEquals(persistentListOf<RackTarget>(keys), state.lanes)
+        assertNull(state.selection)
+        assertNull(state.cursor)
+        assertTrue(store.isArmed(AutomationProjects.drumsPan), "arming belongs to the setting, not to the lane that closed")
+    }
+
+    @Test
+    fun whenTheWindowBecomesTooSmallTheLaneThatStaysKeepsItsSelection() {
+        store.state(project)
+        store.update { it.opened(bass).opened(drums).copy(selection = PointSelection(AutomationProjects.drumsVolume, 0, 2), cursor = PointCursor(AutomationProjects.drumsVolume, 1)) }
+
+        store.takeOneLane(true)
+
+        val state = store.state(project)
+        assertEquals(persistentListOf<RackTarget>(drums), state.lanes)
+        assertEquals(PointSelection(AutomationProjects.drumsVolume, 0, 2), state.selection)
+        assertEquals(PointCursor(AutomationProjects.drumsVolume, 1), state.cursor)
+    }
+
+    @Test
+    fun inALargerWindowAnyNumberOfLanesStayOpen() {
+        store.state(project)
+        store.update { it.opened(drums) }
+        store.update { it.opened(bass) }
+        store.update { it.opened(RackTarget.Master) }
+        assertEquals(persistentListOf(drums, bass, RackTarget.Master), store.state(project).lanes)
+
+        // Told again that the window is large, nothing closes.
+        val open = store.states.value
+        store.takeOneLane(false)
+        assertSame(open, store.states.value)
+
+        // A window that was small and grew: the lanes it closed stay closed, and others open beside the one that stayed.
+        store.takeOneLane(true)
+        assertEquals(persistentListOf<RackTarget>(RackTarget.Master), store.state(project).lanes)
+        store.takeOneLane(false)
+        assertEquals(persistentListOf<RackTarget>(RackTarget.Master), store.state(project).lanes)
+        store.update { it.opened(keys) }
+        assertEquals(persistentListOf(RackTarget.Master, keys), store.state(project).lanes)
+    }
+
+    @Test
+    fun theRuleHoldsForEveryWriteAndEveryRead() {
+        store.takeOneLane(true)
+        store.state(project)
+
+        // A write that opens several at once leaves the last of them.
+        store.update { it.opened(drums).opened(bass).opened(keys) }
+        assertEquals(persistentListOf<RackTarget>(keys), store.states.value.lanes)
+        assertEquals(persistentListOf<RackTarget>(keys), store.state(project).lanes)
+
+        // One open lane is no change: the same state is kept, by a read and by a write alike.
+        val one = store.states.value
+        assertSame(one, store.state(project))
+        store.update { it.opened(keys) }
+        assertSame(one, store.states.value)
+
+        store.update { it.opened(bass) }
+        assertEquals(persistentListOf<RackTarget>(bass), store.state(project).lanes)
+        store.update { it.closed(bass) }
+        assertTrue(store.state(project).lanes.isEmpty(), "the one lane closes as ever")
+    }
+
+    @Test
+    fun anotherProjectStartsEmptyAndTakesOneLaneToo() {
+        store.takeOneLane(true)
+        store.state(project)
+        store.update { it.opened(drums) }
+
+        val other = AutomationProjects.automated("another")
+        assertEquals(AutomationViewState(), store.state(other))
+        store.update { it.opened(drums) }
+        store.update { it.opened(bass) }
+        assertEquals(persistentListOf<RackTarget>(bass), store.state(other).lanes, "the window is as small as it was")
     }
 
     // --- What is armed (FR-031; T066) ------------------------------------------------------------------------------------

@@ -24,10 +24,29 @@ enum class TimelineLayout {
     val inlineSettings: Boolean get() = this == Expanded
 
     /**
-     * How a row with an open automation lane is arranged (feature 015, contracts/automation-ui.md §2): beside the
-     * header column where the headers are pinned, under the track's strip elsewhere.
+     * How a row with an open automation lane is arranged in a window [windowHeight] tall (feature 015,
+     * contracts/automation-ui.md §2; spec FR-053): [LaneLayout.Short] in the [Landscape] layout and in any window
+     * shorter than 480 dp, whatever its width (a compact window can be that short too), where the lane's strip stands
+     * in the track's place; [LaneLayout.Column] beside the header column where the headers are pinned;
+     * [LaneLayout.Strip], under the track's strip, elsewhere.
      */
-    val laneLayout: LaneLayout get() = if (pinnedHeaders) LaneLayout.Column else LaneLayout.Strip
+    fun laneLayout(windowHeight: Dp): LaneLayout = when {
+        this == Landscape || windowHeight < SHORT_MAX -> LaneLayout.Short
+        pinnedHeaders -> LaneLayout.Column
+        else -> LaneLayout.Strip
+    }
+
+    /**
+     * The same for a window of the layout's usual height, which is what a preview and a test of one layout have:
+     * [Landscape] gives [LaneLayout.Short], and no other layout does.
+     */
+    val laneLayout: LaneLayout get() = laneLayout(Dp.Infinity)
+
+    /**
+     * One automation lane is open at a time (feature 015, spec FR-005): the window is narrower than 600 dp
+     * ([Compact], whatever its height) or shorter than 480 dp ([Landscape]). Elsewhere any number may be open.
+     */
+    val oneLaneAtATime: Boolean get() = this == Compact || this == Landscape
 
     companion object {
         private val MEDIUM_MIN = 600.dp

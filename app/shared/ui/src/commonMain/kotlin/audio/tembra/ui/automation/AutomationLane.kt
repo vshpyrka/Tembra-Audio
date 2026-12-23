@@ -36,6 +36,7 @@ import audio.tembra.ui.curve.PlotTransform
 import audio.tembra.ui.designsystem.rememberFrameTick
 import audio.tembra.ui.effects.PlotCanvas
 import audio.tembra.ui.effects.PlotReadout
+import audio.tembra.ui.pads.rememberStepHaptics
 import audio.tembra.ui.perf.traceFirstDraw
 import audio.tembra.ui.session.LiveValue
 import audio.tembra.ui.theme.TembraTheme
@@ -53,14 +54,17 @@ import kotlin.math.roundToInt
  * the scale's labels at the leading edge; the setting's line, dashed at its value while it has no curve, with the
  * help line "Tap the line to add a point" by it, else the curve through its points with its tint and its points; and
  * the selected points as the toolkit's handles, one selected point with its readout ("−6.0 dB · 9.1", clear of the
- * finger: above the point or beside it, never under it) and a guide line from the lane's top. Everything of the
- * line is drawn in the draw phase from [lane] and [viewport]: a scroll, a zoom or a dragged point redraws and never
- * lays out, save the readout that follows the point.
+ * finger: above the point or, near the lane's top, beside it, never under it, and inside the lane at its edges;
+ * [PointPlace]) and a guide line from the point up to the lane's top, toward the ruler (spec FR-023). Everything of
+ * the line is drawn in the draw phase from [lane] and [viewport]: a scroll, a zoom or a dragged point redraws and
+ * never lays out, save the readout that follows the point.
  *
- * **What it answers** ([laneGestures]): a tap on a point, on the line and elsewhere, and the drag of a selected point;
- * every other gesture is the timeline's. The caller lays the lane over the row's dimmed clips inside the box that
- * carries `viewportGestures`, gives it its height through [modifier] and takes the edge scroll of a drag through
- * [onScrollBy].
+ * **What it answers** ([laneGestures]): a tap on a point, on the line and elsewhere, the drag of a selected point,
+ * and a touch held still on an unselected point, which selects it and whose drag then moves it; every other gesture
+ * is the timeline's. One point that is let go by the default of a setting that settles there rests on it, and a touch
+ * feels 014's light tick, given through the composition's `LocalHapticFeedback` (spec FR-022). The caller lays the
+ * lane over the row's dimmed clips inside the box that carries `viewportGestures`, gives it its height through
+ * [modifier] and takes the edge scroll of a drag through [onScrollBy].
  *
  * The lane's tag is [AutomationTestTags.lane] of [row], the Master row's [AutomationTestTags.LANE_MASTER]; a screen
  * reader hears it as "Track 1, Volume automation, 4 points, on". Its first draw is the draw slice of
@@ -102,6 +106,8 @@ internal fun AutomationLane(
     val currentViewport = rememberUpdatedState(viewport)
     val currentCallbacks = rememberUpdatedState(callbacks)
     val currentOnScrollBy = rememberUpdatedState(onScrollBy)
+    // The light tick of a point that comes to rest on its default (research R28).
+    val currentHaptics = rememberUpdatedState(rememberStepHaptics())
 
     // The selection the curve has; a selected point grows to the handle's marked size as a handle does (013's motion).
     val selection = lane.selection?.takeIf { it.first >= 0 && it.last < lane.pointCount }
@@ -124,7 +130,7 @@ internal fun AutomationLane(
             .traceFirstDraw(PerfSection.AUTOMATION_LANE_OPEN)
             // The travel is placed when the lane is measured, before the readout is placed, and again when it is drawn.
             .onSizeChanged { frame.measure(it.width.toFloat(), it.height.toFloat(), style.inset, style.reach) }
-            .laneGestures(frame, currentLane, currentViewport, currentCallbacks, currentOnScrollBy, style.reach, edge)
+            .laneGestures(frame, currentLane, currentViewport, currentCallbacks, currentOnScrollBy, currentHaptics, style.reach, edge)
             .drawBehind {
                 val samples = writing?.count(tick.longValue) ?: 0
                 frame.measure(size.width, size.height, style.inset, style.reach)
@@ -225,14 +231,20 @@ private fun LaneHelp(frame: LaneFrame, travel: Float) {
  * Where a selected point stands in the lane, read when its readout is placed: [x] across it and [travel] up it. It
  * is also the one place the readout keeps clear of beside the point itself: the finger, [under] pixels below the
  * point, so that the readout stands above the point or, near the lane's top, beside it, and never under the finger
- * (spec FR-023). A point that is out of view has no place and shows no readout.
+ * (spec FR-023). The finger counts [FINGER_WEIGHT] times: where a crowded lane leaves no place clear (a narrow lane,
+ * the largest font sizes) the readout covering least would else be the one under the point, which covers the 44 dp of
+ * the finger where each other place covers the 52 dp around the point; counted so, the readout lies at the lane's
+ * top by the point, where it can still be read. A point that is out of view has no place and shows no readout.
  */
 private class PointPlace(private val plot: PlotTransform, private val x: Float, private val travel: Float, private val under: Float) : HandlePlaces {
     fun anchor(): Offset = if (x < 0f || x > plot.width) Offset.Unspecified else Offset(x, plot.pixelY(travel))
 
-    override val count: Int = 1
+    override val count: Int = FINGER_WEIGHT
 
     override fun x(index: Int): Float = plot.unitX(x)
 
     override fun y(index: Int): Float = plot.unitY(plot.pixelY(travel) + under)
 }
+
+/** How often the finger under a selected point counts among what its readout keeps clear of: what lies under it is not seen at all. */
+private const val FINGER_WEIGHT = 2

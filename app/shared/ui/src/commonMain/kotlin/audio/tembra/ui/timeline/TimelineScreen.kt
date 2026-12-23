@@ -31,6 +31,9 @@ import dev.zacsweers.metrox.viewmodel.metroViewModel
  * show: it collapses its inline row and asks the shell for the screen. Growing, the screen is on top and the Timeline
  * is not composed, so the shell closes the screen and names the track here as [inlineTrackSettings]; the Timeline
  * expands it and answers [onInlineTrackSettingsTaken].
+ *
+ * The arrangement of a row with an open automation lane comes from the layout and the screen's height (feature 015,
+ * spec FR-053; contracts/automation-ui.md §2): the short one in a window under 480 dp tall, whatever its width.
  */
 @Composable
 fun TimelineScreen(
@@ -85,6 +88,9 @@ fun TimelineScreen(
     val layoutMode = rememberLayoutMode()
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val layout = TimelineLayout.from(maxWidth, maxHeight, layoutMode)
+        // The ViewModel is not told: it hears the layout when the lanes box is measured under it, and its store takes
+        // one lane at a time by that (spec FR-005).
+        val laneLayout = layout.laneLayout(maxHeight)
         // The transport bar spans the screen: its width places Record and the monitor toggle (feature 010, spec FR-007).
         LaunchedEffect(maxWidth) { viewModel.barWidthMeasured(maxWidth) }
         // The hand-off across 840 dp (spec FR-042): the open form moves between the nested entry and the inline row;
@@ -212,6 +218,7 @@ fun TimelineScreen(
             layout = layout,
             snackbarHostState = snackbarHostState,
             modifier = Modifier.fillMaxSize(),
+            laneLayout = laneLayout,
         )
     }
 }

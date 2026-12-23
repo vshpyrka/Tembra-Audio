@@ -113,7 +113,7 @@ class TestViewModelFactory : MetroViewModelFactory() {
     }
 
     /** "Show automation" of [target], as a control's menu asks for it through its screen's controller; on the main thread. */
-    fun showAutomation(target: AutomationTarget) = AutomationController(session, automationStore).show(target)
+    fun showAutomation(target: AutomationTarget) = AutomationController(session, automationStore, scope).show(target)
 
     /** Puts the fake engine's playhead at [beats] of the open project, where the session's readers find it. */
     fun at(beats: Double) {

@@ -57,7 +57,8 @@ import audio.tembra.ui.transport.TransportButton
  * beside the lane with the colour dot, name, arm toggle and menu on the first row, the gain readout with the pan under
  * it (feature 012, spec FR-007), M, S and the chevron that opens the inline settings on the second (spec FR-041). The
  * instrument label lives in the description and the settings: feature 010's arm toggle left the second row no room for
- * the readout (16 dp), so the arm took the chip's place. Tapping the header selects the track.
+ * the readout (16 dp), so the arm took the chip's place. Tapping the header selects the track. The menu's button carries
+ * a dot while the track has automation and its lane is closed (feature 015, spec FR-007; [trackMenuDot]).
  */
 @Composable
 internal fun TrackHeader(
@@ -195,7 +196,7 @@ internal fun TrackHeader(
                     menuOffset = DpOffset.Zero
                     onMenuOpen(true)
                 },
-                modifier = Modifier.pointerMenuAnchor(menuAnchor),
+                modifier = Modifier.pointerMenuAnchor(menuAnchor).trackMenuDot(track.automationCount, laneOpen = track.lane != null),
                 testTag = TimelineTestTags.trackMenu(index),
             )
             }

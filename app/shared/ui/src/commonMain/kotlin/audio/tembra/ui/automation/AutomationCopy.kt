@@ -61,7 +61,10 @@ object AutomationCopy {
     const val emptyLane = "Tap the line to add a point"
 
     /** A selected point's readout (spec FR-023): its value in the setting's unit, then its place as bar and beat: "−6.0 dB · 9.1". */
-    fun pointReadout(readout: PointReadout): String = "${readout.value} · ${readout.place}"
+    fun pointReadout(readout: PointReadout): String = "${readout.value}$readoutSeparator${readout.place}"
+
+    /** What stands between a readout's value and its place. */
+    private const val readoutSeparator = " · "
 
     /** The list's first group: the settings that have a curve (spec FR-012). */
     const val automated = "Automated"
@@ -140,6 +143,16 @@ object AutomationCopy {
 
     /** The bar's readout for a selection of several: "4 points". */
     fun points(count: Int): String = if (count == 1) "1 point" else "$count points"
+
+    /**
+     * The bar's readout as it is set in two lines where one is too wide for its room (spec FR-024, FR-053): a point's
+     * value over its place ("−6.0 dB", "9.1"), a number of points over the word ("12", "points"). One part for words
+     * that have no two.
+     */
+    fun readoutLines(readout: String): List<String> {
+        val parts = readout.split(readoutSeparator, limit = 2)
+        return if (parts.size == 2) parts else readout.split(' ', limit = 2)
+    }
 
     // --- The notices (§12; contracts/document-and-session.md §7) -----------------------------------------------------
 

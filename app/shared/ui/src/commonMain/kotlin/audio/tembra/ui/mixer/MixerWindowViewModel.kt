@@ -89,9 +89,10 @@ class MixerWindowViewModel(
     /**
      * Automation's commands for the strips' controls (feature 015, contracts/automation-ui.md §1, §9): what a fader's or
      * a knob's own menu asks and the grips of an armed setting. The window has no timeline, so "Show automation" leaves
-     * its request with the store for the Timeline in the main window, and this window stays as it is.
+     * its request with the store for the Timeline in the main window, and this window stays as it is. The scope is the
+     * controller's for the wait that closes a run of a lane's steps; the window has no lane and so starts none.
      */
-    private val automationController = AutomationController(session, automationStore)
+    private val automationController = AutomationController(session, automationStore, viewModelScope)
 
     /** The commands as the strips take them: one object for the ViewModel's life. */
     val automation: AutomationCallbacks get() = automationController.callbacks
@@ -156,7 +157,7 @@ class MixerWindowViewModel(
         val project = state.project ?: return MixerWindowUiState()
         return MixerWindowUiState(
             open = true,
-            strips = StripUi.forProject(project, state.recording.armedTrack, automationStore.state(project), session.audiblePosition(), state.passCurves),
+            strips = StripUi.forProject(project, state.recording.armedTrack, automationStore.state(project, state.passCurves.keys), session.audiblePosition(), state.passCurves),
             master = MasterUi.of(project),
             canReorder = !state.recording.takeRunning,
             playing = state.isPlaying,

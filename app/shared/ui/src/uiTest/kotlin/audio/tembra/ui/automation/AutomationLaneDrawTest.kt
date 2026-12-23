@@ -98,6 +98,9 @@ class AutomationLaneDrawTest {
     private val shown = mutableStateOf(volumeLane(rise))
     private val view = mutableStateOf(REST)
 
+    /** How wide the lane is laid out: a phone's, except where a test crowds it. */
+    private val laneWidth = mutableStateOf(WIDTH)
+
     /** What a pass is writing to the lane's setting, as the lane is given it; null in every test that records nothing. */
     private var stretch: WritingSource? = null
 
@@ -174,7 +177,7 @@ class AutomationLaneDrawTest {
                         val port = remember(density, zoom) { viewportAt(density.density.toDouble(), zoom) }
                         pixelDensity = density
                         viewport = port
-                        Box(Modifier.size(WIDTH, HEIGHT).background(GROUND)) {
+                        Box(Modifier.size(laneWidth.value, HEIGHT).background(GROUND)) {
                             AutomationLane(
                                 lane = shown.value,
                                 row = row,
@@ -645,6 +648,68 @@ class AutomationLaneDrawTest {
         onNodeWithTag(READOUT).assertIsDisplayed()
     }
 
+    /**
+     * Spec FR-023: wherever the selected point stands, at the lane's top, at its foot and at its leading and trailing
+     * edges, its readout lies inside the lane and clear of the finger that holds the point (44 dp around the point and
+     * everything under that), and the guide line runs from the point all the way up to the lane's top, toward the ruler.
+     */
+    @Test
+    fun theReadoutIsClearOfTheFingerAndTheGuideLineReachesTheTopWhereverThePointStands() = runComposeUiTest {
+        // +6 dB is the top of the fader's travel and silence its foot; beat 0 stands at the end of the lead-in, 24 dp
+        // from the leading edge, and beat 14.5 stands 6 dp from the trailing one.
+        val places = listOf(
+            "at the top" to AutomationPoint(Beats(7.0), 6f),
+            "just under the top" to AutomationPoint(Beats(7.0), 3f),
+            "at the foot" to AutomationPoint(Beats(7.0), Float.NEGATIVE_INFINITY),
+            "at the leading edge" to AutomationPoint(Beats(0.0), -12f),
+            "at the trailing edge" to AutomationPoint(Beats(14.5), -12f),
+            "at the top by the leading edge" to AutomationPoint(Beats(0.0), 6f),
+            "at the top by the trailing edge" to AutomationPoint(Beats(14.5), 6f),
+            "at the foot by the trailing edge" to AutomationPoint(Beats(14.5), Float.NEGATIVE_INFINITY),
+        )
+        setLane(volumeLane(curveOf(places[0].second), selection = 0))
+        for ((where, point) in places) {
+            show(volumeLane(curveOf(point), selection = 0))
+            val lane = onNodeWithTag(TAG).getUnclippedBoundsInRoot()
+            val readout = onNodeWithTag(READOUT).assertIsDisplayed().getUnclippedBoundsInRoot()
+            val image = picture()
+            val x = xOf(point.beats.value)
+            val y = image.rowOf(point.value, VolumeScale)
+            val pointX = lane.left + (x / pixelDensity.density).dp
+            val pointY = lane.top + (y / pixelDensity.density).dp
+            assertInside(readout, lane, "the readout of a point $where")
+            val beside = readout.right <= pointX - FINGER / 2 || readout.left >= pointX + FINGER / 2
+            assertTrue(beside || readout.bottom <= pointY - FINGER / 2, "the readout of a point $where lies under the finger: $readout, the point at $pointX, $pointY")
+
+            // The guide line, every 6 dp from the lane's top down to the handle, wherever the readout does not stand over it.
+            val over = readout.left <= pointX && readout.right >= pointX
+            var row = px(2.dp)
+            while (row < y - px(14.dp)) {
+                val hidden = over && row >= px(readout.top - lane.top) - 2f && row <= px(readout.bottom - lane.top) + 2f
+                if (!hidden) assertTrue(image.most(x, row, reach = 1) { it.guide() } >= THIN, "no guide line ${row / pixelDensity.density} dp under the lane's top by a point $where")
+                row += px(6.dp)
+            }
+        }
+    }
+
+    /**
+     * Spec FR-023, "above it or at the lane's top, never under it": where a lane is too narrow for the readout to stand
+     * clear beside a point at its top, the readout lies at the lane's top, by the point, and never under the point,
+     * where the finger and the hand are.
+     */
+    @Test
+    fun theReadoutOfAPointAtTheTopOfANarrowLaneLiesAtTheLanesTopNeverUnderThePoint() = runComposeUiTest {
+        // 120 dp across, the point in the middle: beside it the readout would lie over the point from either side.
+        laneWidth.value = 120.dp
+        setLane(volumeLane(curveOf(AutomationPoint(Beats(1.75), 6f)), selection = 0))
+        val lane = onNodeWithTag(TAG).getUnclippedBoundsInRoot()
+        val readout = onNodeWithTag(READOUT).assertIsDisplayed().getUnclippedBoundsInRoot()
+        val pointY = lane.top + INSET
+        assertInside(readout, lane, "the readout of a point at the top of a narrow lane")
+        assertTrue(readout.top < pointY, "the readout of a point at the top of a narrow lane stands under it: $readout, the point at $pointY")
+        assertTrue(readout.top - lane.top < 1.dp, "the readout of a point at the top of a narrow lane is not at the lane's top: $readout in $lane")
+    }
+
     // ---- A stretch that is being written (spec FR-035) ----
 
     /**
@@ -813,6 +878,9 @@ class AutomationLaneDrawTest {
         const val GROWN_FRAMES = 12
         val TAG = AutomationTestTags.lane(ROW)
         val READOUT = "$TAG.readout"
+
+        /** A finger's width on the lane: the touch target's 44 dp. */
+        val FINGER = 44.dp
 
         /** A phone's width less its margins, and a lane's height in the strip layout. */
         val WIDTH = 320.dp

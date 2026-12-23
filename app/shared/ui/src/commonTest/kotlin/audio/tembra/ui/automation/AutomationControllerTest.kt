@@ -44,7 +44,8 @@ import kotlinx.coroutines.test.runTest
 /**
  * Automation's commands over the session and the store (feature 015, T046; contracts/automation-ui.md §11): the first
  * story's eight, on the fake engine. What a command changes is read from the project, the store and the engine's
- * calls: one edit is one `setAutomation` of that curve.
+ * calls: one edit is one `setAutomation` of that curve. The point bar's three (T078; §5, spec FR-024, FR-025) are read
+ * the same way, and the half second that closes a run of steps on the test dispatcher's virtual time.
  *
  * The mix of [AutomationProjects.automated]: the drums are track 0, their volume runs from a quarter of the fader's
  * travel at beat 0 to three quarters at beat 8, their pan from the centre at beat 0 to the right at beat 4.
@@ -65,6 +66,9 @@ class AutomationControllerTest {
         fun curve(target: AutomationTarget): AutomationCurve? = project().automation(target)
         fun places(target: AutomationTarget): List<Double> = curve(target)?.points.orEmpty().map { it.beats.value }
 
+        /** The run of [count] points of [target]'s curve from [first] as the controller selects it: on the curve as it is now. */
+        fun selected(target: AutomationTarget, first: Int, count: Int = 1) = PointSelection(target, first, count, of = checkNotNull(curve(target)).points.size)
+
         /** The automation calls the engine got from call number [from] on. */
         fun automationCalls(from: Int): List<String> = t.engine.calls.drop(from).filter { it.startsWith("setAutomation") }
     }
@@ -73,7 +77,8 @@ class AutomationControllerTest {
         val t = DrumsTestSession(dispatcher, project, armed = store)
         try {
             t.open(this, project)
-            block(Bed(t, AutomationController(t.session, store, grid = { grid }, report = { reported += it })))
+            // The controller's one job, the wait that closes a run of steps, ends with the test.
+            block(Bed(t, AutomationController(t.session, store, backgroundScope, grid = { grid }, report = { reported += it })))
         } finally {
             t.close()
         }
@@ -133,7 +138,7 @@ class AutomationControllerTest {
 
         assertEquals(listOf(0.0, 2.0, 8.0), bed.places(volume))
         assertEquals(listOf("setAutomation(0,volume,0,0,n=3)"), bed.automationCalls(from), "one edit")
-        assertEquals(PointSelection(volume, first = 1), store.state(bed.project()).selection)
+        assertEquals(bed.selected(volume, first = 1), store.state(bed.project()).selection)
         // The new point lies on the line: the curve sounds as it did.
         val scale = checkNotNull(bed.project().scale(volume))
         assertEquals(0.375f, scale.travelOf(checkNotNull(bed.curve(volume)).points[1].value), 1e-4f)
@@ -142,8 +147,37 @@ class AutomationControllerTest {
         grid = PointGrid(snap = GridSize.Off, fourDp = Beats(0.05))
         bed.controller.addPoint(volume, Beats(5.3))
         assertEquals(listOf(0.0, 2.0, 5.3, 8.0), bed.places(volume))
-        assertEquals(PointSelection(volume, first = 2), store.state(bed.project()).selection)
+        assertEquals(bed.selected(volume, first = 2), store.state(bed.project()).selection)
         assertTrue(reported.isEmpty())
+    }
+
+    @Test
+    fun aSelectionIsMadeOnTheCurveAsItIsAndGoesWhenAPointComesOrGoesBehindIt() = test { bed ->
+        bed.controller.openLane(drums)
+        bed.controller.select(volume, 1, 1)
+        assertEquals(PointSelection(volume, first = 1, of = 2), store.state(bed.project()).selection, "it says how many points its curve had")
+
+        // A move keeps the number of points, and so does its undo: the same point is still the second.
+        bed.controller.movePoints(volume, 1, listOf(point(7.0, bed.valueOf(volume, 1))))
+        bed.controller.settle()
+        assertEquals(listOf(0.0, 7.0), bed.places(volume))
+        assertEquals(PointSelection(volume, first = 1, of = 2), store.state(bed.project()).selection)
+        bed.t.session.undo()
+        assertEquals(listOf(0.0, 8.0), bed.places(volume))
+        assertEquals(PointSelection(volume, first = 1, of = 2), store.state(bed.project()).selection)
+
+        // A point that is added is selected on the curve it made.
+        bed.controller.addPoint(volume, Beats(3.0))
+        assertEquals(listOf(0.0, 3.0, 8.0), bed.places(volume))
+        assertEquals(PointSelection(volume, first = 1, of = 3), store.state(bed.project()).selection)
+
+        // Its undo takes the point away: the second place names the old last point now, which nobody selected.
+        bed.t.session.undo()
+        assertEquals(listOf(0.0, 8.0), bed.places(volume))
+        assertNull(store.state(bed.project()).selection)
+        bed.t.session.redo()
+        assertEquals(listOf(0.0, 3.0, 8.0), bed.places(volume))
+        assertNull(store.state(bed.project()).selection, "and nothing is selected again by the redo")
     }
 
     @Test
@@ -157,7 +191,7 @@ class AutomationControllerTest {
         assertTrue(curve.on)
         assertEquals(listOf(AutomationPoint(Beats(3.0), checkNotNull(AutomationProjects.automated().plain(keys)))), curve.points)
         assertEquals(listOf("setAutomation(2,volume,0,0,n=1)"), bed.automationCalls(from))
-        assertEquals(PointSelection(keys, first = 0), store.state(bed.project()).selection)
+        assertEquals(bed.selected(keys, first = 0), store.state(bed.project()).selection)
     }
 
     @Test
@@ -165,7 +199,7 @@ class AutomationControllerTest {
         bed.controller.openLane(drums)
         bed.controller.addPoint(volume, Beats(8.0))
         assertEquals(listOf(0.0, 8.0, 8.0), bed.places(volume))
-        assertEquals(PointSelection(volume, first = 2), store.state(bed.project()).selection)
+        assertEquals(bed.selected(volume, first = 2), store.state(bed.project()).selection)
 
         val from = bed.t.mark()
         val before = bed.project()
@@ -173,7 +207,7 @@ class AutomationControllerTest {
         runCurrent()
         assertSame(before, bed.project(), "nothing is sent that the editor would refuse")
         assertTrue(bed.automationCalls(from).isEmpty())
-        assertEquals(PointSelection(volume, first = 2), store.state(bed.project()).selection)
+        assertEquals(bed.selected(volume, first = 2), store.state(bed.project()).selection)
     }
 
     @Test
@@ -211,13 +245,13 @@ class AutomationControllerTest {
     fun aRunOfPointsIsSelectedAndClearedAndOneTheCurveDoesNotHaveSelectsNothing() = test { bed ->
         bed.controller.openLane(drums)
         bed.controller.select(volume, 0, 2)
-        assertEquals(PointSelection(volume, 0, 2), store.state(bed.project()).selection)
+        assertEquals(bed.selected(volume, 0, 2), store.state(bed.project()).selection)
 
         bed.controller.select(volume, 1, 2)
         bed.controller.select(volume, -1, 1)
         bed.controller.select(volume, 0, 0)
         bed.controller.select(AutomationTarget.TrackPan(AutomationProjects.keys), 0, 1)
-        assertEquals(PointSelection(volume, 0, 2), store.state(bed.project()).selection)
+        assertEquals(bed.selected(volume, 0, 2), store.state(bed.project()).selection)
 
         bed.controller.clearSelection()
         assertNull(store.state(bed.project()).selection)
@@ -267,6 +301,14 @@ class AutomationControllerTest {
     }
 
     @Test
+    fun withSnapOnAMovedPointStaysOneGridStepShortOfAPlaceTwoShare() = test(threePoints().with(volume, 0.0 to 0.25f, 4.0 to 0.5f, 8.0 to 0.75f, 8.0 to 0.25f, 12.0 to 0.25f)) { bed ->
+        grid = PointGrid(snap = GridSize.Quarter, fourDp = Beats(0.05))
+        val touched = checkNotNull(bed.curve(volume)).points[1]
+        bed.controller.movePoints(volume, 1, listOf(touched.copy(beats = Beats(9.0))))
+        assertEquals(7.0, bed.places(volume)[1], "beat 8 already holds two points: the gap is the grid's step, not the 4 dp of Snap off")
+    }
+
+    @Test
     fun aRunMovesAsOneAndKeepsItsShape() = test(threePoints().with(volume, 0.0 to 0.25f, 2.0 to 0.5f, 3.0 to 0.75f, 8.0 to 0.25f)) { bed ->
         val points = checkNotNull(bed.curve(volume)).points
         val run = listOf(points[1].copy(beats = Beats(9.0)), points[2].copy(beats = Beats(10.0)))
@@ -303,6 +345,455 @@ class AutomationControllerTest {
         assertEquals(listOf(0.0, 6.0, 8.0), bed.places(volume))
         bed.t.session.undo()
         assertEquals(listOf(0.0, 4.0, 8.0), bed.places(volume))
+    }
+
+    // --- The point bar: steps, nudges and Delete (T078; contracts/automation-ui.md §5, spec FR-024, FR-025) ----------------
+
+    @Test
+    fun aStepMovesTheSelectedPointsValueByTheScalesStepAsOneEdit() = test(threePoints()) { bed ->
+        bed.controller.openLane(drums)
+        bed.controller.select(volume, 1, 1)
+        val start = bed.valueOf(volume, 1)
+
+        val from = bed.t.mark()
+        bed.controller.step(1)
+        runCurrent()
+        assertEquals(start + HALF_A_DECIBEL, bed.valueOf(volume, 1), VALUE, "a volume steps by 0.5 dB")
+        assertEquals(listOf(0.0, 4.0, 8.0), bed.places(volume), "the point keeps its place")
+        assertEquals(listOf("setAutomation(0,volume,0,0,n=3)"), bed.automationCalls(from), "one edit")
+        assertEquals(bed.selected(volume, first = 1), store.state(bed.project()).selection, "and it stays selected")
+
+        bed.controller.step(-1)
+        bed.controller.step(-1)
+        assertEquals(start - HALF_A_DECIBEL, bed.valueOf(volume, 1), VALUE)
+        bed.controller.settle()
+    }
+
+    /** A step changes the value alone: a point that lies off the grid, as a recorded one does, is not placed again with Snap on. */
+    @Test
+    fun aStepKeepsThePlaceOfAPointThatLiesOffTheGrid() = test(threePoints().with(volume, 0.0 to 0.25f, 4.3 to 0.5f, 8.0 to 0.75f)) { bed ->
+        bed.controller.openLane(drums)
+        bed.controller.select(volume, 1, 1)
+        grid = PointGrid(snap = GridSize.Quarter, fourDp = Beats(0.05))
+        val start = bed.valueOf(volume, 1)
+
+        bed.controller.step(1)
+        assertEquals(start + HALF_A_DECIBEL, bed.valueOf(volume, 1), VALUE)
+        assertEquals(listOf(0.0, 4.3, 8.0), bed.places(volume), "the place is the point's own, between two grid lines")
+        bed.controller.settle()
+    }
+
+    @Test
+    fun aStepIsTheSettingsOwnAndAValueIsHeldInsideItsRange() = test(AutomationProjects.automated().with(volume, 0.0 to 0.25f, 8.0 to 0.99f)) { bed ->
+        // The drums' pan ends at beat 4 on the right, the highest value a pan has.
+        bed.controller.openLane(drums)
+        store.update { it.showing(drums, pan) }
+        bed.controller.select(pan, 1, 1)
+        val right = checkNotNull(bed.project().scale(pan)).range.endInclusive
+        assertEquals(right, bed.valueOf(pan, 1))
+
+        val before = bed.project()
+        bed.controller.step(1)
+        assertSame(before, bed.project(), "a point at the end of the range stays there")
+        bed.controller.step(-1)
+        assertEquals(right - 1f, bed.valueOf(pan, 1), VALUE, "a pan steps by one")
+        bed.controller.settle()
+
+        // A volume less than a step under the top of its range goes to the top and no further.
+        store.update { it.showing(drums, volume) }
+        bed.controller.select(volume, 1, 1)
+        val top = checkNotNull(bed.project().scale(volume)).range.endInclusive
+        assertTrue(bed.valueOf(volume, 1) > top - HALF_A_DECIBEL && bed.valueOf(volume, 1) < top, "the fixture: ${bed.valueOf(volume, 1)} dB")
+        bed.controller.step(1)
+        assertEquals(top, bed.valueOf(volume, 1))
+        bed.controller.settle()
+    }
+
+    /** Spec FR-028: selected points move together and stop together, so that the shape between them is kept. */
+    @Test
+    fun severalSelectedPointsStepTogetherAndStayWhereOneOfThemIsAtTheEndOfTheRange() = test(threePoints().with(volume, 0.0 to 0.25f, 2.0 to 0.5f, 3.0 to 1f, 8.0 to 0.25f)) { bed ->
+        bed.controller.openLane(drums)
+        bed.controller.select(volume, 1, 2)
+        val lower = bed.valueOf(volume, 1)
+        val top = bed.valueOf(volume, 2)
+        assertEquals(checkNotNull(bed.project().scale(volume)).range.endInclusive, top)
+
+        val from = bed.t.mark()
+        bed.controller.step(-1)
+        runCurrent()
+        assertEquals(lower - HALF_A_DECIBEL, bed.valueOf(volume, 1), VALUE)
+        assertEquals(top - HALF_A_DECIBEL, bed.valueOf(volume, 2), VALUE)
+        assertEquals(1, bed.automationCalls(from).size, "the selection is one edit")
+        assertEquals(bed.selected(volume, 1, 2), store.state(bed.project()).selection)
+
+        bed.controller.step(1)
+        assertEquals(lower, bed.valueOf(volume, 1), VALUE)
+        assertEquals(top, bed.valueOf(volume, 2), VALUE)
+
+        // The higher point is at the top again: the lower one does not go on alone.
+        val before = bed.project()
+        bed.controller.step(1)
+        assertSame(before, bed.project())
+        bed.controller.settle()
+    }
+
+    @Test
+    fun aNudgeMovesTheSelectedPointOneGridStepAndASixteenthNoteWithSnapOff() = test(threePoints()) { bed ->
+        bed.controller.openLane(drums)
+        bed.controller.select(volume, 1, 1)
+        val value = bed.valueOf(volume, 1)
+        grid = PointGrid(snap = GridSize.Quarter, fourDp = Beats(0.05))
+
+        val from = bed.t.mark()
+        bed.controller.nudge(1)
+        runCurrent()
+        assertEquals(listOf(0.0, 5.0, 8.0), bed.places(volume), "one grid step later")
+        assertEquals(listOf("setAutomation(0,volume,0,0,n=3)"), bed.automationCalls(from), "one edit")
+        assertEquals(value, bed.valueOf(volume, 1), "the value is kept")
+
+        bed.controller.nudge(-1)
+        bed.controller.nudge(-1)
+        assertEquals(listOf(0.0, 3.0, 8.0), bed.places(volume))
+
+        grid = PointGrid(snap = GridSize.Bar, fourDp = Beats(0.05))
+        bed.controller.nudge(1)
+        assertEquals(listOf(0.0, 8.0, 8.0), bed.places(volume), "a bar later, on the grid, beside the point that is there")
+        bed.controller.nudge(-1)
+        assertEquals(listOf(0.0, 4.0, 8.0), bed.places(volume))
+
+        // With Snap off a step is a sixteenth note, a quarter of a beat in 4/4, from wherever the point lies.
+        grid = PointGrid(snap = GridSize.Off, fourDp = Beats(0.05))
+        bed.controller.movePoints(volume, 1, listOf(point(4.1, value)))
+        bed.controller.settle()
+        bed.controller.nudge(1)
+        assertEquals(4.35, bed.places(volume)[1], PLACE)
+        bed.controller.nudge(-1)
+        bed.controller.nudge(-1)
+        assertEquals(3.85, bed.places(volume)[1], PLACE)
+        assertEquals(bed.selected(volume, first = 1), store.state(bed.project()).selection)
+        bed.controller.settle()
+    }
+
+    /** Spec FR-026: a point stops at its neighbour's place, where the two form a sudden change, and never passes it. */
+    @Test
+    fun aNudgeStopsAtANeighbourAndNeverPassesIt() = test(threePoints().with(volume, 0.0 to 0.25f, 4.0 to 0.5f, 4.6 to 0.75f, 8.0 to 0.25f)) { bed ->
+        bed.controller.openLane(drums)
+        grid = PointGrid(snap = GridSize.Quarter, fourDp = Beats(0.05))
+
+        bed.controller.select(volume, 1, 1)
+        bed.controller.nudge(1)
+        assertEquals(listOf(0.0, 4.6, 4.6, 8.0), bed.places(volume), "the neighbour is nearer than the grid line beyond it")
+        val stopped = bed.project()
+        bed.controller.nudge(1)
+        assertSame(stopped, bed.project(), "and the point does not pass it")
+        bed.controller.settle()
+
+        // Back again with Snap off, a sixteenth note at a time, until the curve's first point stops it.
+        grid = PointGrid(snap = GridSize.Off, fourDp = Beats(0.05))
+        bed.controller.nudge(-1)
+        assertEquals(4.35, bed.places(volume)[1], PLACE)
+        repeat(20) { bed.controller.nudge(-1) }
+        assertEquals(listOf(0.0, 0.0, 4.6, 8.0), bed.places(volume))
+        bed.controller.settle()
+    }
+
+    /** Spec FR-026: no more than two points share a place, so a third stops one grid step short of it. */
+    @Test
+    fun aNudgeStopsOneGridStepShortOfAPlaceTwoPointsShare() = test(threePoints().with(volume, 0.0 to 0.25f, 4.0 to 0.5f, 4.0 to 0.75f, 8.0 to 0.25f)) { bed ->
+        bed.controller.openLane(drums)
+        bed.controller.select(volume, 3, 1)
+        grid = PointGrid(snap = GridSize.Quarter, fourDp = Beats(0.05))
+        repeat(6) { bed.controller.nudge(-1) }
+        assertEquals(listOf(0.0, 4.0, 4.0, 5.0), bed.places(volume))
+        bed.controller.settle()
+    }
+
+    /** Spec FR-028: a selection is a run that moves as one; it stops as a whole where its first or last point meets a neighbour. */
+    @Test
+    fun severalSelectedPointsAreNudgedAsOneAndKeepTheirShape() = test(threePoints().with(volume, 0.0 to 0.25f, 2.0 to 0.5f, 3.0 to 0.75f, 8.0 to 0.25f)) { bed ->
+        bed.controller.openLane(drums)
+        bed.controller.select(volume, 1, 2)
+        val values = listOf(bed.valueOf(volume, 1), bed.valueOf(volume, 2))
+        grid = PointGrid(snap = GridSize.Quarter, fourDp = Beats(0.05))
+
+        val from = bed.t.mark()
+        bed.controller.nudge(1)
+        runCurrent()
+        assertEquals(listOf(0.0, 3.0, 4.0, 8.0), bed.places(volume))
+        assertEquals(1, bed.automationCalls(from).size, "the selection is one edit")
+
+        repeat(8) { bed.controller.nudge(1) }
+        assertEquals(listOf(0.0, 7.0, 8.0, 8.0), bed.places(volume), "the run stops where its last point meets the neighbour")
+        repeat(8) { bed.controller.nudge(-1) }
+        assertEquals(listOf(0.0, 0.0, 1.0, 8.0), bed.places(volume), "and where its first point does")
+        assertEquals(values, listOf(bed.valueOf(volume, 1), bed.valueOf(volume, 2)), "no value has changed")
+        assertEquals(bed.selected(volume, 1, 2), store.state(bed.project()).selection)
+        bed.controller.settle()
+    }
+
+    /** Spec FR-030: one run of the point bar's steps on one selection is one step of the history. */
+    @Test
+    fun aRunOfStepsIsOneUndoStepClosedHalfASecondAfterTheLast() = test(threePoints()) { bed ->
+        bed.controller.openLane(drums)
+        bed.controller.select(volume, 1, 1)
+        val start = bed.valueOf(volume, 1)
+        grid = PointGrid(snap = GridSize.Quarter, fourDp = Beats(0.05))
+
+        // Three steps, each just under half a second after the one before: one run.
+        bed.controller.step(1)
+        advanceTimeBy(STEP_RUN_MS - 1)
+        runCurrent()
+        bed.controller.nudge(1)
+        advanceTimeBy(STEP_RUN_MS - 1)
+        runCurrent()
+        bed.controller.step(1)
+        advanceTimeBy(STEP_RUN_MS - 1)
+        runCurrent()
+        assertEquals(listOf(0.0, 5.0, 8.0), bed.places(volume))
+        assertEquals(start + 2 * HALF_A_DECIBEL, bed.valueOf(volume, 1), VALUE)
+
+        // Half a second of rest ends the run: the next step is a step of its own.
+        advanceTimeBy(1)
+        runCurrent()
+        bed.controller.step(1)
+        assertEquals(start + 3 * HALF_A_DECIBEL, bed.valueOf(volume, 1), VALUE)
+
+        bed.t.session.undo()
+        assertEquals(start + 2 * HALF_A_DECIBEL, bed.valueOf(volume, 1), VALUE, "the last step alone")
+        assertEquals(listOf(0.0, 5.0, 8.0), bed.places(volume))
+        bed.t.session.undo()
+        assertEquals(start, bed.valueOf(volume, 1), VALUE, "the run of three left together")
+        assertEquals(listOf(0.0, 4.0, 8.0), bed.places(volume))
+    }
+
+    @Test
+    fun settleClosesARunAtOnceAndItsWaitEndsNothingAfterwards() = test(threePoints()) { bed ->
+        bed.controller.openLane(drums)
+        bed.controller.select(volume, 1, 1)
+        val start = bed.valueOf(volume, 1)
+        bed.controller.step(1)
+        bed.controller.step(1)
+        advanceTimeBy(300)
+        runCurrent()
+        bed.controller.settle()
+
+        // A drag that begins before the run's half second would have passed: the wait is gone and does not cut it in two.
+        val touched = checkNotNull(bed.curve(volume)).points[1]
+        bed.controller.movePoints(volume, 1, listOf(touched.copy(beats = Beats(5.0))))
+        advanceTimeBy(300)
+        runCurrent()
+        bed.controller.movePoints(volume, 1, listOf(touched.copy(beats = Beats(6.0))))
+        bed.controller.settle()
+        assertEquals(listOf(0.0, 6.0, 8.0), bed.places(volume))
+
+        bed.t.session.undo()
+        assertEquals(listOf(0.0, 4.0, 8.0), bed.places(volume), "the whole drag")
+        assertEquals(start + 2 * HALF_A_DECIBEL, bed.valueOf(volume, 1), VALUE)
+        bed.t.session.undo()
+        assertEquals(start, bed.valueOf(volume, 1), VALUE, "the two steps, which settle closed")
+    }
+
+    @Test
+    fun aRunThatStillWaitsWhenItsOwnerGoesIsClosedThere() = test(threePoints()) { bed ->
+        bed.controller.openLane(drums)
+        bed.controller.select(volume, 1, 1)
+        val start = bed.valueOf(volume, 1)
+        bed.controller.step(1)
+        advanceTimeBy(100)
+        // The screen goes while the run waits: the wait ends with its scope and would have closed nothing.
+        bed.controller.close()
+
+        // The same point stepped again from the screen that comes next is a step of its own.
+        val next = AutomationController(bed.t.session, store, backgroundScope, grid = { grid })
+        next.step(1)
+        next.settle()
+        assertEquals(start + 2 * HALF_A_DECIBEL, bed.valueOf(volume, 1), VALUE)
+        bed.t.session.undo()
+        assertEquals(start + HALF_A_DECIBEL, bed.valueOf(volume, 1), VALUE, "the second step alone")
+
+        // With no run waiting it closes nothing: a drag in the air stays one step.
+        val touched = checkNotNull(bed.curve(volume)).points[1]
+        bed.controller.movePoints(volume, 1, listOf(touched.copy(beats = Beats(5.0))))
+        bed.controller.close()
+        bed.controller.movePoints(volume, 1, listOf(touched.copy(beats = Beats(6.0))))
+        bed.controller.settle()
+        bed.t.session.undo()
+        assertEquals(listOf(0.0, 4.0, 8.0), bed.places(volume), "the whole drag")
+    }
+
+    /** A run of steps and a drag are a step each (spec FR-030), also when the drag begins while the run still waits. */
+    @Test
+    fun aDragThatBeginsDuringARunOfStepsIsAStepOfItsOwn() = test(threePoints()) { bed ->
+        bed.controller.openLane(drums)
+        bed.controller.select(volume, 1, 1)
+        val start = bed.valueOf(volume, 1)
+        bed.controller.step(1)
+        advanceTimeBy(100)
+        runCurrent()
+
+        val touched = checkNotNull(bed.curve(volume)).points[1]
+        bed.controller.movePoints(volume, 1, listOf(touched.copy(beats = Beats(5.0))))
+        advanceTimeBy(STEP_RUN_MS)
+        runCurrent()
+        bed.controller.movePoints(volume, 1, listOf(touched.copy(beats = Beats(6.0))))
+        bed.controller.settle()
+
+        bed.t.session.undo()
+        assertEquals(listOf(0.0, 4.0, 8.0), bed.places(volume), "the drag, whole")
+        assertEquals(start + HALF_A_DECIBEL, bed.valueOf(volume, 1), VALUE, "the step before it stands")
+        bed.t.session.undo()
+        assertEquals(start, bed.valueOf(volume, 1), VALUE)
+    }
+
+    /**
+     * Another edit ends a run by being made, since it does not join it. The run's wait then closes nothing: the edit
+     * may be a drag still in the air, a fader's on another track, and its step is closed by its own release.
+     */
+    @Test
+    fun theWaitOfARunThatAnotherEditEndedDoesNotCutThatEditsDragInTwo() = test(threePoints()) { bed ->
+        bed.controller.openLane(drums)
+        bed.controller.select(volume, 1, 1)
+        val start = bed.valueOf(volume, 1)
+        val keysGain = bed.project().tracks[2].gainDb
+        bed.controller.step(1)
+        advanceTimeBy(100)
+        runCurrent()
+
+        // The keys' fader, taken inside the run's half second and held for longer than it.
+        assertNull(bed.t.session.edit(SetGain(AutomationProjects.keys, GainDb(-3f))))
+        advanceTimeBy(STEP_RUN_MS)
+        runCurrent()
+        assertNull(bed.t.session.edit(SetGain(AutomationProjects.keys, GainDb(-6f))))
+        bed.t.session.closeEditGroup()
+
+        bed.t.session.undo()
+        assertEquals(keysGain, bed.project().tracks[2].gainDb, "the fader's drag, whole")
+        assertEquals(start + HALF_A_DECIBEL, bed.valueOf(volume, 1), VALUE, "the step before it stands")
+        bed.t.session.undo()
+        assertEquals(start, bed.valueOf(volume, 1), VALUE)
+    }
+
+    @Test
+    fun deleteRemovesTheSelectedPointsAsOneEditAndClearsTheSelection() = test(threePoints().with(volume, 0.0 to 0.25f, 2.0 to 0.5f, 3.0 to 0.75f, 6.0 to 0.5f, 8.0 to 0.25f)) { bed ->
+        bed.controller.openLane(drums)
+        bed.controller.select(volume, 3, 1)
+        var from = bed.t.mark()
+        bed.controller.deleteSelection()
+        runCurrent()
+        assertEquals(listOf(0.0, 2.0, 3.0, 8.0), bed.places(volume))
+        assertEquals(1, bed.automationCalls(from).size, "one edit")
+        assertNull(store.state(bed.project()).selection, "the points that were selected are gone")
+
+        // A run of several leaves as one step, and one undo brings it back.
+        bed.controller.select(volume, 1, 2)
+        from = bed.t.mark()
+        bed.controller.deleteSelection()
+        runCurrent()
+        assertEquals(listOf(0.0, 8.0), bed.places(volume))
+        assertEquals(1, bed.automationCalls(from).size)
+        assertNull(store.state(bed.project()).selection)
+        bed.t.session.undo()
+        assertEquals(listOf(0.0, 2.0, 3.0, 8.0), bed.places(volume))
+    }
+
+    /** Spec FR-025: removing a curve's last point removes the curve, and the setting keeps the value it had at the playhead. */
+    @Test
+    fun removingTheLastPointsLeavesTheSettingAtTheCurvesValueAtThePlayheadWithoutACurve() = test { bed ->
+        bed.controller.openLane(drums)
+        store.update { it.showing(drums, pan) }
+        bed.t.session.seek(Beats(1.0))
+        runCurrent()
+        bed.controller.select(pan, 0, 2)
+        val stored = bed.project().tracks[0].pan
+
+        bed.controller.deleteSelection()
+        runCurrent()
+
+        assertNull(bed.curve(pan))
+        assertEquals(Pan(25), bed.project().tracks[0].pan, "a quarter of the way from the centre at beat 0 to the right at beat 4")
+        assertEquals(AutomationMark.None, AutomationUiMapper.mark(bed.project(), pan), "its controls lose their mark")
+        assertNull(store.state(bed.project()).selection)
+
+        bed.t.session.undo()
+        assertEquals(listOf(0.0, 4.0), bed.places(pan), "one step: the curve is back")
+        assertEquals(stored, bed.project().tracks[0].pan, "and the pan is the stored one again")
+    }
+
+    @Test
+    fun whileTheProjectPlaysDeleteUsesThePlaceThatIsHeard() = test { bed ->
+        bed.controller.openLane(drums)
+        store.update { it.showing(drums, pan) }
+        bed.controller.select(pan, 0, 2)
+        bed.t.session.play()
+        runCurrent()
+        bed.t.engine.nextTransport.audiblePositionSeconds = 1.0 // beat 2 at 120 BPM
+        bed.t.engine.nextTransport.positionBeats = 2.4
+
+        bed.controller.deleteSelection()
+        runCurrent()
+
+        assertNull(bed.curve(pan))
+        assertEquals(Pan(50), bed.project().tracks[0].pan, "half way from the centre at beat 0 to the right at beat 4")
+    }
+
+    @Test
+    fun withoutASelectionTheBarsCommandsDoNothing() = test(threePoints()) { bed ->
+        bed.controller.openLane(drums)
+        val before = bed.project()
+        val from = bed.t.mark()
+
+        bed.controller.step(1)
+        bed.controller.nudge(1)
+        bed.controller.deleteSelection()
+        advanceTimeBy(STEP_RUN_MS)
+        runCurrent()
+
+        assertSame(before, bed.project())
+        assertTrue(bed.automationCalls(from).isEmpty())
+        assertTrue(reported.isEmpty())
+    }
+
+    /** Contracts/automation-ui.md §5: the bar is unavailable while a take or a count-in runs, and its commands hold that themselves. */
+    @Test
+    fun whileATakeRunsTheSelectedPointsAreNotSteppedNudgedOrRemoved() = test(threePoints()) { bed ->
+        bed.controller.openLane(drums)
+        bed.controller.select(volume, 1, 1)
+        bed.startTake(this)
+        val before = bed.project()
+
+        bed.controller.step(1)
+        bed.controller.nudge(1)
+        bed.controller.deleteSelection()
+
+        assertSame(before, bed.project())
+        assertEquals(bed.selected(volume, first = 1), store.state(bed.project()).selection, "nothing was removed, so the selection stands")
+    }
+
+    /** The line of a setting a pass has written is the pass's until it ends (data-model.md §4.2): the bar moves and removes none of its points. */
+    @Test
+    fun whileAPassHoldsASettingsCurveItsSelectedPointsAreNotSteppedNudgedOrRemoved() = test(threePoints()) { bed ->
+        bed.controller.openLane(drums)
+        bed.controller.select(volume, 1, 1)
+        bed.controller.arm(volume, true)
+        bed.at(1.0)
+        bed.t.session.play()
+        runCurrent()
+        bed.t.session.grip(volume)
+        assertNull(bed.t.session.edit(SetGain(AutomationProjects.drums, GainDb(-12f))))
+        bed.at(2.0)
+        bed.t.session.release(volume)
+        runCurrent()
+        assertTrue(volume in bed.t.session.state.value.passCurves, "the pass holds the setting's working curve")
+        assertEquals(bed.selected(volume, first = 1), store.state(bed.project()).selection, "the store still names the point")
+        val before = bed.project()
+
+        bed.controller.step(1)
+        bed.controller.nudge(1)
+        bed.controller.deleteSelection()
+        runCurrent()
+
+        assertSame(before, bed.project(), "the document is as it was")
+        assertEquals(bed.selected(volume, first = 1), store.state(bed.project()).selection)
     }
 
     // --- The switch --------------------------------------------------------------------------------------------------
@@ -361,7 +852,7 @@ class AutomationControllerTest {
         bed.controller.openLane(drums)
         assertEquals(persistentListOf<RackTarget>(drums), store.state(bed.project()).lanes)
         bed.controller.select(volume, 1, 1)
-        assertEquals(PointSelection(volume, 1), store.state(bed.project()).selection)
+        assertEquals(bed.selected(volume, 1), store.state(bed.project()).selection)
         bed.controller.setOn(pan, false)
         assertEquals(false, bed.curve(pan)?.on)
         bed.controller.closeLane(drums)
@@ -450,7 +941,7 @@ class AutomationControllerTest {
     /** Two screens are handed a notice; the first that says it shows it takes it down, and the other shows nothing. */
     @Test
     fun aNoticeIsHandedToEveryScreenAsItsWordsAndShownByTheFirstThatTakesIt() = test { bed ->
-        val other = AutomationController(bed.t.session, store)
+        val other = AutomationController(bed.t.session, store, backgroundScope)
         val mine = mutableListOf<AutomationMessage>()
         val theirs = mutableListOf<AutomationMessage>()
         backgroundScope.launch { bed.controller.notices.collect { mine += it } }
@@ -520,7 +1011,7 @@ class AutomationControllerTest {
         callbacks.onOpenLane(drums)
         callbacks.onAddPoint(volume, Beats(4.0))
         callbacks.onSelect(volume, 0, 1)
-        assertEquals(PointSelection(volume, 0), store.state(bed.project()).selection)
+        assertEquals(bed.selected(volume, 0), store.state(bed.project()).selection)
         callbacks.onMovePoints(volume, 1, listOf(point(5.0, bed.valueOf(volume, 1))))
         callbacks.onSettle()
         assertEquals(listOf(0.0, 5.0, 8.0), bed.places(volume))
@@ -536,6 +1027,29 @@ class AutomationControllerTest {
         assertEquals(ShowRequest(pan), store.state(bed.project()).request)
         callbacks.onNoticeAction(AutomationNotice.Recorded(persistentListOf(volume), Beats(1.0), Beats(2.0), step = 1))
         assertEquals(ShowRequest(volume, ShowRequest.Stretch(Beats(1.0), Beats(2.0))), store.state(bed.project()).request)
+    }
+
+    /** Contracts/automation-ui.md §11: the point bar's three commands are among the callbacks the strip is given. */
+    @Test
+    fun thePointBarsCallbacksReachTheCommands() = test(threePoints()) { bed ->
+        val callbacks = bed.controller.callbacks
+        callbacks.onOpenLane(drums)
+        callbacks.onSelect(volume, 1, 1)
+        val start = bed.valueOf(volume, 1)
+        grid = PointGrid(snap = GridSize.Quarter, fourDp = Beats(0.05))
+
+        callbacks.onStep(1)
+        assertEquals(start + HALF_A_DECIBEL, bed.valueOf(volume, 1), VALUE)
+        callbacks.onStep(-1)
+        assertEquals(start, bed.valueOf(volume, 1), VALUE)
+        callbacks.onNudge(1)
+        assertEquals(listOf(0.0, 5.0, 8.0), bed.places(volume))
+        callbacks.onNudge(-1)
+        assertEquals(listOf(0.0, 4.0, 8.0), bed.places(volume))
+        callbacks.onSettle()
+        callbacks.onDeleteSelection()
+        assertEquals(listOf(0.0, 8.0), bed.places(volume))
+        assertNull(store.state(bed.project()).selection)
     }
 
     /** Arms the keys' track and presses Record: a count-in runs, which is a running take to every screen. */
@@ -586,5 +1100,14 @@ class AutomationControllerTest {
 
         /** How near a place counts as the place asked for, in beats. */
         const val PLACE = 1e-6
+
+        /** How long after the last step of the point bar a run of them ends. */
+        const val STEP_RUN_MS = 500L
+
+        /** One step of a volume (spec FR-024), in dB. */
+        const val HALF_A_DECIBEL = 0.5f
+
+        /** How near a value counts as the value expected, in the setting's unit. */
+        const val VALUE = 1e-4f
     }
 }

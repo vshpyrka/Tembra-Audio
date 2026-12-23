@@ -51,7 +51,8 @@ import audio.tembra.ui.transport.TransportButton
  * The compact and medium track header (contracts/timeline-screen.md; the pulled phone screen): a 56 dp row above the
  * lane with the track's colour dot, name, instrument chip, the square M and S toggles tinted by the track and the
  * menu. Tapping the row selects the track; a selected row sits on `surface_level2`. Described as
- * "Track 2, Guitar, −2.4dB, muted" (FR-058).
+ * "Track 2, Guitar, −2.4dB, muted" (FR-058). The menu's button carries a dot while the track has automation and its
+ * lane is closed (feature 015, spec FR-007; [trackMenuDot]).
  */
 @Composable
 internal fun TrackHeaderCompact(
@@ -198,7 +199,7 @@ internal fun TrackHeaderCompact(
                     menuOffset = DpOffset.Zero
                     onMenuOpen(true)
                 },
-                modifier = Modifier.pointerMenuAnchor(menuAnchor),
+                modifier = Modifier.pointerMenuAnchor(menuAnchor).trackMenuDot(track.automationCount, laneOpen = track.lane != null),
                 testTag = TimelineTestTags.trackMenu(index),
             )
         }

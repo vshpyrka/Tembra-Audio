@@ -5,9 +5,12 @@ import androidx.compose.foundation.interaction.HoverInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -27,13 +30,16 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -43,6 +49,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.DpRect
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.automation.AutomationCurve
 import audio.tembra.core.automation.AutomationPoint
@@ -53,7 +61,9 @@ import audio.tembra.core.automation.SettingScale
 import audio.tembra.core.automation.VolumeScale
 import audio.tembra.core.effects.DistortionSettings
 import audio.tembra.core.effects.EffectId
+import audio.tembra.core.effects.EqSettings
 import audio.tembra.core.effects.RackTarget
+import audio.tembra.core.metronome.TimeSignature
 import audio.tembra.core.project.Beats
 import audio.tembra.core.project.TrackId
 import audio.tembra.ui.designsystem.averageColorAt
@@ -77,6 +87,13 @@ import kotlin.test.assertTrue
  * the name that is shortened where the strip is narrower than its content, and never a control; the header column's
  * own arrangement of the same parts; and the value drawn from its source while the project plays, written again only
  * when it changes.
+ *
+ * With points of the lane's curve selected (spec FR-024, FR-053; T077) the point bar stands in the place of the switch,
+ * "Record moves" and Close: what it shows and reports through the lane's callbacks, and how the strip shares a phone's
+ * 360 dp between the setting button, the bar's five buttons and its readout, at twice the font size too: beside the
+ * readout the setting's value gives way before its name does, and it is back as soon as no point is selected. In the
+ * short arrangement the strip leads with the track's colour and name, which give way before the setting's name and
+ * never before a control. The bar's own parts are `PointBarTest`'s.
  */
 @OptIn(ExperimentalTestApi::class)
 class LaneHeaderTest {
@@ -84,14 +101,24 @@ class LaneHeaderTest {
     private val turned = mutableListOf<Pair<AutomationTarget, Boolean>>()
     private val closed = mutableListOf<RackTarget>()
     private val armings = mutableListOf<Pair<AutomationTarget, Boolean>>()
+    private val steps = mutableListOf<Int>()
+    private val nudges = mutableListOf<Int>()
+    private var deletions = 0
     private val callbacks = AutomationCallbacks.None.copy(
         onSetOn = { target, on -> turned += target to on },
         onCloseLane = { closed += it },
         onArm = { target, armed -> armings += target to armed },
+        onStep = { steps += it },
+        onNudge = { nudges += it },
+        onDeleteSelection = { deletions += 1 },
     )
     private var pixelDensity: Density = Density(1f)
     private var recordColour = Color.Unspecified
     private var restColour = Color.Unspecified
+    private var trackColours: List<Color> = emptyList()
+
+    /** The readout's rooms in pixels, as [setStripIn] composed them: a case's ground for the arrangement it expects. */
+    private var readoutRoom: ReadoutRoom? = null
 
     private val track = TrackId("t1")
     private val volume = AutomationTarget.TrackVolume(track)
@@ -121,6 +148,117 @@ class LaneHeaderTest {
             }
         }
     }
+
+    /** [volumeLane] with points of its curve selected: [count] of them from the point at [first]. */
+    private fun selectedLane(first: Int = 1, count: Int = 1) = volumeLane().copy(selection = PointSelection(volume, first, count))
+
+    /** The lane of an equaliser's third band's frequency, the longest name a setting has, with a point off the beat selected. */
+    private fun frequencyLane(): LaneUi {
+        val frequency = EqSettings.frequency(2)
+        val rack = RackTarget.Track(track)
+        val target = AutomationTarget.EffectKnob(rack, EffectId("e1"), SettingKey.of(frequency))
+        return LaneUi(
+            owner = rack,
+            target = target,
+            title = EQ_TITLE,
+            ownerName = "Track 1",
+            curve = AutomationCurve(on = true, points = persistentListOf(AutomationPoint(Beats(0.0), 450f), AutomationPoint(Beats(34.5), 12_500f))),
+            scale = EffectSettingScale.of(frequency),
+            plain = 450f,
+            on = true,
+            selection = PointSelection(target, first = 1),
+        )
+    }
+
+    /**
+     * The strip as its row makes it, as wide as a window of [width] whatever the device's own, at [fontScale] times the
+     * usual font size; with the readout's rooms, for the cases whose ground they are.
+     */
+    private fun ComposeUiTest.setStripIn(
+        width: Dp,
+        lane: LaneUi,
+        fontScale: Float = 1f,
+        signature: TimeSignature = TimeSignature.Default,
+        leadsWithTrack: Boolean = false,
+    ) {
+        setContent {
+            val base = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale = fontScale)) {
+                TembraTheme {
+                    pixelDensity = LocalDensity.current
+                    trackColours = TembraTheme.daw.trackTints
+                    readoutRoom = rememberReadoutRoom(lane.scale)
+                    Box(Modifier.requiredWidth(width).background(TembraTheme.colors.surface).testTag(STRIP)) {
+                        LaneStrip(
+                            lane = lane,
+                            row = ROW,
+                            live = null,
+                            callbacks = callbacks,
+                            modifier = Modifier.fillMaxWidth(),
+                            signature = signature,
+                            leadsWithTrack = leadsWithTrack,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun ComposeUiTest.boundsOf(tag: String): DpRect = onNodeWithTag(tag).getUnclippedBoundsInRoot()
+
+    private fun ComposeUiTest.sizeOf(tag: String): IntSize = onNodeWithTag(tag).fetchSemanticsNode().size
+
+    /** The parts tagged [parts] stand from the strip's leading edge each beside the last, none over another, and all inside the strip. */
+    private fun ComposeUiTest.assertStandInTheStrip(parts: List<String>) {
+        val strip = boundsOf(STRIP)
+        val bounds = parts.map { boundsOf(it) }
+        assertTrue(bounds.first().left >= strip.left - EDGE, "${parts.first()} begins at ${bounds.first().left}, before the strip (${strip.left})")
+        for (index in 1 until parts.size) {
+            assertTrue(bounds[index - 1].right <= bounds[index].left + EDGE, "${parts[index - 1]} (${bounds[index - 1].right}) runs under ${parts[index]} (${bounds[index].left})")
+        }
+        assertTrue(bounds.last().right <= strip.right + EDGE, "${parts.last()} leaves the strip: ${bounds.last().right} of ${strip.right}")
+        for (index in parts.indices) {
+            assertTrue(
+                bounds[index].top >= strip.top - EDGE && bounds[index].bottom <= strip.bottom + EDGE,
+                "${parts[index]} leaves the strip's height: ${bounds[index].top} to ${bounds[index].bottom} of ${strip.top} to ${strip.bottom}",
+            )
+        }
+    }
+
+    /**
+     * [lane], which has points selected, in a phone's strip at [fontScale] times the usual font size (spec FR-053),
+     * and what holds there whichever parts give way: the strip keeps its height; the setting button and the bar's five
+     * buttons keep their touch areas and stand each beside the last inside the strip, the readout between "−" and
+     * "+"; and the button's words for a screen reader are its name and its value whether the value is on show or not.
+     * Gives the readout's size, which is nothing where it is left out.
+     */
+    private fun ComposeUiTest.assertThePhonesStripHoldsItsBar(lane: LaneUi, fontScale: Float): IntSize {
+        setStripIn(PHONE, lane, fontScale)
+        onNodeWithTag(STRIP).assertHeightIsEqualTo(STRIP_HEIGHT)
+        for (tag in BAR + AutomationTestTags.setting(ROW)) onNodeWithTag(tag).assertWidthIsAtLeast(TARGET).assertHeightIsAtLeast(TARGET)
+        assertStandInTheStrip(listOf(AutomationTestTags.setting(ROW), AutomationTestTags.BAR_LOWER, AutomationTestTags.BAR_READOUT) + BAR.drop(1))
+        onNodeWithTag(AutomationTestTags.setting(ROW))
+            .assertContentDescriptionEquals(AutomationCopy.settingButton(lane.title, lane.scale.format(lane.value)))
+            .assertHasClickAction()
+        return sizeOf(AutomationTestTags.BAR_READOUT)
+    }
+
+    /**
+     * True while the setting button shows its value, which reads [value]. Left out, the value's text is still composed
+     * and is not placed: nothing of it is drawn and it takes no room.
+     */
+    private fun ComposeUiTest.showsItsValue(value: String): Boolean = onNodeWithText(value, useUnmergedTree = true).fetchSemanticsNode().layoutInfo.isPlaced
+
+    /** The setting button keeps no room for a value: it is as wide as its [name]'s words and its padding, to the rounding of each. */
+    private fun ComposeUiTest.assertTheSettingButtonHoldsItsNameAlone(name: String) {
+        val button = sizeOf(AutomationTestTags.setting(ROW)).width
+        val words = onNodeWithText(name, useUnmergedTree = true).fetchSemanticsNode().size.width
+        val padding = with(pixelDensity) { SETTING_PADDING.roundToPx() }
+        assertTrue(words >= button - padding - ROUNDING, "the button keeps room beside its name: $button px wide, its name $words px and its padding $padding px")
+    }
+
+    /** Whether two lines of the readout's type fit the strip's height at the font size [setStripIn] composed: the ground of a case's arrangement. */
+    private fun twoLinesFitTheStrip(): Boolean = checkNotNull(readoutRoom).stacks(with(pixelDensity) { STRIP_HEIGHT.roundToPx() })
 
     /** The header column's arrangement, as wide as the column is. */
     private fun ComposeUiTest.setColumn(lane: LaneUi, width: Dp = NARROW) {
@@ -482,6 +620,332 @@ class LaneHeaderTest {
         assertTrue(layoutOf(VolumeScale.format(-6f)).isWhole(), "the value was shortened: ${layoutOf(VolumeScale.format(-6f)).told()}")
     }
 
+    // --- The point bar in the strip (FR-024; contracts/automation-ui.md §5) ----------------------------------------------
+
+    @Test
+    fun whilePointsAreSelectedThePointBarTakesThePlaceOfTheControls() = runComposeUiTest {
+        setStripIn(PHONE, selectedLane())
+        for (tag in BAR) onNodeWithTag(tag).assertExists()
+        for (tag in listOf(AutomationTestTags.switch(ROW), AutomationTestTags.record(ROW), AutomationTestTags.close(ROW))) onNodeWithTag(tag).assertDoesNotExist()
+        // The setting button stays, before the bar.
+        onNodeWithTag(AutomationTestTags.setting(ROW))
+            .assertContentDescriptionEquals(AutomationCopy.settingButton("Volume", VolumeScale.format(-6f)))
+            .assertHasClickAction()
+        assertStandInTheStrip(listOf(AutomationTestTags.setting(ROW)) + BAR)
+    }
+
+    @Test
+    fun withoutASelectionTheStripHasItsControlsAndNoBar() = runComposeUiTest {
+        setStripIn(PHONE, volumeLane())
+        for (tag in BAR + AutomationTestTags.BAR_READOUT) onNodeWithTag(tag).assertDoesNotExist()
+        onNodeWithTag(AutomationTestTags.track(ROW)).assertDoesNotExist()
+        assertStandInTheStrip(listOf(AutomationTestTags.setting(ROW), AutomationTestTags.switch(ROW), AutomationTestTags.record(ROW), AutomationTestTags.close(ROW)))
+    }
+
+    /** A selection the curve does not have counts as none, as in the lane: the strip keeps its controls. */
+    @Test
+    fun aSelectionTheCurveDoesNotHaveCountsAsNone() = runComposeUiTest {
+        var lane by mutableStateOf(selectedLane())
+        setContent {
+            TembraTheme {
+                Box(Modifier.requiredWidth(PHONE)) { LaneStrip(lane = lane, row = ROW, live = null, callbacks = callbacks) }
+            }
+        }
+        onNodeWithTag(AutomationTestTags.BAR_DELETE).assertExists()
+        val none = listOf(
+            "a run past the curve's last point" to volumeLane().copy(selection = PointSelection(volume, first = 1, count = 2)),
+            "a point before the first" to volumeLane().copy(selection = PointSelection(volume, first = -1)),
+            "a run of no points" to volumeLane().copy(selection = PointSelection(volume, first = 0, count = 0)),
+            "a setting without a curve" to volumeLane(curve = null).copy(selection = PointSelection(volume, first = 0)),
+        )
+        for ((what, other) in none) {
+            lane = other
+            waitForIdle()
+            val shown = (BAR + AutomationTestTags.BAR_READOUT).filter { onAllNodesWithTag(it).fetchSemanticsNodes().isNotEmpty() }
+            assertTrue(shown.isEmpty(), "$what shows the bar: $shown")
+            onNodeWithTag(AutomationTestTags.close(ROW)).assertExists()
+        }
+    }
+
+    @Test
+    fun theBarsReadoutIsTheSelectedPointsValueAndItsPlaceInTheProjectsSignature() = runComposeUiTest {
+        setStripIn(PHONE, selectedLane(), signature = TimeSignature.ThreeFour)
+        // The curve's second point: −12 dB on the ninth beat, which is the third bar's third in 3/4 and its first in 4/4.
+        val inThree = AutomationCopy.pointReadout(PointReadout.of(Beats(8.0), -12f, VolumeScale, TimeSignature.ThreeFour))
+        assertNotEquals(AutomationCopy.pointReadout(PointReadout.of(Beats(8.0), -12f, VolumeScale, TimeSignature.FourFour)), inThree, "the case's own ground")
+        onNodeWithTag(AutomationTestTags.BAR_READOUT).assertTextEquals(inThree)
+        onNodeWithTag(AutomationTestTags.BAR_DELETE).assertContentDescriptionEquals(AutomationCopy.deletePoints(1))
+    }
+
+    @Test
+    fun forSeveralSelectedPointsTheBarCountsThem() = runComposeUiTest {
+        setStripIn(PHONE, selectedLane(first = 0, count = 2))
+        onNodeWithTag(AutomationTestTags.BAR_READOUT).assertTextEquals("2 points")
+        onNodeWithTag(AutomationTestTags.BAR_DELETE).assertContentDescriptionEquals("Delete 2 points")
+    }
+
+    @Test
+    fun theBarStepsMovesAndRemovesThroughTheLanesCallbacks() = runComposeUiTest {
+        setStripIn(PHONE, selectedLane())
+        for (tag in BAR) onNodeWithTag(tag).assertIsEnabled().performClick()
+        assertEquals(listOf(-1, 1), steps)
+        assertEquals(listOf(-1, 1), nudges)
+        assertEquals(1, deletions)
+        assertTrue(turned.isEmpty() && armings.isEmpty() && closed.isEmpty(), "the bar reported as a control it replaced: $turned, $armings, $closed")
+    }
+
+    /** Spec FR-018 of feature 010: while a count-in or a take runs nothing is stepped, moved or removed. */
+    @Test
+    fun whileATakeRunsTheStripsBarIsUnavailable() = runComposeUiTest {
+        setStripIn(PHONE, selectedLane().copy(locked = true))
+        for (tag in BAR) onNodeWithTag(tag).assertIsNotEnabled().performClick()
+        assertTrue(steps.isEmpty() && nudges.isEmpty() && deletions == 0, "a bar that is unavailable reported: $steps, $nudges, $deletions")
+        onNodeWithTag(AutomationTestTags.BAR_READOUT).assertTextEquals(AutomationCopy.pointReadout(PointReadout.of(Beats(8.0), -12f, VolumeScale, TimeSignature.Default)))
+    }
+
+    // --- A phone's width (FR-053): the buttons, the setting's name, the bar's readout, and the setting's value last -------
+
+    /**
+     * 360 dp hold the five buttons, the setting's name whole and the readout with its value over its place: the
+     * setting's own value is what gives way, since the name says which setting is edited and stands nowhere else.
+     */
+    @Test
+    fun atAPhonesWidthTheSettingsValueGivesWayAndTheReadoutStandsInTwoLines() = runComposeUiTest {
+        val lane = selectedLane()
+        val readout = assertThePhonesStripHoldsItsBar(lane, fontScale = 1f)
+        assertTrue(twoLinesFitTheStrip(), "the case's own ground: two lines of the readout are higher than the strip")
+        val name = layoutOf("Volume")
+        assertTrue(name.hasItsRoom(), "the setting's name was shortened beside the bar in $PHONE: ${name.told()}")
+        assertFalse(showsItsValue(lane.scale.format(lane.value)), "the setting's value is on show beside the readout in $PHONE")
+        assertTheSettingButtonHoldsItsNameAlone("Volume")
+        assertTrue(readout.width > 0, "the readout of a volume's point is left out of a phone's strip")
+        assertTrue(readout.height > name.size.height * 3 / 2, "the readout is not set in two lines: ${readout.height} px high, a line of the name ${name.size.height}")
+    }
+
+    /**
+     * The longest name a setting has does not fit beside the readout even without its value: it is shortened, its
+     * beginning and its end kept, in a button no narrower than a touch target, and the readout keeps its two lines.
+     */
+    @Test
+    fun atAPhonesWidthTheLongestSettingsNameIsShortenedBesideTheReadout() = runComposeUiTest {
+        val lane = frequencyLane()
+        val readout = assertThePhonesStripHoldsItsBar(lane, fontScale = 1f)
+        assertTrue(twoLinesFitTheStrip(), "the case's own ground: two lines of the readout are higher than the strip")
+        val name = layoutOf(EQ_TITLE)
+        assertEquals(TextOverflow.MiddleEllipsis, name.layoutInput.overflow)
+        assertEquals(1, name.layoutInput.maxLines)
+        assertFalse(name.hasItsRoom(), "\"$EQ_TITLE\" is written whole beside five buttons in $PHONE")
+        assertFalse(showsItsValue(lane.scale.format(lane.value)), "the setting's value is on show where its name is shortened for the readout")
+        assertTheSettingButtonHoldsItsNameAlone(EQ_TITLE)
+        assertTrue(readout.width > 0, "the readout gave way to a name that can be shortened")
+        assertTrue(readout.height > name.size.height * 3 / 2, "the readout is not set in two lines: ${readout.height} px high, a line of the name ${name.size.height}")
+    }
+
+    /**
+     * Two lines of twice the size are higher than the strip, and one line is wider than what is left: the readout is
+     * left out, and the setting button is as it is without a bar, its value whole.
+     */
+    @Test
+    fun atTwiceTheFontSizeThePhonesStripLeavesTheReadoutOutAndShowsTheSettingsValue() = runComposeUiTest {
+        val lane = selectedLane()
+        val readout = assertThePhonesStripHoldsItsBar(lane, fontScale = 2f)
+        assertFalse(twoLinesFitTheStrip(), "the case's own ground: two lines of twice the size fit the strip")
+        assertEquals(IntSize.Zero, readout, "the readout at twice the font size")
+        onNodeWithTag(AutomationTestTags.BAR_READOUT).assertTextEquals(AutomationCopy.pointReadout(PointReadout.of(Beats(8.0), -12f, VolumeScale, TimeSignature.Default)))
+        val value = lane.scale.format(lane.value)
+        assertTrue(showsItsValue(value), "the setting's value is left out where there is no readout for it to give way to")
+        assertTrue(layoutOf(value).isWhole(), "the setting's value was shortened: ${layoutOf(value).told()}")
+    }
+
+    @Test
+    fun atTwiceTheFontSizeTheLongestSettingsNameStillLeavesEveryButtonWhole() = runComposeUiTest {
+        val lane = frequencyLane()
+        val readout = assertThePhonesStripHoldsItsBar(lane, fontScale = 2f)
+        assertEquals(IntSize.Zero, readout, "the readout at twice the font size")
+        val value = lane.scale.format(lane.value)
+        assertTrue(showsItsValue(value), "the setting's value is left out where there is no readout for it to give way to")
+        assertTrue(layoutOf(value).isWhole(), "the setting's value was shortened: ${layoutOf(value).told()}")
+        assertFalse(layoutOf(EQ_TITLE).hasItsRoom(), "\"$EQ_TITLE\" is written whole beside its value and five buttons in $PHONE at twice the font size")
+    }
+
+    /** The value gives way to the readout and to nothing else: as soon as no point is selected it is on show again, whole, beside the name. */
+    @Test
+    fun theSettingsValueIsOnShowAgainAsSoonAsTheSelectionIsCleared() = runComposeUiTest {
+        var lane by mutableStateOf(selectedLane())
+        setContent {
+            TembraTheme {
+                Box(Modifier.requiredWidth(PHONE).background(TembraTheme.colors.surface)) {
+                    LaneStrip(lane = lane, row = ROW, live = null, callbacks = callbacks, modifier = Modifier.fillMaxWidth())
+                }
+            }
+        }
+        val value = VolumeScale.format(-6f)
+        assertFalse(showsItsValue(value), "the case's own ground: the setting's value is on show beside the readout in $PHONE")
+        val besideTheBar = sizeOf(AutomationTestTags.setting(ROW)).width
+
+        lane = volumeLane()
+        waitForIdle()
+        onNodeWithTag(AutomationTestTags.BAR_READOUT).assertDoesNotExist()
+        onNodeWithTag(AutomationTestTags.close(ROW)).assertExists()
+        assertTrue(showsItsValue(value), "the setting's value stayed out after the selection was cleared")
+        assertTrue(layoutOf(value).isWhole(), "the setting's value was shortened: ${layoutOf(value).told()}")
+        assertTrue(layoutOf("Volume").hasItsRoom(), "the setting's name was shortened without a bar in $PHONE")
+        assertTrue(sizeOf(AutomationTestTags.setting(ROW)).width > besideTheBar, "the button has no room for the value that is back")
+
+        // A point selected again: the value gives way again.
+        lane = selectedLane()
+        waitForIdle()
+        assertFalse(showsItsValue(value), "the setting's value stayed on show beside the readout")
+        assertEquals(besideTheBar, sizeOf(AutomationTestTags.setting(ROW)).width, "the button's width beside the bar, the second time")
+    }
+
+    /** Left out, the value costs nothing while the project plays: nothing is drawn for it and its source is not read (spec FR-040). */
+    @Test
+    fun aValueLeftOutForTheReadoutIsNotReadFromItsSource() = runComposeUiTest {
+        val source = ScriptedValue(-12f)
+        mainClock.autoAdvance = false
+        setContent {
+            TembraTheme {
+                Box(Modifier.requiredWidth(PHONE).background(TembraTheme.colors.surface)) {
+                    LaneStrip(lane = selectedLane(), row = ROW, live = source, callbacks = callbacks, modifier = Modifier.fillMaxWidth(), playing = true)
+                }
+            }
+        }
+        mainClock.autoAdvance = false
+        frames(HELD_FRAMES)
+        assertFalse(showsItsValue(VolumeScale.format(-6f)), "the case's own ground: the setting's value is on show beside the readout in $PHONE")
+        assertEquals(0, source.reads, "a value that is left out was read from its playing source")
+    }
+
+    /** Where the strip is wide enough for the name, the value and the readout's one line, nothing gives way. */
+    @Test
+    fun inAWiderStripTheReadoutStandsOnOneLine() = runComposeUiTest {
+        val lane = selectedLane()
+        setStripIn(TABLET, lane)
+        val value = lane.scale.format(lane.value)
+        assertTrue(showsItsValue(value), "the setting's value is left out of a strip of $TABLET")
+        assertTrue(layoutOf(value).isWhole(), "the setting's value was shortened: ${layoutOf(value).told()}")
+        val line = layoutOf(value).size.height
+        val readout = sizeOf(AutomationTestTags.BAR_READOUT)
+        assertTrue(readout.width > 0, "the readout is left out of a strip of $TABLET")
+        assertTrue(readout.height < line * 3 / 2, "the readout is not on one line: ${readout.height} px high, a line $line")
+        assertTrue(layoutOf("Volume").hasItsRoom(), "the name was shortened in a strip of $TABLET")
+        for (tag in BAR) onNodeWithTag(tag).assertWidthIsAtLeast(TARGET).assertHeightIsAtLeast(TARGET)
+    }
+
+    /** A stepped or moved point changes the readout's words under the finger: the strip gives them a room that does not depend on them. */
+    @Test
+    fun theBarsButtonsKeepTheirPlacesWhileThePointIsSteppedAndMoved() = runComposeUiTest {
+        var lane by mutableStateOf(selectedLane())
+        setContent {
+            TembraTheme {
+                Box(Modifier.requiredWidth(PHONE).background(TembraTheme.colors.surface)) {
+                    LaneStrip(lane = lane, row = ROW, live = null, callbacks = callbacks, modifier = Modifier.fillMaxWidth())
+                }
+            }
+        }
+        val parts = listOf(AutomationTestTags.setting(ROW)) + BAR
+        fun places() = parts.map { onNodeWithTag(it).getUnclippedBoundsInRoot() }
+        val first = places()
+        for ((value, beats) in listOf(Float.NEGATIVE_INFINITY to 8.0, -0.5f to 8.25, 6f to 130.5, -45.3f to 399.75)) {
+            lane = lane.copy(curve = fade.copy(points = persistentListOf(fade.points[0], AutomationPoint(Beats(beats), value))))
+            waitForIdle()
+            val words = AutomationCopy.pointReadout(PointReadout.of(Beats(beats), value, VolumeScale, TimeSignature.Default))
+            onNodeWithTag(AutomationTestTags.BAR_READOUT).assertTextEquals(words)
+            assertEquals(first, places(), "the parts' places with \"$words\" between \"−\" and \"+\"")
+        }
+    }
+
+    // --- The short arrangement (FR-053; contracts/automation-ui.md §2): the strip in the track's place -----------------
+
+    @Test
+    fun theShortArrangementLeadsWithTheTracksColourAndItsName() = runComposeUiTest {
+        setStripIn(PHONE, volumeLane().copy(colorIndex = 2), leadsWithTrack = true)
+        onNodeWithTag(AutomationTestTags.track(ROW)).assertTextEquals("Track 1")
+        assertStandInTheStrip(
+            listOf(AutomationTestTags.track(ROW), AutomationTestTags.setting(ROW), AutomationTestTags.switch(ROW), AutomationTestTags.record(ROW), AutomationTestTags.close(ROW)),
+        )
+        // The disc in the track's colour before the name: its centre, mid-height in the strip.
+        assertTrue(trackColours.size > 2, "the case's own ground: the theme has ${trackColours.size} track colours")
+        val disc = colourIn(STRIP, DISC_CENTRE, STRIP_HEIGHT / 2)
+        assertTrue(disc.distanceTo(trackColours[2]) <= PIXEL_TOLERANCE, "the disc is $disc, not the track's colour ${trackColours[2]}")
+        assertTrue(boundsOf(AutomationTestTags.track(ROW)).left >= boundsOf(STRIP).left + DISC_CENTRE, "the name stands over the disc")
+        // With room for all of it, nothing is shortened.
+        assertTrue(layoutOf("Track 1").hasItsRoom(), "the track's name was shortened in a strip of $PHONE")
+        assertTrue(layoutOf("Volume").hasItsRoom(), "the setting's name was shortened in a strip of $PHONE")
+    }
+
+    @Test
+    fun whereRoomIsShortTheTracksNameGivesWayBeforeTheSettingAndNeverAControl() = runComposeUiTest {
+        setStripIn(PHONE, volumeLane().copy(ownerName = LONG_TRACK, value = -60f), leadsWithTrack = true)
+        val controls = listOf(AutomationTestTags.switch(ROW), AutomationTestTags.record(ROW), AutomationTestTags.close(ROW))
+        for (tag in controls + AutomationTestTags.setting(ROW)) onNodeWithTag(tag).assertWidthIsAtLeast(TARGET).assertHeightIsAtLeast(TARGET)
+        assertStandInTheStrip(listOf(AutomationTestTags.track(ROW), AutomationTestTags.setting(ROW)) + controls)
+        // The track's name is shortened at its end; the setting's name and its value are whole.
+        val name = layoutOf(LONG_TRACK)
+        assertEquals(TextOverflow.Ellipsis, name.layoutInput.overflow)
+        assertEquals(1, name.layoutInput.maxLines)
+        assertFalse(name.hasItsRoom(), "the track's name was not shortened in a strip of $PHONE")
+        assertTrue(sizeOf(AutomationTestTags.track(ROW)).width > 0, "the track's name is left out where it has room for a part of it")
+        assertTrue(layoutOf("Volume").hasItsRoom(), "the setting's name gave way before the track's")
+        assertTrue(layoutOf(VolumeScale.format(-60f)).isWhole(), "the value was shortened: ${layoutOf(VolumeScale.format(-60f)).told()}")
+    }
+
+    /** A long setting's name takes what the controls leave: the track's name is left out, and its colour still says whose lane it is. */
+    @Test
+    fun whereThereIsNoRoomForItTheTracksNameIsLeftOutAndTheValueStaysWhole() = runComposeUiTest {
+        setStripIn(PHONE, volumeLane(title = LONG_TITLE).copy(ownerName = LONG_TRACK, value = -60f, colorIndex = 1), leadsWithTrack = true)
+        val controls = listOf(AutomationTestTags.switch(ROW), AutomationTestTags.record(ROW), AutomationTestTags.close(ROW))
+        for (tag in controls + AutomationTestTags.setting(ROW)) onNodeWithTag(tag).assertWidthIsAtLeast(TARGET).assertHeightIsAtLeast(TARGET)
+        assertStandInTheStrip(listOf(AutomationTestTags.track(ROW), AutomationTestTags.setting(ROW)) + controls)
+        assertEquals(0, sizeOf(AutomationTestTags.track(ROW)).width, "the track's name where the setting's own is shortened")
+        assertFalse(layoutOf(LONG_TITLE).hasItsRoom(), "the case's own ground: the setting's name has its room in a strip of $PHONE")
+        assertTrue(layoutOf(VolumeScale.format(-60f)).isWhole(), "the value was shortened: ${layoutOf(VolumeScale.format(-60f)).told()}")
+        val disc = colourIn(STRIP, DISC_CENTRE, STRIP_HEIGHT / 2)
+        assertTrue(disc.distanceTo(trackColours[1]) <= PIXEL_TOLERANCE, "the disc is $disc, not the track's colour ${trackColours[1]}")
+    }
+
+    /**
+     * The lead and the bar together in a phone's width: the buttons stay, the readout has its two lines, the setting's
+     * value gives way to it, and the track's name, which has what all of these leave, is left out.
+     */
+    @Test
+    fun theShortArrangementsBarKeepsItsButtonsAndItsReadoutInAPhonesWidth() = runComposeUiTest {
+        val lane = selectedLane().copy(ownerName = LONG_TRACK)
+        setStripIn(PHONE, lane, leadsWithTrack = true)
+        onNodeWithTag(STRIP).assertHeightIsEqualTo(STRIP_HEIGHT)
+        for (tag in BAR + AutomationTestTags.setting(ROW)) onNodeWithTag(tag).assertWidthIsAtLeast(TARGET).assertHeightIsAtLeast(TARGET)
+        assertStandInTheStrip(listOf(AutomationTestTags.track(ROW), AutomationTestTags.setting(ROW), AutomationTestTags.BAR_LOWER, AutomationTestTags.BAR_READOUT) + BAR.drop(1))
+        assertFalse(showsItsValue(lane.scale.format(lane.value)), "the setting's value is on show beside the readout and the track's disc in $PHONE")
+        val readout = sizeOf(AutomationTestTags.BAR_READOUT)
+        assertTrue(readout.width > 0, "the readout is left out of the short arrangement's strip in $PHONE")
+        assertTrue(readout.height > layoutOf("Volume").size.height * 3 / 2, "the readout is not set in two lines: ${readout.height} px high")
+        assertEquals(0, sizeOf(AutomationTestTags.track(ROW)).width, "the track's name where the setting's value has given way")
+    }
+
+    /**
+     * A phone on its side, where the short arrangement is in use: the strip holds all of it whole on one line, the
+     * track's name, the setting's name and its value, and the readout between the bar's buttons.
+     */
+    @Test
+    fun inAPhoneOnItsSideTheShortArrangementHoldsEverythingWholeOnOneLine() = runComposeUiTest {
+        val lane = selectedLane()
+        setStripIn(SIDEWAYS, lane, leadsWithTrack = true)
+        onNodeWithTag(STRIP).assertHeightIsEqualTo(STRIP_HEIGHT)
+        for (tag in BAR + AutomationTestTags.setting(ROW)) onNodeWithTag(tag).assertWidthIsAtLeast(TARGET).assertHeightIsAtLeast(TARGET)
+        assertStandInTheStrip(listOf(AutomationTestTags.track(ROW), AutomationTestTags.setting(ROW), AutomationTestTags.BAR_LOWER, AutomationTestTags.BAR_READOUT) + BAR.drop(1))
+        assertTrue(layoutOf("Track 1").hasItsRoom(), "the track's name was shortened in a strip of $SIDEWAYS")
+        assertTrue(layoutOf("Volume").hasItsRoom(), "the setting's name was shortened in a strip of $SIDEWAYS")
+        val value = lane.scale.format(lane.value)
+        assertTrue(showsItsValue(value), "the setting's value is left out of a strip of $SIDEWAYS")
+        assertTrue(layoutOf(value).isWhole(), "the setting's value was shortened: ${layoutOf(value).told()}")
+        val line = layoutOf(value).size.height
+        val readout = sizeOf(AutomationTestTags.BAR_READOUT)
+        assertTrue(readout.width > 0, "the readout is left out of a strip of $SIDEWAYS")
+        assertTrue(readout.height < line * 3 / 2, "the readout is not on one line: ${readout.height} px high, a line $line")
+        onNodeWithTag(AutomationTestTags.BAR_READOUT).assertTextEquals(AutomationCopy.pointReadout(PointReadout.of(Beats(8.0), -12f, VolumeScale, TimeSignature.Default)))
+    }
+
     // --- Hover and tooltips (FR-011), through an injected interaction source -------------------------------------------
 
     @Test
@@ -720,6 +1184,37 @@ class LaneHeaderTest {
         /** The places along a knob's travel a case walks it through. */
         const val TRAVEL_STEPS = 40
         const val LONG_TITLE = "Parametric EQ 2 · Band 3 · Frequency"
+
+        /** The longest name a setting has (spec FR-053). */
+        const val EQ_TITLE = "Parametric EQ · Band 3 · Frequency"
+
+        /** A track's name longer than a phone's strip has room for beside a setting. */
+        const val LONG_TRACK = "Lead vocal, the second take of the chorus"
+
+        /** The box a case's strip stands in, as wide as the case's window. */
+        const val STRIP = "strip"
+
+        /** The point bar's buttons from the leading edge. */
+        val BAR = listOf(
+            AutomationTestTags.BAR_LOWER, AutomationTestTags.BAR_RAISE, AutomationTestTags.BAR_EARLIER, AutomationTestTags.BAR_LATER, AutomationTestTags.BAR_DELETE,
+        )
+
+        /** The narrowest phone among the targets, a tablet's window upright, and a phone on its side, where the short arrangement is in use. */
+        val PHONE = 360.dp
+        val TABLET = 600.dp
+        val SIDEWAYS = 740.dp
+
+        /** The strip's height (`spacing.automationLaneStrip`), whatever the font. */
+        val STRIP_HEIGHT = 48.dp
+
+        /** The setting button's padding on both sides of its words, 8 dp each. */
+        val SETTING_PADDING = 16.dp
+
+        /** What a width in pixels may be off by where it is the sum of parts that are rounded each by itself. */
+        const val ROUNDING = 2
+
+        /** The track's disc from the strip's leading edge: 12 dp, and half its 10 dp. */
+        val DISC_CENTRE = 17.dp
 
         /** Narrower than the narrowest phone among the targets (360 dp), so the strip fits every device's window. */
         val WIDE = 320.dp

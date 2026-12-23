@@ -91,9 +91,10 @@ class TrackSettingsViewModel(
     /**
      * Automation's commands for the form's controls (feature 015, contracts/automation-ui.md §1, §10): what a slider's or
      * a knob's own menu asks and the grips of an armed setting. The form has no timeline: "Show automation" leaves its
-     * request with the store, which the Timeline answers once the form's host has stepped back to it.
+     * request with the store, which the Timeline answers once the form's host has stepped back to it. The scope is the
+     * controller's for the wait that closes a run of a lane's steps; the form has no lane and so starts none.
      */
-    private val automationController = AutomationController(session, automationStore)
+    private val automationController = AutomationController(session, automationStore, viewModelScope)
 
     /** The commands as the form's controls take them: one object for the ViewModel's life. */
     val automation: AutomationCallbacks get() = automationController.callbacks
@@ -288,7 +289,7 @@ class TrackSettingsViewModel(
         // paired with this track's fields, the track's empty rack (the state's default) stands in until its own arrives.
         val shown = if (rack != null && rack.target == base.rack?.target) base.copy(rack = rack) else base
         if (track == null || project == null) return shown.copy(closed = view.trackId != null && project != null)
-        val automationView = automationStore.state(project)
+        val automationView = automationStore.state(project, state.passCurves.keys)
         return shown.copy(
             name = track.name,
             label = track.label,

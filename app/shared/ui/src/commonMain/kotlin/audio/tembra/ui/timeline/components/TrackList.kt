@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.project.TrackId
+import audio.tembra.core.timeline.LaneLayout
 import audio.tembra.core.timeline.RowGeometry
 import audio.tembra.core.timeline.RowKind
 import audio.tembra.core.timeline.Snap
@@ -69,7 +70,8 @@ import audio.tembra.ui.tracksettings.TrackSettingsInlineRow
  * 010, FR-008; the recording journey arms it right after "+ Track").
  *
  * A row with an open automation lane is taller than the others (feature 015, spec FR-053), so the rows' heights are
- * added up in one place, `RowGeometry`: a clip dragged up or down asks it which track lies under the pointer.
+ * added up in one place, `RowGeometry`, for the window's arrangement of such a row ([laneLayout]): a clip dragged up or
+ * down asks it which track lies under the pointer.
  */
 @Composable
 internal fun TrackList(
@@ -85,6 +87,8 @@ internal fun TrackList(
     values: AutomationTelemetry? = null,
     /** The list's scroll and its rows as they are laid out; a caller that asks where a row lies gives its own. */
     listState: LazyListState = rememberLazyListState(),
+    /** How a row with an open lane is arranged (feature 015, spec FR-053): the [layout]'s own arrangement, or the short one where the window's height asks for it. */
+    laneLayout: LaneLayout = layout.laneLayout,
 ) {
     val density = LocalDensity.current
     val headerWidthPx = if (layout.pinnedHeaders) with(density) { TembraTheme.spacing.headerColumnWidth.toPx() } else 0f
@@ -115,9 +119,8 @@ internal fun TrackList(
         var running = 0
         state.tracks.map { track -> running.also { running += track.patternClips.size } }
     }
-    // The rows as they are laid out (feature 015): made again when a lane opens or closes or a track comes or goes,
-    // not when anything else of a track changes.
-    val laneLayout = layout.laneLayout
+    // The rows as they are laid out (feature 015): made again when a lane opens or closes, a track comes or goes or the
+    // window takes another arrangement, not when anything else of a track changes.
     val rowKinds = state.tracks.map { if (it.lane != null) RowKind.TrackWithLane else RowKind.Track }
     val geometry = remember(rowKinds, laneLayout) { RowGeometry(rowKinds, laneLayout) }
     val selectedTrack = state.selection.trackIdOrNull
@@ -206,6 +209,7 @@ internal fun TrackList(
                     rowsCrossed = remember(geometry, index, density) {
                         { dyPx: Float -> geometry.rowNear(geometry.top(index) + geometry.height(index) / 2f + dyPx / density.density) - index }
                     },
+                    laneLayout = laneLayout,
                 )
                 // The expanded layout's inline settings under the open track (spec FR-041); the chevron collapses it. The
                 // playhead leaves the form out (feature 011): the form reports where it is, and clears it when it goes.

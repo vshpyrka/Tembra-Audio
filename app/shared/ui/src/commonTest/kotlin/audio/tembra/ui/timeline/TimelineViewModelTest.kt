@@ -102,6 +102,14 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import okio.Buffer
 import audio.tembra.ui.automation.AutomationViewStore
+import audio.tembra.core.automation.AutomationTarget
+import audio.tembra.core.automation.SettingKey
+import audio.tembra.core.automation.TrackAutomation
+import audio.tembra.core.project.AddAutomationPoint
+import audio.tembra.core.project.RemoveEffect
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /** The Timeline ViewModel over the session and the fakes (contracts/timeline-screen.md; T077, User Story 1). */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -1798,5 +1806,98 @@ class TimelineViewModelTest {
         // No other message has an offer that can pass.
         assertNull(TimelineMessage.Rack(RackMessage.Overloaded, "").passed)
         assertNull(TimelineMessage.MicrophoneDenied(openSettings = true).passed)
+    }
+
+    // --- Feature 015: a track's count of curves and the one lane of a small window (T078; spec FR-005, FR-007) -------------
+
+    /**
+     * Spec FR-007: a track counts the curves of its volume, its pan and its effects' settings, which is what the menu's
+     * "Automation · N" and the dot on the "…" button read. An object kept for a setting this version does not know
+     * (data-model.md §1.2) is no curve, and an effect that leaves the rack takes its curves along. The count of a mix
+     * with curves, one of them switched off, is `TimelineViewModelAutomationTest`'s.
+     */
+    @Test
+    fun aTrackCountsItsCurvesAndNotTheObjectsKeptBesideThem() = test {
+        val unknown = persistentListOf(JsonObject(mapOf("setting" to JsonPrimitive("width"))))
+        val held = demo.copy(tracks = demo.tracks.replacingAt(1, demo.tracks[1].copy(automation = TrackAutomation(kept = unknown))))
+        scope.launch { repository.save(held) }
+        runCurrent()
+        openDemo()
+        assertEquals(TrackAutomation(kept = unknown), session.state.value.project?.tracks?.get(1)?.automation, "the fixture: the bass holds a kept object")
+        assertEquals(listOf(0, 0, 0, 0), ui().tracks.map { it.automationCount }, "a kept object is no curve")
+
+        val drums = RackTarget.Track(drumsTrack)
+        val distortion = AddEffect(drums, EffectType.Distortion)
+        session.edit(distortion)
+        session.edit(AddAutomationPoint(AutomationTarget.TrackVolume(drumsTrack), Beats(0.0)))
+        session.edit(AddAutomationPoint(AutomationTarget.TrackPan(drumsTrack), Beats(4.0)))
+        session.edit(AddAutomationPoint(AutomationTarget.EffectKnob(drums, distortion.id, SettingKey.of(DistortionSettings.Tone)), Beats(2.0)))
+        session.edit(AddAutomationPoint(AutomationTarget.TrackVolume(bassTrack), Beats(0.0)))
+        assertEquals(listOf(3, 1, 0, 0), ui().tracks.map { it.automationCount }, "the drums' volume, pan and knob; the bass's volume beside its kept object")
+
+        // A second point of a curve is no second curve.
+        session.edit(AddAutomationPoint(AutomationTarget.TrackVolume(drumsTrack), Beats(8.0)))
+        assertEquals(3, ui().tracks[0].automationCount)
+
+        session.edit(RemoveEffect(drums, distortion.id))
+        assertEquals(listOf(2, 1, 0, 0), ui().tracks.map { it.automationCount }, "the effect left with its curve")
+        viewModel.undo()
+        assertEquals(listOf(3, 1, 0, 0), ui().tracks.map { it.automationCount }, "and came back with it")
+    }
+
+    /** Which tracks have their lane open, in the tracks' order. */
+    private fun TestScope.lanesOpen(): List<Boolean> = ui().tracks.map { it.lane != null }
+
+    /** Spec FR-005: the window's layout reaches the automation store with the lanes box, so a small window has one lane open at a time. */
+    @Test
+    fun aSmallWindowHasOneLaneOpenAtATimeAndALargerOneAnyNumber() = test {
+        openDemo()
+        val drums = RackTarget.Track(drumsTrack)
+        val bass = RackTarget.Track(bassTrack)
+
+        for (small in listOf(TimelineLayout.Compact, TimelineLayout.Landscape)) {
+            viewModel.lanesMeasured(small, 300.dp)
+            viewModel.automation.onOpenLane(drums)
+            viewModel.automation.onOpenLane(bass)
+            assertEquals(listOf(false, true, false, false), lanesOpen(), "$small: the second lane closed the first")
+            viewModel.automation.onOpenLane(drums)
+            assertEquals(listOf(true, false, false, false), lanesOpen(), "$small: and the first, opened again, closed the second")
+            viewModel.automation.onCloseLane(drums)
+            assertEquals(listOf(false, false, false, false), lanesOpen())
+        }
+
+        for (large in listOf(TimelineLayout.Medium, TimelineLayout.Expanded)) {
+            viewModel.lanesMeasured(large, 800.dp)
+            viewModel.automation.onOpenLane(drums)
+            viewModel.automation.onOpenLane(bass)
+            assertEquals(listOf(true, true, false, false), lanesOpen(), "$large: both stay")
+            viewModel.automation.onCloseLane(drums)
+            viewModel.automation.onCloseLane(bass)
+        }
+    }
+
+    /** Spec FR-005: when a window becomes too small for the lanes that are open, the one opened last stays and the others close. */
+    @Test
+    fun aWindowThatShrinksKeepsTheLaneOpenedLast() = test {
+        openDemo()
+        val drums = RackTarget.Track(drumsTrack)
+        val bass = RackTarget.Track(bassTrack)
+        viewModel.lanesMeasured(TimelineLayout.Expanded, 800.dp)
+        viewModel.automation.onOpenLane(bass)
+        viewModel.automation.onOpenLane(drums)
+        assertEquals(listOf(true, true, false, false), lanesOpen())
+
+        viewModel.lanesMeasured(TimelineLayout.Compact, 600.dp)
+        assertEquals(listOf(true, false, false, false), lanesOpen(), "the drums' lane was opened last")
+
+        // Larger again: what closed stays closed, and a second lane opens beside the one that stayed.
+        viewModel.lanesMeasured(TimelineLayout.Medium, 600.dp)
+        assertEquals(listOf(true, false, false, false), lanesOpen())
+        viewModel.automation.onOpenLane(bass)
+        assertEquals(listOf(true, true, false, false), lanesOpen())
+
+        // A phone turned on its side is short: the lane opened last is the bass's now.
+        viewModel.lanesMeasured(TimelineLayout.Landscape, 300.dp)
+        assertEquals(listOf(false, true, false, false), lanesOpen())
     }
 }
