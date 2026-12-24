@@ -20,6 +20,9 @@ import audio.tembra.engine.perf.PerfSection
 import audio.tembra.engine.perf.PerfTrace
 import audio.tembra.ui.session.AutomationNotice
 import audio.tembra.ui.session.ProjectSession
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
@@ -131,11 +134,11 @@ class AutomationController(
 
     /**
      * Selects the run of [count] points of [target]'s curve from [first]; one that the curve does not have selects
-     * nothing. The selection is made on the curve as it is now ([PointSelection.of]): it goes when a point comes or
-     * goes behind it.
+     * nothing, and nothing is selected while a count-in or a take runs (a selection made before stays). The selection
+     * is made on the curve as it is now ([PointSelection.of]): it goes when a point comes or goes behind it.
      */
     fun select(target: AutomationTarget, first: Int, count: Int) {
-        if (written(target)) return
+        if (locked() || written(target)) return
         val points = project()?.automation(target)?.points?.size ?: return
         if (count < 1 || first < 0 || first + count > points) return
         store.update { it.copy(selection = PointSelection(target, first, count, of = points)) }
@@ -148,6 +151,11 @@ class AutomationController(
      * which the lane makes from the curve as it was at the touch. The run moves as one and keeps its shape: it is
      * placed by `PointPlacement` between its neighbours, on the grid with Snap on, and every value is held inside the
      * setting's range. One edit, which the engine hears as one curve; the moves up to [settle] are one undo step.
+     *
+     * Only the selected run moves, which is what the lane drags. The lane names the points by their places as they
+     * were at the touch, so when a point has come or gone since (Delete in the point bar under another finger, an
+     * undo) the selection has gone with it, and the rest of the drag moves nothing rather than the points that have
+     * those places now.
      */
     fun movePoints(target: AutomationTarget, first: Int, points: List<AutomationPoint>) {
         val project = project() ?: return
@@ -155,6 +163,8 @@ class AutomationController(
         val scale = project.scale(target) ?: return
         val curve = project.automation(target) ?: return
         if (first < 0 || first + points.size - 1 > curve.points.lastIndex) return
+        val selection = store.state(project).selection
+        if (selection == null || selection.target != target || selection.first != first || selection.count != points.size) return
         // A drag that begins while a run of steps waits ends the run: the drag is a step of its own (spec FR-030), and
         // the wait cannot end in the middle of it.
         if (stepRun != null) settle()
@@ -164,8 +174,9 @@ class AutomationController(
     /**
      * The selected points' value one step of the setting's scale down ([direction] -1) or up (1), the step of an arrow
      * key on the setting's own control (spec FR-024): 0.5 dB, 1 %, a semitone, a hundredth of the travel. Several
-     * points take the step together or not at all: where one of them stands at the end of the range the selection
-     * stays, as a dragged one stops together, so that the shape between its points is kept (spec FR-028). The places
+     * points take the step together or not at all: where one of them stands at the end of the range, or less than a
+     * step from it, the selection stays, as a dragged one stops together, so that the shape between its points is
+     * kept (spec FR-028). The places
      * are left as they are, so a point that lies off the grid, as a recorded one does, stays there with Snap on. One
      * edit; a run of steps is one undo step, which ends [STEP_RUN_MILLIS] after the last or at [settle].
      */
@@ -174,17 +185,22 @@ class AutomationController(
         val selection = selection(project) ?: return
         val scale = project.scale(selection.target) ?: return
         val curve = project.automation(selection.target) ?: return
-        val stepped = curve.points.subList(selection.first, selection.last + 1).map { it.copy(value = scale.step(it.value, direction)) }
-        if (stepped.indices.any { stepped[it].value == curve.points[selection.first + it].value }) return
+        val run = curve.points.subList(selection.first, selection.last + 1)
+        val stepped = run.map { it.copy(value = scale.step(it.value, direction)) }
+        if (stepped.indices.any { stepped[it].value == run[it].value }) return
+        // Among several, one that the end of the range cut short has not taken the step the others took: the step back
+        // would not bring it home. One point alone may be cut short: it has reached the end.
+        if (run.size > 1 && stepped.indices.any { abs(scale.travelOf(scale.step(stepped[it].value, -direction)) - scale.travelOf(run[it].value)) > WHOLE_STEP_TRAVEL }) return
         session.edit(MoveAutomationPoints(selection.target, selection.first, stepped.toPersistentList()))
         stepSettled()
     }
 
     /**
      * The selected points one grid step earlier ([direction] -1) or later (1), a sixteenth note with Snap off (spec
-     * FR-024). They are wanted that far from where they lie and placed as a drag's move is ([movePoints]): on the grid
-     * with Snap on, as one run that keeps its shape, stopping at a neighbour's place and never passing it (spec
-     * FR-026). One edit; a run of steps is one undo step, as for [step].
+     * FR-024). With Snap on the run's first point goes to the next grid line in that direction: one step from a line,
+     * and from a place between two lines, where a recorded point lies, the line before or after it, so that no line
+     * is passed. They are placed as a drag's move is ([movePoints]): as one run that keeps its shape, stopping at a
+     * neighbour's place and never passing it (spec FR-026). One edit; a run of steps is one undo step, as for [step].
      */
     fun nudge(direction: Int) {
         val project = project() ?: return
@@ -192,10 +208,21 @@ class AutomationController(
         val scale = project.scale(selection.target) ?: return
         val curve = project.automation(selection.target) ?: return
         val signature = project.timeSignature
-        val by = (grid().step(signature) ?: GridSize.Sixteenth.beatsOf(signature) ?: return).value * direction
+        val step = grid().step(signature)?.value?.takeIf { it > 0.0 }
+        val by = if (step != null) {
+            // The next line in the direction: one grid step from a line, less from a place between two.
+            val lines = curve.points[selection.first].beats.value / step
+            val next = if (direction < 0) ceil(lines - ON_A_LINE) - 1 else floor(lines + ON_A_LINE) + 1
+            next * step - lines * step
+        } else {
+            (GridSize.Sixteenth.beatsOf(signature) ?: return).value * direction
+        }
         val wanted = curve.points.subList(selection.first, selection.last + 1).map { it.copy(beats = Beats(it.beats.value + by)) }
+        val before = session.state.value.historyStep
         place(project, selection.target, selection.first, wanted, curve, scale)
-        stepSettled()
+        // A nudge that a neighbour stopped where it stood is no edit and starts no wait: the wait's end would close a
+        // step that is not this run's, a drag in the air elsewhere.
+        if (session.state.value.historyStep != before) stepSettled()
     }
 
     /**
@@ -374,5 +401,11 @@ class AutomationController(
 
         /** How long after the last step of the point bar a run of them ends (spec FR-030; the racks' key steps wait as long). */
         const val STEP_RUN_MILLIS = 500L
+
+        /** How near a grid line, in grid steps, a place counts as on it. */
+        const val ON_A_LINE = 1e-6
+
+        /** How far, in travel, a point may be from where the step back puts it and still have taken a whole step: the arithmetic's own error. */
+        const val WHOLE_STEP_TRAVEL = 1e-4f
     }
 }

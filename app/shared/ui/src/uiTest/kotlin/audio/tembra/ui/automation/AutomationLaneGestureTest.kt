@@ -1004,8 +1004,11 @@ class AutomationLaneGestureTest {
             val from = when (start) {
                 // Under every point and further from the line than a touch reaches: the curve keeps to the lane's upper half.
                 Start.BARE -> Offset(margin + random.nextFloat() * (width - 2 * margin), height - px(8.dp) - random.nextFloat() * px(30.dp))
+                // On the line where it runs on beyond the last point, further from every point than a touch reaches:
+                // the touch is the line's and no point's.
                 Start.LINE -> {
-                    val x = px(LEAD_IN) + random.nextFloat() * (width - px(LEAD_IN) - margin)
+                    val clear = xOf(curve.points.last().beats.value) + px(LINE_CLEAR)
+                    val x = clear + random.nextFloat() * (width - margin - clear)
                     Offset(x, row(curve.valueAt(Beats(beatsAt(x)), VolumeScale)))
                 }
                 Start.POINT -> {
@@ -1108,8 +1111,9 @@ class AutomationLaneGestureTest {
      */
     @Test
     fun aThousandScrollsFlingsStoppedFlingsAndPinchesOverALaneChangeNothing() = runComposeUiTest {
-        // Twenty points 14 dp apart between −12 dB and +6 dB, in the lane's upper half, none of them selected.
-        val crowded = curveOf(*Array(20) { index -> 0.5 + index * 0.7 to -12f + index * 7 % 19 })
+        // Twenty points 7 dp apart between −12 dB and +6 dB, in the lane's upper half and its first half, none of them
+        // selected; beyond the last the line runs on to the lane's end, where a touch on it is in reach of no point.
+        val crowded = curveOf(*Array(20) { index -> 0.5 + index * 0.35 to -12f + index * 7 % 19 })
         setLane(volumeLane(crowded), inList = true)
         mainClock.autoAdvance = false
         val script = script(SEED, crowded)
@@ -1175,6 +1179,9 @@ class AutomationLaneGestureTest {
         const val FLING_MOVES = 3
         const val PINCH_MOVES = 3
         val FLING_STEP = 24.dp
+
+        /** How far beyond the curve's last point a start on the line lies at the least: more than a touch reaches (22 dp). */
+        val LINE_CLEAR = 28.dp
 
         /** The least a scroll's first move is long: more than the touch slop of either platform. */
         val FIRST_MOVE = 24.dp

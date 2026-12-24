@@ -1,6 +1,8 @@
 package audio.tembra.ui.automation
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.HoverInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -8,13 +10,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -42,6 +48,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.automation.VolumeScale
 import audio.tembra.core.metronome.TimeSignature
@@ -85,6 +92,12 @@ class PointBarTest {
     private var enabled by mutableStateOf(true)
     private var barWidth by mutableStateOf<Dp?>(null)
 
+    /** The reading order the bar is composed in. */
+    private var direction = LayoutDirection.Ltr
+
+    /** With it, what holds the bar takes every press before the bar has it, as the track list takes the one that stops its fling. */
+    private var pressesTaken = false
+
     /** The bar as wide as it asks to be, or [barWidth] wide; under it the readout's words as the bar writes them, for their sizes alone. */
     private fun ComposeUiTest.setBar(count: Int = 1) {
         setContent {
@@ -92,19 +105,28 @@ class PointBarTest {
                 pixelDensity = LocalDensity.current
                 restColour = TembraTheme.colors.onSurfaceVariant
                 val style = TembraTheme.typographyExtras.tabularParam
-                Column(Modifier.background(TembraTheme.colors.surface)) {
-                    PointBar(
-                        readout = readout,
-                        count = count,
-                        onStep = { steps += it },
-                        onNudge = { nudges += it },
-                        onDelete = { deletes += 1 },
-                        modifier = (barWidth?.let { Modifier.width(it) } ?: Modifier).testTag(BAR),
-                        enabled = enabled,
-                    )
-                    Text(text = WORDS, style = style, maxLines = 1, softWrap = false, modifier = Modifier.testTag(WORDS_LINE))
-                    Text(text = WORDS_VALUE, style = style, maxLines = 1, softWrap = false, modifier = Modifier.testTag(VALUE_LINE))
-                    Text(text = WORDS_PLACE, style = style, maxLines = 1, softWrap = false, modifier = Modifier.testTag(PLACE_LINE))
+                val taking = if (pressesTaken) {
+                    Modifier.pointerInput(Unit) {
+                        awaitEachGesture { awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).consume() }
+                    }
+                } else {
+                    Modifier
+                }
+                CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                    Column(Modifier.background(TembraTheme.colors.surface).then(taking)) {
+                        PointBar(
+                            readout = readout,
+                            count = count,
+                            onStep = { steps += it },
+                            onNudge = { nudges += it },
+                            onDelete = { deletes += 1 },
+                            modifier = (barWidth?.let { Modifier.width(it) } ?: Modifier).testTag(BAR),
+                            enabled = enabled,
+                        )
+                        Text(text = WORDS, style = style, maxLines = 1, softWrap = false, modifier = Modifier.testTag(WORDS_LINE))
+                        Text(text = WORDS_VALUE, style = style, maxLines = 1, softWrap = false, modifier = Modifier.testTag(VALUE_LINE))
+                        Text(text = WORDS_PLACE, style = style, maxLines = 1, softWrap = false, modifier = Modifier.testTag(PLACE_LINE))
+                    }
                 }
             }
         }
@@ -347,6 +369,36 @@ class PointBarTest {
         assertEquals(listOf(1), steps, "the repeat went on after the finger left the button")
         release(AutomationTestTags.BAR_RAISE)
         assertEquals(listOf(1), steps, "a press released away from the button stepped")
+    }
+
+    /** A touch that stops the track list's fling comes to the button consumed (spec FR-021): it is no press, held however long. */
+    @Test
+    fun aPressThatCameConsumedNeitherRepeatsNorClicks() = runComposeUiTest {
+        pressesTaken = true
+        setHeldBar()
+        press(AutomationTestTags.BAR_RAISE)
+        mainClock.advanceTimeBy(1_000)
+        assertTrue(steps.isEmpty(), "a press that was taken before the button had it repeated: $steps")
+        release(AutomationTestTags.BAR_RAISE)
+        mainClock.advanceTimeBy(200)
+        assertTrue(steps.isEmpty(), "and its release stepped: $steps")
+    }
+
+    // --- Where text runs from the right ---------------------------------------------------------------------------------
+
+    /** The lane's time runs from the left whatever the reading order is, so "Earlier" keeps the left of "Later"; the rest of the row follows the reading order. */
+    @Test
+    fun whereTextRunsFromTheRightEarlierStillStandsToTheLeftOfLater() = runComposeUiTest {
+        direction = LayoutDirection.Rtl
+        setBar()
+        val row = listOf(AutomationTestTags.BAR_DELETE, AutomationTestTags.BAR_EARLIER, AutomationTestTags.BAR_LATER, AutomationTestTags.BAR_RAISE, AutomationTestTags.BAR_READOUT, AutomationTestTags.BAR_LOWER)
+        val bounds = row.map { boundsOf(it) }
+        for (index in 1 until row.size) {
+            assertTrue(bounds[index - 1].right <= bounds[index].left + EDGE, "${row[index - 1]} (${bounds[index - 1].right}) does not stand to the left of ${row[index]} (${bounds[index].left})")
+        }
+        onNodeWithTag(AutomationTestTags.BAR_EARLIER).performClick()
+        onNodeWithTag(AutomationTestTags.BAR_LATER).performClick()
+        assertEquals(listOf(-1, 1), nudges)
     }
 
     // --- While a take or a count-in runs (FR-024; 010 FR-018) -----------------------------------------------------------

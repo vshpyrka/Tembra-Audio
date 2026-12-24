@@ -694,13 +694,43 @@ class LaneHeaderTest {
         assertTrue(turned.isEmpty() && armings.isEmpty() && closed.isEmpty(), "the bar reported as a control it replaced: $turned, $armings, $closed")
     }
 
-    /** Spec FR-018 of feature 010: while a count-in or a take runs nothing is stepped, moved or removed. */
+    /**
+     * Spec FR-038 (and FR-018 of feature 010): while a count-in or a take runs nothing is stepped, moved or removed,
+     * and the automation switch and Close keep working. So the strip is the lane's header then, whatever is selected:
+     * a bar that could change nothing would stand in the place of the two that still can.
+     */
     @Test
-    fun whileATakeRunsTheStripsBarIsUnavailable() = runComposeUiTest {
-        setStripIn(PHONE, selectedLane().copy(locked = true))
-        for (tag in BAR) onNodeWithTag(tag).assertIsNotEnabled().performClick()
-        assertTrue(steps.isEmpty() && nudges.isEmpty() && deletions == 0, "a bar that is unavailable reported: $steps, $nudges, $deletions")
-        onNodeWithTag(AutomationTestTags.BAR_READOUT).assertTextEquals(AutomationCopy.pointReadout(PointReadout.of(Beats(8.0), -12f, VolumeScale, TimeSignature.Default)))
+    fun whileATakeRunsTheStripIsTheHeaderWhateverIsSelected() = runComposeUiTest {
+        val lane = selectedLane().copy(locked = true)
+        setStripIn(PHONE, lane)
+        for (tag in BAR) onNodeWithTag(tag).assertDoesNotExist()
+        onNodeWithTag(AutomationTestTags.BAR_READOUT).assertDoesNotExist()
+        assertTrue(showsItsValue(lane.scale.format(lane.value)), "the setting's value is not on show in the header of a take")
+
+        onNodeWithTag(AutomationTestTags.switch(ROW)).assertIsEnabled().performClick()
+        assertEquals(listOf(lane.target to !lane.on), turned)
+        onNodeWithTag(AutomationTestTags.close(ROW)).assertIsEnabled().performClick()
+        assertEquals(listOf(lane.owner), closed)
+        onNodeWithTag(AutomationTestTags.record(ROW)).assertIsNotEnabled()
+        assertTrue(steps.isEmpty() && nudges.isEmpty() && deletions == 0, "the strip of a take reported: $steps, $nudges, $deletions")
+    }
+
+    /** The take over, the bar is back for the points that are still selected. */
+    @Test
+    fun whenTheTakeIsOverTheBarStandsAgainForWhatIsStillSelected() = runComposeUiTest {
+        var lane by mutableStateOf(selectedLane().copy(locked = true))
+        setContent {
+            TembraTheme {
+                Box(Modifier.requiredWidth(PHONE).background(TembraTheme.colors.surface)) {
+                    LaneStrip(lane = lane, row = ROW, live = null, callbacks = callbacks, modifier = Modifier.fillMaxWidth())
+                }
+            }
+        }
+        onNodeWithTag(AutomationTestTags.BAR_DELETE).assertDoesNotExist()
+        lane = selectedLane()
+        waitForIdle()
+        for (tag in BAR) onNodeWithTag(tag).assertIsEnabled()
+        onNodeWithTag(AutomationTestTags.close(ROW)).assertDoesNotExist()
     }
 
     // --- A phone's width (FR-053): the buttons, the setting's name, the bar's readout, and the setting's value last -------

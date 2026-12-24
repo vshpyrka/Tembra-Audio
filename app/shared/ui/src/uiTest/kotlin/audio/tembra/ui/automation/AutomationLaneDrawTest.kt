@@ -706,8 +706,10 @@ class AutomationLaneDrawTest {
         val readout = onNodeWithTag(READOUT).assertIsDisplayed().getUnclippedBoundsInRoot()
         val pointY = lane.top + INSET
         assertInside(readout, lane, "the readout of a point at the top of a narrow lane")
-        assertTrue(readout.top < pointY, "the readout of a point at the top of a narrow lane stands under it: $readout, the point at $pointY")
+        // At the lane's top, which is above the point's row ($INSET in): it lies over the point there and begins above it,
+        // where the finger, which comes from below, does not cover it.
         assertTrue(readout.top - lane.top < 1.dp, "the readout of a point at the top of a narrow lane is not at the lane's top: $readout in $lane")
+        assertTrue(readout.top < pointY, "the case's own ground: the point's row at $pointY lies under the lane's top")
     }
 
     // ---- A stretch that is being written (spec FR-035) ----

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
@@ -37,6 +38,7 @@ import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -47,6 +49,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
@@ -130,8 +133,9 @@ internal fun PointBar(
  * steppers do: after 400 ms, then every 80 ms, until the release; a press that repeated does not also report at its
  * release. The repeat is a user-event coroutine in [rememberCoroutineScope], which ends with the composition, and it
  * ends as well when the finger leaves the button, when a scroll takes the gesture, and when the button stops being
- * [enabled]: a hand that drags the list from a button steps nothing more. Not [enabled], the button is drawn dimmed,
- * reports nothing, reads as unavailable, and still names itself on hover.
+ * [enabled]: a hand that drags the list from a button steps nothing more, and a touch that stops the list's fling on
+ * a button is no press at all. Not [enabled], the button is drawn dimmed, reports nothing, reads as unavailable, and
+ * still names itself on hover. The glyph never turns round with the reading order: it is a direction on the lane.
  */
 @Composable
 internal fun PointBarButton(
@@ -181,8 +185,10 @@ internal fun PointBarButton(
                         Modifier.pointerInput(enabled) {
                             if (!enabled) return@pointerInput
                             awaitEachGesture {
-                                // The initial pass sees the press before the click handler below does.
-                                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                // The initial pass sees the press before the click handler below does. A press that
+                                // comes consumed is none: the list took it to stop its fling, and the click handler
+                                // leaves it alone too.
+                                awaitFirstDown(requireUnconsumed = true, pass = PointerEventPass.Initial)
                                 held.start(scope) {
                                     delay(HOLD_DELAY_MILLIS)
                                     while (currentEnabled) {
@@ -218,7 +224,11 @@ internal fun PointBarButton(
                 .semantics { contentDescription = name },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(imageVector = TembraIcons.vector(icon), contentDescription = null, tint = glyph, modifier = Modifier.size(GlyphSize))
+            // The glyphs say which way a point goes on the lane, which runs from the left whatever the reading order is:
+            // an arrow that turned round with the text would point away from the move.
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Icon(imageVector = TembraIcons.vector(icon), contentDescription = null, tint = glyph, modifier = Modifier.size(GlyphSize))
+            }
         }
     }
 }
@@ -237,9 +247,18 @@ internal fun PointBarReadout(readout: String, modifier: Modifier = Modifier, ena
     val lines = remember(readout) { AutomationCopy.readoutLines(readout) }
     Layout(
         content = {
-            Text(text = readout, style = style, color = color, maxLines = 1, softWrap = false)
+            // Neither way of setting the words says them: the node does, once.
+            Text(text = readout, modifier = Modifier.clearAndSetSemantics {}, style = style, color = color, maxLines = 1, softWrap = false)
             if (lines.size == 2) {
-                Text(text = "${lines[0]}\n${lines[1]}", style = style, color = color, textAlign = TextAlign.Center, maxLines = 2, softWrap = false)
+                Text(
+                    text = "${lines[0]}\n${lines[1]}",
+                    modifier = Modifier.clearAndSetSemantics {},
+                    style = style,
+                    color = color,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    softWrap = false,
+                )
             }
         },
         // The two ways of setting the words are one text to a screen reader and to a test: the node's own.
@@ -321,6 +340,13 @@ private class PointBarPolicy(private val target: Dp, private val air: Dp) : Meas
         val height = constraints.constrainHeight(max(lower.height, readout.height))
         // What the buttons leave is the readout's place: "+" and what follows it stand at its far end.
         val between = (width - buttons).coerceAtLeast(0)
+        // "Earlier" stands to the left of "Later" whatever the reading order is, as the lane's time does: where the
+        // row is mirrored the two change slots, so that they do not change sides.
+        if (layoutDirection == LayoutDirection.Rtl) {
+            val earlier = later[EARLIER]
+            later[EARLIER] = later[LATER]
+            later[LATER] = earlier
+        }
         return layout(width, height) {
             lower.placeRelative(0, Alignment.CenterVertically.align(lower.height, height))
             readout.placeRelative(lower.width + (between - readout.width) / 2, Alignment.CenterVertically.align(readout.height, height))
@@ -340,6 +366,10 @@ private class PointBarPolicy(private val target: Dp, private val air: Dp) : Meas
         const val LOWER = 0
         const val READOUT = 1
         const val RAISE = 2
+
+        /** "Earlier" and "Later" among "+" and the buttons after it. */
+        const val EARLIER = 1
+        const val LATER = 2
     }
 }
 

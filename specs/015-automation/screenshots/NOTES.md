@@ -313,6 +313,21 @@ the wrapper is given `./app/gradlew -p app …`.
 | 126 | 0126 | broad | Does the whole Android host lane pass at the end of Phase 4, with the thinning's new rule and the per-platform trait in place (T074)? | `checkAndroidHost --continue --warning-mode all` | BUILD SUCCESSFUL in 6 s (everything compiled by the runs before it; the five test tasks ran): `:shared:core` 1 032, `:shared:engine` 118, `:shared:data` 241, `:shared:ui` 1 343, `:androidApp` 26, no failure, nothing skipped; no warning |
 | 127 | 0127 | targeted | Do the engine's C++ tests still pass at the end of Phase 4, among them the case that a project without automation is bit-exact to revision 12 (T007)? | `engineHostTest --warning-mode all` | BUILD SUCCESSFUL, both tasks up to date: no engine source has changed since the lane last ran green, so T007 stands as it did |
 | 128 | 0128 | broad | Does the whole iOS lane pass on the iPhone 18 Pro simulator at the end of Phase 4, with the per-platform trait in place (T074)? | `checkIos -Ptembra.iosSimulator="iPhone 18 Pro" --continue --warning-mode all` | BUILD SUCCESSFUL in 1 m 53 s: `:shared:core` 1 032, `:shared:engine` 176, `:shared:data` 249, `:shared:ui` 2 845, no failure; no Kotlin or Gradle warning; no simulator left booted |
+| 129 | 0129 | broad | Does the whole iOS lane pass on the iPad Pro 13-inch (M5) simulator at the end of Phase 4 (a tablet's layout: pinned headers, the lane beside the header column)? | `checkIos -Ptembra.iosSimulator="iPad Pro 13-inch (M5)" --continue --warning-mode all` | BUILD SUCCESSFUL in 2 m 53 s: `:shared:core` 1 032, `:shared:engine` 176, `:shared:data` 249, `:shared:ui` 2 845, no failure; no warning; no simulator left booted |
+| 130 | 0130 | broad | Does the whole iOS lane pass on the iPad mini (A17 Pro) simulator at the end of Phase 4 (a medium window)? | `checkIos -Ptembra.iosSimulator="iPad mini (A17 Pro)" --continue --warning-mode all` | BUILD SUCCESSFUL in 1 m 55 s, the four modules' test tasks ran and passed (their counts were not read before the next lane wrote its own); no warning |
+| 131 | 0131 | broad | Does the whole iOS lane pass on the iPhone Duo simulator at the end of Phase 4 (the folding phone)? | `checkIos -Ptembra.iosSimulator="iPhone Duo" --continue --warning-mode all` | BUILD SUCCESSFUL: `:shared:core` 1 032, `:shared:engine` 176, `:shared:data` 249, `:shared:ui` 2 845, no failure; no warning; no simulator left booted |
+| 132 | 0132 | broad | Does the Android device lane pass on the Pixel 9 Pro Fold emulator, opened to its inner display, at the end of Phase 4? | `tools/gradlew-device.sh emulator-5554 checkAndroidDevice --continue --warning-mode all` (AVD `Pixel_9_Pro_Fold`, Android 16, `cmd device_state state 2`: 2076 × 2152 px at 390 dpi, about 852 × 883 dp, the Expanded layout with the header column) | BUILD SUCCESSFUL in 17 m 16 s: `:shared:core` 1 032, `:shared:engine` 176, `:shared:data` 249, `:shared:ui` 2 839 with 7 skipped, no failure (feature 014's two tests that fail on the Pixel 6 Pro pass here); no warning; no touch left down; the posture reset and the emulator shut down afterwards |
+| 133 | 0133 | targeted | Do `:shared:ui`'s host tests pass with Phase 5 as written by the helper agents and put together on `015-automation` (`f3e9f6b4`)? | `:shared:ui:testAndroidHostTest --continue --warning-mode all` | BUILD SUCCESSFUL in 18 s: 1 383 tests, no failure, none skipped; no warning |
+| 134 | 0134 | targeted | Do the automation package's screen tests pass on the Pixel 6 Pro at `f3e9f6b4`? | `tools/gradlew-device.sh 19021FDEE001AH :shared:ui:connectedAndroidDeviceTest -Pandroid.testInstrumentationRunnerArguments.package=audio.tembra.ui.automation --continue --warning-mode all` | **295 tests, 1 failure**: `PointBarTest.theReadoutIsReadAsTextAndOnce` found the readout twice in the unmerged tree (the node that says it and the text inside it). The thousand gestures, the held touch, the rest on the default, the strip's widths and the Timeline's cases passed; no touch left down |
+| 135 | 0135 | targeted | Do `:shared:ui`'s host tests pass with the Phase 5 review's fixes? | as row 133 | **Did not compile**: one new test line asked the project for a track with a function it does not have (`AutomationControllerTest.kt:590`) |
+| 136 | 0136 | targeted | The same, the track found by its id | as row 133 | **9 failures**, all in `AutomationControllerTest`, all the tests' own: six moved points in a lane that was not open, which the new rule (only what is selected moves, and a selection stands only in an open lane) refuses; three still held the old behaviour (a point selected during a take, a move of a point other than the selected one, a nudge on a bar grid) |
+| 137 | 0137 | targeted | The same, the test bed's move made the lane's own (open lane, selection, move) and the three cases put on the new rules | as row 133 | BUILD SUCCESSFUL in 9 s: 1 389 tests, no failure, none skipped; no warning |
+| 138 | 0138 | targeted | Do the automation package's screen tests pass on the Pixel 6 Pro with the Phase 5 review's fixes? | as row 134 | BUILD SUCCESSFUL in 5 m 11 s: 304 tests, no failure, none skipped; no warning; no touch left down |
+| 139 | 0139 | broad | Does `checkAndroidHost` pass in full with Phase 5 and its review's fixes, and is T007 still green? | `checkAndroidHost engineHostTest --continue --warning-mode all` | BUILD SUCCESSFUL: `:shared:core` 1 032, `:shared:engine` 118, `:shared:data` 241, `:shared:ui` 1 389, `:androidApp` 26, no failure; no warning. `engineHostTest` was up to date from its last green run: Phase 5 changes nothing under `engine/` |
+| 140 | 0140 | broad | Does the whole iOS lane pass on the iPhone 18 Pro simulator with Phase 5 and its review's fixes? | `checkIos -Ptembra.iosSimulator="iPhone 18 Pro" --continue --warning-mode all` | BUILD SUCCESSFUL in 2 m 54 s: `:shared:core` 1 032, `:shared:engine` 176, `:shared:data` 249, `:shared:ui` 2 959, no failure, none skipped; no Kotlin or Gradle warning (the linker's 351 lines about the konan cache, as before); no simulator left booted |
+| 141 | 0141 | targeted | Does the debug app build and install on the Pixel 6 Pro for the walk by hand of quickstart §7? | `tools/gradlew-device.sh 19021FDEE001AH :androidApp:installDebug --warning-mode all` | BUILD SUCCESSFUL in 11 s, installed; no warning |
+| 142 | 0142 | broad | Does the Android device lane pass on the Pixel 6 Pro with Phase 5 and its review's fixes, feature 014's two base failures aside? | `tools/gradlew-device.sh 19021FDEE001AH checkAndroidDevice --continue --warning-mode all` | BUILD FAILED in 44 m 7 s on those two alone: `:shared:core` 1 032, `:shared:engine` 176, `:shared:data` 249 green; `:shared:ui` 2 954 with 2 failures, `ShellPadsTest.backOnPadsShowsTheTimelineWithItsScrollAndZoomAsTheyWere` and `PadsSizeMatrixTest.everyStepPadAndControlIsAtLeast44dp…`, the two that fail at the base (rows 68 to 70), and 8 skipped (`TooltipCoverageTest`'s, which need a pointer that hovers); no warning; no touch left down |
+| 143 | 0143 | targeted | Do the app's own device tests pass on the Pixel 6 Pro with Phase 5? | `tools/gradlew-device.sh 19021FDEE001AH :androidApp:connectedDebugAndroidTest --continue --warning-mode all` | BUILD SUCCESSFUL in 1 m 18 s: 59 tests, no failure, the desktop window's 15 skipped; no warning. The run removes the app from the phone |
 
 ## Where the work stood when the session's usage limit was reached (2026-12-22, late)
 
@@ -753,9 +768,10 @@ under the app is seen on the simulator only.
 **Targets of Phase 4.** Run: the Pixel 6 Pro (rows 120, 121 and 125, and the walk by hand) and the iPhone 18 Pro
 simulator (rows 122 to 124 and 128, and the four walks). Not run yet, and owed together with Phase 5's, whose short
 arrangement and one lane at a time are what a fold, a desktop window, a tablet and a phone held sideways differ in:
-the emulators `Pixel_9_Pro_Fold`, `Tembra_Desktop_API37` and `Tembra_Desktop_API34`; the iPad Pro 13-inch, iPad
-mini and iPhone Duo simulators; the phones behind the tunnel (Pixel 7 Pro, Pixel Tablet, OPPO, Redmi), which is
-closed. Not run: the iPhone 14, for the reason above.
+the emulators `Tembra_Desktop_API37` and `Tembra_Desktop_API34`, and the phones behind the tunnel (Pixel 7 Pro,
+Pixel Tablet, OPPO, Redmi), which is closed. The iPad Pro 13-inch, iPad mini and iPhone Duo simulators ran the iOS
+lane on Phase 4's code afterwards (rows 129 to 131, all green), and the `Pixel_9_Pro_Fold` emulator, opened, the
+Android device lane (row 132, green); they run again with Phase 5. Not run: the iPhone 14, for the reason above.
 
 ### The first build's captures, put before the owner (T061, 2026-12-23)
 
@@ -779,3 +795,88 @@ look otherwise. They are of the Debug build; the release build is looked at in T
 Waiting for the owner's word, with these: the readings listed under "Readings that wait for the owner's word"
 above; the setting button's constant value room; the dashed line through the top label; and the things listed "for
 the owner to know" under the two walks.
+
+## Phase 5 (US3): editing by touch on a phone (T076 to T085, 2026-12-24; rows 133 on)
+
+### How it was built
+
+Four helper agents of the session wrote the phase from one brief in a side worktree (the tests of T076 to T079
+first, then the bar and the controller's commands, the lane's gestures, the one-lane rule with the short arrangement,
+and the menu's count with the dot), and their work was put on `015-automation` as one commit (`f3e9f6b4`). A fifth,
+read-only, reviewed it with the skills (T085, `evidence/skill-review.md`); its findings and the first run on the
+Pixel were fixed in the commit after it.
+
+### Decisions taken while building, for the owner to know
+
+- **A selection is made on the curve as it is.** It goes when the curve's number of points changes (a point added or
+  removed elsewhere, an undo) or when a pass writes the setting, because the places it names would then name other
+  points. What is left: a change that ends with the same number of points while nothing is being written.
+- **Beside the point bar the setting's value gives way first.** In a strip narrower than its content the order is:
+  the setting's name whole with its value and the readout on one line; then the readout in two lines; then without
+  the setting's value; then the name shortened. At 360 dp the strip shows "Volume", the five buttons and the readout
+  in two lines (capture 01). The name says which setting is edited and stands nowhere else; its playing value is the
+  least needed while a point is stepped. Every button keeps 44 dp.
+- **During a take the strip is the lane's header, whatever is selected.** FR-038 keeps the automation switch and
+  Close working during a take and makes the point bar unavailable; in the strip the bar stands in the place of those
+  two, so a bar that could change nothing was hiding the two controls that still can. The bar is back when the take
+  is over. contracts/automation-ui.md §5 says so now.
+- **Only the selected points move.** A drag whose point was removed under it (Delete under another finger, an undo)
+  moves nothing more, where it moved the point that had the removed one's place.
+- **"Earlier" and "Later" with Snap on go to the next grid line in that direction** (a reading of FR-024's "one grid
+  step"): one step from a line, less from a place between two lines, where every recorded point lies. Before, a
+  point at beat 4.6 on a quarter grid went to beat 6 with "Later", past beat 5. To reverse if "one grid step" was
+  meant from wherever the point lies.
+- **"Earlier" stands to the left of "Later" in every writing direction,** and the two glyphs are not mirrored: the
+  timeline runs from the left in every locale. The rest of the bar follows the locale.
+- **Among several selected points a step is whole for each or not taken:** a point less than a step from the end of
+  the range stops the selection, so the shape between its points is kept (FR-028). No screen selects several yet.
+- **The header column has no point bar** until T119, and **hold-to-repeat exists twice** (the bar's and the
+  metronome's tempo stepper's, with the same times); making them one changes feature 004's stepper and waits for the
+  owner's word.
+- **In a window less than 432 dp wide and less than 480 dp tall** an armed track's Record button and input meter
+  cannot be reached while its lane is open: the lane's strip stands in the track's place. Closing the lane brings
+  them back.
+
+### The walk by hand of quickstart §7 on the Pixel 6 Pro (T084; row 141)
+
+The debug app on the Pixel 6 Pro (USB, Android 17) under the run conditions, the display size set for 360 dp
+(`wm density 640`: 360 × 780 dp) and reset afterwards, driven through adb by the nodes' test tags; the saved project
+was read off the phone before and after the gestures. Captures in `phase5/`.
+
+| Step | What was seen |
+|------|---------------|
+| Set-up | The lane opened from "Automation" in the Drums track's menu; twenty taps on the line gave twenty points (the lane reads "Drums, Volume automation, 20 points, on"), each tap adding one point and selecting it |
+| 1 | A slow drag and a fling that start on a point, a fling that starts on the line between two points, a slow drag and a fling stopped by a touch that start on the bare lane, a drag up and down that starts on the line: the timeline moved, the saved curve was the same file byte for byte afterwards, nothing was selected and Redo stayed unavailable. **Pinches were not made:** adb has no gesture of two fingers; they are among the thousand gestures of `AutomationLaneGestureTest` and wait for a hand at T159 |
+| 2 | A tap away from the line with a point selected cleared the selection and added nothing; the same tap with nothing selected added nothing (20 points) |
+| 3 | A tap on a point: it grows, the bar takes the header's place ("Volume", −, the readout in two lines, +, Earlier, Later, Delete) and the readout stands above it. Dragged beyond the lane's top it reads +6.0 dB and stops 12 dp inside (48 px at this size), the readout beside it at the lane's top; dragged beyond the foot it reads −∞ and stops 12 dp inside, the readout above it and the guide line up to the ruler (captures 02, 03) |
+| 4 | "+" twice and "−" three times from 0.0 dB: +0.5, +1.0, +0.5, −0.5 dB. "Later" and "Earlier" once: 30.4.4, 31.1, 30.4.4. "Later" held for 1.5 s moved it thirteen sixteenths; held for 6 s more it stopped at its neighbour's place, 33.4.4, and one more press left it there; the saved curve has the two points at one place. One Undo took the whole held run back |
+| 5 | "Automation" in the Bass track's menu: the Drums lane closed, the Bass lane opened, and the Drums track's "…" button carries the dot (capture 05) |
+| 6 | Sideways at the phone's own display size (891 × 411 dp): the strip stands in the track's place with the track's disc and name before the setting button, the lane is 112 dp, the ruler, the strip, the whole lane and the transport bar are in view together (capture 07); the switch and "Record moves" are 44 dp wide and Close 48, each 48 dp tall. Opening the Drums lane there closed the Bass lane; a tap on a point put the bar in the strip with the setting's name, its value and the readout on one line (capture 08) |
+
+**Found by the walk, for the owner:**
+
+- **At the 360 dp display size the phone sideways has 128 dp for tracks, and a row with its lane is 160 dp**
+  (capture 06). The window is 780 × 360 dp; the status bar (28 dp), the toolbar (48), the ruler (44), the overview
+  strip (24), the transport bar (64) and the gesture bar (24) leave 128 dp, so 32 dp of the lane need a scroll of the
+  list and FR-053's "in view together" does not hold there. It holds from a window about 392 dp tall, and on this
+  phone at its own display size (411 dp) with 19 dp to spare. `TimelineAutomationTest`'s 740 × 360 dp window has no
+  system bars, which is why it passes. The lane cannot be lower (FR-053's 112 dp), so the room would have to come from
+  a part that exists: the overview strip (24 dp) and 8 dp more, or the toolbar. Nothing was changed; it is the
+  owner's choice.
+- **A selected point near the lane's left edge has its readout over the scale's top label** (capture 01): the
+  readout is held inside the lane and stands above the point.
+- **In the short lane a point at 0 dB has its readout beside it,** not above: there are 37 dp over it. Beside, it can
+  lie over the next point (capture 08).
+- At 780 × 360 dp the navigation rail's last item is cut at the window's foot. It is feature 002's rail and not
+  changed here.
+
+### Targets of Phase 5 at its close (T084)
+
+| Target | What ran | Result |
+|--------|----------|--------|
+| JVM host | `checkAndroidHost` (row 139) | Green: 2 806 tests in five modules |
+| Engine host (C++) | `engineHostTest` (row 139) | Up to date from its last green run; nothing under `engine/` changed in this phase |
+| iPhone 18 Pro simulator | `checkIos` (row 140) | Green: 4 416 tests, the thousand gestures among them (11 s) |
+| Pixel 6 Pro (USB, Android 17) | `checkAndroidDevice` (row 142), the app's tests (row 143), the automation package alone (rows 134, 138), quickstart §7 by hand | Green but for feature 014's two base failures |
+| The other simulators and emulators, the phones behind the tunnel, the iPhone 14 | Not run at the phase's close | Run on Phase 5's code after the commit and recorded below as they finish; the iPhone 14 waits for the owner's trust of the developer certificate on the phone |
+

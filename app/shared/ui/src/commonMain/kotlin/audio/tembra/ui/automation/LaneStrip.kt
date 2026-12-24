@@ -35,8 +35,10 @@ import kotlin.math.min
  * contracts/automation-ui.md §2 and §5; spec FR-011, FR-016, FR-024, FR-031, FR-042, FR-053): from the leading edge
  * the setting button with the setting's name and its value, the automation switch, "Record moves" and Close, each a
  * part of `LaneHeader.kt`. While points of the lane's curve are selected the point bar ([PointBar]) stands in the
- * place of the switch, "Record moves" and Close, and the setting button stays. The header column, which is narrower
- * than any window, has an arrangement of its own ([LaneColumn]).
+ * place of the switch, "Record moves" and Close, and the setting button stays; while a count-in or a take runs the
+ * three stand there whatever is selected, since the switch and Close keep working then (spec FR-038) and the bar
+ * could change nothing. The header column, which is narrower than any window, has an arrangement of its own
+ * ([LaneColumn]).
  *
  * The setting button shows [lane]'s value at the session's place through composition and, while the project is
  * [playing] and [live] is given, the source's value drawn at each frame. The switch is unavailable while the setting
@@ -45,8 +47,8 @@ import kotlin.math.min
  * the parts' tags carry.
  *
  * The bar's readout is one selected point's value and its place in [signature], or the number of several; the bar
- * steps, moves and removes what is selected through [callbacks], and is unavailable while a count-in or a take runs.
- * A selection the curve does not have counts as none, as in the lane.
+ * steps, moves and removes what is selected through [callbacks]. A selection the curve does not have counts as none,
+ * as in the lane.
  *
  * With [leadsWithTrack] the strip stands in the track's place and says whose lane it is: a disc in the track's colour
  * and the track's name before the setting button.
@@ -106,8 +108,9 @@ internal fun LaneStrip(
     val armed = lane.armed
     val locked = lane.locked
 
-    // The selection the curve has, as the lane draws it: another counts as none.
-    val selection = lane.selection?.takeIf { it.count >= 1 && it.first >= 0 && it.last < lane.pointCount }
+    // The selection the curve has, as the lane draws it: another counts as none. While a take or a count-in runs the
+    // strip is the lane's header whatever is selected: its switch and Close are among what keeps working then.
+    val selection = lane.selection?.takeIf { !locked && it.count >= 1 && it.first >= 0 && it.last < lane.pointCount }
     val count = selection?.count ?: 0
     val readout = if (selection == null) {
         null
@@ -154,7 +157,6 @@ internal fun LaneStrip(
                 onStep = callbacks.onStep,
                 onNudge = callbacks.onNudge,
                 onDelete = callbacks.onDeleteSelection,
-                enabled = !locked,
             )
         } else {
             LaneSwitch(

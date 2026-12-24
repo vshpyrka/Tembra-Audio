@@ -115,8 +115,18 @@ slop, and what it leaves scrolls or zooms the timeline (FR-021).
 | The readout between them | One point: its value and place. Several: "4 points" | Read as text |
 
 Holding a button repeats it after 400 ms, then every 80 ms; the whole run is one undo step. The bar
-is unavailable while a take or a count-in runs. Its five buttons show glyphs: each has a hover
-state and a `TembraTooltip` with its name.
+is unavailable while a take or a count-in runs; in the strip, where it stands in the place of the
+automation switch, "Record moves" and Close, those three stand there for as long, whatever is
+selected, because the switch and Close keep working during a take (FR-038), and the bar is back
+when the take is over. Its five buttons show glyphs: each has a hover state and a `TembraTooltip`
+with its name. "Earlier" stands to the left of "Later" in every writing direction, as the timeline
+runs, and their glyphs are not mirrored.
+
+With Snap on, "Earlier" and "Later" take the first selected point to the next grid line in that
+direction: one grid step from a line, and from a place between two lines, where a recorded point
+lies, the line before or after it, so that no line is passed (a reading of FR-024's "one grid
+step"). Only the selected points move: a drag whose point was removed under it moves nothing
+more.
 
 | `LaneHeader` control | Does |
 |---|---|

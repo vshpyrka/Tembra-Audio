@@ -258,6 +258,7 @@ class TimelineViewModelAutomationTest {
         val zoom = ui().viewport.pixelsPerBeat
         val touched = assertNotNull(project(bed).automation(volume)).points[1]
 
+        viewModel.automation.onSelect(volume, 1, 1)
         viewModel.automation.onMovePoints(volume, 1, listOf(touched.copy(beats = Beats(9.0))))
         viewModel.automation.onSettle()
 

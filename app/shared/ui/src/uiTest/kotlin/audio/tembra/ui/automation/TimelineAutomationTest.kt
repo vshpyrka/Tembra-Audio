@@ -905,6 +905,7 @@ class TimelineAutomationTest {
         val controls = listOf(AutomationTestTags.setting(0), AutomationTestTags.switch(0), AutomationTestTags.record(0), AutomationTestTags.close(0)).map { it to bounds(it) }
         val frame = bounds(WINDOW)
         assertTrue(name.left >= frame.left - EDGE && name.right <= controls.first().second.left + EDGE, "the track's name ($name) stands before the setting's (${controls.first().second})")
+        assertTrue(name.right - name.left > 8.dp, "the track's name has no size in a strip that has room for it ($name)")
         // The ruler, the strip, the lane and the transport bar, one under the other inside the window.
         val ruler = bounds(TimelineTestTags.RULER)
         val bar = bounds(ROOT_TAG)
@@ -936,21 +937,32 @@ class TimelineAutomationTest {
         assertDp(closed, firstRowHeight(), "the closed row")
         assertTrue(shows(TimelineTestTags.header(0)) && !shows(AutomationTestTags.track(0)), "a closed row has the track's own strip")
 
+        // Every frame until the row has its height, the last one included, in which the strips could change places.
         setLane(owner, open = true)
-        repeat(TRANSITION_FRAMES) { frame ->
+        var frame = 0
+        do {
             mainClock.advanceTimeByFrame()
+            frame += 1
             assertTrue(shows(AutomationTestTags.track(0)) && !shows(TimelineTestTags.header(0)), "frame $frame of the opening: the lane's strip alone stands at the row's top")
             val height = firstRowHeight()
             assertTrue(height >= closed - EDGE && height <= open + EDGE, "frame $frame of the opening: the row is $height tall")
-        }
+        } while (height < open - EDGE && frame < MOST_FRAMES)
+        assertTrue(frame < MOST_FRAMES, "the row had not opened after $MOST_FRAMES frames")
         settle()
         assertDp(open, firstRowHeight(), "the row with its lane")
 
         setLane(owner, open = false)
-        repeat(TRANSITION_FRAMES) { frame ->
+        frame = 0
+        do {
             mainClock.advanceTimeByFrame()
-            assertTrue(shows(AutomationTestTags.track(0)) && !shows(TimelineTestTags.header(0)), "frame $frame of the closing: the lane's strip stays until the row has closed over it")
-        }
+            frame += 1
+            val lanes = shows(AutomationTestTags.track(0))
+            val tracks = shows(TimelineTestTags.header(0))
+            assertTrue(lanes != tracks, "frame $frame of the closing: ${if (lanes) "both strips stand" else "no strip stands"} at the row's top")
+            val closing = firstRowHeight() > closed + EDGE
+            if (closing) assertTrue(lanes, "frame $frame of the closing: the lane's strip stays until the row has closed over it")
+        } while (closing && frame < MOST_FRAMES)
+        assertTrue(frame < MOST_FRAMES, "the row had not closed after $MOST_FRAMES frames")
         settle()
         assertDp(closed, firstRowHeight(), "the row closed again")
         assertTrue(shows(TimelineTestTags.header(0)) && !shows(AutomationTestTags.track(0)), "the closed row has the track's own strip again")
@@ -1098,8 +1110,8 @@ class TimelineAutomationTest {
         val HALF = 0.5.dp
         val EDGE = 1.dp
 
-        /** How many frames of a row's transition are looked at one by one: it runs longer than these. */
-        const val TRANSITION_FRAMES = 4
+        /** The most frames a row's transition is given before a case says that it did not end. */
+        const val MOST_FRAMES = 120
 
         /** The dot's middle is the theme's primary to within this, in each channel. */
         const val DOT_TOLERANCE = 0.08f

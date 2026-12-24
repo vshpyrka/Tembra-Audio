@@ -383,3 +383,113 @@ the exact value where the run ended). Above 0 dB a half-decibel step is 2.5 % of
   `:shared:core` 1 032, `:shared:engine` 176, `:shared:data` 249 green; `:shared:ui` 2 845 with one failure,
   `ControlMenuTest.aFingerThatMovesAfterTheMenuOpenedClosesItAndTheControlFollows`. Run 0123 put a probe in its
   message: the control gets none of the finger's moves once its menu is open (`moves=0`). See W.3 below.
+
+## Phase 5, editing by touch on a phone (T085, 2026-12-24)
+
+**What was reviewed.** The phase's commit `f3e9f6b4` against `dee6ee30`, scoped to `app/`: the point bar
+(`UI/automation/PointBar.kt`), the lane's strip and the setting button beside a readout (`LaneStrip.kt`, the diff of
+`LaneHeader.kt`), the held touch, the drag and the rest on the default (`LaneGestures.kt`, the diffs of
+`AutomationLane.kt` and `LaneDraw.kt`), the three commands of the bar and the wait that closes a run of steps
+(`AutomationController.kt`), the selection and its count rule (`PointSelection.kt`, `AutomationViewState.kt`,
+`AutomationViewStore.kt`), one lane at a time and the short arrangement (`UI/timeline/TimelineLayout.kt`,
+`TrackList.kt`, `TrackRow.kt`, `TrackMenu.kt`, `TrackHeader.kt`, `TrackHeaderCompact.kt`, the diffs of
+`TimelineViewModel.kt`, `TimelineScreen.kt` and `TimelineScreenContent.kt`), and the phase's test classes in
+`commonTest` and `uiTest`.
+
+**How.** A read-only agent of this session did the reading with `compose-component-design`, `compose-performance`,
+`kotlin-concurrency-and-flow`, `kotlin-control-flow`, `compose-state-and-effects` and `compose-ui-testing-patterns`;
+it compiled and ran nothing. It reported two defects, one defect that no caller reaches yet, two risks, one reading of
+the spec to decide and seven smaller findings, and named what only a run can show. I read the cited lines of each
+finding before I changed anything. Each finding with behaviour has a test; the phase itself was written by four helper
+agents of this session in a side worktree from one brief, and what they left open is in "Left as it is" below.
+
+### Findings
+
+| # | File | Skill | Rule | What was found | What was done |
+|---|------|-------|------|----------------|---------------|
+| 1 | `UI/automation/LaneStrip.kt`, `AutomationController.kt`, `LaneGestures.kt` | `compose-component-design`, `kotlin-control-flow` | A component's invariant structure follows the state that owns it; FR-038 ("the automation switch and closing a lane keep working during a take") | **A defect.** A selection that stood when a count-in or a take began kept the point bar in the place of the switch, "Record moves" and Close for the whole take, every button of it unavailable: the two controls the spec keeps working were not on the screen. A tap on a point during a take could also still select | The strip takes a selection only while the lane is not locked, so during a take it is the lane's header whatever is selected, and the bar is back when the take is over. `select` refuses while a take runs, and the lane's tap reads the lane again at the lift, so a take that began under the finger selects and adds nothing. `LaneHeaderTest.whileATakeRunsTheStripIsTheHeaderWhateverIsSelected` and `whenTheTakeIsOverTheBarStandsAgainForWhatIsStillSelected`; the controller's `nothingIsSelectedWhileATakeRuns` |
+| 2 | `UI/automation/AutomationController.kt`, `LaneGestures.kt` | `kotlin-control-flow` | An index is good for the list it was read from | **A defect.** The lane names a drag's points by their places on the curve as it was at the touch. Delete in the point bar under another finger removed the dragged point, and the finger's next move moved the point that had its place now | `movePoints` moves only the run the store has selected: the count rule already drops a selection when a point comes or goes, so the rest of such a drag moves nothing. A held touch also reads the lane again when its time is up and selects nothing when the curve has another number of points than at the touch. `aDragWhosePointWasRemovedUnderItMovesNothingMore`, `aMoveOfARunThatIsNotTheSelectionIsNotSent` |
+| 3 | `UI/automation/AutomationController.kt` (`step`) | `kotlin-control-flow` | "All or nothing" is decided on what the step does, not on whether a value changed; FR-028 | **A defect no caller reaches yet** (several points are selected from Phase 7 on). Of several points one less than a step from the end of the range was cut short while the others took the whole step: the shape between them changed, and the step back did not restore it | Among several, a point whose step back does not bring it home has not taken a whole step, and the selection stays. One point alone still reaches the end. `severalSelectedPointsStayWhereOneOfThemIsLessThanAStepFromTheEndOfTheRange` |
+| 4 | `UI/automation/PointBar.kt` (`HeldPress`) | `compose-component-design` | A component takes only the presses that are its own | The bar's buttons began a held press, and its repeats, on a down that an ancestor had already consumed | `awaitFirstDown(requireUnconsumed = true)`. `PointBarTest.aPressThatCameConsumedNeitherRepeatsNorClicks` |
+| 5 | `UI/automation/AutomationController.kt` (`nudge`) | — | FR-024: "one grid step earlier or later" | **A reading to decide.** With Snap on a point between two grid lines, where every recorded point lies, was wanted one step away and then placed on the nearest line: "Later" from beat 4.3 on a quarter grid went to beat 5, but from 4.6 to beat 6, past a line | The run's first point goes to the next line in the direction: one step from a line, less from a place between two, and no line is passed. With Snap off nothing changes. `withSnapOnANudgeFromBetweenTwoLinesGoesToTheNextLineAndPassesNone`. Told to the owner as a reading of FR-024 |
+| 6 | `UI/automation/PointBar.kt` | `compose-component-design` | A layout that means a direction in time says so in both writing directions | Under a right-to-left locale the bar's row is mirrored, so "Earlier" stood on the right, over a timeline that runs from the left in every locale, and the two arrows were mirrored with it | The glyphs are drawn left to right always, and the layout puts "Earlier" to the left of "Later" in both directions; the rest of the bar follows the locale. `whereTextRunsFromTheRightEarlierStillStandsToTheLeftOfLater` |
+| 7 | `UI/automation/AutomationController.kt` (`nudge`) | `kotlin-concurrency-and-flow` | A timer is started by the work it belongs to | A nudge that a neighbour stopped where it stood made no edit and still started the wait whose end closes the open undo step: half a second later it closed a step that was not the run's, a drag in the air elsewhere | The wait starts only when the nudge changed the history. `aNudgeThatMovesNothingDoesNotCutADragElsewhereInTwo` |
+| 8 | `UI/automation/LaneGestures.kt` (`dragSelection`) | `kotlin-control-flow` | An effect is tied to what it reports | The rest on the default sent one more move and a tick also when the value already was the default, and in a lane that a take had locked under the finger | Neither is a rest: no move, no tick |
+| 9 | `uiTest/.../AutomationLaneGestureTest.kt` | `compose-ui-testing-patterns` | A case's own ground is true of every input it draws | The thousand gestures' starts "on the line" were drawn from the whole lane, so many lay within a point's reach and were starts on a point | Twenty points 7 dp apart in the lane's first half, and the line's starts drawn from 28 dp beyond the last one: in reach of the line and of no point |
+| 10 | `uiTest/.../TimelineAutomationTest.kt` | `compose-ui-testing-patterns`, `compose-animations` | A transition is proved over its length, the last frame included | The short row's change of strips was looked at for four frames of a transition that runs longer | Every frame until the row has its height, in both directions: one strip stands at the row's top in each, never both and never neither, and the lane's stays for as long as the row closes over it |
+| 11 | `uiTest/.../TimelineAutomationTest.kt`, `AutomationLaneDrawTest.kt` | `compose-ui-testing-patterns` | An assertion says what it means | The track's name in the short strip was held to its place and not to having a size; the readout of a point at the top of a narrow lane was held to `top < the point's row`, which reads as "above the point" and is true of a readout that lies over it | The name is more than 8 dp wide in a strip that has room for it; the readout's assertion is "at the lane's top", and the other line is named as the case's own ground |
+| 12 | `UI/automation/PointBar.kt` (`HeldPress`), `UI/metronome/TempoStepper.kt` (`HoldRepeat`) | `compose-component-design` | One behaviour, one implementation | Hold-to-repeat exists twice, with the same times | **Standing.** One of the two is feature 004's and shipped; making them one changes its stepper. A candidate for the polish phase, to do with the owner's word |
+| 13 | `UI/automation/LaneStrip.kt` (`rememberReadoutRoom`) | `compose-performance` | Measure before changing | The readout's rooms are measured in composition, while a selection stands | **Standing, unmeasured.** It is composed only while points are selected and remembered for the scale; the measurement session (T152 on) is where its cost would show |
+
+### Found by the Pixel's run, after the review
+
+- **R.1 The readout was found twice.** `PointBarTest.theReadoutIsReadAsTextAndOnce` failed on the Pixel 6 Pro (run
+  0134): the readout's node clears its children's semantics and says the text itself, which leaves one node in the
+  merged tree, the one a screen reader reads, and two in the unmerged one. The two texts inside it now carry no
+  semantics of their own, so there is one node in either tree.
+
+### Checked and found in order
+
+- **The controller's wait** (`kotlin-concurrency-and-flow`). One job at a time in the owner's scope
+  (`viewModelScope`), as `RackController`'s key steps have it; a new step replaces the wait, `settle` and `close` end
+  it, and its end closes the step only if the history has not moved since. `close()` settles a run that still waits
+  when its owner goes (`aRunThatStillWaitsWhenItsOwnerGoesIsClosedThere`).
+- **`PointBar` and the strip as layouts** (`compose-component-design`). `PointBar` is stateless, with its `modifier`
+  on the root and five buttons in a fixed order; what varies is the readout's room, which its caller's constraints
+  give. `LaneStrip` is one layout of three places in both arrangements; `leadsWithTrack` is a Boolean of an internal
+  component with two callers and one meaning, and `LaneSettingButton(beside: ReadoutRoom?)` is a measured contract
+  between two parts of one file set, so neither was made a slot.
+- **The readout in the lane** (`compose-performance`). The lane's readout is placed in layout from a remembered
+  place that the drag writes, and read nowhere in composition; a drag recomposes neither the lane nor the row.
+- **The selection's count rule.** A selection is made on the curve as it is (`PointSelection.of`) and goes when the
+  curve's number of points changes or a pass writes the setting. What is left: a pass or an undo that ends with the
+  same number of points while no reader passes the written settings. The keys' point (`PointCursor`) has no count yet
+  and gets it in Phase 10, where it is first set.
+
+### Left as it is
+
+- **`step` is not placed by `PointPlacement`**, as tasks.md has it for the bar's commands: a step changes values
+  only, and placement is about places. `nudge` is placed by it.
+- **At twice the font size** the strip's last arrangement shortens the setting's name again; every control keeps its
+  touch target.
+- **In a window less than 432 dp wide and less than 480 dp tall** an armed track's Record button and meter are not
+  reachable while its lane is open: the lane's strip stands in the track's place. Closing the lane brings them back.
+- **The header column has no point bar** until T119.
+
+### What only a run could show
+
+- **On iOS** the thousand gestures took 11 s of the simulator's time and passed (run 0140), the cases that advance
+  the clock between queued events passed, and the strip's cases that look for a text that is not placed
+  (`onNodeWithText(..., useUnmergedTree = true)` with `layoutInfo.isPlaced`) passed.
+- **A right-to-left locale on a device, by eye,** was not looked at: T143's pass.
+- **The strip's frame cost during a drag on a release build** was not measured: the measurement session.
+
+### Found by the walk by hand, after the review
+
+- **W.1 A phone held sideways at the 360 dp display size shows 128 dp of tracks, and a row with its lane is 160 dp.**
+  FR-053's "the ruler, the header, the lane and the transport bar are in view together" holds from a window about
+  392 dp tall; `TimelineAutomationTest`'s 740 × 360 dp window passes because a test window has no system bars. The
+  room would have to come from an existing part (the overview strip, the toolbar), so nothing was changed: it is
+  with the owner, with the figures, in `screenshots/NOTES.md`.
+
+### Lanes run on the fixes (through `gradle-run`, `--warning-mode all`)
+
+- Run 0133, the phase as the helpers wrote it (`f3e9f6b4`): `:shared:ui`'s host tests, 1 383, no failure, no warning.
+  Run 0134, its automation package on the Pixel 6 Pro: 295 with one failure, R.1.
+- Runs 0135 and 0136, the fixes: the first did not compile (one new test line), the second failed nine of the
+  controller's cases, all the tests' own: six moved points in a lane that was not open, which finding 2's rule
+  refuses, and three still held the old behaviour of findings 1, 2 and 5. The test bed's move was made the lane's own
+  (an open lane, a selection, a move).
+- Run 0137: `:shared:ui`'s host tests, 1 389, no failure, no warning. Run 0138: the automation package on the Pixel
+  6 Pro, 304, no failure.
+- Run 0139, `checkAndroidHost` in full: `:shared:core` 1 032, `:shared:engine` 118, `:shared:data` 241, `:shared:ui`
+  1 389, `:androidApp` 26, no failure, no warning.
+- Run 0140, `checkIos` on the iPhone 18 Pro simulator: `:shared:core` 1 032, `:shared:engine` 176, `:shared:data`
+  249, `:shared:ui` 2 959, no failure.
+- Run 0142, `checkAndroidDevice` on the Pixel 6 Pro: `:shared:ui` 2 954 with feature 014's two cases that fail at
+  the base the only failures and `TooltipCoverageTest`'s 8 skipped on a phone; the other modules green. Run 0143,
+  `:androidApp:connectedDebugAndroidTest`: 59 tests, no failure, the desktop window's 15 skipped.
+
+The fixes' new cases were not each seen to fail against the old lines, as Phase 4's were: findings 1, 2 and 5 were
+seen to fail through the old tests that held the old behaviour (run 0136), the others were written with their fix.
+

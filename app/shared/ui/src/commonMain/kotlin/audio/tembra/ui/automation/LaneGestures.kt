@@ -107,7 +107,7 @@ internal fun Modifier.laneGestures(
                     if (fingers > 1) moved = true else change.consume()
                 }
                 if (start != null) {
-                    dragSelection(start, touched, selection, touch.held, frame, viewport, callbacks, onScrollBy, haptics, edge)
+                    dragSelection(start, lane, touched, selection, touch.held, frame, viewport, callbacks, onScrollBy, haptics, edge)
                     return@awaitEachGesture
                 }
             } else if (touch.point != LaneTouch.NONE) {
@@ -122,11 +122,14 @@ internal fun Modifier.laneGestures(
                     // timeline's, and a take that has begun meanwhile locks the lane.
                     val later = lane.value
                     if (moved || fingers > 1 || later.locked || later.written) return@awaitEachGesture
+                    // The point was found on the curve of the touch: when a point has come or gone since, its place may
+                    // name another.
+                    if (later.pointCount != touched.pointCount) return@awaitEachGesture
                     callbacks.value.onSelect(touched.target, touch.point, 1)
                     val start = awaitDragAfterHold(down.id, touch) { fingers }
                     if (start != null) {
                         val lifted = PointSelection(touched.target, touch.point)
-                        dragSelection(start, touched, lifted, touch.point, frame, viewport, callbacks, onScrollBy, haptics, edge)
+                        dragSelection(start, lane, touched, lifted, touch.point, frame, viewport, callbacks, onScrollBy, haptics, edge)
                     }
                     return@awaitEachGesture
                 }
@@ -137,6 +140,9 @@ internal fun Modifier.laneGestures(
             val release = currentEvent.changes
             if (moved || fingers > 1 || release.any { it.pressed || it.isConsumed }) return@awaitEachGesture
             release.forEach { it.consume() }
+            // A take or a pass that began while the finger was down locks the lane as it does at a touch.
+            val lifted = lane.value
+            if (lifted.locked || lifted.written) return@awaitEachGesture
             val now = callbacks.value
             when {
                 touch.point != LaneTouch.NONE -> now.onSelect(touched.target, touch.point, 1)
@@ -175,10 +181,12 @@ private suspend fun AwaitPointerEventScope.awaitDragAfterHold(pointer: PointerId
 /**
  * The drag of the points [selection] of [touched], the lane as it was at the touch, by the point [held] (its place on
  * the curve): from the move [start] that began it until the finger lifts or the gesture is taken away. One point that
- * the finger lets go by the default of a scale that settles rests on the default (spec FR-022), with a tick for a touch.
+ * the finger lets go by the default of a scale that settles rests on the default (spec FR-022), with a tick for a
+ * touch; not one whose value is the default already, and not in a [lane] a take has locked since the touch.
  */
 private suspend fun AwaitPointerEventScope.dragSelection(
     start: PointerInputChange,
+    lane: State<LaneUi>,
     touched: LaneUi,
     selection: PointSelection,
     held: Int,
@@ -234,7 +242,10 @@ private suspend fun AwaitPointerEventScope.dragSelection(
     try {
         move(start)
         val released = dragByPointer(start.id) { move(it) }
-        if (released && count == 1 && scale.settlesOnDefault && abs(travel - scale.travelOf(scale.default)) <= REST_TRAVEL) {
+        val near = abs(travel - scale.travelOf(scale.default)) <= REST_TRAVEL
+        // A value that is the default already has nowhere to go, and a lane a take has locked meanwhile takes no move:
+        // neither is a rest, and neither ticks.
+        if (released && count == 1 && scale.settlesOnDefault && near && scale.valueAt(travel) != scale.default && !lane.value.locked) {
             // The value rests on the default itself, at the place the finger left; the step it closes is the drag's own.
             val rest = AutomationPoint(Beats(heldPoint.beats.value + shift), scale.default, heldPoint.bend)
             callbacks.value.onMovePoints(touched.target, first, listOf(rest))
