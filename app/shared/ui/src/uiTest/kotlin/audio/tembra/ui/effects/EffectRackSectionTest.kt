@@ -10,6 +10,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.PixelMap
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -51,6 +53,7 @@ import audio.tembra.core.effects.DelaySettings
 import audio.tembra.core.effects.DistortionCharacter
 import audio.tembra.core.effects.DistortionSettings
 import audio.tembra.core.effects.EffectPresets
+import audio.tembra.core.effects.EffectSettings
 import audio.tembra.core.effects.EffectType
 import audio.tembra.core.effects.EqBandType
 import audio.tembra.core.effects.EqSettings
@@ -349,6 +352,54 @@ class EffectRackSectionTest {
         val switched = recorder.chosen.single().second as EqSettings
         assertEquals(false, switched.bands[3].on)
         assertEquals((vocal as EqSettings).withBand(3) { it.copy(on = false) }, switched)
+    }
+
+    /**
+     * Feature 015, spec FR-040 (contracts/automation-ui.md §10): a band's row reads the values on show, the curve's at
+     * the playhead, as the band's knobs and its node do; on the iPhone 14 the row said "2.5 kHz" under a node that
+     * stood at 3.3 kHz. The band's switch is still built on what is stored, so it carries no curve's value into the
+     * document.
+     */
+    @Test
+    fun anEqualisersRowsReadTheValuesOnShowAndABandsSwitchKeepsWhatIsStored() = runComposeUiTest {
+        val stored = EqSettings.Default
+        val onShow = stored.withBand(2) { it.copy(frequencyHz = 5_000f, gainDb = 6f) }
+        setSection(RackFixtures.rack(listOf(RackFixtures.effect(0, EffectType.ParametricEq, selectedBand = 2).copy(followed = onShow))))
+        onNodeWithTag(EffectsTestTags.band(0, 2)).assert(hasText("3 · Bell · 5 kHz · +6.0dB"))
+        onNodeWithTag(EffectsTestTags.band(0, 1)).assert(hasText("2 · Bell · 400 Hz · +0.0dB"))
+        onNodeWithTag(EffectsTestTags.bandOn(0, 2)).assertIsOn().performClick()
+        assertEquals(stored.withBand(2) { it.copy(on = false) }, recorder.chosen.single().second, "the switch carried the value on show into the document")
+    }
+
+    /**
+     * Feature 015, spec FR-040: a closed card's small picture is the plot's curve in small, and so of the settings on
+     * show: with a band's gain following a curve it is the picture of a card whose stored gain is that value, and not
+     * the flat one of what is stored.
+     */
+    @Test
+    fun aClosedCardsPictureIsOfTheSettingsOnShow() = runComposeUiTest {
+        val stored = EqSettings.Default
+        val raised = stored.withBand(1) { it.copy(gainDb = 18f) }
+        fun closed(settings: EffectSettings, followed: EffectSettings? = null): RackUi =
+            RackFixtures.rack(listOf(RackFixtures.effect(0, EffectType.ParametricEq, open = false, settings = settings).copy(followed = followed)))
+        fun picture(): PixelMap {
+            waitForIdle()
+            return onNodeWithTag(EffectsTestTags.cardPicture(0), useUnmergedTree = true).captureToImage().toPixelMap()
+        }
+        fun differing(one: PixelMap, other: PixelMap): Int {
+            assertEquals(one.width to one.height, other.width to other.height, "the two pictures' sizes")
+            var count = 0
+            for (y in 0 until one.height) for (x in 0 until one.width) if (one[x, y] != other[x, y]) count++
+            return count
+        }
+        setSection(closed(stored))
+        val flat = picture()
+        shown.value = closed(stored, followed = raised)
+        val followed = picture()
+        shown.value = closed(raised)
+        val storedSo = picture()
+        assertTrue(differing(flat, storedSo) > 20, "the case's own ground: a band raised by 18 dB draws the flat picture")
+        assertEquals(0, differing(storedSo, followed), "pixels by which the picture of the settings on show differs from that of the same settings stored")
     }
 
     /** Spec FR-026: the Frequency, Gain and Width knobs act on the selected band; one its type does not use is unavailable. */

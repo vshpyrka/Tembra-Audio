@@ -493,3 +493,146 @@ agents of this session in a side worktree from one brief, and what they left ope
 The fixes' new cases were not each seen to fail against the old lines, as Phase 4's were: findings 1, 2 and 5 were
 seen to fail through the old tests that held the old behaviour (run 0136), the others were written with their fix.
 
+## Phase 6, any knob of any effect, and the pan (T093, 2026-12-24)
+
+**What was reviewed.** The phase's work before its commit `3ba47f95`, against `f407e2f7`, scoped to `app/`: the list
+of a row's settings (`UI/automation/LaneListUi.kt`, `LaneEntryUi.kt`, `LaneEffectUi.kt`, `SettingList.kt`,
+`AutomationUiMapper.list` and `lane`, `AutomationCopy`'s two additions, `AutomationController.chooseSetting`, the
+store's fall-back to Volume, the anchors in `LaneStrip.kt` and `LaneColumn.kt`, `MenuItemSpec`'s two new fields in
+`UI/designsystem/TembraMenu.kt`); the live controls wherever they are on show (`UI/session/LiveValue.kt`,
+`UI/designsystem/TembraSlider.kt`, `Knob.kt`, `Fader.kt`, `UI/tracksettings/GainSlider.kt`, `PanSlider.kt`,
+`TrackSettingsForm.kt`, `UI/automation/ControlAutomation.kt`, `UI/effects/EffectPlot.kt`, `PlotState.kt`,
+`EffectCard.kt`, `EffectRackSection.kt`, `EffectKnobs.kt`); the grey curve and the line of a setting its effect is not
+using (`LaneHeader.kt`, `AutomationLane.kt`); and the phase's test classes in `commonTest` and `uiTest`.
+
+**How.** A read-only agent of this session did the reading with `compose-performance`, `compose-component-design`,
+`kotlin-control-flow`, `compose-state-and-effects` and `compose-ui-testing-patterns`; it compiled and ran nothing, and
+read Material's public `Slider.kt` beside the code to check the handle's travel. It reported five defects, one of them
+narrow, one item to remove before the commit, three smaller findings of which two are unmeasured costs, four readings
+of the contract or the spec, and three points on the tests, and named what only a run can show. I read the cited lines
+of each finding before I changed anything. Each finding with behaviour has a test. The phase itself was written by four
+helper agents of this session in a side worktree from one brief; what they decided beyond the brief is in
+`screenshots/NOTES.md`.
+
+### Findings
+
+| # | File | Skill | Rule | What was found | What was done |
+|---|------|-------|------|----------------|---------------|
+| 1 | `UI/designsystem/TembraSlider.kt` | `compose-performance`, `compose-state-and-effects` | What is drawn outside composition still follows the hand that holds it | **A defect.** A slider with a source moves its handle by a translation of its layer, and that translation was held at nothing while a drag lasted, so that the handle stood where composition put it. While a pass is written the recorder takes the hand's moves and the composed value stays the stored one: the gain or pan slider of an armed setting in the track settings stood still under the finger, while the words beside the pan slider followed the hand | While a drag holds the handle its layer stands at the value the drag reported last; the gesture's end forgets it. `LiveControlTest.aHandWhoseMovesAreWrittenInAPassMovesTheHandleThoughTheComposedValueStays` |
+| 2 | `UI/tracksettings/TrackSettingsViewModel.kt` | `compose-state-and-effects` | contracts/automation-ui.md §10: without a source a control's value "comes through composition (the curve's value at the session's position when it follows one)" | **A defect.** The track settings composed the stored gain and pan. Stopped at a place where a curve says something else, the two sliders showed the stored values while the fader and the lane showed the curve's | The state maps both through `AutomationUiMapper.shown` at the place on show, the stopped playhead or the audible place, with the pass's working curves; a setting without a curve that is on stays the stored one. `TrackSettingsViewModelTest.theSlidersComposeTheCurvesValueAtThePlayheadAndTheStoredOneOnceTheCurveIsOff` |
+| 3 | `UI/effects/PlotState.kt` | `kotlin-control-flow` | §10: "a drag starts from the value on show" | **A defect.** A plot's handle was taken from the stored settings while the card showed the curve's value: a drag of the distortion's handle, which counts the finger's travel from the press, set out from the stored Drive and jumped; the keys, the pages, Home, the wheel and the pinch on any plot stepped from the stored value while a knob steps from the value on show | An edit starts from what the plot last asked for and has not seen answered, else from the stored settings with the one or two settings the handle moves as they stand on show: the frame drawn last while a source is followed, the composed picture otherwise. No other setting's curve value is carried into the document. `DistortionPlotTest.aDragOfAHandleThatFollowsACurveSetsOutFromTheValueOnShow` |
+| 4 | `UI/effects/PlotState.kt` (`show`) | `compose-state-and-effects` | State is cleared by the event that answers it | **A defect, narrow.** What the plot had asked for was forgotten whenever the picture changed. While a pass writes the moves the stored settings stay and only the picture changes, so each further key or wheel step started from the stored value again and the steps did not add up | The rack's answer is new stored settings (or another tempo or signature). A picture that changes over the same ones ends the wait only while no handle is held, and the next step then starts from the value on show, which is the step the pass took (finding 3). `DistortionPlotTest.theStepsAPassWritesAddUpThoughTheDocumentStays` |
+| 5 | `UI/session/AutomationTelemetry.kt`; read by `EffectCard.kt`, `EffectKnobs.kt` | `compose-state-and-effects` | A remembered value's keys name everything it depends on | **A defect.** A control asks for its source once, when its screen's state is made, and the telemetry answered none for a knob its effect was not using. A delay's Time whose curve is on had no source while "Sync" was on, and kept none when "Sync" went off during playback, because nothing the control remembers its source by had changed: the knob and the plot stood still until playback started again | `valueOf` and `settingsOf` answer a reader for every setting whose curve is on; the reader gives the stored value until the effect uses the setting and the curve from then on, looking again whenever the project is another object. `AutomationTelemetryTest.aKnobItsEffectIsNotUsingReadsItsStoredValueUntilTheEffectUsesIt`, `anEffectWhoseOnlyCurveIsNotInUseHasLiveSettingsThatFollowItOnceItIs` |
+| 6 | `UI/designsystem/TembraSlider.kt`, `uiTest/.../LiveControlTest.kt` | — | Nothing temporary is committed | Two diagnostics of the handle's travel, a print and a case, stood in the work the agent read | Both had gone before `3ba47f95`; a search of the tree finds neither |
+| 7 | `UI/automation/SettingList.kt` | `kotlin-control-flow` | A sealed type is branched on without a catch-all | The rows of an effect's settings skipped every target that was not a knob with `as? … ?: continue`: a new kind of target listed under an effect would vanish with no word from the compiler | An exhaustive `when`: the knob gives its key, the three other kinds are named and skipped |
+| 8 | `UI/automation/AutomationUiMapper.kt` (`lane`) | `compose-performance` | Measure before changing | The list is made again at every mapping of an open lane, the 10 Hz poll and each viewport update among them: about 300 short-lived objects for a rack of eight equalisers, a few dozen for an ordinary rack | **Standing, unmeasured.** The list depends on the project, the owner and the pass alone, so holding the last one by their identity is the repair if the measurement session (T152 on) shows it |
+| 9 | `UI/effects/EffectPlot.kt` | `compose-performance` | Measure before changing | The plot's ground and picture read the frame with no layer of their own, so each playing frame records the card's layer again; and while a source is followed each 10 Hz composition still fills the composed picture, which is not drawn | **Standing, unmeasured.** The spectrum and the meters have their own layers for this reason; whether the plot needs one is the measurement session's to say |
+| 10a | `UI/automation/AutomationCopy.kt` | — | contracts/automation-ui.md §6, §12 | The Master row's list says "No effects on the master", words the contract did not hold | The contract holds them now (§6, §12). The words are the owner's to change |
+| 10b | `UI/automation/SettingList.kt` | `compose-state-and-effects` | State at its lowest owner | The contract called `SettingList` stateless; it keeps which effect's settings its second list holds and whether that list is open | The contract says so (§1): the view state of an open menu that nothing outside reads |
+| 10c | `UI/automation/AutomationLane.kt`, `LaneHeader.kt` | — | contracts/automation-ui.md §5 | The line "Not in use: …" stands in the lane, at the top of its plot beside the scale's top label, where the contract had it "under the header's name" | The contract says where it stands and why (the header is one row under 840 dp). The place is a new part's and goes to the owner with the phase's captures |
+| 10d | `CORE/effects/EqSettings.kt` (outside the phase) | — | FR-050 | A notch has no gain and a shelf or a cut no width; the card makes those knobs unavailable, but only "the gain of a band whose type is a cut" counts as not in use, so their lanes draw as in use | **Left, for the owner.** data-model.md §1.5 names exactly the two cases of FR-050. Counting the others in needs words for their lines and changes which curves the engine is sent |
+| 11a | `uiTest/.../SettingListTest.kt` | `compose-ui-testing-patterns` | A case can fail for what it names | `everyRowIsATouchTargetHigh` holds a height that is the menu's own | Kept: contract §16 asks this class for the 44 dp areas, and the rows now carry a caller's modifier |
+| 11b | `uiTest/.../TimelineAutomationTest.kt` | `compose-ui-testing-patterns` | An assertion holds the code under test | A case asserted that the request had been taken down, which its own helper had just done | The line is gone; the ViewModel's test holds it (`TimelineViewModelAutomationTest`) |
+| 11c | `uiTest/.../SettingListTest.kt`, `LiveControlTest.kt` | `compose-ui-testing-patterns` | Every path has a case | No case for an effect that leaves the rack while its settings are listed, for the slider read from right to left, or for findings 1, 3 and 5 | `SettingListTest.anEffectThatLeavesTheRackTakesItsOpenSettingsWithIt`, `LiveControlTest.readFromRightToLeftTheGainSlidersHandleFollowsItsSourceFromTheOtherEnd`, and the cases of findings 1 to 5. A dismissal of the second list from outside has no case: the shared test set has no way to press outside a menu's window on both platforms |
+
+The agent saw two of the phase's known decisions differently: that the plot's composed picture is the value on show
+has findings 3 and 4 as its consequences, and the pan slider's written value followed the hand while its handle stood
+still (finding 1).
+
+### Checked and found in order
+
+- **No frame-rate read in composition** (`compose-performance`). The slider's tick is read only inside its
+  `graphicsLayer` block; the pan slider's written value reads in `drawWithContent` and is measured again only when
+  the shown text changes; the plot reads its frame in draw and placement lambdas only. Each asks its source once for
+  a frame's time, inside the section `automation.laneFrame`; without a source there is no tick and no layer.
+- **Stability.** `LiveValue` and `LiveSettings` are `@Stable` fun interfaces, `AutomationTelemetry` is `@Stable`,
+  `ControlAutomation` is `@Immutable`, and sources are remembered and passed by identity. The list's three types are
+  `@Immutable` data classes over `ImmutableList`, and the list's rows are remembered on what they show.
+- **The handle's travel.** Material lays the thumb out over the slider's width less the thumb's, which is what the
+  translation uses; the stepped pan slider takes the same path. The plot's places among an effect's values follow the
+  formula of `AutomationMapper.parameterOf`.
+- **`SettingList` as a component** (`compose-component-design`). Required parameters, then `modifier` on the menu's
+  root, then the optional `master`, a wording flag, then the trailing `anchor` slot. `MenuItemSpec`'s `modifier` is
+  applied after the row's tag and `description` goes on the label, so a row is still found by its text; the mark is
+  drawn with no change of layout. `LaneUnusedLine` is `(reason, modifier)`, one line with an ellipsis, no pointer
+  input. Wrapping the setting button in the menu's box changes no size in the strip or the column.
+- **Branches** (`kotlin-control-flow`). `AutomationUiMapper.list`, `markOf` and `used`, `AutomationCopy.unusedReason`
+  over all five effect types, `title` and `listed`, `SettingList`'s `fixedId` and `settingRow`, and
+  `ProjectAutomation.followed` are exhaustive without `else`. `chooseSetting` guards a foreign or unresolved target,
+  returns early for the setting already shown and settles before the store changes. The mapper falls back to Volume,
+  and a reordered rack keeps its curves by `EffectId`.
+- **State and effects** (`compose-state-and-effects`). Whether the list is open is local to the strip and the column,
+  the lowest owner, and is not saved. In `SettingList` the open effect is derived from the list in composition, so a
+  removed effect closes its settings without the `SideEffect`, which only resets the flag. `EffectPlot`'s
+  `LaunchedEffect` is keyed on everything that makes a glide wait. In the track settings the sources are keyed on the
+  controls and each control's state, complete for a volume and a pan. After playback stops no source is kept.
+- **The tests** (`compose-ui-testing-patterns`). `SettingListTest` is plain state and callbacks, semantics for
+  labels, selection, descriptions and order, a pixel probe only for dot, ring or nothing, no sleeps. The additions to
+  `LiveControlTest` step frames with the clock held, count compositions through a counting modifier and reads of the
+  source, and probe pixels only where the handle's place is the contract. `LaneHeaderTest`'s compare bounds before
+  and after for "moves no part"; `AutomationLaneDrawTest`'s each have an assertion of the case's own ground;
+  `TimelineAutomationTest`'s use the real store and mapper and a bounded frame loop; `LaneListMappingTest` holds that
+  `used` and `unusedReason` agree.
+- **Plain defects asked for.** A chosen setting, a removed effect and a reordered rack show no wrong curve. Every
+  string of the list and the line comes from `AutomationCopy`. The marks are aligned to the row's start, the slider's
+  translation is mirrored, and the lane's line is absolute like the rest of the timeline. Each list row, the heading
+  and the line without effects are their own nodes for a screen reader.
+
+### Not checked in this review
+
+`TembraTooltip`'s root (whether the layer's size is the thumb's); the call sites of `passChanged`; the additions to
+`AutomationControllerTest`, `AutomationViewStoreTest`, `AutomationCopyTest` and `TimelineViewModelAutomationTest`
+beyond the cases of `chooseSetting`, which were not read line by line; anything that needs a compile.
+
+### What only a run could show
+
+- **Finding 1 on a device**, by hand: arm Volume, play, and drag the settings' gain slider. The walk of quickstart §8
+  does it (`screenshots/NOTES.md`).
+- **The handle's exact travel** under the layer's translation: held by `LiveControlTest` on the Pixel 6 Pro, where it
+  first showed that a slider's node is 20 dp wider than its layout and that a capture of bounds past the window is
+  scaled (the probe now measures against the rail).
+- **Frame cost while a plot follows** (finding 9), the allocations of `PlotGlide.fill` when a value moves, the time
+  inside `automation.laneFrame` with several controls on show, and the mapper's list during scroll and zoom with a
+  full rack (finding 8): the measurement session's (T152 on).
+- **TalkBack and VoiceOver**: whether a marked row is read once, how the disabled heading and the line without
+  effects are announced, and whether "Not in use: …" is read again after the lane's own "not in use" (T117, T157).
+- **Large fonts and narrow lanes**: "Parametric EQ 2 · Band 1 · Frequency" in the menu's width, and the unused line
+  against the top label (T150's states).
+- **Right to left on a device**, and the hand-over between the two lists: any flicker as the first closes and the
+  second opens, where keyboard focus lands and what Escape closes (Phase 8's keys).
+
+### Lanes run on the fixes (through `gradle-run`, `--warning-mode all`)
+
+The rows are those of `screenshots/NOTES.md`.
+
+- **The new cases for findings 1 to 5 were not each seen to fail against the old lines.** They were written with
+  the fixes and first run with them (run 0165). What stands for them is the review's reading of the old lines and
+  the cases' own grounds; the three cases added after the review (below) were each seen to fail first.
+- Runs 0164 and 0165, the fixes on the host: a compile error of mine first (the slider's "finished" callback ended in
+  a safe call), then `:shared:ui` 1 422 cases, no failure, no warning.
+- Run 0166, on the Pixel 6 Pro: `LiveControlTest` 34, `DistortionPlotTest` 29 and `SettingListTest` 20, no failure.
+- Runs 0168 to 0171, `checkIos` on the iPhone 18 Pro simulator: one case of 3 044 failed,
+  `SettingListTest.aRowWithoutACurveReadsItsPlainLabelAndShowsNoMark`, by the test's own fault (its probe's last
+  column was the label's first where a dp is one pixel); the probe corrected, the lane is green.
+- **After the review, the walks of quickstart §8 found two more things** that a reading of the code had passed over
+  (finding 9 speaks of the card's "10 Hz composition" while a source is followed: the review took one for given, and
+  for a rack there was none):
+  - an effect card's composed values stood still while the project played, so a knob told a screen reader a stale
+    value (FR-040). `RackController.ui` has a beat of its own now; `kotlin-concurrency-and-flow`: the beat is a
+    `channelFlow` inside the controller's cold flow, collected by the screen's state holder and cancelled with it,
+    `collectLatest` ends the wait when the project stops or the rack stops following, and no scope is kept. Seen to
+    fail first in run 0173 ("0.2 is not 0.5"), green in 0174.
+  - an equaliser's band rows and a closed card's small picture showed the stored settings. Both read
+    `EffectUi.shown` now. Seen to fail first on the Pixel 6 Pro in run 0177, green in 0178 with `EffectCardTest`,
+    `EqPlotTest`, `EffectsSemanticsTest` and `EffectsLargeFontTest` (102 cases).
+  `compose-performance`: with the beat, the cards of a rack that follows compose ten times a second while the
+  project plays, where before they composed on a change only. No frame-rate value moved into composition (the knobs,
+  the sliders and the plot still read theirs in the draw phase); what it costs is not measured here and belongs to
+  the measurement session (T152 on), with finding 9's.
+- Run 0175, `engineHostTest --rerun checkAndroidHost`: the engine's 680 C++ cases ran and passed;
+  `:shared:core` 1 032, `:shared:engine` 118, `:shared:data` 241, `:shared:ui` 1 423, no failure, no warning.
+- Run 0176, `checkAndroidDevice` on the Pixel 6 Pro: 4 497 cases; feature 014's two cases that fail at the base and
+  nothing else. Run 0180, the app module's device tests there: 59 cases, no failure.
+- Run 0179, `checkAndroidHost` and `checkIos` on the iPhone 18 Pro simulator with all of the above: host
+  `:shared:ui` 1 423, simulator `:shared:ui` 3 047, no failure.
+- The other targets of the phase are in the notes' "Targets of Phase 6 at its close".

@@ -251,9 +251,16 @@ their settings but have no menu).
   screen's state being made again (Phase 6 review R5).
 - Without a source, and while stopped, the control is exactly what it is today: its value comes
   through composition (the curve's value at the session's position when it follows one). An effect's
-  card carries these values beside its stored settings (`EffectUi.shown`): the knobs show them, and
-  an edit is built from the stored settings, so a turn of one knob never carries another's curve
-  value into the document.
+  card carries these values beside its stored settings (`EffectUi.shown`): the knobs, an
+  equaliser's band rows and a closed card's small picture show them, and an edit is built from the
+  stored settings, so a turn of one knob or a band's switch never carries another's curve value
+  into the document.
+- What is composed keeps up with a playing project ten times a second, on every screen: the value
+  a screen reader is given when it asks (FR-040), the one a key steps from, a band row's words and
+  a closed card's picture. Timeline's rows have the session's 10 Hz position, the mixer window's
+  strips their own beat, the track settings' sliders the transport's mirror, and a rack its own
+  beat (`RackController.ui`), which runs only while the project plays and a setting of the rack has
+  a curve or a pass writes (found on the walk of quickstart §8).
 - The value under an effect's knob is drawn as the readouts are: `KnobField` takes the setting's
   source and scale (`LiveReadout`) beside the knob's own `live`.
 - When automation goes on, a control glides to the curve's value over the standard duration (at

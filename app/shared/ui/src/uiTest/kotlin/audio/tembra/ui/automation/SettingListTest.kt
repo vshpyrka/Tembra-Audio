@@ -195,12 +195,20 @@ class SettingListTest {
      * What the row tagged [tag] shows in its start padding, read along the row's middle: the mark stands 4 dp from the
      * row's start and is 8 dp across, so a dot covers its middle, 8 dp in, and a ring leaves it the row's own fill.
      */
+    private var markSeen = ""
+
     private fun ComposeUiTest.markOn(tag: String): Drawn {
         val image = onNodeWithTag(tag).captureToImage().toPixelMap()
         val row = image.height / 2
         // The row's fill, where it draws neither its words nor a check.
         val fill = image[image.width - px(FILL_FROM_END), row]
-        val inked = (px(MARK_FROM)..px(MARK_TO)).any { image[it, row].distanceTo(fill) > PIXEL_TOLERANCE }
+        // The row's words begin in the column where the mark ends: the last column looked at is the one before it, at
+        // any density (on a simulator's test window a dp is one pixel, and half a dp short of the end is the end).
+        val last = with(density) { MARK_END.toPx() }.toInt() - 1
+        val inked = (px(MARK_FROM)..last).any { image[it, row].distanceTo(fill) > PIXEL_TOLERANCE }
+        // For a failure's message: where the row's start is drawn on, up to where its words have begun.
+        val drawn = (0 until px(WORDS_BEGUN).coerceAtMost(image.width)).filter { image[it, row].distanceTo(fill) > PIXEL_TOLERANCE }
+        markSeen = "columns ${drawn.firstOrNull()} to ${drawn.lastOrNull()} of the row's middle line are drawn on (${drawn.size} of them), the mark is looked for from ${px(MARK_FROM)} to $last, the row is ${image.width} x ${image.height} px"
         return when {
             !inked -> Drawn.Nothing
             image[px(MARK_MIDDLE), row].distanceTo(fill) > PIXEL_TOLERANCE -> Drawn.Dot
@@ -246,7 +254,7 @@ class SettingListTest {
         setList(plain)
         for ((row, label) in listOf(VOLUME to "Volume", PAN to "Pan")) {
             onNodeWithTag(row).assertTextEquals(label).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
-            assertEquals(Drawn.Nothing, markOn(row), "the row of $label, which has no curve")
+            assertEquals(Drawn.Nothing, markOn(row), "the row of $label, which has no curve: $markSeen")
         }
     }
 
@@ -554,10 +562,13 @@ class SettingListTest {
         val ANCHOR_SLACK = 8.dp
         val TARGET = 44.dp
 
-        /** The mark's 8 dp from 4 dp inside the row's start, read a little inside its two ends, and its middle. */
+        /** The mark's 8 dp from 4 dp inside the row's start, read from a little inside its start up to its end, and its middle. */
         val MARK_FROM = 4.5.dp
-        val MARK_TO = 11.5.dp
+        val MARK_END = 12.dp
         val MARK_MIDDLE = 8.dp
+
+        /** By here a row's words have begun: what a failure's message looks at. */
+        val WORDS_BEGUN = 24.dp
 
         /** Inside the row's trailing padding, where it shows its fill alone. */
         val FILL_FROM_END = 4.dp

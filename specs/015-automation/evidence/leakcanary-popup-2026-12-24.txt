@@ -1,0 +1,146 @@
+LeakCanary 2.14 on the Pixel 6 Pro (Android 17, the debug app of feature 015 at Phase 6), 2026-12-24, during the walk
+of quickstart section 8. One Compose popup (the first list of a lane's settings, closed by choosing an effect's row)
+stayed reachable after it left its window. The path below holds no class of the app: a live LayoutNode's NodeChain
+keeps the Differ it used last (`cachedDiffer`), and that Differ keeps the `before` list of its last diff, which here
+holds the `onGloballyPositioned` element of a popup's anchor.
+
+The reading that fits both this path and the library's source (NodeChain.kt as published in the sources of
+androidx.compose.ui:ui-android 1.13.1; the heap itself was not opened to confirm it): `NodeChain.updateFrom` takes
+its lists from one pool shared by every node of the window (`rootChain.buffers`) and gives a node's old list back to
+the pool cleared, while the Differ of the node that diffed last with that list still points at it. The list was then
+taken by the popup's own anchor node as its modifier list; the anchor left the tree with the popup, and the other
+node's Differ still holds the list. Read with specs/015-automation/screenshots/NOTES.md, "LeakCanary during the walk".
+
+====================================
+HEAP ANALYSIS RESULT
+====================================
+1 APPLICATION LEAKS
+
+References underlined with "~~~" are likely causes.
+Learn more at https://squ.re/leaks.
+
+151555 bytes retained by leaking objects
+Signature: 5b1fccf93f92a06823c64cae5190e7624f3b6b34
+┬───
+│ GC Root: Thread object
+│
+├─ android.os.HandlerThread instance
+│    Leaking: NO (PathClassLoader↓ is not leaking)
+│    Thread name: 'LeakCanary-Heap-Dump'
+│    ↓ Thread.contextClassLoader
+├─ dalvik.system.PathClassLoader instance
+│    Leaking: NO (AndroidComposeView↓ is not leaking and A ClassLoader is never leaking)
+│    ↓ ClassLoader.runtimeInternalObjects
+├─ java.lang.Object[] array
+│    Leaking: NO (AndroidComposeView↓ is not leaking)
+│    ↓ Object[1906]
+├─ androidx.compose.ui.platform.AndroidComposeView class
+│    Leaking: NO (AndroidComposeView↓ is not leaking and a class is never leaking)
+│    ↓ static AndroidComposeView.composeViews
+├─ androidx.collection.MutableObjectList instance
+│    Leaking: NO (AndroidComposeView↓ is not leaking)
+│    ↓ ObjectList.content
+├─ java.lang.Object[] array
+│    Leaking: NO (AndroidComposeView↓ is not leaking)
+│    ↓ Object[0]
+├─ androidx.compose.ui.platform.AndroidComposeView instance
+│    Leaking: NO (View attached)
+│    View is part of a window view hierarchy
+│    View.mAttachInfo is not null (view attached)
+│    View.mWindowAttachCount = 1
+│    mContext instance of audio.tembra.android.MainActivity with mDestroyed = false
+│    ↓ AndroidComposeView.layoutNodes
+│                         ~~~~~~~~~~~
+├─ androidx.collection.MutableIntObjectMap instance
+│    Leaking: UNKNOWN
+│    Retaining 9.2 kB in 4 objects
+│    ↓ IntObjectMap.values
+│                   ~~~~~~
+├─ java.lang.Object[] array
+│    Leaking: UNKNOWN
+│    Retaining 4.1 kB in 1 objects
+│    ↓ Object[55]
+│            ~~~~
+├─ androidx.compose.ui.node.LayoutNode instance
+│    Leaking: UNKNOWN
+│    Retaining 155.0 kB in 3742 objects
+│    ↓ LayoutNode.nodes
+│                 ~~~~~
+├─ androidx.compose.ui.node.NodeChain instance
+│    Leaking: UNKNOWN
+│    Retaining 154.5 kB in 3733 objects
+│    ↓ NodeChain.cachedDiffer
+│                ~~~~~~~~~~~~
+├─ androidx.compose.ui.node.NodeChain$Differ instance
+│    Leaking: UNKNOWN
+│    Retaining 151.7 kB in 3658 objects
+│    ↓ NodeChain$Differ.before
+│                       ~~~~~~
+├─ androidx.collection.MutableObjectList instance
+│    Leaking: UNKNOWN
+│    Retaining 151.7 kB in 3657 objects
+│    ↓ ObjectList.content
+│                 ~~~~~~~
+├─ java.lang.Object[] array
+│    Leaking: UNKNOWN
+│    Retaining 151.6 kB in 3656 objects
+│    ↓ Object[0]
+│            ~~~
+├─ androidx.compose.ui.layout.OnGloballyPositionedElement instance
+│    Leaking: UNKNOWN
+│    Retaining 151.6 kB in 3655 objects
+│    ↓ OnGloballyPositionedElement.onGloballyPositioned
+│                                  ~~~~~~~~~~~~~~~~~~~~
+├─ androidx.compose.ui.window.AndroidPopup_androidKt$$ExternalSyntheticLambda11 instance
+│    Leaking: UNKNOWN
+│    Retaining 151.6 kB in 3654 objects
+│    ↓ AndroidPopup_androidKt$$ExternalSyntheticLambda11.f$0
+│                                                        ~~~
+╰→ androidx.compose.ui.window.PopupLayout instance
+     Leaking: YES (ObjectWatcher was watching this because androidx.compose.ui.window.PopupLayout received
+     View#onDetachedFromWindow() callback)
+     Retaining 151.6 kB in 3653 objects
+     key = 787b41ea-6ff4-48e3-ac58-9ec3bea85607
+     watchDurationMillis = 72709
+     retainedDurationMillis = 67708
+     View not part of a window view hierarchy
+     View.mAttachInfo is null (view detached)
+     View.mID = R.id.null
+     View.mWindowAttachCount = 1
+     mContext instance of audio.tembra.android.MainActivity with mDestroyed = false
+====================================
+0 LIBRARY LEAKS
+
+A Library Leak is a leak caused by a known bug in 3rd party code that you do not have control over.
+See https://square.github.io/leakcanary/fundamentals-how-leakcanary-works/#4-categorizing-leaks
+====================================
+0 UNREACHABLE OBJECTS
+
+An unreachable object is still in memory but LeakCanary could not find a strong reference path
+from GC roots.
+====================================
+METADATA
+
+Please include this in bug reports and Stack Overflow questions.
+
+Build.VERSION.SDK_INT: 37
+Build.MANUFACTURER: Google
+LeakCanary version: 2.14
+App process name: com.tembraaudio
+Class count: 33693
+Instance count: 242751
+Primitive array count: 145511
+Object array count: 30330
+Thread count: 32
+Heap total bytes: 29707984
+Bitmap count: 21
+Bitmap total bytes: 140308
+Large bitmap count: 0
+Large bitmap total bytes: 0
+Stats: LruCache[maxSize=3000,hits=71323,misses=186874,hitRate=27%]
+RandomAccess[bytes=9495110,reads=186874,travel=78516167106,range=34439998,size=45534217]
+Heap dump reason: 1 retained objects, app is not visible
+Analysis duration: 82005 ms
+Heap dump timestamp: 1798093005098
+Heap dump duration: 16825 ms
+====================================

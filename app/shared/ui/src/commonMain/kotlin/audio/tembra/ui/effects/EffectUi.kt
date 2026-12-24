@@ -79,9 +79,10 @@ data class EffectUi(
     val showsPlayingSound: Boolean get() = open && sounds && type?.showsPlayingSound == true
 
     /**
-     * What the card's knobs show (feature 015, spec FR-040): the values the settings follow where they follow curves,
-     * else what is stored, [settings] itself. An edit is built from [settings], never from these: what a curve says at
-     * the playhead is not what a hand set.
+     * What the card shows (feature 015, spec FR-040), in its knobs, an equaliser's band rows, its plot and the small
+     * picture of a closed card: the values the settings follow where they follow curves, else what is stored,
+     * [settings] itself. An edit is built from [settings], never from these: what a curve says at the playhead is not
+     * what a hand set.
      */
     val shown: EffectSettings get() = followed ?: settings
 

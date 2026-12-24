@@ -348,6 +348,26 @@ the wrapper is given `./app/gradlew -p app …`.
 | 161 | 0161 | targeted | Where does the live handle stand in those three cases (the messages now say)? | `tools/gradlew-device.sh 19021FDEE001AH :shared:ui:connectedAndroidDeviceTest -Pandroid.testInstrumentationRunnerArguments.class=audio.tembra.ui.automation.LiveControlTest --continue --warning-mode all` | BUILD FAILED in 1 m 3 s, the same three: the handle is seen at 0.870 of the track where 0.909 was looked for |
 | 162 | 0162 | targeted | Diagnostic (a temporary case and a temporary print, both removed after): where does Material itself place a handle composed at five values, and which widths does the live handle's layer use? | the same | A handle composed at 0 dB stands on the same pixels (742 to 799) as the live handle whose source says 0 dB: the slider is right. The test's probe was wrong: it took the handle's place from the node's bounds, which Material makes 20 dp wider than the slider's layout (260 dp around 240), and the device scales the node's picture when those bounds reach past the window |
 | 163 | 0163 | targeted | Do the live control tests pass with the probe measuring the handle against the rail it sees? | the same | BUILD SUCCESSFUL in 1 m 5 s: 32 cases, no failure; no warning |
+| 164 | 0164 | targeted | Do the shared UI module's host tests pass with the Phase 6 review's fixes (the slider under a hand in a pass, the settings' sliders at the playhead, the plot's edits from the value on show, the source of a setting that comes into use, the list's branch)? | `./gradlew :shared:ui:testAndroidHostTest --warning-mode all` | BUILD FAILED in 9 s in `:shared:ui:compileAndroidMain`: the slider's new "finished" callback ended in a safe call and so returned `Unit?` where `() -> Unit` is wanted. No test ran |
+| 165 | 0165 | targeted | The same, with that callback's last line a plain call? | the same | BUILD SUCCESSFUL in 26 s: 1 422 cases, no failure (`AutomationTelemetryTest` 9, `TrackSettingsViewModelTest` 32); no warning |
+| 166 | 0166 | targeted | Do `LiveControlTest`, `DistortionPlotTest` and `SettingListTest` pass on the Pixel 6 Pro with the fixes and their new cases? | `tools/gradlew-device.sh 19021FDEE001AH :shared:ui:connectedAndroidDeviceTest -Pandroid.testInstrumentationRunnerArguments.class=audio.tembra.ui.automation.LiveControlTest,audio.tembra.ui.effects.DistortionPlotTest,audio.tembra.ui.automation.SettingListTest --warning-mode all` | BUILD SUCCESSFUL in 2 m 31 s: 83 cases (34, 29 and 20), no failure; no warning. No touch held after it |
+| 167 | 0167 | broad | T092: do `engineHostTest` and `checkAndroidHost` pass in full on Phase 6's code with the fixes? | `./gradlew engineHostTest checkAndroidHost --warning-mode all` | BUILD SUCCESSFUL in 3 s, most of it up to date after row 165: `:shared:core` 1 032, `:shared:engine` 118, `:shared:data` 241, `:shared:ui` 1 422, `:androidApp` 26, no failure; no warning. `engineHostTest` was up to date, the phase having changed nothing of the engine: run again by itself in a later row |
+| 168 | 0168 | broad | T092: does `checkIos` pass in full on the iPhone 18 Pro simulator with the fixes? | `./gradlew checkIos -Ptembra.iosSimulator="iPhone 18 Pro" --warning-mode all` | BUILD FAILED in 3 m 3 s on one case of 3 044 in `:shared:ui`: `SettingListTest.aRowWithoutACurveReadsItsPlainLabelAndShowsNoMark`, "the row of Pan, which has no curve. Expected <Nothing>, actual <Ring>". The same class had passed on the Pixel in row 166 |
+| 169 | 0169 | targeted | What does the mark probe see on the simulator in that row (its message made to say so)? | `./gradlew :shared:ui:iosSimulatorArm64Test -Ptembra.iosSimulator="iPhone 18 Pro" --tests "audio.tembra.ui.automation.SettingListTest" --warning-mode all` | FAILED as before, now with what it saw: "columns 12 to 23 of the row's middle line are drawn on (11 of them), the mark is looked for from 5 to 12, the row is 160 x 48 px". The test's own fault: on the simulator's test window a dp is one pixel, so the probe's last column, 11.5 dp rounded up, was the first column of the label "Pan". The row is as the contract has it (the mark from 4 to 12 dp, the label from 12 dp) |
+| 170 | 0170 | targeted | The same, with the probe ending in the column before the one where the label begins, at any density? | the same | BUILD SUCCESSFUL: 20 cases, no failure |
+| 171 | 0171 | broad | T092: does `checkIos` pass in full on the iPhone 18 Pro simulator with the probe corrected? | as row 168 | BUILD SUCCESSFUL in 2 m 13 s: `:shared:core` 1 032, `:shared:engine` 176, `:shared:data` 249, `:shared:ui` 3 044, no failure, none skipped; no warning in the log, this time not even the konan cache's linker lines |
+| 172 | 0172 | targeted | Does the debug app build and install on the Pixel 6 Pro for the walk of quickstart §8? | `tools/gradlew-device.sh 19021FDEE001AH :androidApp:installDebug --warning-mode all` | BUILD SUCCESSFUL in 11 s, installed on the Pixel 6 Pro; no warning |
+| 173 | 0173 | targeted | Before the fix: does the new case fail because a card's values on show stand still while the project plays, and does the settings form's second moment already pass? | `./gradlew :shared:ui:testAndroidHostTest --tests "audio.tembra.ui.effects.RackControllerTest" --tests "audio.tembra.ui.tracksettings.TrackSettingsViewModelTest" --warning-mode all` | BUILD FAILED on the one new case, as meant: `aCardsValuesOnShowFollowTheListenerWhileTheProjectPlays`, "a tenth of a second on, halfway up the rise: 0.2 is not 0.5". The settings form's 32 cases pass, the second moment among them: the form maps again with the transport's mirror |
+| 174 | 0174 | targeted | Do the shared UI module's host tests pass with the rack mapped again ten times a second while it follows a playing project? | `./gradlew :shared:ui:testAndroidHostTest --warning-mode all` | BUILD SUCCESSFUL in 19 s: 1 423 cases, no failure; no warning |
+| 175 | 0175 | broad | T092: does `engineHostTest` pass when made to run, and `checkAndroidHost` in full, with the rack's beat? | `./gradlew engineHostTest --rerun checkAndroidHost --warning-mode all` | BUILD SUCCESSFUL in 1 m 17 s: the engine's 680 C++ cases ran and passed (76 s), the automation's among them; `:shared:core` 1 032, `:shared:engine` 118, `:shared:data` 241, `:shared:ui` 1 423, no failure; no warning |
+| 176 | 0176 | broad | T092: does `checkAndroidDevice` pass in full on the Pixel 6 Pro on Phase 6's code with the review's fixes and the rack's beat? | `tools/gradlew-device.sh 19021FDEE001AH checkAndroidDevice --warning-mode all` | BUILD FAILED in 50 m 46 s on feature 014's two cases that fail at the base, with the messages of "Two of feature 014's tests fail on the Pixel 6 Pro" above (`ShellPadsTest.backOnPadsShows…`, `PadsSizeMatrixTest.everyStepPad…`) and nothing else: `:shared:core` 1 032, `:shared:data` 249, `:shared:engine` 176, `:shared:ui` 3 040 with those 2 failures and 8 skipped; no warning; no touch left held |
+| 177 | 0177 | targeted | Before the fix: do the two new cases fail because an equaliser's band rows and a closed card's picture show the stored settings instead of the values on show? | `tools/gradlew-device.sh 19021FDEE001AH :shared:ui:connectedAndroidDeviceTest -Pandroid.testInstrumentationRunnerArguments.class=audio.tembra.ui.effects.EffectRackSectionTest --warning-mode all` | BUILD FAILED on the two new cases of 32, as meant: the row read "3 · Bell · 2.5 kHz · +0.0dB" for "3 · Bell · 5 kHz · +6.0dB", and the picture differed from that of the same settings stored by 2 592 pixels |
+| 178 | 0178 | targeted | With the fix: do the rack section's, the card's and the equaliser plot's screen tests pass on the Pixel 6 Pro, the two new cases among them? | the same with `…class=…EffectRackSectionTest,…EffectCardTest,…EqPlotTest,…EffectsSemanticsTest,…EffectsLargeFontTest` | BUILD SUCCESSFUL in 3 m 41 s: 32, 17, 35, 8 and 10 cases, no failure; no warning; no touch left held |
+| 179 | 0179 | broad | T092: do `checkAndroidHost` and `checkIos` (iPhone 18 Pro simulator) pass in full with the rack's beat and the band rows and closed card's picture on the values on show? | `./gradlew checkAndroidHost checkIos "-Ptembra.iosSimulator=iPhone 18 Pro" --warning-mode all` | BUILD SUCCESSFUL in 3 m 10 s. Host: `:shared:ui` 1 423 and `:androidApp` 26 ran; `:shared:core` 1 032, `:shared:engine` 118 and `:shared:data` 241 stand from row 175, their sources unchanged. Simulator: `:shared:ui` 3 047 ran; `:shared:core` 1 032, `:shared:engine` 176 and `:shared:data` 249 stand from row 171. No failure, none skipped; no Kotlin warning (the linker's 351 lines about objects it does not find in the Kotlin/Native cache come with every new link of the test binary, as before) |
+| 180 | 0180 | targeted | T092: do the app module's own device tests pass on the Pixel 6 Pro on Phase 6's code? | `tools/gradlew-device.sh 19021FDEE001AH :androidApp:connectedDebugAndroidTest --warning-mode all` | BUILD SUCCESSFUL in 1 m 21 s: 59 cases, no failure, 15 skipped as in row 143; no warning; no touch left held. The run removes the app from the phone, as before |
+| 181 | 0181 | broad | Does `checkIos` pass on the iPad Pro 13-inch (M5) simulator with Phase 6 and its fixes (a tablet's layout)? | `./gradlew checkIos "-Ptembra.iosSimulator=iPad Pro 13-inch (M5)" --continue --warning-mode all` | BUILD SUCCESSFUL in 2 m 16 s, all four modules' tests run; the counts were not read before the next run wrote over them; no warning |
+| 182 | 0182 | broad | Does `checkIos` pass on the iPhone Duo simulator with Phase 6 and its fixes (the fold on iOS)? | `./gradlew checkIos "-Ptembra.iosSimulator=iPhone Duo" --continue --warning-mode all` | BUILD SUCCESSFUL in 2 m 17 s: `:shared:core` 1 032, `:shared:engine` 176, `:shared:data` 249, `:shared:ui` 3 047, no failure, none skipped; no warning |
+| 183 | 0183 | broad | Does `checkIos` pass on the iPad mini (A17 Pro) simulator with Phase 6 and its fixes (a small tablet)? | `./gradlew checkIos "-Ptembra.iosSimulator=iPad mini (A17 Pro)" --continue --warning-mode all` | BUILD SUCCESSFUL in 2 m 15 s: the same four counts, no failure, none skipped; no warning; no simulator left booted |
 
 ## Where the work stood when the session's usage limit was reached (2026-12-22, late)
 
@@ -904,4 +924,170 @@ was read off the phone before and after the gestures. Captures in `phase5/`.
 | `Tembra_Desktop_API34` emulator (Android 14 desktop, no touchscreen) | The same three packages (rows 153 and 154) | Green: 896 cases, the tooltip coverage's 8 skipped; the first run was on the lock screen and is no result |
 | The phones behind the tunnel (Pixel 7 Pro, Pixel Tablet, OPPO, Redmi) | Not run on Phase 5's code alone | The tunnel is closed; they run with Phase 6, whose code holds this phase's |
 | iPhone 14 | Not run | Its test runner is refused until the owner trusts the developer certificate on the phone (Settings, General, VPN & Device Management) |
+
+## Phase 6 (US4): any knob of any effect, and the pan (T086 to T093, 2026-12-24; rows 155 on)
+
+### How it was built
+
+Four helper agents of this session wrote the phase in a side worktree from one brief, tests first: the list's model
+and mapping, the list itself with its anchors, and the timeline's and the navigation's cases among three of them, the
+live sliders and the plot with the fourth. I brought their work into this worktree, ran it (rows 155 to 163), corrected
+three things of the tests' own and one import of mine, and committed it as `3ba47f95`. A read-only agent then reviewed
+it with the phase's skills; its findings, what was done about each and the lanes run on the fixes are in
+`evidence/skill-review.md`, the fixes in `c7cfd3fd`. The side worktree and its branch are removed.
+
+What the first runs showed that was the tests' own:
+
+- **A menu's row stays composed while the menu leaves** when the test's clock stands still: three cases looked for
+  the list's row 700 ms after a choice and found it (row 156). They now step frames until the row has gone, up to a
+  bound (`assertTheListHasGone`).
+- **A slider's node is wider than its layout.** Material gives the slider's node 20 dp more than the slider is laid
+  out with (260 dp around 240), and the Pixel 6 Pro scales a capture of bounds that reach past the window. The probe
+  of the handle's place had measured against the node's bounds and saw the handle at 0.870 of the track for 0.909
+  (rows 160 to 162); it now measures the handle against the rail in the same picture (row 163).
+- **The Kotlin compiler's incremental state failed once** inside `:shared:ui:compileAndroidDeviceTest` with no source
+  error ("FqNames can't be derived from DirtyData.dirtyLookupSymbols", row 158) and did not come back after
+  `:shared:ui:cleanCompileAndroidDeviceTest` (row 159).
+
+### Decisions taken while building, for the owner to know
+
+- **The list rides in the lane's state** (`LaneUi.settings`), made by the mapper with the lane. Its headings, the
+  word "Automated" and the line without effects, are rows of the menu that cannot be chosen.
+- **The row of the setting the lane shows is the checked one**, under "Automated" and under its effect alike.
+- **The mark in a list's row stands in the row's start padding**, a dot or a ring 8 dp across from 4 dp in, and the
+  label begins at 12 dp: the two touch. It is a new part; the capture goes to the owner, who may want room between
+  them.
+- **The Master row's list says "No effects on the master"**, words the contract did not hold; contract §6 and §12
+  hold them now.
+- **"Not in use: …" stands in the lane**, at the top of its plot at the start, beside the scale's top label and a
+  little smaller than it (10 sp beside 11 sp), not under the header's name: the header is one row under 840 dp.
+  Contract §5 says so now.
+- **Choosing a setting does not open a closed lane**, and after Undo of a removed effect the lane stays on Volume,
+  where it fell back to: the store does not remember what it showed before the effect went.
+- **`MenuItemSpec` gained two optional fields**, a modifier for the row and a description for a screen reader; no
+  existing menu passes either. `TembraSlider` gained `live`, before its slots.
+- **An effect's card shows the values on show**, the curve's at the playhead, beside its stored settings; a turn of a
+  knob and a move of a plot's handle are built on the stored settings with only the moved setting taken from what is
+  on show.
+- **The track settings' two sliders show the value on show** as the fader and the lane do (the review's finding 2);
+  before, they showed the stored gain and pan whatever the curve said at the playhead.
+- **While a hand holds a slider whose moves a pass writes, the handle stands where the hand has it** (finding 1).
+- **A plot's handle is taken from where it is seen** by a drag, the keys, the wheel and a pinch (finding 3).
+- **The pan slider's written value is drawn by a part of its own** without the performance section the handles
+  have; the selected node's readout on a plot and a tooltip's place still compose about ten times a second while a
+  source is followed. Neither is measured yet.
+- **A notch's gain and a shelf's or a cut's width count as in use** (the review's 10d): the data model names the
+  cut's gain and the synced delay's time alone. Whether the others should turn grey too is the owner's to say; it
+  needs words for their lines.
+
+### The walk by hand of quickstart §8 on the Pixel 6 Pro (T092; row 172)
+
+The debug app on the Pixel 6 Pro (USB, Android 17) under the run conditions, driven through adb by the nodes' test
+tags, the Drums track of the demo project given a Reverb and a Parametric EQ first. The music stream is silent under
+the run conditions: **the step's "listen" was not listened to.** Every edit was undone at the end (sixteen steps of
+Undo) and no touch was left held. Captures in `phase6/`.
+
+| Step | What was seen |
+|------|---------------|
+| 1 | The lane's setting button opens the list: "Volume" with the tick, "Pan", then "Reverb" and "Parametric EQ" with their arrows (capture 01). "Parametric EQ" opens the second list in the first one's place, twelve rows from "Band 1 · Frequency" to "Band 4 · Width", 360 dp tall and scrolled for the last five (capture 02) |
+| 2 | Band 3's Frequency chosen in that list: the lane reads "Drums, Parametric EQ · Band 3 · Frequency automation, no points"; two taps on its line and two drags gave a sweep from 67 Hz to the top. Pan: a sweep from "L 100" at bar 4 beat 3 to "R 100" (capture 03; the scale reads R 100, C, L 100). The reverb's Mix: a rise from 25 % to 100 %. The list then has "Pan" with its dot in its own row and, under "Automated", "Reverb · Mix" (ticked, the lane's own) and "Parametric EQ · Band 3 · Frequency", each with its dot (capture 04). A screen reader is given "Pan, automated", "Reverb · Mix, automated" |
+| 3 | Playing with the track's effects open: the Mix knob stood at 25 % stopped, 30 % three seconds in and 78 % ten seconds in, its dot beside it, and the reverb's plot rose with it over the grey stored curve (capture 05). With the equaliser's card open the third node stood at the plot's left (67 Hz) stopped and had travelled past the first node eight seconds in (capture 06); the plot's words for a screen reader, stopped at the start, name the value on show ("band 3 bell 67 Hz") |
+| 4 | A finger held on the Decay knob while the project played: the menu with "Show automation" and "Record moves" (capture 07, at 12.9 s, the Mix at 99 %). "Show automation": Timeline in front with the lane on "Reverb · Decay", a dashed line at 1.8 s between 10 s and 0.2 s, "Tap the line to add a point", and the project still playing (capture 08, at 27.3 s) |
+| 5 | Band 3's Gain chosen and given a point; band 3 made a high cut on its card (its Gain and Width knobs go disabled there): back on Timeline the lane reads "…Band 3 · Gain automation, 1 point, not in use", its line and point grey, "Not in use: this band is a cut" at the top of the plot (capture 09) |
+| The hand in a pass (the review's finding 1) | Volume armed in the lane, the project playing, the track's settings open: the gain slider, ringed in the record colour, was dragged slowly to the right. Its handle stood under the finger all the way (capture 10, mid-drag at −14.4 dB) and stayed at −1.3 dB after the lift, with the dot of a curve; the lane then read "Drums, Volume automation, 5 points, on" (capture 11) |
+
+The phone asked twice whether Tembra Audio may send notifications, the app having been installed afresh after row
+143's run removed it. The first question was LeakCanary's (below) and was left unanswered with Back; the second was
+the app's own at the first Play, and was answered "Allow", as a user who plays would, so that the walk could go on.
+
+### The same walk on the iOS app whole (`ScreenshotMatrix/testAutomationWalkEffects`)
+
+Quickstart §8 is also walked on the Debug app itself by an XCUITest, as §5 to §7 are: `testAutomationWalkEffects` in
+`app/iosApp/TembraPerfTests/ScreenshotMatrix.swift`. It gives the first track a Reverb and a Parametric EQ, does
+the five steps through the accessibility identifiers, prints the lane's own words after each
+(`AutomationWalk: <step>: <words>`), takes a capture after each and undoes everything at the end. It runs only when
+`TEMBRA_STATES` names `automationWalkEffects`:
+
+    cd app/iosApp && TEST_RUNNER_TEMBRA_CAPTURE_DIR=<dir> TEST_RUNNER_TEMBRA_STATES=automationWalkEffects \
+      TEST_RUNNER_TEMBRA_CAPTURE_PREFIX=iphone18pro xcodebuild test -project iosApp.xcodeproj -scheme TembraPerf \
+      -configuration Debug -destination 'platform=iOS Simulator,name=iPhone 18 Pro' -derivedDataPath build \
+      -only-testing:TembraPerfTests/ScreenshotMatrix/testAutomationWalkEffects
+
+Two runs on the iPhone 18 Pro simulator (iOS 27.1), each `TEST SUCCEEDED`, 3 m 18 s and 3 m 58 s; the simulator is
+a clone that `xcodebuild` makes and removes. The first run's walk reached into a card that was closed (the rack keeps
+one card open at a time) and looked at the Mix before its curve had begun; the walk now opens a card before it asks
+for what is inside, and its rises begin a second or two into the project. The second run, step by step:
+
+| Step | Printed |
+|------|---------|
+| 8.1 | "list: volume true, pan true, effects ["Reverb", "Parametric EQ"]"; "the equaliser lists 12 of 12 settings, first Band 1 · Frequency" (the last row is composed below the list's 360 dp and has no words until it is scrolled to) |
+| 8.2 | "chosen: Drums, Parametric EQ · Band 3 · Frequency automation, no points"; then "2 points, on" for the frequency, the pan and the mix; "under Automated: ["Reverb · Mix, automated", "Parametric EQ · Band 3 · Frequency, automated"]; pan reads Pan, automated" |
+| 8.3 | "Mix stopped 25 %, playing 25 %, three seconds on 25 %" (see below: the capture of that moment shows 33 %); "the third node stood at x 266 stopped, 267 playing, three seconds on at 292" |
+| 8.4 | "after Show automation: Drums, Reverb · Decay automation, no points; still playing true" |
+| 8.5 | "gain, the band a bell: …Band 3 · Gain automation, 1 point, on"; "gain, the band a cut: …1 point, not in use" |
+| end | "undone, lane Drums, Volume automation, no points" |
+
+### Both walks on the iPhone 14 (physical, iOS 27.2.1)
+
+The owner trusted the developer certificate on the phone on 2026-12-24 and allowed a helper agent for it. I built the
+Debug app and the test runner for the phone (`xcodebuild build-for-testing`, the signing team read from the owner's
+own checkout at run time and written nowhere), and a helper agent of this session ran the two walks with
+`xcodebuild test-without-building -xctestrun …`, which needs no team and no build, exported the captures from the
+result bundles and looked at sixteen of them; I looked at two of those myself. The test lowers the screen's
+brightness and presses volume-down sixteen times before it starts; that the phone was dim and silent was not seen
+from the Mac. Both walks `TEST EXECUTE SUCCEEDED` at the first try, 2 m 19 s and 4 m 30 s.
+
+- **`testAutomationWalkEffects` (§8)** printed on the phone what it prints on the simulator, line for line, but for
+  the node's places on the narrower plot (258, 261, 283). The list's rows, "Parametric EQ · Band 3 · Frequency"
+  among them, and the header "Parametric EQ · Band 3 · Gain +0.0dB" with its switch, "Record moves" and Close fit in
+  390 pt. Its knob read "25 %" to a screen reader while it showed 35 %: the build was made before the fix below.
+- **`testAutomationWalk` (§5 to §7)** did its §5 steps and §6.1 to §6.3 as on the simulator (the fader read −41.2 dB
+  playing and −13.3 dB by hand: this phone's demo has the Drums at 0 dB, the simulator's at +6 dB). **It did not do
+  §6.6 and §6.7:** the walk selects a point in §5.3 and never let the selection go, and since Phase 5 the point bar
+  stands in the place of the switch and "Record moves" while a point is selected ("no automation.lane.0.switch",
+  "no automation.lane.0.record"). The walk's own fault, and the same on the simulator since Phase 5, where it had
+  not been run again; it now taps away from the line after §5.3. Not yet run again on the phone.
+- **On this phone the mixer at half height lies over the lane's foot** (`phase6/iphone14-walk-5-4-playing.png`): the
+  point at −∞ is half behind the sheet's top edge and the scale's foot label is cut. On the 844 pt tall phone the
+  open row and half a sheet do not both fit; the simulator's taller phone shows the lane whole. Feature 012's sheet
+  and Phase 3's row, neither changed here: for the owner to see.
+
+### Found by the walk
+
+- **Fixed: an effect's knob said a stale value to a screen reader while the project played.** The iOS walk reads a
+  knob's accessibility value: the Mix read "25 %" four and seven seconds into its rise while it showed 33 % and more.
+  The knobs draw each frame's value from the telemetry, but what is composed, the value a screen reader is given
+  when it asks (FR-040) and the one a key steps from, came from the rack's state, and nothing mapped that again while
+  the project played: Timeline's rows and the mixer window's strips have a ten-a-second mirror, the track settings'
+  two sliders ride on the transport's, the rack had none. `RackController.ui` now has a beat of its own, every 100 ms
+  while the project plays and a setting of the rack has a curve or a pass writes
+  (`aCardsValuesOnShowFollowTheListenerWhileTheProjectPlays`, seen to fail first in row 173: "0.2 is not 0.5"). A
+  rack without a curve is not mapped again, so the effects journeys' load is as it was; with a curve, the cards of
+  that rack compose ten times a second while it plays, which the measurement phases have yet to weigh. The walks
+  above were made before this fix; the knob's words were not read again on a device after it.
+- **Fixed: an equaliser's band row and a closed card's small picture showed the stored value.** Seen on the
+  iPhone 14's capture of the playing equaliser (`phase6/iphone14-walk-8-3-playing-node.png`): the third node stands
+  between 1 kHz and 10 kHz where its curve has taken it, and the row under the plot still reads
+  "3 · Bell · 2.5 kHz · +0.0dB". The card gave its rows the stored settings, and the closed card's picture was drawn
+  from them too, while the knobs and the plot beside them show the values on show. Both now read `EffectUi.shown`;
+  a band's switch is still built on what is stored
+  (`anEqualisersRowsReadTheValuesOnShowAndABandsSwitchKeepsWhatIsStored`, `aClosedCardsPictureIsOfTheSettingsOnShow`,
+  both seen to fail first in row 177). They change with the rack's beat, ten times a second, and not each frame.
+- **LeakCanary during the walk (for the owner; nothing changed).** On the Pixel LeakCanary found one object held
+  after it should have gone: the popup of the lane's first list, closed by the choice of an effect's row
+  (`evidence/leakcanary-popup-2026-12-24.txt`). The path holds no class of the app: a live layout node's cached
+  differ (`NodeChain.cachedDiffer`) holds a list of modifier elements that belongs to the popup's anchor. Read
+  against the sources of Compose UI 1.13.1, the lists are taken from one pool for the whole window and a differ
+  keeps pointing at a list it used after the list has gone back to the pool; the heap was not opened to confirm
+  that reading. The sequence list, effect, setting was then repeated nine times: one more popup was held (the first
+  list again, in the third round) and none in the six rounds after, so it does not grow with each use, and 150 kB
+  hang on each. A menu the feature did not touch was not put through the same loop, and no report of it was found
+  upstream. `MemoryLeakTest` does not open a menu.
+- **Quickstart §8 step 2 said the list shows "the three under Automated".** FR-012 and contract §6 put under the
+  heading every *other* setting with a curve: the pan keeps its own row with its dot, and the two knobs stand under
+  the heading. The quickstart's sentence now says so.
+- **For the owner's eye, on a release build (T159):** the dot touches the label in the list's rows (captures 04 and
+  `iphone18pro-walk-8-2-automated`); "Parametric EQ · Band 3 · Frequency" fills its row to the list's edge on both
+  phones; "Not in use: this band is a cut" begins right after the scale's top label and lies over the clip's name
+  (capture 09).
 

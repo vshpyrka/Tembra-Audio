@@ -759,6 +759,12 @@ class TrackSettingsViewModelTest {
         advanceTimeBy(101)
         assertEquals(panAt(6.0), ui().pan, "playing, a tenth of a second on, where the listener is")
         assertEquals(gainAt(6.0), ui().gainDb.value, 0.001f)
+        // The listener moves on and nothing else changes: the form maps again with the transport's mirror.
+        at(7.0)
+        advanceTimeBy(101)
+        runCurrent()
+        assertEquals(panAt(7.0), ui().pan, "and a tenth of a second later, where the listener is by then")
+        assertEquals(gainAt(7.0), ui().gainDb.value, 0.001f)
         session.pause()
         runCurrent()
 

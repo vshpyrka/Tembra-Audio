@@ -1230,6 +1230,46 @@ class RackControllerTest {
         assertSame(stored, card().settings, "a move of the playhead changed what is stored")
     }
 
+    /**
+     * While the project plays a knob draws each frame's value from the session's telemetry; what is composed, the
+     * value a screen reader is given when it asks for it and the one a key steps from (spec FR-040), is the rack mapped
+     * again where the listener is, ten times a second, as the mixer window's strips are. Nothing else tells the rack's
+     * state so while the project plays: without its own beat a card said the value of the moment Play was pressed
+     * (found on the walk of quickstart §8, where the Mix knob read "25 %" for a screen reader while it showed 78 %).
+     */
+    @Test
+    fun aCardsValuesOnShowFollowTheListenerWhileTheProjectPlays() = automated { mix ->
+        val distortion = AutomationProjects.distortion
+        var latest: RackUi? = null
+        val watching = backgroundScope.launch { mix.controller.ui.collect { latest = it } }
+        fun drive(): Float = DistortionSettings.Drive.valueIn(assertNotNull(latest, "the rack's state was never given").effects.first { it.id == distortion }.shown)
+        fun listenerAt(beats: Double) {
+            mix.bed.engine.nextTransport.audiblePositionSeconds = beats * 60.0 / mix.project().tempo.bpm
+        }
+        runCurrent()
+        assertNear(DistortionSettings.Drive.valueOf(0.2f), drive(), "stopped at the start")
+
+        mix.bed.session.play()
+        runCurrent()
+        assertTrue(mix.bed.session.state.value.isPlaying)
+        listenerAt(2.0)
+        advanceTimeBy(RackController.POLL_MILLIS)
+        runCurrent()
+        assertNear(DistortionSettings.Drive.valueOf(0.5f), drive(), "a tenth of a second on, halfway up the rise")
+        listenerAt(3.0)
+        advanceTimeBy(RackController.POLL_MILLIS)
+        runCurrent()
+        assertNear(DistortionSettings.Drive.valueOf(0.65f), drive(), "and a tenth of a second later, three quarters up")
+
+        mix.bed.session.pause()
+        runCurrent()
+        val reads = mix.bed.engine.readTransportCount
+        advanceTimeBy(10 * RackController.POLL_MILLIS)
+        runCurrent()
+        assertEquals(reads, mix.bed.engine.readTransportCount, "nothing asks the engine for the place once the project has stopped")
+        watching.cancel()
+    }
+
     @Test
     fun aCardWhoseSettingsFollowNoCurveShowsItsStoredSettingsThemselves() = automated { mix ->
         val distortion = AutomationProjects.distortion

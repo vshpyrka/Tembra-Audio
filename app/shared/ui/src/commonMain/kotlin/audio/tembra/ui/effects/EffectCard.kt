@@ -318,8 +318,10 @@ private fun EffectControls(
     val settings = effect.settings
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(TembraTheme.spacing.sm)) {
         if (settings is EqSettings) {
+            // The rows read the values on show, as the band's knobs and its node do (feature 015, spec FR-040); a
+            // band's switch is built on what is stored, so it carries no curve's value into the document.
             EqBandRows(
-                bands = settings.bands,
+                bands = (effect.shown as? EqSettings ?: settings).bands,
                 selected = effect.editedBand,
                 onSelect = { band -> callbacks.onSelectBand(effect.id, band) },
                 onBandOn = { band, on -> callbacks.onChoose(effect.id, settings.withBand(band) { it.copy(on = on) }) },

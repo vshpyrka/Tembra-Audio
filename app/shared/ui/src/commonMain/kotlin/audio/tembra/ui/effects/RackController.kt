@@ -47,6 +47,8 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
@@ -125,15 +127,37 @@ class RackController(
     )
 
     /**
+     * One beat of this flow maps the rack again (feature 015, spec FR-040; contracts/automation-ui.md §10): once
+     * whenever the rack starts or stops following a playing project, and every [POLL_MILLIS] while it does, which is
+     * when a value that follows a curve moves and nothing else tells the rack so. The knobs and the plots draw each
+     * frame's value from the session's telemetry; this is the rate of what is composed: the value a screen reader is
+     * given when it asks and the one a key steps from. A rack none of whose settings has a curve, and none of whose
+     * settings a pass writes, is not mapped again. `kotlin-concurrency-and-flow`: a cold flow inside [ui]'s own
+     * pipeline, as the mixer window's is, so it runs for as long as the rack is collected, and the loop of one playing
+     * is cancelled by the stop that follows it; nothing is launched for it.
+     */
+    private val whileFollowing: Flow<Unit> = channelFlow {
+        combine(session.state, marks) { state, marks -> state.isPlaying && follows(state, marks.target) }
+            .distinctUntilChanged()
+            .collectLatest { moving ->
+                send(Unit)
+                while (moving) {
+                    delay(POLL_MILLIS)
+                    send(Unit)
+                }
+            }
+    }
+
+    /**
      * The rack as its section renders it, following the project, the store and this controller's own marks; null while
      * there is no [target]. Cold: each collector gets the rack as it is now, then every change, equal racks in a row
      * once. The store's states only wake it: the view state is read through the store, which is what clears it when
-     * another project has opened.
+     * another project has opened. [whileFollowing] only wakes it too: the mapping asks the session for the place.
      */
     val ui: Flow<RackUi?> = when (automation) {
-        null -> combine(session.state, store.states, marks) { state, _, marks -> map(state, marks) }
+        null -> combine(session.state, store.states, marks, whileFollowing) { state, _, marks, _ -> map(state, marks) }
         // The automation's states only wake it, as the rack's do: the view state is read through its store.
-        else -> combine(session.state, store.states, marks, automation.states) { state, _, marks, _ -> map(state, marks) }
+        else -> combine(session.state, store.states, marks, automation.states, whileFollowing) { state, _, marks, _, _ -> map(state, marks) }
     }.distinctUntilChanged()
 
     /** [ui] now: the first value of a ViewModel's state, and what a test reads. */
@@ -432,8 +456,7 @@ class RackController(
         val view = store.state(project.id, target)
         val armed = automation?.state(project)
         // The place is asked for only where a setting of the rack may follow a curve: the cards of any other rack show what is stored.
-        val follows = state.passCurves.isNotEmpty() || rack.chain.any { it.automation.curves.isNotEmpty() }
-        val place = if (follows) placeOnShow(state) else null
+        val place = if (follows(state, target)) placeOnShow(state) else null
         return empty.copy(
             on = rack.on,
             effects = rack.chain.mapIndexed { index, effect ->
@@ -485,10 +508,16 @@ class RackController(
         )
     }
 
+    /** Whether a setting of [target]'s rack may follow a curve: one of them has a curve, or a pass is writing. */
+    private fun follows(state: SessionState, target: RackTarget?): Boolean {
+        val rack = target?.let { state.project?.rack(it) } ?: return false
+        return state.passCurves.isNotEmpty() || rack.chain.any { it.automation.curves.isNotEmpty() }
+    }
+
     /**
      * The place the values on show are taken at (feature 015, research R24): the stopped playhead; while the project
-     * plays, where the listener is when the rack is mapped, which serves a screen reader, the knobs themselves drawing
-     * the value of each frame from the session's telemetry.
+     * plays, where the listener is when the rack is mapped, ten times a second ([whileFollowing]), which serves a
+     * screen reader, the knobs themselves drawing the value of each frame from the session's telemetry.
      */
     private fun placeOnShow(state: SessionState): Beats = when (val playback = state.playback) {
         is PlaybackState.Stopped -> playback.positionBeats
@@ -590,12 +619,15 @@ class RackController(
     /** An effect's slot of the engine's readings (−1 when the eight were taken) and how many cards of this host hold it. */
     private data class Watch(val slot: Int, val holders: Int)
 
-    private companion object {
+    companion object {
+        /** How often a rack whose settings follow a curve is mapped again while the project plays (feature 015, spec FR-040). */
+        const val POLL_MILLIS = 100L
+
         /** How long after the last key or wheel step a run of them ends (spec FR-014). */
-        const val STEP_RUN_MILLIS = 500L
+        private const val STEP_RUN_MILLIS = 500L
 
         /** Each type's preset names in the menu's order, "Default" first (spec FR-061): built once, shared by every card. */
-        val presetNames: Map<EffectType, ImmutableList<String>> =
+        private val presetNames: Map<EffectType, ImmutableList<String>> =
             EffectType.entries.associateWith { type -> EffectPresets.of(type).map { it.name }.toImmutableList() }
     }
 }

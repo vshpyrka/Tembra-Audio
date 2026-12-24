@@ -134,7 +134,8 @@ seconds (SC-010). Four of five succeed; the notes go to `specs/015-automation/ev
 1. On a track with a Reverb and a Parametric EQ open the lane and its list: "Volume", "Pan", then
    the two effects; open the equaliser: twelve settings, "Band 1 · Frequency" to "Band 4 · Width".
 2. Choose Pan and draw a sweep from left to right; choose the reverb's Mix and draw a rise; choose
-   band 3's Frequency and draw a sweep. The list now shows the three under "Automated".
+   band 3's Frequency and draw a sweep. The list now shows "Pan" with its dot and the two knobs
+   under "Automated", each with its dot.
 3. Play with the track's effects open (listen): the Mix knob turns, the equaliser's node travels
    along the plot, the reverb's curve changes, each with its dot, none eased behind the sound.
 4. Hold a finger on the Decay knob and choose "Show automation": Timeline is in front with the lane

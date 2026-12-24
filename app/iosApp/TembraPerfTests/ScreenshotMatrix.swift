@@ -875,6 +875,11 @@ final class ScreenshotMatrix: XCTestCase {
         first.tap(); sleep(1)
         first.press(forDuration: 0.15, thenDragTo: app.screenPoint(frame.minX + frame.width * 0.15, frame.maxY - 2), withVelocity: .slow, thenHoldForDuration: 0.3)
         sleep(1); walked("5.3", laneWords(0)); shot("walk-5-3-dragged")
+        // A tap away from the line lets the selection go: while a point is selected the point bar stands in the place
+        // of the switch and "Record moves" (Phase 5), which the steps below press. Before the mixer opens, which at
+        // half height lies over the lane's foot on a short phone; and on the side of the lane the line is not on.
+        let away = throwOf(level: level) < 0.5 ? frame.minY + 6 : frame.maxY - 6
+        app.screenPoint(frame.minX + frame.width * 0.9, away).tap(); sleep(1)
 
         // §5.4 The mixer at half height, playing across the two points; then the fader by hand, and the switch.
         if openMixer() {
@@ -946,6 +951,180 @@ final class ScreenshotMatrix: XCTestCase {
         if !app.anchor(Anchors.timelineUndo).exists { closeTrackEffects() }
         undoAll()
         sleep(1); walked("end", "undone, lane \(laneWords(0).isEmpty ? "closed or empty" : laneWords(0))"); shot("walk-end-undone")
+    }
+
+    // --- Feature 015: the walk of quickstart §8 (T092) -------------------------------------------------------------------
+
+    /// The height in the lane of row [row] at which a setting's line stands whose value lies at [travel] of its scale
+    /// (0 at the foot, 1 at the top): the travel lies 12 pt inside the lane's top and foot.
+    private func lineY(_ row: Int, travel: CGFloat) -> CGFloat {
+        let frame = app.anchor(Anchors.automationLane(row)).frame
+        return frame.minY + 12 + (frame.height - 24) * (1 - travel)
+    }
+
+    /// Opens the list of the lane of row 0 and chooses the row tagged [entry]; for a knob, [effect] is opened first.
+    @discardableResult
+    private func chooseSetting(_ entry: String, effect: Int? = nil) -> Bool {
+        guard tapIfPresent(Anchors.automationSetting(0)) else { return false }
+        if let place = effect {
+            guard tapIfPresent(Anchors.automationListEffect(place)) else { return false }
+            usleep(600_000)
+        }
+        let chosen = tapIfPresent(Anchors.automationListEntry(entry))
+        sleep(1)
+        return chosen
+    }
+
+    /// Two taps on the line of the lane of row 0, at [travel] of its scale, at [from] and [to] of the lane's width, and
+    /// the second point dragged to the lane's top: a rise from the setting's value. With [fall] the first is dragged
+    /// to the foot as well.
+    private func drawRise(travel: CGFloat, from: CGFloat, to: CGFloat, fall: Bool = false) {
+        let frame = app.anchor(Anchors.automationLane(0)).frame
+        let y = lineY(0, travel: travel)
+        let first = app.screenPoint(frame.minX + frame.width * from, y)
+        let second = app.screenPoint(frame.minX + frame.width * to, y)
+        first.tap(); sleep(1); second.tap(); sleep(1)
+        second.press(forDuration: 0.15, thenDragTo: app.screenPoint(frame.minX + frame.width * to, frame.minY + 2), withVelocity: .slow, thenHoldForDuration: 0.3)
+        sleep(1)
+        if fall {
+            first.tap(); sleep(1)
+            first.press(forDuration: 0.15, thenDragTo: app.screenPoint(frame.minX + frame.width * from, frame.maxY - 2), withVelocity: .slow, thenHoldForDuration: 0.3)
+            sleep(1)
+        }
+        // A tap away from the line lets the selection go, so the header's own controls are back.
+        app.screenPoint(frame.minX + frame.width * 0.9, frame.maxY - 6).tap(); sleep(1)
+    }
+
+    /// Opens the card at [card] by its header unless [inside], a node of the open card, is composed already: the rack
+    /// keeps one card open at a time.
+    @discardableResult
+    private func openCard(_ card: Int, showing inside: String) -> Bool {
+        if app.anchor(inside).waitForExistence(timeout: 2) { return true }
+        guard bringIntoView(Anchors.effectsCardHeader(card)), tapIfPresent(Anchors.effectsCardHeader(card)) else { return false }
+        sleep(1)
+        return app.anchor(inside).waitForExistence(timeout: 3)
+    }
+
+    /// A knob of the card at [card], its card opened first, brought into view.
+    private func knob(_ card: Int, _ setting: String) -> XCUIElement? {
+        let tag = Anchors.effectsKnob(card, setting)
+        guard openCard(card, showing: tag) else { return nil }
+        return bringIntoView(tag) ? app.anchor(tag) : nil
+    }
+
+    /// Quickstart §8 on the demo project of a simulator, the app whole with its engine: the list of a row's settings,
+    /// a curve on the pan, on a reverb's Mix and on an equaliser's third band, the controls moving while the project
+    /// plays, "Show automation" on a knob, and a setting its effect stops using. A capture after each step and the
+    /// lane's own words printed for the notes. It runs only when `TEMBRA_STATES` names `automationWalkEffects`.
+    func testAutomationWalkEffects() {
+        guard states?.contains("automationWalkEffects") == true else { return }
+        #if !targetEnvironment(simulator)
+        UIScreen.main.brightness = 0
+        for _ in 0..<16 { XCUIDevice.shared.press(.volumeDown) }
+        #endif
+        openDemo()
+        tapIfPresent(Anchors.transportSkipStart, timeout: 2)
+
+        // The first track's rack: a Reverb, then a Parametric EQ.
+        guard openTrackEffects() else { walked("8.0", "the track's effects did not open"); return }
+        removeAllEffects()
+        guard addEffect("reverb", place: 0), addEffect("eq", place: 1) else { walked("8.0", "the two effects were not added"); return }
+        closeTrackEffects()
+
+        // §8.1 The lane and its list; the equaliser's twelve settings.
+        guard tapIfPresent(Anchors.timelineTrackMenuFirst), tapIfPresent(Anchors.timelineTrackMenuAutomation),
+              app.anchor(Anchors.automationLane(0)).waitForExistence(timeout: 5) else { walked("8.1", "no lane"); return }
+        sleep(1)
+        guard tapIfPresent(Anchors.automationSetting(0)) else { walked("8.1", "no setting button"); return }
+        sleep(1)
+        let rows = ["volume", "pan"].map { app.anchor(Anchors.automationListEntry($0)).exists }
+        let racks = [0, 1].map { app.anchor(Anchors.automationListEffect($0)).label }
+        walked("8.1", "list: volume \(rows[0]), pan \(rows[1]), effects \(racks)"); shot("walk-8-1-list")
+        if tapIfPresent(Anchors.automationListEffect(1)) {
+            sleep(1)
+            let settings = (1...4).flatMap { band in ["frequency", "gain", "width"].map { "effect.1.band\(band).\($0)" } }
+            let found = settings.filter { app.anchor(Anchors.automationListEntry($0)).exists }
+            walked("8.1", "the equaliser lists \(found.count) of 12 settings, first \(app.anchor(Anchors.automationListEntry(settings[0])).label), last \(app.anchor(Anchors.automationListEntry(settings[11])).label)")
+            shot("walk-8-1-equaliser")
+            // §8.2 Band 3's Frequency, from the list that is open: 2.5 kHz lies at 0.7 of a scale from 20 Hz to 20 kHz.
+            tapIfPresent(Anchors.automationListEntry("effect.1.band3.frequency")); sleep(1)
+            walked("8.2", "chosen: \(laneWords(0))"); shot("walk-8-2-frequency-empty")
+            drawRise(travel: 0.699, from: 0.14, to: 0.3)
+            walked("8.2", "frequency: \(laneWords(0))"); shot("walk-8-2-frequency")
+        } else { walked("8.1", "the equaliser's row did not open") }
+
+        // §8.2 The pan, a sweep from the left to the right; the reverb's Mix, a rise from its 25 %.
+        if chooseSetting("pan") {
+            drawRise(travel: 0.5, from: 0.14, to: 0.3, fall: true)
+            walked("8.2", "pan: \(laneWords(0))"); shot("walk-8-2-pan")
+        } else { walked("8.2", "Pan was not chosen") }
+        if chooseSetting("effect.0.mix", effect: 0) {
+            drawRise(travel: 0.25, from: 0.14, to: 0.3)
+            walked("8.2", "mix: \(laneWords(0))"); shot("walk-8-2-mix")
+        } else { walked("8.2", "the reverb's Mix was not chosen") }
+        if tapIfPresent(Anchors.automationSetting(0)) {
+            sleep(1)
+            let automated = (0..<4).map { app.anchor(Anchors.automationListEntry("automated.\($0)")) }.filter { $0.exists }.map { $0.label }
+            walked("8.2", "under Automated: \(automated); pan reads \(app.anchor(Anchors.automationListEntry("pan")).label)"); shot("walk-8-2-automated")
+            // The list is left by choosing the setting it already shows.
+            tapIfPresent(Anchors.automationListEntry("automated.0")); sleep(1)
+        }
+
+        // §8.3 Playing with the track's effects open: the Mix knob, the equaliser's node and the knob of its band.
+        tapIfPresent(Anchors.transportSkipStart, timeout: 2)
+        if openTrackEffects() {
+            let mix = knob(0, "mix")
+            let before = mix?.value as? String ?? "?"
+            shot("walk-8-3-stopped")
+            tapIfPresent(Anchors.transportPlay); sleep(4)
+            let early = mix?.value as? String ?? "?"
+            shot("walk-8-3-playing-mix")
+            sleep(3)
+            let late = mix?.value as? String ?? "?"
+            walked("8.3", "Mix stopped \(before), playing \(early), three seconds on \(late), named \(mix?.label ?? "?")")
+            app.pauseIfPlaying(); tapIfPresent(Anchors.transportSkipStart, timeout: 2)
+            if openCard(1, showing: Anchors.effectsPlot(1)), bringIntoView(Anchors.effectsPlot(1)) {
+                let node = app.anchor(Anchors.effectsHandle(1, "band3"))
+                let stopped = node.frame.midX
+                tapIfPresent(Anchors.transportPlay); sleep(4)
+                let first = node.frame.midX
+                shot("walk-8-3-playing-node")
+                sleep(3)
+                walked("8.3", "the third node stood at x \(Int(stopped)) stopped, \(Int(first)) playing, three seconds on at \(Int(node.frame.midX)), reads \(node.value as? String ?? "?"); the plot reads \(app.anchor(Anchors.effectsPlot(1)).label)")
+            } else { walked("8.3", "the equaliser's plot did not come into view") }
+
+            // §8.4 A finger held on the Decay knob, "Show automation", while the project plays on.
+            app.keepPlaying()
+            if let decay = knob(0, "decay") {
+                decay.press(forDuration: 0.9); sleep(1); shot("walk-8-4-menu")
+                if tapIfPresent(Anchors.automationControlMenuEntry("show"), timeout: 2) {
+                    waitReady(); sleep(2)
+                    let playing = app.anchor(Anchors.transportPlay).label == "Pause"
+                    walked("8.4", "after Show automation: \(laneWords(0)); still playing \(playing)"); shot("walk-8-4-shown")
+                } else { walked("8.4", "the held touch opened no menu with Show automation") }
+            } else { walked("8.4", "no Decay knob on show") }
+            app.pauseIfPlaying()
+        } else { walked("8.3", "the track's effects did not open") }
+        if !app.anchor(Anchors.timelineUndo).exists { closeTrackEffects() }
+
+        // §8.5 Band 3's Gain with a point, then the band made a cut: its lane turns grey and says why.
+        if chooseSetting("effect.1.band3.gain", effect: 1) {
+            let frame = app.anchor(Anchors.automationLane(0)).frame
+            app.screenPoint(frame.minX + frame.width * 0.3, lineY(0, travel: 0.5)).tap(); sleep(1)
+            app.screenPoint(frame.minX + frame.width * 0.9, frame.maxY - 6).tap(); sleep(1)
+            walked("8.5", "gain, the band a bell: \(laneWords(0))"); shot("walk-8-5-gain")
+            if openTrackEffects(), openCard(1, showing: Anchors.effectsBand(1, 2)), bringIntoView(Anchors.effectsBand(1, 2)), tapIfPresent(Anchors.effectsBand(1, 2)),
+               bringIntoView(Anchors.effectsChip(1, "highCut")), tapIfPresent(Anchors.effectsChip(1, "highCut")) {
+                sleep(1); shot("walk-8-5-cut-card")
+                closeTrackEffects(); sleep(1)
+                walked("8.5", "gain, the band a cut: \(laneWords(0))"); shot("walk-8-5-not-in-use")
+            } else { walked("8.5", "band 3 was not made a cut") }
+        } else { walked("8.5", "band 3's Gain was not chosen") }
+
+        // The demo as it was: every edit undone, the two effects with them.
+        if !app.anchor(Anchors.timelineUndo).exists { closeTrackEffects() }
+        undoAll()
+        sleep(1); walked("end", "undone, lane \(laneWords(0).isEmpty ? "closed or empty" : laneWords(0))"); shot("walk-8-end-undone")
     }
 
     /// The curve toolkit's gallery (contracts/curve-toolkit.md §C, tag `devtools.curveGallery`): a developer view, so a
