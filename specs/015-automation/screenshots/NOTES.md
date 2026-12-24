@@ -373,7 +373,9 @@ the wrapper is given `./app/gradlew -p app …`.
 | 186 | 0186 | targeted | With the closed fold awake and unlocked: do the automation, effects and track-settings screen tests pass on the Pixel 9 Pro Fold emulator, closed, with Phase 6 and its fixes? | the same (`input keyevent KEYCODE_WAKEUP`, `wm dismiss-keyguard` first) | BUILD SUCCESSFUL in 6 m 27 s: 820 cases, no failure, none skipped; no warning; no touch left held. The emulator was shut down afterwards |
 | 187 | 0187 | targeted | Do the automation, effects, track-settings, timeline and design-system screen tests (with the tooltip coverage) pass in the Android 17 desktop emulator with Phase 6 and its fixes? | `tools/gradlew-device.sh emulator-5582 :shared:ui:connectedAndroidDeviceTest -Pandroid.testInstrumentationRunnerArguments.package=audio.tembra.ui.automation,audio.tembra.ui.effects,audio.tembra.ui.tracksettings,audio.tembra.ui.timeline,audio.tembra.ui.designsystem --continue --warning-mode all` | No result: I had started it behind an `adb` command in one shell line, which the wrapper's rule forbids (its command is to stand alone), and stopped it within a minute. Row 188 is its standalone repeat. Row 180 was started the same way by mistake and is repeated standalone in a later row |
 | 188 | 0188 | targeted | The same, standing alone | the same | BUILD SUCCESSFUL in 9 m 5 s: 1 415 cases, no failure, none skipped (the tooltip coverage runs there); no warning; no touch left held. I had put the emulator's `animator_duration_scale` back to 0, its recorded state, which a cold boot had at 1 again. The emulator was shut down afterwards |
-| 189 | 0189 | targeted | Do the automation, effects, track-settings, timeline and design-system screen tests pass in the Android 14 desktop emulator with Phase 6 and its fixes? | `tools/gradlew-device.sh emulator-5580 :shared:ui:connectedAndroidDeviceTest` with the same five packages, `--continue --warning-mode all` (`wm dismiss-keyguard` first) | BUILD SUCCESSFUL in 7 m 9 s: 1 415 cases, no failure, 8 skipped, which the result file counts and does not name; no warning. This emulator's `dumpsys input` prints no `TouchStatesByDisplay` line, so the touch state was not read. The emulator was shut down afterwards |
+| 189 | 0189 | targeted | Do the automation, effects, track-settings, timeline and design-system screen tests pass in the Android 14 desktop emulator with Phase 6 and its fixes? | `tools/gradlew-device.sh emulator-5580 :shared:ui:connectedAndroidDeviceTest` with the same five packages, `--continue --warning-mode all` (`wm dismiss-keyguard` first) | BUILD SUCCESSFUL in 7 m 9 s: 1 415 cases, no failure, 8 skipped, which the result file counts and does not name (at row 154 they were the tooltip coverage's); no warning. This emulator's `dumpsys input` prints no `TouchStatesByDisplay` line, so the touch state was not read. The emulator was shut down afterwards |
+| 190 | 0190 | targeted | Do the automation, effects and track-settings screen tests pass on the Pixel 7 Pro (through the tunnel) with Phase 6 and its fixes? | `tools/gradlew-device.sh 127.0.0.1:7102 :shared:ui:connectedAndroidDeviceTest` with the three packages, `--continue --warning-mode all` (`remote-phones.sh up` and the run conditions first) | BUILD SUCCESSFUL in 16 m 54 s: 820 cases, no failure, none skipped; no warning; no touch left held |
+| 191 | 0191 | targeted | Row 180 again, standing alone: do the app module's own device tests pass on the Pixel 6 Pro on Phase 6's code? | `tools/gradlew-device.sh 19021FDEE001AH :androidApp:connectedDebugAndroidTest --warning-mode all` | BUILD SUCCESSFUL in 1 m 18 s: 59 cases, no failure, 15 skipped; no warning. The same counts as row 180 |
 
 ## Where the work stood when the session's usage limit was reached (2026-12-22, late)
 
@@ -1114,3 +1116,21 @@ from the Mac. Both walks `TEST EXECUTE SUCCEEDED` at the first try, 2 m 19 s and
   phones; "Not in use: this band is a cut" begins right after the scale's top label and lies over the clip's name
   (capture 09).
 
+### Targets of Phase 6 at its close (T092)
+
+| Target | What ran | Result |
+|--------|----------|--------|
+| JVM host | `checkAndroidHost` (rows 175, 179) | Green: core 1 032, engine 118, data 241, ui 1 423, the app 26 |
+| Engine host (C++) | `engineHostTest`, made to run (row 175) | Green |
+| iPhone 18 Pro simulator | `checkIos` (rows 171, 179); both walks through the app whole | Green: core 1 032, engine 176, data 249, ui 3 047 |
+| Pixel 6 Pro (USB, Android 17) | `checkAndroidDevice` (row 176), the app's tests (rows 180, 191), the effects' screen tests with the last fix (row 178), quickstart §8 by hand | Green but for feature 014's two base failures |
+| iPad Pro 13-inch (M5), iPhone Duo and iPad mini (A17 Pro) simulators | `checkIos` on each (rows 181 to 183) | Green; the iPad Pro's counts were not read before the next run wrote over them |
+| `Pixel_9_Pro_Fold` emulator | `checkAndroidDevice` opened (row 184); the automation, effects and track-settings packages closed (row 186) | Green: 4 499 cases opened, 820 closed |
+| `Tembra_Desktop_API37` emulator (Android 17 desktop) | The automation, effects, track-settings, timeline and design-system packages (row 188) | Green: 1 415 cases with the tooltip coverage |
+| `Tembra_Desktop_API34` emulator (Android 14 desktop, no touchscreen) | The same five packages (row 189) | Green: 1 415 cases, 8 skipped |
+| Pixel 7 Pro (through the tunnel, Android 17) | The automation, effects and track-settings packages (row 190) | Green: 820 cases |
+| Pixel Tablet, OPPO CPH2239, Redmi Note 5 (through the tunnel) | Not run on Phase 6's code alone | One phone took seventeen minutes through the tunnel; these three run once with Phase 7, whose code holds this phase's, and are named there |
+| iPhone 14 (physical, iOS 27.2.1) | Both walks through the app whole, twice (the second on the fixed build) | Every step done on the second run; one reading not explained (the node's frame, above) |
+
+Each emulator and simulator started for this phase was shut down after its run. The app's own device tests leave the
+Pixel 6 Pro without the app; the walks install it again.

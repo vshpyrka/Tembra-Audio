@@ -783,6 +783,14 @@ screen is in front shows it through its snackbar host with "Turn on" or "Show"; 
 has moved on, as an offered undo is. "Clear automation" and the 4 000-point limit are messages of
 the screen that made the change. All words are in `AutomationCopy`.
 
+**As built** (Phase 7, T094 to T098): "Turn on" is not refused when the history has moved on; it
+switches the named settings on again whatever was edited meanwhile, as FR-041 was clarified, and is
+over only when another project is open. "Clear automation" is not a message of the screen that made
+the change but a third notice of the session, `Cleared(target, step)`: a control's menu clears on
+the same four screens a hand-over happens on, so the reason below holds for it too, and its "Undo"
+is the offer that is held against `step`. The 4 000-point limit became `CurveFull` the same way in
+Phase 4.
+
 **Rationale**: a hand-over happens wherever a control is (Timeline, the mixer window, the settings
 screens), and the edit itself decides it; the session is the one place that sees every edit.
 
