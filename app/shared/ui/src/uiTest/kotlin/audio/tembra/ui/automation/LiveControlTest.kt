@@ -24,6 +24,7 @@ import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -43,6 +44,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -701,8 +703,14 @@ class LiveControlTest {
     /** The gain the slider under test has composed: a hand's move is answered, as the slider's screen answers it. */
     private var composedGain by mutableStateOf(GainDb(FAR_DB))
 
+    /**
+     * True while the hand's moves are written in a pass: the recorder takes each one and the document keeps its value, so
+     * the composed gain stays where it was however the hand moves (contracts/document-and-session.md §5).
+     */
+    private var writtenInAPass = false
+
     /** A gain slider that has composed [composed] until a hand moves it, so that where its handle stands tells the source from the composition. */
-    private fun ComposeUiTest.setGainSlider(composed: Float, live: LiveValue?) {
+    private fun ComposeUiTest.setGainSlider(composed: Float, live: LiveValue?, rightToLeft: Boolean = false) {
         composedGain = GainDb(composed)
         mainClock.autoAdvance = false
         setContent {
@@ -712,17 +720,19 @@ class LiveControlTest {
                 ground = TembraTheme.colors.surface
                 lit = TembraTheme.colors.primary
                 rail = TembraTheme.colors.surfaceContainerHighest
-                Box(Modifier.background(ground)) {
-                    GainSlider(
-                        gain = composedGain,
-                        onGain = {
-                            gains += it
-                            composedGain = it
-                        },
-                        modifier = sliderSize,
-                        testTag = SLIDER,
-                        live = live,
-                    )
+                CompositionLocalProvider(LocalLayoutDirection provides if (rightToLeft) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                    Box(Modifier.background(ground)) {
+                        GainSlider(
+                            gain = composedGain,
+                            onGain = {
+                                gains += it
+                                if (!writtenInAPass) composedGain = it
+                            },
+                            modifier = sliderSize,
+                            testTag = SLIDER,
+                            live = live,
+                        )
+                    }
                 }
             }
         }
@@ -796,6 +806,22 @@ class LiveControlTest {
 
     /** The picture of the place of the pan readout whose composed words are those of [percent]. */
     private fun ComposeUiTest.panWritten(percent: Int): ImageBitmap = onNodeWithText(Pan(percent).readout, useUnmergedTree = true).captureToImage()
+
+    /**
+     * The Phase 6 review's R11: read from right to left the slider runs the other way, and the handle its source moves
+     * stands where Material lays a composed one out, as far from the right end as it stands from the left otherwise.
+     */
+    @Test
+    fun readFromRightToLeftTheGainSlidersHandleFollowsItsSourceFromTheOtherEnd() = runComposeUiTest {
+        val fade = { at: Double -> -3f * at.toFloat() }
+        setGainSlider(composed = FAR_DB, live = live(fade), rightToLeft = true)
+        frames(2)
+        assertTrue(thumbAt(1f - gainTravel(0f)), "the handle does not stand at the source's value from the right, ${1f - gainTravel(0f)} of the picture: ${thumbSeen()}")
+        beats += 4.0
+        frames(2)
+        assertTrue(thumbAt(1f - gainTravel(fade(beats))), "the handle did not follow its source to ${fade(beats)} dB from the right: ${thumbSeen()}")
+        assertFalse(thumbAt(gainTravel(fade(beats))), "the handle travels as it does read from left to right")
+    }
 
     @Test
     fun whilePlayingTheGainSlidersHandleIsDrawnFromItsSourceWithoutComposingAgain() = runComposeUiTest {
@@ -875,6 +901,38 @@ class LiveControlTest {
         waitForIdle()
         frames(2)
         assertTrue(thumbAt(gainTravel(0f)), "the handle did not return to its source once the finger lifted")
+    }
+
+    /**
+     * Spec FR-041, the review's R1: while a pass writes the hand's moves the composed value stays the stored one, and
+     * the handle is the hand's all the same. It stands where the drag reported last, not at the composed value, and
+     * stays there when the finger lifts, where the source then holds what the hand left.
+     */
+    @Test
+    fun aHandWhoseMovesAreWrittenInAPassMovesTheHandleThoughTheComposedValueStays() = runComposeUiTest {
+        writtenInAPass = true
+        // What the recorder shows of a setting it writes: the value the hand holds it at; unity until the hand moves.
+        setGainSlider(composed = FAR_DB, live = live { gains.lastOrNull()?.value ?: 0f })
+        frames(2)
+        assertTrue(thumbAt(gainTravel(0f)), "the handle does not stand at the source's value, ${gainTravel(0f)} of the track: ${thumbSeen()}")
+        val way = with(pixelDensity) { HAND_WAY.toPx() }
+        onNodeWithTag(SLIDER).performTouchInput {
+            down(center)
+            moveBy(Offset(-(slopPx + way), 0f))
+            moveBy(Offset(-way, 0f))
+        }
+        waitForIdle()
+        frames(2)
+        assertTrue(gains.isNotEmpty(), "the drag reported no value")
+        assertEquals(GainDb(FAR_DB), composedGain, "the case's own ground: the composed value moved with the hand")
+        val set = gains.last().value
+        assertTrue(abs(gainTravel(set) - gainTravel(FAR_DB)) > 2 * NEAR_TRAVEL_OF_TRACK, "the case's own ground: the finger holds the handle at the composed value, $set dB")
+        assertTrue(thumbAt(gainTravel(set)), "the handle does not stand where the finger holds it, at $set dB (${gainTravel(set)} of the track): ${thumbSeen()}")
+        assertFalse(thumbAt(gainTravel(FAR_DB)), "the handle stands at the composed value under the finger")
+        onNodeWithTag(SLIDER).performTouchInput { up() }
+        waitForIdle()
+        frames(2)
+        assertTrue(thumbAt(gainTravel(set)), "the handle left the value the hand gave it once the finger lifted: ${thumbSeen()}")
     }
 
     @Test

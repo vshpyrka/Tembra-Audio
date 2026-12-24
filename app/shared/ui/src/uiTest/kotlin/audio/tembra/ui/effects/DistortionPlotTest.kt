@@ -288,6 +288,62 @@ class DistortionPlotTest : PlotTest(DistortionSettings(), EffectsCopy.distortion
         assertEquals(3, stepSettled)
     }
 
+    /**
+     * Feature 015 (spec FR-041; contracts/automation-ui.md §10; the Phase 6 review's R3): a hand takes the handle from
+     * where it is seen. While Drive follows a curve the card shows the curve's value at the playhead, and a drag sets
+     * out from that value, not from the stored one the curve plays over. What the drag asks for is still built on the
+     * stored settings: another setting's value at the playhead is not written into the document with it.
+     */
+    @Test
+    fun aDragOfAHandleThatFollowsACurveSetsOutFromTheValueOnShow() = runComposeUiTest {
+        val stored = DistortionSettings(drive = 0.1f)
+        effect.value = effect.value.copy(settings = stored, followed = stored.copy(drive = 0.6f, toneHz = 1_400f))
+        // A pass takes the moves: the rack's document stays as it is.
+        echo = false
+        setPlot(reduceMotion = true)
+        dragHandle(DistortionPlot.DRIVE, 0f, 0.1f, held = true)
+        val raised = adjusted.last() as DistortionSettings
+        assertNear(0.5f, raised.drive, 0.01f, "Drive a tenth of the plot above the 60 % on show")
+        assertEquals(stored.copy(drive = raised.drive), raised, "the drag wrote more than Drive, or a value the card only shows")
+        letGo(DistortionPlot.DRIVE)
+        // The keys step from the value on show as well, as a knob's do.
+        adjusted.clear()
+        effect.value = effect.value.copy(followed = stored.copy(drive = 0.8f, toneHz = 1_400f))
+        waitForIdle()
+        handle(DistortionPlot.DRIVE).requestFocus()
+        handle(DistortionPlot.DRIVE).performKeyInput { pressKey(Key.DirectionDown) }
+        val stepped = adjusted.last() as DistortionSettings
+        assertNear(0.81f, stepped.drive, 1e-4f, "Drive a step above the 80 % on show")
+        assertEquals(stored.copy(drive = stepped.drive), stepped, "the step wrote more than Drive")
+    }
+
+    /**
+     * Feature 015 (spec FR-032; the Phase 6 review's R4): while a pass writes the keys' steps the document stays and the
+     * card shows the pass's working curve. Each step adds to the one before, whether the picture has followed the last
+     * one yet or not.
+     */
+    @Test
+    fun theStepsAPassWritesAddUpThoughTheDocumentStays() = runComposeUiTest {
+        val stored = DistortionSettings()
+        echo = false
+        setPlot(reduceMotion = true)
+        handle(DistortionPlot.DRIVE).requestFocus()
+        handle(DistortionPlot.DRIVE).performKeyInput { pressKey(Key.DirectionUp) }
+        assertNear(0.34f, (adjusted.last() as DistortionSettings).drive, 1e-4f, "Drive after the first step")
+        // The pass shows what it wrote: another picture over the same stored settings.
+        effect.value = effect.value.copy(followed = stored.copy(drive = 0.34f))
+        waitForIdle()
+        handle(DistortionPlot.DRIVE).performKeyInput { pressKey(Key.DirectionUp) }
+        assertNear(0.33f, (adjusted.last() as DistortionSettings).drive, 1e-4f, "Drive after a second step, the picture having followed the first")
+        // Two more before the picture follows.
+        handle(DistortionPlot.DRIVE).performKeyInput {
+            pressKey(Key.DirectionUp)
+            pressKey(Key.DirectionUp)
+        }
+        assertNear(0.31f, (adjusted.last() as DistortionSettings).drive, 1e-4f, "Drive after four steps")
+        assertEquals(stored.copy(drive = (adjusted.last() as DistortionSettings).drive), adjusted.last(), "the steps changed more than Drive")
+    }
+
     /** Spec FR-066: the handle is an adjustable control named by its owner, its effect and its setting, with its value as its state. */
     @Test
     fun theHandleIsNamedAndReadsItsValue() = runComposeUiTest {

@@ -1,9 +1,11 @@
 package audio.tembra.ui.tracksettings
 
 import androidx.compose.ui.unit.dp
+import audio.tembra.core.automation.AutomationPoint
 import audio.tembra.core.automation.AutomationTarget
 import audio.tembra.core.automation.SettingKey
 import audio.tembra.core.automation.automation
+import audio.tembra.core.automation.scale
 import audio.tembra.core.effects.DistortionSettings
 import audio.tembra.core.effects.EffectType
 import audio.tembra.core.effects.RackTarget
@@ -12,8 +14,10 @@ import audio.tembra.core.project.AddEffect
 import audio.tembra.core.project.Beats
 import audio.tembra.core.project.GainDb
 import audio.tembra.core.project.InstrumentLabel
+import audio.tembra.core.project.MoveAutomationPoints
 import audio.tembra.core.project.Pan
 import audio.tembra.core.project.PlaybackState
+import audio.tembra.core.project.SetAutomationOn
 import audio.tembra.core.project.SetGain
 import audio.tembra.core.project.TrackId
 import audio.tembra.core.project.rack
@@ -48,7 +52,9 @@ import audio.tembra.ui.session.AutomationNotice
 import audio.tembra.ui.session.ProjectSession
 import audio.tembra.ui.session.RecordingController
 import audio.tembra.ui.transport.RecordButtonState
+import kotlin.math.abs
 import kotlin.math.round
+import kotlin.math.roundToInt
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -59,6 +65,7 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -710,6 +717,57 @@ class TrackSettingsViewModelTest {
         viewModel.automation.onNoticeAction(message.notice)
         assertEquals(volume, automationStore.states.value.request?.target)
         assertTrue(ui().showRequested, "\"Show\" steps back to the Timeline")
+    }
+
+    /**
+     * The review's R2 of Phase 6 (spec FR-040; contracts/automation-ui.md §10): the form's sliders compose the value
+     * on show, as Timeline's rows and the mixer's strips do. That is the curve's value at the stopped playhead while
+     * the setting follows one; where the listener is, ten times a second, while the project plays; and the stored value
+     * once the curve is off. Before, the form composed the stored value whatever the curve said, so the handle sprang
+     * from the curve's value to the stored one at each pause, and a key's step and a screen reader began from it.
+     */
+    @Test
+    fun theSlidersComposeTheCurvesValueAtThePlayheadAndTheStoredOneOnceTheCurveIsOff() = test {
+        openDrums()
+        val pan = AutomationTarget.TrackPan(drumsTrack)
+        val volume = AutomationTarget.TrackVolume(drumsTrack)
+        fun project() = checkNotNull(session.state.value.project)
+        fun stored() = project().tracks.first { it.id == drumsTrack }
+        val restPan = stored().pan
+        // The pan ends hard right at beat 8; the volume ends 12 dB under where it rests.
+        session.edit(AddAutomationPoint(pan, Beats(0.0)))
+        session.edit(AddAutomationPoint(pan, Beats(8.0)))
+        session.edit(MoveAutomationPoints(pan, 1, persistentListOf(AutomationPoint(Beats(8.0), 100f))))
+        session.edit(AddAutomationPoint(volume, Beats(0.0)))
+        session.edit(AddAutomationPoint(volume, Beats(8.0)))
+        val start = checkNotNull(project().automation(volume)).points.first().value
+        session.edit(MoveAutomationPoints(volume, 1, persistentListOf(AutomationPoint(Beats(8.0), start - 12f))))
+        session.closeEditGroup()
+        fun panAt(beats: Double) = Pan(checkNotNull(project().automation(pan)).valueAt(Beats(beats), checkNotNull(project().scale(pan))).roundToInt())
+        fun gainAt(beats: Double) = checkNotNull(project().automation(volume)).valueAt(Beats(beats), checkNotNull(project().scale(volume)))
+        assertEquals(restPan, stored().pan, "the case's own ground: drawing the curve changed the stored pan")
+        assertTrue(panAt(4.0) != restPan && panAt(6.0) != panAt(4.0), "the case's own ground: the curve says the stored pan at beat 4 or 6")
+        assertTrue(abs(gainAt(4.0) - stored().gainDb.value) > 1f, "the case's own ground: the volume curve says the stored gain at beat 4")
+
+        session.seek(Beats(4.0))
+        assertEquals(panAt(4.0), ui().pan, "stopped at beat 4, the pan slider composes the curve's value there")
+        assertEquals(gainAt(4.0), ui().gainDb.value, 0.001f, "and the gain slider the volume curve's")
+
+        at(6.0)
+        session.play()
+        runCurrent()
+        advanceTimeBy(101)
+        assertEquals(panAt(6.0), ui().pan, "playing, a tenth of a second on, where the listener is")
+        assertEquals(gainAt(6.0), ui().gainDb.value, 0.001f)
+        session.pause()
+        runCurrent()
+
+        // Off, the settings rest on their stored values again.
+        session.edit(SetAutomationOn(pan, on = false, at = Beats(0.0)))
+        session.edit(SetAutomationOn(volume, on = false, at = Beats(0.0)))
+        session.closeEditGroup()
+        assertEquals(stored().pan, ui().pan, "a pan whose curve is off shows its stored value")
+        assertEquals(stored().gainDb, ui().gainDb, "and so does the gain")
     }
 
     /** The scripted engine is rendering [beats]. */

@@ -84,6 +84,9 @@ internal class PlotState(motion: TembraMotion) {
     private var askedJumps = false
     private var dragging = false
 
+    /** True while a gesture of the plot's own holds a handle: a drag, a press, a pinch. A key's step is over when it is made. */
+    private val busy: Boolean get() = dragging || holds > 0
+
     /** The handles a finger is on, by their place among the plot's handles, and how many holds there are with a pinch. */
     private val pressed = BooleanArray(PlotFrame.MAX_POINTS)
     private var holds = 0
@@ -99,8 +102,30 @@ internal class PlotState(motion: TembraMotion) {
     private var pinchFlipped = false
     private var pinchAdjusted = false
 
-    /** The settings an edit starts from: what the plot last asked for, or what it was last given. */
+    /** The settings an edit that names no setting of its own starts from: what the plot last asked for, or the stored ones. */
     private val latest: EffectSettings? get() = asked ?: effect?.settings
+
+    /**
+     * The settings an edit of [first] and [second] starts from (feature 015, spec FR-041; contracts/automation-ui.md
+     * §10, "a drag starts from the value on show"): what the plot last asked for and has not seen answered; else the
+     * stored settings with those two as they stand on show, in the playing frame while a source is followed and in the
+     * composed picture at every other time. A hand so takes a handle from where it is seen, as a knob's step does, and
+     * no other setting's curve value is carried into the document.
+     */
+    private fun onShow(first: EffectSetting?, second: EffectSetting? = null): EffectSettings? {
+        asked?.let { return it }
+        val effect = effect ?: return null
+        val stored = effect.settings
+        val seen = glide.sounding() ?: effect.shown
+        if (seen === stored) return stored
+        var from = stored
+        if (first != null) from = first.withValue(from, first.valueIn(seen))
+        if (second != null) from = second.withValue(from, second.valueIn(seen))
+        return from
+    }
+
+    /** As [onShow], for the one or two settings [handle] moves. */
+    private fun from(handle: PlotHandle): EffectSettings? = onShow(handle.horizontal, handle.vertical)
 
     /**
      * Takes this composition's inputs and makes the effect's settings on show the picture. [held] answers whether a
@@ -175,7 +200,7 @@ internal class PlotState(motion: TembraMotion) {
      * stood at on screen, which a handle that reads the finger's travel counts from (the distortion's).
      */
     fun drag(handle: PlotHandle, index: Int, x: Float, y: Float) {
-        val from = latest ?: return
+        val from = from(handle) ?: return
         dragging = true
         val pressed = taken[index] ?: from.also {
             taken[index] = it
@@ -198,14 +223,14 @@ internal class PlotState(motion: TembraMotion) {
 
     /** One step of an arrow key or a wheel notch on [handle]: shown at once (spec FR-044). */
     fun step(handle: PlotHandle, dx: Int, dy: Int) {
-        val from = latest ?: return
+        val from = from(handle) ?: return
         val next = from.stepped(handle, dx, dy)
         if (next != from) adjust(next, jumps = false)
     }
 
     /** One page on [handle], up for a positive [direction]: along its height where it has one, otherwise along its width. A jump: it glides. */
     fun page(handle: PlotHandle, direction: Int) {
-        val from = latest ?: return
+        val from = from(handle) ?: return
         val next = if (handle.vertical != null) from.paged(handle, 0, direction) else from.paged(handle, direction, 0)
         if (next != from) adjust(next, jumps = true)
     }
@@ -222,7 +247,7 @@ internal class PlotState(motion: TembraMotion) {
     /** [handle]'s settings return to their defaults, an equaliser's node to 0 dB: one undo step, which glides. */
     fun home(handle: PlotHandle) {
         wentHome = true
-        val from = latest ?: return
+        val from = from(handle) ?: return
         val next = from.homed(handle)
         if (next != from) choose(next)
     }
@@ -292,8 +317,10 @@ internal class PlotState(motion: TembraMotion) {
      * one. False where no node is there, or its band's type has neither: the notch is then the handle's own step.
      */
     fun wheel(position: Offset, direction: Int, reach: Float): Boolean {
-        val from = latest as? EqSettings ?: return false
         val band = handleAt(position, reach)
+        if ((latest as? EqSettings)?.bands?.getOrNull(band) == null) return false
+        // The width the notch moves is taken as it stands on show, where it follows a curve.
+        val from = onShow(EqSettings.width(band)) as? EqSettings ?: return false
         val current = from.bands.getOrNull(band) ?: return false
         when {
             current.type.hasWidth -> {
@@ -318,7 +345,9 @@ internal class PlotState(motion: TembraMotion) {
     /** Two fingers are down on the plot: the selected band is held as it is. */
     fun pinchStart() {
         val band = effect?.selectedBand ?: return
-        val current = (latest as? EqSettings)?.bands?.getOrNull(band) ?: return
+        if ((latest as? EqSettings)?.bands?.getOrNull(band) == null) return
+        // The width the fingers hold is the one on show, where it follows a curve.
+        val current = (onShow(EqSettings.width(band)) as? EqSettings)?.bands?.getOrNull(band) ?: return
         pinchBand = band
         pinchWidth = current.width
         pinchFlipped = false
@@ -404,8 +433,12 @@ internal class PlotState(motion: TembraMotion) {
             // From outside the plot: at once while a control of the card is held and for a knob's single step, a glide otherwise.
             else -> !(dragging || holds > 0 || cardHeld() || cardStepped(stored))
         }
-        // The rack's answer is new settings: a source that goes under the same ones leaves what was asked for waiting.
-        if (changed) asked = null
+        // The rack's answer is new stored settings. A picture that changes over the same ones answers nothing while a
+        // handle is held: a pass that writes the hand's moves leaves the document as it is and shows its working curve,
+        // and the drag goes on from what it asked for. With no handle held it ends the wait: a pass has shown the step
+        // it took, and the next edit starts from what is then on show ([onShow]), which is that step.
+        val answered = stored != shownStored || tempo != shownTempo || signature != shownSignature
+        if (answered || (changed && !busy)) asked = null
         shownStored = stored
         // New stored settings under a picture that stays: a hand set what a curve still plays over.
         if (same && !left) return
@@ -503,8 +536,17 @@ internal class PlotGlide(motion: TembraMotion) {
     private var filled = false
     private var filledAt = 0L
 
+    /** The settings the playing frame was filled from: the stored ones with the source's values laid over them. */
+    private var laidOver: EffectSettings? = null
+
     /** True while the frame on screen is a source's: a change of the composed picture is then not glided to. */
     val follows: Boolean get() = live != null
+
+    /**
+     * The settings on show in the playing frame, as of the frame drawn last; null while no source is followed or none
+     * of its frames was drawn yet. What a hand takes a handle from while its setting follows a curve.
+     */
+    fun sounding(): EffectSettings? = if (live != null && filled) laidOver else null
 
     /** Shows [frame] at once and ends a glide that is running. */
     fun snapTo(frame: PlotFrame) = composed.snapTo(frame)
@@ -527,6 +569,7 @@ internal class PlotGlide(motion: TembraMotion) {
             this.live = null
             this.tick = null
             this.stored = null
+            laidOver = null
             filled = false
             followed.intValue++
             return true
@@ -587,6 +630,7 @@ internal class PlotGlide(motion: TembraMotion) {
                     sounding = knobs[index].withValue(sounding, value)
                 }
                 sounding.fillPlot(tempo, signature, playing)
+                laidOver = sounding
                 values.copyInto(laid)
                 filled = true
             }

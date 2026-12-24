@@ -6,10 +6,12 @@ import audio.tembra.core.automation.AutomationTarget
 import audio.tembra.core.drums.PadsRequest
 import audio.tembra.core.effects.EffectId
 import audio.tembra.core.effects.RackTarget
+import audio.tembra.core.project.Beats
 import audio.tembra.core.project.DeleteTrack
 import audio.tembra.core.project.GainDb
 import audio.tembra.core.project.InstrumentLabel
 import audio.tembra.core.project.Pan
+import audio.tembra.core.project.PlaybackState
 import audio.tembra.core.project.ProjectNames
 import audio.tembra.core.project.RenameTrack
 import audio.tembra.core.project.SetGain
@@ -51,6 +53,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -274,6 +277,18 @@ class TrackSettingsViewModel(
 
     // --- Mapping -----------------------------------------------------------------------------------------------------
 
+    /**
+     * The place the values on show are taken at (feature 015, research R24), as the rack takes it: the stopped playhead;
+     * while the project plays, where the listener is when the form is mapped, ten times a second with the transport's
+     * mirror, which serves a screen reader and a key's step, the sliders themselves drawing each frame's value from the
+     * session's telemetry.
+     */
+    private fun placeOnShow(state: SessionState): Beats = when (val playback = state.playback) {
+        is PlaybackState.Stopped -> playback.positionBeats
+        is PlaybackState.Starting -> playback.positionBeats
+        PlaybackState.Playing, PlaybackState.Pausing -> session.audiblePosition()
+    }
+
     private fun mapState(state: SessionState, view: TrackSettingsViewState, transport: TransportUiState, rack: RackUi?): TrackSettingsUiState {
         val project = state.project
         val track = view.trackId?.let { project?.findTrack(it) }
@@ -290,12 +305,16 @@ class TrackSettingsViewModel(
         val shown = if (rack != null && rack.target == base.rack?.target) base.copy(rack = rack) else base
         if (track == null || project == null) return shown.copy(closed = view.trackId != null && project != null)
         val automationView = automationStore.state(project, state.passCurves.keys)
+        // The sliders compose the value on show, as Timeline's rows and the strips do (feature 015, spec FR-040;
+        // contracts/automation-ui.md §10): the curve's at the place below while the setting follows one, the working
+        // curve of a pass that writes it before the document's, and else the stored value.
+        val place = placeOnShow(state)
         return shown.copy(
             name = track.name,
             label = track.label,
             colorIndex = track.colorIndex,
-            gainDb = track.gainDb,
-            pan = track.pan,
+            gainDb = AutomationUiMapper.shown(project, AutomationTarget.TrackVolume(track.id), place, state.passCurves)?.let(GainDb::clamped) ?: track.gainDb,
+            pan = AutomationUiMapper.shown(project, AutomationTarget.TrackPan(track.id), place, state.passCurves)?.let { Pan(it.roundToInt()) } ?: track.pan,
             muted = track.muted,
             soloed = track.soloed,
             nameDraft = view.nameDraft,

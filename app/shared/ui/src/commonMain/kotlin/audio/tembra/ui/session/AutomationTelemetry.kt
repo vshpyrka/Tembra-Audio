@@ -6,6 +6,7 @@ import audio.tembra.core.automation.AutomationTarget
 import audio.tembra.core.automation.EffectSettingScale
 import audio.tembra.core.automation.SettingKey
 import audio.tembra.core.automation.SettingScale
+import audio.tembra.core.automation.automation
 import audio.tembra.core.automation.followed
 import audio.tembra.core.automation.plain
 import audio.tembra.core.automation.scale
@@ -24,7 +25,7 @@ import audio.tembra.ui.automation.WritingSource
  * value is the document's curve at the audible place, the place the playhead is drawn at.
  *
  * [valueOf] and [settingsOf] are asked when a screen's state is made and answer null for a setting, or an effect, that
- * follows no curve and is not armed: such a control stays as it is today. What they return is read in draw lambdas only (Constitution
+ * has no curve switched on and is not armed: such a control stays as it is today. What they return is read in draw lambdas only (Constitution
  * II's telemetry rule), with the frame's time; a reader looks its curve up again only when the project is another
  * object than at its last read, so a read allocates nothing and costs one search among the curve's points.
  *
@@ -60,10 +61,16 @@ class AutomationTelemetry(
         fun beatsAt(frameNanos: Long): Double
     }
 
-    /** The live value of the setting at [target]; null while it follows no curve and is not armed or being written. */
+    /**
+     * The live value of the setting at [target]; null while it has no curve that is on and is not armed or being
+     * written, and for an address that does not resolve. A knob whose curve is on is given one although its effect may
+     * not be using the setting now (a delay's time while it is synced): the control asks once, when its screen's state
+     * is made, and the setting may come into use while the project plays. Until then the reader gives the stored value.
+     */
     fun valueOf(target: AutomationTarget): LiveValue? {
         val now = project() ?: return null
-        if (now.followed(target) == null && !(written(target) && now.scale(target) != null)) return null
+        if (now.scale(target) == null) return null
+        if (now.automation(target)?.on != true && !written(target)) return null
         return ValueReader(target)
     }
 
@@ -73,13 +80,17 @@ class AutomationTelemetry(
      */
     fun writingOf(target: AutomationTarget): WritingSource? = writing(target)
 
-    /** The live settings of [effect] in the rack of [rack]; null while none of its knobs follows a curve, is armed or is being written. */
+    /**
+     * The live settings of [effect] in the rack of [rack]; null while none of its knobs has a curve that is on, is armed
+     * or is being written. As for [valueOf], a knob the effect is not using now counts: its value is the stored one
+     * until the effect uses it.
+     */
     fun settingsOf(rack: RackTarget, effect: EffectId): LiveSettings? {
         val now = project() ?: return null
         val held = now.effect(rack, effect) ?: return null
         val live = knobsOf(held).any { key ->
             val target = AutomationTarget.EffectKnob(rack, effect, key)
-            now.followed(target) != null || written(target)
+            now.automation(target)?.on == true || written(target)
         }
         if (!live) return null
         return SettingsReader(rack, effect)

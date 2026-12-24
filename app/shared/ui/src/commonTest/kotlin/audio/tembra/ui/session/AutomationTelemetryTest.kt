@@ -72,14 +72,22 @@ class AutomationTelemetryTest {
     }
 
     @Test
-    fun aKnobItsEffectIsNotUsingHasNoLiveValue() {
-        // The engine plays no such curve (spec FR-050), so the control shows the stored value.
-        val equaliser = checkNotNull(open().rack(AutomationProjects.drumsRack)).chain[1]
+    fun aKnobItsEffectIsNotUsingReadsItsStoredValueUntilTheEffectUsesIt() {
+        // The engine plays no such curve (spec FR-050), so the control shows the stored value. It is given a reader all
+        // the same: its control asks once, and the setting may come into use while the project plays (the Phase 6
+        // review's R5).
+        val bell = open()
+        val equaliser = checkNotNull(bell.rack(AutomationProjects.drumsRack)).chain[1]
         val settings = equaliser.settings as EqSettings
         val cut = settings.copy(bands = settings.bands.replacingAt(1, settings.bands[1].copy(type = EqBandType.LowCut)))
-        val rack = checkNotNull(open().rack(AutomationProjects.drumsRack))
-        project = open().copy(tracks = open().tracks.replacingAt(0, open().tracks[0].copy(effects = rack.copy(chain = rack.chain.replacingAt(1, equaliser.copy(settings = cut))))))
-        assertNull(telemetry.valueOf(AutomationProjects.bandGain))
+        val rack = checkNotNull(bell.rack(AutomationProjects.drumsRack))
+        project = bell.copy(tracks = bell.tracks.replacingAt(0, bell.tracks[0].copy(effects = rack.copy(chain = rack.chain.replacingAt(1, equaliser.copy(settings = cut))))))
+        val gain = assertNotNull(telemetry.valueOf(AutomationProjects.bandGain), "a knob whose curve is on, in a band that is a cut")
+        place = 2.0
+        assertEquals(settings.bands[1].gainDb, gain.read(1L), "the stored gain while the band is a cut")
+        // The band is a bell again while the control still holds its reader: it follows the curve from then on.
+        project = bell
+        assertNear(9f, gain.read(2L), "the curve's gain once the band uses it")
         assertNotNull(telemetry.valueOf(AutomationProjects.drive))
     }
 
@@ -177,6 +185,24 @@ class AutomationTelemetryTest {
         live.read(2L, into)
         assertEquals(DelaySettings().timeMs, into[1])
         assertEquals(1f, into[0], "the switch is the stored one")
+    }
+
+    @Test
+    fun anEffectWhoseOnlyCurveIsNotInUseHasLiveSettingsThatFollowItOnceItIs() {
+        // "Sync" is on when the card asks for its plot's source: the free time's curve is on and not followed.
+        val free = open().with(AutomationProjects.delayTime, 0.0 to 0f, 4.0 to 1f)
+        val rack = checkNotNull(free.rack(AutomationProjects.bassRack))
+        val inTime = rack.chain[0].copy(settings = (rack.chain[0].settings as DelaySettings).copy(sync = true))
+        project = free.copy(tracks = free.tracks.replacingAt(1, free.tracks[1].copy(effects = rack.copy(chain = rack.chain.replacingAt(0, inTime)))))
+        val live = assertNotNull(telemetry.settingsOf(AutomationProjects.bassRack, AutomationProjects.delay), "an effect whose one curve is on and not in use")
+        val into = FloatArray(7)
+        place = 4.0
+        live.read(1L, into)
+        assertEquals(DelaySettings().timeMs, into[1], "the stored time while the delay is synced")
+        // "Sync" goes off while the project plays: the source the plot already holds follows the curve.
+        project = free
+        live.read(2L, into)
+        assertTrue(abs(into[1] - 2000f) < 0.5f, "the free time at the top of its travel once it is used: ${into[1]}")
     }
 
     // --- The place, from the session -------------------------------------------------------------------------------------

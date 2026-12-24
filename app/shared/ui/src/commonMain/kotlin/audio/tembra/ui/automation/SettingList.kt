@@ -135,9 +135,13 @@ private fun settingRows(effect: LaneEffectUi?, current: AutomationTarget, on: Mo
     val items = mutableListOf<MenuItemSpec>()
     val settings = mutableMapOf<String, AutomationTarget>()
     for (entry in effect.entries) {
-        // An effect's settings are its knobs: only a knob has a row here.
-        val knob = entry.target as? AutomationTarget.EffectKnob ?: continue
-        val id = rowId(AutomationTestTags.listSetting(effect.index, knob.key))
+        // An effect's settings are its knobs, and a row is tagged by its knob's key. The mapper lists nothing else under
+        // an effect (`AutomationUiMapper.list`); each other kind of setting is named, so that a new one is decided here.
+        val key = when (val target = entry.target) {
+            is AutomationTarget.EffectKnob -> target.key
+            is AutomationTarget.TrackVolume, is AutomationTarget.TrackPan, AutomationTarget.MasterVolume -> continue
+        }
+        val id = rowId(AutomationTestTags.listSetting(effect.index, key))
         items += settingRow(id, entry, current, on, off)
         settings[id] = entry.target
     }

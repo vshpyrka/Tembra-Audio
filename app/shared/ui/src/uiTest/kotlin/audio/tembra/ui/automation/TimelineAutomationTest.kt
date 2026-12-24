@@ -1457,8 +1457,8 @@ class TimelineAutomationTest {
         showRequested()
         settle()
 
+        // That the request is taken down is the ViewModel's (`TimelineViewModelAutomationTest`): here the helper stands in for it.
         assertEquals(listOf("revealed"), calls)
-        assertNull(store.states.value.request, "the request was left standing")
         onNodeWithTag(AutomationTestTags.setting(0)).assertIsDisplayed().assertContentDescriptionContains(REVERB_DECAY, substring = true)
         onNodeWithTag(AutomationTestTags.lane(0)).assertIsDisplayed().assertContentDescriptionContains(AutomationCopy.lane("Drums", REVERB_DECAY, points = 0, on = false, unused = false), substring = true)
         assertDp(OPEN_ROW, rowHeight(0), "the row with its lane")

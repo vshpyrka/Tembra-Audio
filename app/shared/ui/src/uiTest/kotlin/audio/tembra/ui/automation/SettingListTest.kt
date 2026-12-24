@@ -348,6 +348,37 @@ class SettingListTest {
         onNodeWithTag(mix(0)).assertDoesNotExist()
     }
 
+    /**
+     * The Phase 6 review's R11: an effect that leaves the rack while its settings are listed takes the list with it, and
+     * the list does not open again by itself should the effect return, as it does after Undo.
+     */
+    @Test
+    fun anEffectThatLeavesTheRackTakesItsOpenSettingsWithIt() = runComposeUiTest {
+        setList()
+        choose(AutomationTestTags.listEffect(0))
+        onNodeWithTag(mix(0)).assertExists()
+        // The reverb is removed: the two equalisers move up a place, as the mapper lists them then.
+        list = full.copy(
+            automated = persistentListOf(full.automated[1], full.automated[2]),
+            effects = persistentListOf(full.effects[1].copy(index = 0), full.effects[2].copy(index = 1)),
+        )
+        waitForIdle()
+        onNodeWithTag(mix(0)).assertDoesNotExist()
+        onNodeWithTag(AutomationTestTags.listSettings(0)).assertDoesNotExist()
+        onNodeWithTag(band(0, EqSettings.frequency(0))).assertDoesNotExist()
+        // It returns: nothing opens.
+        list = full
+        waitForIdle()
+        onNodeWithTag(AutomationTestTags.listSettings(0)).assertDoesNotExist()
+        onNodeWithTag(mix(0)).assertDoesNotExist()
+        onNodeWithTag(VOLUME).assertDoesNotExist()
+        assertTrue(chosen.isEmpty(), "an effect that left chose a setting: $chosen")
+        // The button opens the first list as ever, and the reverb its settings.
+        openList()
+        choose(AutomationTestTags.listEffect(0))
+        onNodeWithTag(mix(0)).assertExists()
+    }
+
     /** The menu holds one list at a time whoever opens it: the first list, opened over an effect's settings, takes their place. */
     @Test
     fun whenTheFirstListOpensAgainTheEffectsSettingsGiveWay() = runComposeUiTest {

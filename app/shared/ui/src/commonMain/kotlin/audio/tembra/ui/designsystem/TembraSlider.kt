@@ -7,6 +7,7 @@ import androidx.compose.material3.SliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LongState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -44,8 +45,10 @@ import kotlin.math.abs
  * ring and its tooltip's anchor, is on a layer that is moved from that place to the source's, and the layer's block
  * reads the frame's tick, so a frame moves the layer and neither composes nor measures anything. The slider's range
  * semantics and its state therefore stay the composed ones, which a screen reader reads on focus and never hears
- * change by themselves. While a drag holds the handle it stands at the composed value, the hand's; a tap, a key and
- * the wheel set a value as ever, from the composed one. Without a source the slider is what it was: no layer, no tick.
+ * change by themselves. While a drag holds the handle it stands at the value the drag reported last, the hand's: the
+ * composed value is that same value where the edit reaches the document, and is not while a pass writes the hand's
+ * moves and leaves the document as it is (FR-041: never against the finger). A tap, a key and the wheel set a value as
+ * ever, from the composed one. Without a source the slider is what it was: no layer, no tick.
  */
 @Composable
 internal fun TembraSlider(
@@ -82,20 +85,32 @@ internal fun TembraSlider(
     } else {
         Modifier.graphicsLayer {
             val read = follow.read()
-            // A source without a number leaves the handle where Material placed it, and so does a drag: the hand owns it.
-            translationX = if (read.isNaN() || state.isDragging) {
+            // A drag owns the handle: it stands where the hand reported last, and until the hand has reported anything,
+            // where it stood. At every other time it stands at the source's value.
+            val reported = follow.reported
+            val stands = if (state.isDragging && !reported.isNaN()) reported else read
+            // A source without a number leaves the handle where Material placed it.
+            translationX = if (stands.isNaN()) {
                 0f
             } else {
                 val span = valueRange.endInclusive - valueRange.start
                 // Material lays the track out between the handle's middle at one end and its middle at the other.
-                val way = if (span > 0f) (read.coerceIn(valueRange) - currentValue.coerceIn(valueRange)) / span * (follow.width - size.width) else 0f
+                val way = if (span > 0f) (stands.coerceIn(valueRange) - currentValue.coerceIn(valueRange)) / span * (follow.width - size.width) else 0f
                 if (rtl) -way else way
             }
         }
     }
     Slider(
         state = state,
-        onValueChange = onValueChange,
+        // What a gesture reports is kept for the handle's layer while the slider follows a source.
+        onValueChange = if (follow == null) {
+            onValueChange
+        } else {
+            { raw ->
+                follow.reported = raw
+                currentOnValueChange(raw)
+            }
+        },
         modifier = modifier.hoverable(interactionSource).pointerInput(Unit) {
             awaitPointerEventScope {
                 while (true) {
@@ -127,7 +142,16 @@ internal fun TembraSlider(
                 else -> false
             }
         }.then(if (follow == null) Modifier else Modifier.onSizeChanged { follow.width = it.width }),
-        onValueChangeFinished = onValueChangeFinished,
+        onValueChangeFinished = if (follow == null) {
+            onValueChangeFinished
+        } else {
+            {
+                // The gesture is over: the next one starts from where the handle stands, with nothing reported yet.
+                follow.reported = Float.NaN
+                val finished = currentOnValueChangeFinished
+                if (finished != null) finished()
+            }
+        },
         interactionSource = interactionSource,
         thumb = { sliderState -> TembraTooltip(text = tooltip, interactionSource = interactionSource, modifier = handle) { thumb(sliderState) } },
         track = track,
@@ -136,7 +160,7 @@ internal fun TembraSlider(
 
 /**
  * What the handle of a slider that follows [live] keeps between its frames (feature 015, spec FR-040): the slider's
- * width, from its layout, and the source's value at the frame asked last. The handle's layer may ask more than once in
+ * width, from its layout, what the hand that holds it reported last, and the source's value at the frame asked last. The handle's layer may ask more than once in
  * a frame (a new composed value, a drag that begins); the source is asked once for each frame's time, inside the
  * section `automation.laneFrame`.
  */
@@ -147,6 +171,17 @@ private class HandleFollow(private val live: LiveValue, private val frame: LongS
         get() = measured.intValue
         set(value) {
             measured.intValue = value
+        }
+
+    /**
+     * The value the gesture that holds the slider reported last, in the slider's unit; not a number between gestures.
+     * Snapshot state: the layer is moved again when the hand reports, also where the composed value stays as it was.
+     */
+    private val held = mutableFloatStateOf(Float.NaN)
+    var reported: Float
+        get() = held.floatValue
+        set(value) {
+            held.floatValue = value
         }
 
     private var asked = false

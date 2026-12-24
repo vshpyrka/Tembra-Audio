@@ -17,7 +17,7 @@ change to an existing component is an addition named here.
 | `TimelineViewModel` | Existing | + the controller | Maps the store and the project into `TrackUi.lane`, `TimelineUiState.masterLane`, the counts and the marks; acts on the store's request (§9) |
 | `TimelineScreenContent` | Existing | + `automation: AutomationCallbacks`, `values: AutomationTelemetry` | State in, callbacks out, the telemetry beside them, as `TransportTelemetry` is given today |
 | `AutomationLane` | Composable | `lane: LaneUi`, `viewport`, `grid`, `live: LiveValue?`, `writing: WritingSource?`, `callbacks`, `modifier` | One draw node, one pointer handler, the semantics of §7 |
-| `LaneHeader`, `PointBar`, `SettingList` | Composables | `LaneUi` / `LaneListUi`, callbacks, `modifier` | Stateless; arranged by `LaneStrip` (under 840 dp) and `LaneColumn` (the header column) |
+| `LaneHeader`, `PointBar`, `SettingList` | Composables | `LaneUi` / `LaneListUi`, callbacks, `modifier` | Stateless, with one exception: `SettingList` keeps which effect's settings its second list holds and whether that list is open, the view state of an open menu that nothing outside reads (amended 2026-12-24, Phase 6 review R10). Arranged by `LaneStrip` (under 840 dp) and `LaneColumn` (the header column) |
 | `ControlMenu` | Composable wrapper | `automation: ControlAutomationUi`, `callbacks`, `content` | Adds the menu, the grip watch and the armed ring to one control; draws the mark with `Modifier.automationMark` |
 
 The three seams of `compose-state-and-effects` hold: the screen wires, the content is stateless,
@@ -137,8 +137,11 @@ more.
 | Close | Closes the lane |
 | Hover and tooltips | Every control has a hover state; the switch ("Automation"), "Record moves", the menu ("More") and Close ("Hide automation"; on the Master row "Hide master automation") carry a `TembraTooltip` with that name, which is also their name for a screen reader (FR-011) |
 
-A lane of a setting its effect is not using shows one line under the header's name: "Not in use:
-this band is a cut" or "Not in use: the delay follows the tempo" (FR-050).
+A lane of a setting its effect is not using shows one line: "Not in use: this band is a cut" or
+"Not in use: the delay follows the tempo" (FR-050). The line stands in the lane itself, at the top
+of its plot at the start, beside the scale's top label: the header is one row under 840 dp and has
+no place under its name (amended 2026-12-24, Phase 6 review R10; the owner sees it with the phase's
+captures).
 
 ## 6. The list of settings (`SettingList`, FR-012)
 
@@ -152,7 +155,8 @@ A `TembraMenu` anchored to the setting button:
    opens its settings as the menu's second list, as the effect card's presets open; one effect is
    open at a time. An equaliser lists "Band 1 · Frequency" to "Band 4 · Width".
 
-A track without effects shows the line "No effects on this track" in the effects' place. Choosing a
+A track without effects shows the line "No effects on this track" in the effects' place, the
+Master row "No effects on the master" (added 2026-12-24, Phase 6 review R10). Choosing a
 setting shows it in the lane and closes the menu. An effect of an unknown type and a kept curve are
 not listed.
 
@@ -238,7 +242,13 @@ their settings but have no menu).
   `live.read(frameNanos)` in the draw phase; `Knob` uses its `followsAtOnce` path; a drawn
   readout's text is made again only when its last shown digit changes.
 - A drag starts from the value on show and reports values as today; the first reported value is
-  what hands the setting over (or is written, when armed).
+  what hands the setting over (or is written, when armed). While a hand holds a slider that has a
+  source, its handle stands at the value the hand reported last: a pass takes the moves and the
+  composed value stays, so nothing else would move the handle (Phase 6 review R1).
+- A control whose setting has a curve that is on is given its source although its effect may not be
+  using the setting when the screen's state is made (a delay's time while "Sync" is on): the source
+  gives the stored value until the effect uses the setting, and the curve from then on, without the
+  screen's state being made again (Phase 6 review R5).
 - Without a source, and while stopped, the control is exactly what it is today: its value comes
   through composition (the curve's value at the session's position when it follows one). An effect's
   card carries these values beside its stored settings (`EffectUi.shown`): the knobs show them, and
@@ -250,7 +260,12 @@ their settings but have no menu).
   once under reduce motion); when it goes off it stays where it is.
 
 `EffectPlot` gains `live: LiveSettings?` and rebuilds its frame in the draw phase from the stored
-settings with the followed values laid over them, with `snapTo`.
+settings with the followed values laid over them, with `snapTo`. A handle's drag, its key steps and
+pages, its return home, a wheel notch and a pinch start from the value on show of the one or two
+settings they move, laid over the stored settings, as a knob's turn does: the frame drawn last
+while a source is followed, the composed picture otherwise. While a handle is held, what the plot
+asked for stands until the rack answers with new stored settings, so a drag a pass is writing goes
+on from where it is (Phase 6 review R3, R4).
 
 ## 11. Commands (`AutomationCallbacks`, implemented by `AutomationController`)
 
@@ -278,7 +293,7 @@ most 4,000 points" (FR-020).
 | A point's menu (secondary click) | "Delete" |
 | Lane header, names and tooltips | "Automation" (the switch), "Record moves", "More" (the menu), "Hide automation" (Close; on the Master row "Hide master automation") |
 | Empty lane | "Tap the line to add a point" |
-| List | "Automated", "No effects on this track" |
+| List | "Automated", "No effects on this track", "No effects on the master" |
 | A setting not in use | "Not in use: this band is a cut", "Not in use: the delay follows the tempo" |
 | Notices | "Automation off: Volume, Track 1" + "Turn on"; "Automation off: Volume and Pan, Track 1"; "Automation off: 3 settings"; "Recorded: Tone, Track 1" + "Show"; "Recorded: Tone and Mix, Track 1"; "Recorded: 3 settings"; "Automation cleared" + "Undo"; "A curve holds at most 4,000 points" |
 | Undo, redo elsewhere | "Undone: Volume automation, Track 1", "Redone: …" |
