@@ -232,9 +232,12 @@ class TimelineViewModel(
 
     /**
      * The session's notice about automation (feature 015, contracts/document-and-session.md §7) is state, as the
-     * overload notice is, and for the same reason: whichever screen is in front shows it, once ([messageShown]).
+     * overload notice is, and for the same reason: whichever screen is in front shows it, once ([messageShown]). A
+     * notice whose offer can pass, the "Undo" of a cleared curve (spec FR-044), brings the wait for that with it, and
+     * the snackbar takes the message down by it as it does a removed effect's.
      */
-    private val noticed: Flow<TimelineMessage> = automationController.notices.map { TimelineMessage.Automation(it.notice, it.words, posted = true) }
+    private val noticed: Flow<TimelineMessage> =
+        automationController.notices.map { TimelineMessage.Automation(it.notice, it.words, posted = true, passed = it.passed) }
 
     val messages: Flow<TimelineMessage> = merge(session.messages.map(TimelineMessage::of), local.receiveAsFlow(), overloaded, noticed)
 
@@ -509,10 +512,27 @@ class TimelineViewModel(
         edit(SetSoloed(id, !track.soloed))
     }
 
-    fun setGain(id: TrackId, gainDb: GainDb) = edit(SetGain(id, gainDb))
+    /**
+     * The strip's fader or the header's readout. The gain the control shows already is no edit (feature 015, spec
+     * FR-041; contracts/document-and-session.md §5 rule 6): a touch that changes nothing is no step of the history and
+     * switches no automation off. Any other gain is one, down to the control's smallest step, and the session hands the
+     * volume over.
+     */
+    fun setGain(id: TrackId, gainDb: GainDb) {
+        val shown = heldAgainst(AutomationTarget.TrackVolume(id))
+        if (shown != null && GainDb.clamped(shown).value == gainDb.value) return
+        edit(SetGain(id, gainDb))
+    }
 
-    /** The strip's knob or the header's readout (feature 012, spec FR-007): one coalesced run per track until [gestureSettled]. */
-    fun setPan(id: TrackId, pan: Pan) = edit(SetPan(id, pan))
+    /**
+     * The strip's knob or the header's readout (feature 012, spec FR-007): one coalesced run per track until
+     * [gestureSettled]. As [setGain], the pan the control shows already, a whole percent, is no edit.
+     */
+    fun setPan(id: TrackId, pan: Pan) {
+        val shown = heldAgainst(AutomationTarget.TrackPan(id))
+        if (shown != null && shown.roundToInt() == pan.percent) return
+        edit(SetPan(id, pan))
+    }
 
     fun moveTrack(id: TrackId, delta: Int) {
         if (delta == 0 || takeRunning()) return
@@ -1038,7 +1058,10 @@ class TimelineViewModel(
         return if (message is TimelineMessage.Automation && message.posted) automationController.noticeShown(message.notice) else true
     }
 
-    /** The action of [message]'s snackbar was pressed: the microphone's prompt or settings, or the undo of a removed effect. */
+    /**
+     * The action of [message]'s snackbar was pressed: the microphone's prompt or settings, the undo of a removed effect,
+     * or what a notice about automation offers ("Show", "Turn on", "Undo").
+     */
     fun messageAction(message: TimelineMessage) {
         when (message) {
             is TimelineMessage.MicrophoneDenied -> requestMicrophone()
@@ -1410,6 +1433,21 @@ class TimelineViewModel(
         is PlaybackState.Stopped -> playback.positionBeats
         is PlaybackState.Starting -> playback.positionBeats
         PlaybackState.Playing, PlaybackState.Pausing -> view.positionBeats
+    }
+
+    /**
+     * The value a report of [target]'s control is held against to know whether the hand moved it (feature 015,
+     * contracts/document-and-session.md §5 rule 6): the one the control shows now, in the setting's own unit, as the
+     * rows and the strips are given it, which is the curve's at [positionOnShow] for a setting that follows one and
+     * else the stored one. Null where a report is held against nothing and is always an edit: without a project, for a
+     * setting the project does not have, and for a setting that is armed while the project plays, whose every report
+     * is a sample of the pass (spec FR-032), also one of the value the control showed before the hand came.
+     */
+    private fun heldAgainst(target: AutomationTarget): Float? {
+        val state = session.state.value
+        val project = state.project ?: return null
+        if (state.isPlaying && automationStore.isArmed(target)) return null
+        return AutomationUiMapper.shown(project, target, positionOnShow(state, view.value), state.passCurves)
     }
 
     /**

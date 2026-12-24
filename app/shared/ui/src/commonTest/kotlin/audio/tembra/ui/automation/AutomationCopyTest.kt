@@ -309,6 +309,11 @@ class AutomationCopyTest {
         assertEquals("Undo", AutomationCopy.undo)
         assertEquals("Turn on", AutomationCopy.turnOnAction)
         assertEquals("Show", AutomationCopy.show)
+        // A cleared curve is not named: the message follows the choice of "Clear automation" on that setting (spec FR-044).
+        val cleared = AutomationNotice.Cleared(volume, step = 5)
+        assertEquals("Automation cleared", AutomationCopy.notice(cleared, project))
+        assertEquals("Automation cleared", AutomationCopy.notice(AutomationNotice.Cleared(masterThreshold, step = 5), null))
+        assertEquals("Undo", AutomationCopy.action(cleared))
     }
 
     // --- Undo and redo elsewhere (§12; FR-030) -----------------------------------------------------------------------

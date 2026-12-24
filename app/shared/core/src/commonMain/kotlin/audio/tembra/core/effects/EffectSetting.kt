@@ -24,11 +24,18 @@ class EffectSetting internal constructor(
     private val write: (EffectSettings, Float) -> EffectSettings?,
     private val used: (EffectSettings) -> Boolean?,
 ) {
-    /** The knob's travel 0…1 at [value]; a value outside the range reads as the nearer end. */
-    fun travelOf(value: Float): Float = law.travelOf(clamp(value), range)
+    /**
+     * The ends of [range] as plain numbers. Read through the range each comes boxed, and a knob that follows a curve
+     * is converted for every frame it is drawn (feature 015, spec FR-040), so the conversions below read these.
+     */
+    private val lowest: Float = range.start
+    private val highest: Float = range.endInclusive
 
-    /** The value at [travel], which is held inside 0…1. */
-    fun valueOf(travel: Float): Float = if (travel.isNaN()) default else law.valueAt(travel, range)
+    /** The knob's travel 0…1 at [value]; a value outside the range reads as the nearer end. Allocates nothing. */
+    fun travelOf(value: Float): Float = law.travelOf(clamp(value), lowest, highest)
+
+    /** The value at [travel], which is held inside 0…1. Allocates nothing. */
+    fun valueOf(travel: Float): Float = if (travel.isNaN()) default else law.valueAt(travel, lowest, highest)
 
     /**
      * [value] moved by [steps] steps of an arrow key or a wheel notch (spec FR-019): 0.5 dB, 1 %, one semitone for a
@@ -46,10 +53,10 @@ class EffectSetting internal constructor(
     fun words(value: Float): String = unit.words(value)
 
     /** [value] held inside [range]; a value that is not a number becomes [default]. */
-    fun clamp(value: Float): Float = if (value.isNaN()) default else value.coerceIn(range.start, range.endInclusive)
+    fun clamp(value: Float): Float = if (value.isNaN()) default else value.coerceIn(lowest, highest)
 
     /** True when [value] is one the document may hold. */
-    fun holds(value: Float): Boolean = value in range
+    fun holds(value: Float): Boolean = value >= lowest && value <= highest
 
     /** This setting's value in [settings]; [default] where they are another effect's or lack this setting's band. */
     fun valueIn(settings: EffectSettings): Float = read(settings) ?: default
@@ -72,7 +79,7 @@ class EffectSetting internal constructor(
             SettingUnit.Decibel -> from + count * decibels
             SettingUnit.Percent -> from + count * percent
             SettingUnit.Hertz -> (from * 2.0.pow(count * semitones / SEMITONES_PER_OCTAVE.toDouble())).toFloat()
-            SettingUnit.Milliseconds, SettingUnit.Seconds, SettingUnit.Ratio, SettingUnit.Width -> law.valueAt(law.travelOf(from, range) + count * travel, range)
+            SettingUnit.Milliseconds, SettingUnit.Seconds, SettingUnit.Ratio, SettingUnit.Width -> law.valueAt(law.travelOf(from, lowest, highest) + count * travel, lowest, highest)
         }
         return clamp(to)
     }

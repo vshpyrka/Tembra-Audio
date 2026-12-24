@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import audio.tembra.core.project.FaderTick
 import audio.tembra.engine.perf.PerfSection
 import audio.tembra.engine.perf.PerfTrace
+import audio.tembra.ui.curve.rememberValueGlide
 import audio.tembra.ui.platform.wheelDelta
 import audio.tembra.ui.session.LiveValue
 import audio.tembra.ui.session.liveFrame
@@ -80,6 +81,12 @@ import kotlinx.coroutines.launch
  * each frame, read in the draw phase, so a setting that follows a curve moves its fader at the display's rate and
  * nothing composes for it. A drag, a key, the wheel and the double tap then start from the value on show, and report
  * values as ever. Without a source the fader is what it was before: its place comes from [value] alone.
+ *
+ * When the setting's automation goes on ([followsCurve]; spec FR-042, FR-057) the handle glides along the throw from
+ * where it stood to the curve's value over the motion token's standard time, joining a source that moves without a
+ * jump, and is there at once under reduce motion. A hand that moves the fader under the glide ends it and takes the
+ * handle from where it is seen. Nothing else glides: every other change of [value] is shown as it comes, and when the
+ * automation goes off the handle stays where it is.
  */
 @Composable
 internal fun Fader(
@@ -103,6 +110,12 @@ internal fun Fader(
      * remembers it; the flat form's [readout] stays the caller's words.
      */
     live: LiveValue? = null,
+    /**
+     * Whether the setting follows its curve now (feature 015, spec FR-042; contracts/automation-ui.md §10): false while
+     * its curve is switched off, null for a setting without a curve. When it turns from false to true while the fader
+     * is on show, the automation has gone on and the handle glides to the curve's value.
+     */
+    followsCurve: Boolean? = null,
 ) {
     val colors = TembraTheme.colors
     val spacing = TembraTheme.spacing
@@ -115,7 +128,8 @@ internal fun Fader(
     val currentOnSettled by rememberUpdatedState(onSettled)
     val currentEnabled by rememberUpdatedState(enabled)
     val currentLive by rememberUpdatedState(live)
-    // No tick without a source: a fader that follows no curve asks for no frame and reads no state in its draw phase.
+    // No tick without a source: a fader that follows no curve asks for no frame, and one whose setting has no curve
+    // reads no state in its draw phase.
     val frame = if (live != null) rememberFrameTick(active = true) else null
     val shown = remember { ShownValue() }
     val scope = rememberCoroutineScope()
@@ -138,11 +152,17 @@ internal fun Fader(
     val ringColor = colors.primary
     val ringWidth = spacing.focusRingWidth
     val composedThrow = scale.throwOf(value)
+    // The glide to the curve when the setting's automation goes on, along the throw; a setting without a curve has none.
+    // The handle is drawn through it at all times, so it knows where the handle stands when it sets out.
+    val glide = if (followsCurve != null) rememberValueGlide(follows = followsCurve, composed = composedThrow) else null
+    val currentGlide by rememberUpdatedState(glide)
 
     fun offer(next: Float): Boolean {
         if (!currentEnabled) return false
         val quantized = scale.quantize(next.coerceIn(scale.range))
         if (quantized == current) return false
+        // A hand has the handle: a glide to the curve is over (contracts/automation-ui.md §10).
+        currentGlide?.take(sourced = currentLive != null)
         currentOnValue(quantized)
         return true
     }
@@ -151,8 +171,13 @@ internal fun Fader(
         if (currentEnabled) currentOnSettled()
     }
 
-    /** The value the handle is drawn at: the source's at the last drawn frame while there is one, else the composed one. */
+    /**
+     * The value the handle is drawn at: where a glide to the curve has brought it, else the source's at the last drawn
+     * frame while there is one, else the composed one.
+     */
     fun onShow(): Float {
+        val gliding = currentGlide?.place ?: Float.NaN
+        if (!gliding.isNaN()) return scale.valueOf(gliding)
         val drawn = shown.value
         return if (currentLive != null && !drawn.isNaN()) drawn else current
     }
@@ -188,10 +213,11 @@ internal fun Fader(
                 .pointerHoverIcon(PointerIcon.Hand)
                 .drawBehind {
                     // A fader that follows is measured as a lane's frame is: the source's read and the handle's drawing (spec FR-040).
-                    liveFrame(following = live != null && frame != null) {
+                    // So is a frame of its glide to the curve, with a source or without one (spec FR-042).
+                    liveFrame(following = (live != null && frame != null) || (glide != null && glide.gliding)) {
                         // With a source the handle stands where it says at this frame: the frame's tick is read here, in the draw
                         // phase, so a frame redraws the fader and composes nothing. What was drawn is kept for the gestures.
-                        val throwPosition = if (live != null && frame != null) {
+                        val valueThrow = if (live != null && frame != null) {
                             val read = live.read(frame.longValue)
                             val drawn = if (read.isNaN()) value else read
                             shown.value = drawn
@@ -200,6 +226,8 @@ internal fun Fader(
                             shown.value = Float.NaN
                             composedThrow
                         }
+                        // What is left of a glide to the curve is laid over the value's place; at rest that is the place itself.
+                        val throwPosition = if (glide != null) glide.over(valueThrow) else valueThrow
                         if (readoutLayout != null) {
                             // The bar is no higher than a small control; what the node has beyond it is the finger's.
                             inset(horizontal = 0f, vertical = ((size.height - FaderDefaults.CompactBarHeight.toPx()) / 2).coerceAtLeast(0f)) {

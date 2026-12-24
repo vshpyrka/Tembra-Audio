@@ -21,6 +21,7 @@ import audio.tembra.ui.session.AutomationNotice
 import audio.tembra.ui.session.AutomationProjects
 import audio.tembra.ui.session.AutomationProjects.with
 import audio.tembra.ui.session.DrumsTestSession
+import audio.tembra.ui.timeline.TimelineMessage
 import kotlin.math.abs
 import kotlin.math.round
 import kotlin.test.Test
@@ -47,7 +48,9 @@ import kotlinx.coroutines.test.runTest
  * story's eight, on the fake engine. What a command changes is read from the project, the store and the engine's
  * calls: one edit is one `setAutomation` of that curve. The point bar's three (T078; §5, spec FR-024, FR-025) are read
  * the same way, and the half second that closes a run of steps on the test dispatcher's virtual time. The list's choice
- * (T089; §6, spec FR-012, FR-038, FR-062) is read from the store alone: it is no edit.
+ * (T089; §6, spec FR-012, FR-038, FR-062) is read from the store alone: it is no edit. "Clear automation" and the two
+ * notices a hand leaves (T094; §11, spec FR-041, FR-044) are read from the project and from the messages the
+ * controller hands its screen, whose actions are sent back to it as the screen sends them.
  *
  * The mix of [AutomationProjects.automated]: the drums are track 0, their volume runs from a quarter of the fader's
  * travel at beat 0 to three quarters at beat 8, their pan from the centre at beat 0 to the right at beat 4.
@@ -59,6 +62,9 @@ class AutomationControllerTest {
     private val volume = AutomationProjects.drumsVolume
     private val pan = AutomationProjects.drumsPan
     private val drums = AutomationProjects.drumsRack
+
+    /** A second project of the library: the mix without a curve. */
+    private val other = AutomationProjects.mix("other")
     private val store = AutomationViewStore()
     private val reported = mutableListOf<AutomationNotice>()
     private var grid = PointGrid()
@@ -85,8 +91,9 @@ class AutomationControllerTest {
         fun automationCalls(from: Int): List<String> = t.engine.calls.drop(from).filter { it.startsWith("setAutomation") }
     }
 
-    private fun test(project: Project = AutomationProjects.automated(), block: suspend TestScope.(Bed) -> Unit) = runTest(dispatcher) {
-        val t = DrumsTestSession(dispatcher, project, armed = store)
+    /** [also] is a second project of the library, for the cases that open another one. */
+    private fun test(project: Project = AutomationProjects.automated(), also: Project? = null, block: suspend TestScope.(Bed) -> Unit) = runTest(dispatcher) {
+        val t = DrumsTestSession(dispatcher, *listOfNotNull(project, also).toTypedArray(), armed = store)
         try {
             t.open(this, project)
             // The controller's one job, the wait that closes a run of steps, ends with the test.
@@ -1121,6 +1128,286 @@ class AutomationControllerTest {
         assertTrue(store.state(bed.project()).lanes.isEmpty())
     }
 
+    /** Spec FR-038, contracts/document-and-session.md §9: "Clear automation" is locked while a count-in or a take runs; the switch and the hand are not. */
+    @Test
+    fun whileATakeRunsNoCurveIsClearedAndTheSwitchAndTheHandStillWork() = test { bed ->
+        val seen = messages(bed.controller)
+        bed.startTake(this)
+        val before = bed.project()
+
+        bed.controller.clear(pan)
+        bed.controller.callbacks.onClear(volume)
+        runCurrent()
+        assertSame(before, bed.project(), "a curve was cleared during a take")
+        assertTrue(seen.isEmpty(), "nothing was cleared, so nothing is said")
+
+        bed.controller.setOn(pan, false)
+        assertEquals(false, bed.curve(pan)?.on)
+        bed.controller.setOn(pan, true)
+        assertEquals(true, bed.curve(pan)?.on)
+
+        // A hand still takes a setting from its curve, says so, and "Turn on" gives it back.
+        assertNull(bed.t.session.edit(SetGain(AutomationProjects.drums, GainDb(-12f))))
+        bed.t.session.closeEditGroup()
+        runCurrent()
+        val handed = assertIs<AutomationNotice.HandedOver>(seen.single().notice)
+        assertEquals(false, bed.curve(volume)?.on)
+        bed.controller.noticeAction(handed)
+        assertEquals(true, bed.curve(volume)?.on)
+    }
+
+    // --- Clear automation (T094; contracts/automation-ui.md §5, §11; spec FR-044) -------------------------------------------
+
+    @Test
+    fun clearRemovesTheCurveAtOnceAtTheStoppedPlayheadAndTheEngineHearsTheValueFirst() = test { bed ->
+        bed.t.session.seek(Beats(1.0))
+        runCurrent()
+        val stored = bed.project().tracks[0].pan
+        val from = bed.t.mark()
+
+        bed.controller.clear(pan)
+        runCurrent()
+
+        assertNull(bed.curve(pan), "at once, without a question")
+        assertEquals(Pan(25), bed.project().tracks[0].pan, "a quarter of the way from the centre at beat 0 to the right at beat 4")
+        assertEquals(listOf("setPan(0,0.25)", "setAutomation(0,pan,0,0,n=0)"), bed.t.engine.calls.drop(from).filter { it.startsWith("setPan") || it.startsWith("setAutomation") })
+        assertEquals(AutomationMark.None, AutomationUiMapper.mark(bed.project(), pan), "its controls lose their mark")
+
+        bed.t.session.undo()
+        assertEquals(listOf(0.0, 4.0), bed.places(pan), "one step: the curve is back")
+        assertEquals(stored, bed.project().tracks[0].pan, "and the pan is the stored one again")
+    }
+
+    @Test
+    fun whileTheProjectPlaysClearUsesThePlaceThatIsHeard() = test { bed ->
+        bed.t.session.play()
+        runCurrent()
+        bed.t.engine.nextTransport.audiblePositionSeconds = 1.0 // beat 2 at 120 BPM
+        bed.t.engine.nextTransport.positionBeats = 2.4
+
+        bed.controller.clear(pan)
+        runCurrent()
+
+        assertNull(bed.curve(pan))
+        assertEquals(Pan(50), bed.project().tracks[0].pan, "half way from the centre at beat 0 to the right at beat 4")
+    }
+
+    @Test
+    fun clearDoesNothingWithoutACurve() = test { bed ->
+        val seen = messages(bed.controller)
+        val before = bed.project()
+
+        bed.controller.clear(AutomationTarget.TrackPan(AutomationProjects.keys))
+        bed.controller.clear(AutomationTarget.EffectKnob(drums, EffectId("gone"), SettingKey("mix")))
+        runCurrent()
+
+        assertSame(before, bed.project())
+        assertTrue(seen.isEmpty())
+        assertTrue(reported.isEmpty())
+
+        // A curve that is switched off is still a curve: it is cleared, and the setting keeps its stored value.
+        val stored = bed.project().tracks[1].gainDb
+        bed.controller.clear(AutomationProjects.bassVolume)
+        assertNull(bed.curve(AutomationProjects.bassVolume))
+        assertEquals(stored, bed.project().tracks[1].gainDb)
+    }
+
+    @Test
+    fun aClearedCurveIsReportedAsAutomationClearedWithUndo() = test { bed ->
+        val seen = messages(bed.controller)
+
+        bed.controller.clear(pan)
+        runCurrent()
+
+        val message = seen.single()
+        assertEquals(AutomationNotice.Cleared(pan, step = bed.t.session.state.value.historyStep), message.notice)
+        assertEquals("Automation cleared", message.words)
+        assertEquals("Undo", message.action)
+        assertEquals(AutomationTestTags.NOTICE_UNDO, AutomationTestTags.noticeAction(message.notice))
+        val passed = assertNotNull(message.passed, "an offered undo can pass")
+
+        // The Timeline shows the same message in its own form, with the same wait.
+        val shown = TimelineMessage.Automation(message.notice, message.words, posted = true, passed = passed)
+        assertEquals("Automation cleared", shown.text)
+        assertEquals("Undo", shown.action)
+        assertEquals(AutomationTestTags.NOTICE_UNDO, shown.actionTag)
+        assertSame(passed, shown.passed)
+        assertNull(TimelineMessage.Automation(message.notice, message.words, posted = true).passed, "a message given no wait made one up")
+    }
+
+    @Test
+    fun theUndoOfAClearedCurveBringsTheCurveAndTheStoredValueBack() = test { bed ->
+        val seen = messages(bed.controller)
+        bed.t.session.seek(Beats(1.0))
+        runCurrent()
+        val stored = bed.project().tracks[0].pan
+        bed.controller.clear(pan)
+        runCurrent()
+        val message = seen.single()
+        assertTrue(bed.controller.noticeShown(message.notice), "the screen in front shows it")
+        val passed = passing(message)
+        assertFalse(passed(), "the removal is the latest step")
+
+        bed.controller.callbacks.onNoticeAction(message.notice)
+        runCurrent()
+
+        assertEquals(listOf(0.0, 4.0), bed.places(pan))
+        assertEquals(stored, bed.project().tracks[0].pan)
+        assertTrue(passed(), "the undo is a step: the offer is over")
+
+        // Used again it does nothing: no step is left to take back, and a redo is not its to undo.
+        bed.t.session.redo()
+        assertNull(bed.curve(pan))
+        bed.controller.noticeAction(message.notice)
+        runCurrent()
+        assertNull(bed.curve(pan), "a message that had passed acted again")
+    }
+
+    /**
+     * Spec FR-044: the message's Undo is the removal's and no other step's. Another step, from any screen, makes that
+     * step the latest: the message is withdrawn, and its action, used late, undoes nothing.
+     */
+    @Test
+    fun theOfferOfAClearedCurvePassesWithTheNextStepAndItsUndoThenDoesNothing() = test { bed ->
+        val seen = messages(bed.controller)
+        bed.controller.clear(pan)
+        runCurrent()
+        val message = seen.single()
+        assertTrue(bed.controller.noticeShown(message.notice))
+        val passed = passing(message)
+
+        // What is stored with the project without being a step leaves the removal the latest step.
+        bed.t.session.setMetronome(!bed.t.session.state.value.metronomeOn)
+        runCurrent()
+        assertFalse(passed(), "the metronome toggle is no step")
+
+        assertNull(bed.t.session.edit(SetGain(AutomationProjects.keys, GainDb(-6f))))
+        bed.t.session.closeEditGroup()
+        runCurrent()
+        assertTrue(passed(), "the keys' fader is the latest step now")
+
+        bed.controller.noticeAction(message.notice)
+        runCurrent()
+        assertEquals(GainDb(-6f), bed.project().tracks[2].gainDb, "the late action undid the fader's step")
+        assertNull(bed.curve(pan), "the late action brought the curve back")
+    }
+
+    /** A count of steps says nothing in another project, where the count starts again. */
+    @Test
+    fun theOfferOfAClearedCurveIsOverInAnotherProjectWhateverItsCount() = test(also = other) { bed ->
+        val seen = messages(bed.controller)
+        bed.controller.clear(pan)
+        runCurrent()
+        val message = seen.single()
+        assertTrue(bed.controller.noticeShown(message.notice))
+        val passed = passing(message)
+
+        bed.t.open(this, other)
+        runCurrent()
+        assertTrue(passed(), "another project is open")
+
+        // As many steps there as the first project had taken with the removal.
+        assertNull(bed.t.session.edit(SetGain(AutomationProjects.keys, GainDb(-6f))))
+        bed.t.session.closeEditGroup()
+        assertEquals(assertIs<AutomationNotice.Cleared>(message.notice).step, bed.t.session.state.value.historyStep, "the fixture: the same count in both projects")
+
+        bed.controller.noticeAction(message.notice)
+        runCurrent()
+        assertEquals(GainDb(-6f), bed.project().tracks[2].gainDb, "the late action undid a step of another project")
+    }
+
+    /** Contracts/document-and-session.md §9: undo is refused while a count-in or a take runs, the snackbar's as every other. */
+    @Test
+    fun theUndoOfAClearedCurveIsRefusedWhileATakeRuns() = test { bed ->
+        val seen = messages(bed.controller)
+        bed.controller.clear(pan)
+        runCurrent()
+        val message = seen.single()
+        assertTrue(bed.controller.noticeShown(message.notice))
+        bed.startTake(this)
+
+        bed.controller.noticeAction(message.notice)
+        runCurrent()
+
+        assertNull(bed.curve(pan), "a step was undone during a take")
+    }
+
+    /** An "Undo" is the offer of a message the controller handed its screen: a notice it never handed out undoes nothing. */
+    @Test
+    fun theUndoOfARemovalTheScreenWasNotHandedDoesNothing() = test { bed ->
+        assertNull(bed.t.session.edit(SetGain(AutomationProjects.keys, GainDb(-6f))))
+        bed.t.session.closeEditGroup()
+
+        bed.controller.noticeAction(AutomationNotice.Cleared(pan, step = bed.t.session.state.value.historyStep))
+
+        assertEquals(GainDb(-6f), bed.project().tracks[2].gainDb)
+    }
+
+    // --- A hand's notice (T094; contracts/automation-ui.md §11; spec FR-041) ------------------------------------------------
+
+    @Test
+    fun theActionOfAHandOversNoticeTurnsTheNamedSettingsOnAgainAlsoAfterAnotherEdit() = test { bed ->
+        val seen = messages(bed.controller)
+        assertNull(bed.t.session.edit(SetGain(AutomationProjects.drums, GainDb(-12f))))
+        bed.t.session.closeEditGroup()
+        runCurrent()
+
+        val message = seen.single()
+        val handed = assertIs<AutomationNotice.HandedOver>(message.notice)
+        assertEquals(listOf<AutomationTarget>(volume), handed.targets.toList())
+        assertEquals("Automation off: Volume, Drums", message.words)
+        assertEquals("Turn on", message.action)
+        assertEquals(AutomationTestTags.NOTICE_TURN_ON, AutomationTestTags.noticeAction(handed))
+        val passed = passing(message)
+        assertTrue(bed.controller.noticeShown(handed))
+        assertEquals(false, bed.curve(volume)?.on)
+
+        // Another edit while the message is shown: the offer stands (spec FR-041 as clarified).
+        assertNull(bed.t.session.edit(SetGain(AutomationProjects.keys, GainDb(-3f))))
+        bed.t.session.closeEditGroup()
+        runCurrent()
+        assertFalse(passed(), "\"Turn on\" stays good whatever is edited meanwhile")
+        val from = bed.t.mark()
+
+        bed.controller.callbacks.onNoticeAction(handed)
+        runCurrent()
+
+        assertEquals(true, bed.curve(volume)?.on)
+        assertEquals(listOf("setAutomation(0,volume,0,0,n=2)"), bed.automationCalls(from), "the engine follows the curve again")
+        assertEquals(GainDb(-12f), bed.project().tracks[0].gainDb, "the stored value is the hand's still")
+        assertEquals(1, seen.size, "switching on again says nothing")
+
+        bed.t.session.undo()
+        assertEquals(false, bed.curve(volume)?.on, "one step of its own")
+        assertEquals(GainDb(-3f), bed.project().tracks[2].gainDb, "the edit made meanwhile stands")
+    }
+
+    /** "Turn on" names settings of the project it was said in: the offer is over when another project is open. */
+    @Test
+    fun theOfferOfAHandOverIsOverWhenAnotherProjectOpens() = test(also = other) { bed ->
+        val seen = messages(bed.controller)
+        assertNull(bed.t.session.edit(SetGain(AutomationProjects.drums, GainDb(-12f))))
+        bed.t.session.closeEditGroup()
+        runCurrent()
+        val message = seen.single()
+        assertIs<AutomationNotice.HandedOver>(message.notice)
+        assertTrue(bed.controller.noticeShown(message.notice))
+        val passed = passing(message)
+        assertFalse(passed(), "the project it was said in is open")
+
+        bed.t.open(this, other)
+        runCurrent()
+        assertTrue(passed(), "another project is open")
+    }
+
+    /** The message of a recorded pass has no wait: "Show" stays good. */
+    @Test
+    fun aRecordedPassesMessageHasNoOfferThatPasses() = test { bed ->
+        val seen = messages(bed.controller)
+        bed.recordAMove(this)
+        assertNull(seen.single().passed)
+    }
+
     // --- Arming, Show and the notice (T066; contracts/automation-ui.md §9 to §11) ---------------------------------------
 
     @Test
@@ -1289,6 +1576,8 @@ class AutomationControllerTest {
         assertEquals(ShowRequest(pan), store.state(bed.project()).request)
         callbacks.onNoticeAction(AutomationNotice.Recorded(persistentListOf(volume), Beats(1.0), Beats(2.0), step = 1))
         assertEquals(ShowRequest(volume, ShowRequest.Stretch(Beats(1.0), Beats(2.0))), store.state(bed.project()).request)
+        callbacks.onClear(pan)
+        assertNull(bed.curve(pan))
     }
 
     /** Contracts/automation-ui.md §11: the point bar's three commands are among the callbacks the strip is given. */
@@ -1341,6 +1630,26 @@ class AutomationControllerTest {
     }
 
     private fun Bed.valueOf(target: AutomationTarget, index: Int): Float = checkNotNull(curve(target)).points[index].value
+
+    /** The messages [controller] hands its screen from here on, as the screen's collector receives them. */
+    private fun TestScope.messages(controller: AutomationController): List<AutomationMessage> {
+        val seen = mutableListOf<AutomationMessage>()
+        backgroundScope.launch { controller.notices.collect { seen += it } }
+        runCurrent()
+        return seen
+    }
+
+    /** Whether the offer of [message]'s action has passed: its `passed` has returned. Read after the next `runCurrent`. */
+    private fun TestScope.passing(message: AutomationMessage): () -> Boolean {
+        val wait = assertNotNull(message.passed, "the message's offer cannot pass")
+        var passed = false
+        backgroundScope.launch {
+            wait()
+            passed = true
+        }
+        runCurrent()
+        return { passed }
+    }
 
     /** The scripted engine is rendering [beats]. */
     private fun Bed.at(beats: Double) {

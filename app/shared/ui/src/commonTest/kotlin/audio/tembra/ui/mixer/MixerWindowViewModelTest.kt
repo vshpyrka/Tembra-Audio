@@ -2,6 +2,7 @@ package audio.tembra.ui.mixer
 
 import audio.tembra.core.automation.AutomationPoint
 import audio.tembra.core.automation.AutomationTarget
+import audio.tembra.core.automation.automation
 import audio.tembra.core.effects.EffectType
 import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.project.AddAutomationPoint
@@ -285,6 +286,173 @@ class MixerWindowViewModelTest {
         runCurrent()
         assertEquals(volume, automationStore.states.value.request?.target)
         assertTrue(viewModel.uiState.value.open, "the window stays as it is")
+    }
+
+    // --- A hand on a strip's control (feature 015, spec FR-041; contracts/document-and-session.md §5 rule 6) -----------
+
+    private fun project() = checkNotNull(session.state.value.project)
+
+    private fun storedDrums() = project().tracks.first { it.id == drums }
+
+    /** Whether [target] has its curve and follows it. */
+    private fun follows(target: AutomationTarget): Boolean = checkNotNull(project().automation(target)) { "$target has no curve" }.on
+
+    /** The drums' volume on a curve that falls from where it rests at the start to 12 dB under unity at beat 4. */
+    private fun TestScope.volumeOnAFallingCurve(): AutomationTarget {
+        val volume = AutomationTarget.TrackVolume(drums)
+        session.edit(AddAutomationPoint(volume, Beats(0.0)))
+        session.edit(AddAutomationPoint(volume, Beats(4.0)))
+        session.edit(MoveAutomationPoints(volume, 1, persistentListOf(AutomationPoint(Beats(4.0), -12f))))
+        session.closeEditGroup()
+        runCurrent()
+        return volume
+    }
+
+    /**
+     * A touch that reports the gain a strip's fader shows already is no edit (rule 6): no step of the history, nothing
+     * switched off and nothing said, also where the gain on show is the curve's at the playhead and not the stored one.
+     * The fader's smallest step from there is a move: it is stored and the volume is handed over.
+     */
+    @Test
+    fun aGainTheFaderShowsAlreadyIsNoEditAndATenthOfADecibelFromItIsOne() = test {
+        val viewModel = openDemo()
+        val volume = volumeOnAFallingCurve()
+        session.seek(Beats(4.0))
+        runCurrent()
+        assertEquals(GainDb(-12f), viewModel.uiState.value.strips[0].gainDb, "the case's own ground: the fader does not show the curve's value at the playhead")
+        assertEquals(GainDb.Unity, storedDrums().gainDb, "the case's own ground: the stored gain is the one on show")
+        val step = session.state.value.historyStep
+
+        viewModel.setGain(drums, GainDb(-12f))
+        viewModel.gestureSettled()
+        runCurrent()
+        assertEquals(step, session.state.value.historyStep, "a touch that changed nothing was an edit")
+        assertTrue(follows(volume), "a touch that changed nothing switched the automation off")
+        assertNull(session.state.value.automationNotice, "a touch that changed nothing was said to have switched the automation off")
+
+        viewModel.setGain(drums, GainDb(-11.9f))
+        viewModel.gestureSettled()
+        runCurrent()
+        assertEquals(GainDb(-11.9f), storedDrums().gainDb, "a tenth of a decibel, the fader's smallest step, was not stored")
+        assertFalse(follows(volume), "the fader's move left the volume with its curve")
+        assertEquals(GainDb(-11.9f), viewModel.uiState.value.strips[0].gainDb)
+    }
+
+    /**
+     * The same for a strip's pan, in the pan's own unit: the knob shows whole percent, so a touch is held against the
+     * curve's value at the playhead as the knob shows it. One percent from there is a move.
+     */
+    @Test
+    fun aPanTheKnobShowsAlreadyIsNoEditAndOnePercentFromItIsOne() = test {
+        val viewModel = openDemo()
+        val pan = AutomationTarget.TrackPan(drums)
+        // The pan goes from the centre at the start to 40 % right at beat 4; the playhead stops halfway.
+        session.edit(AddAutomationPoint(pan, Beats(0.0)))
+        session.edit(AddAutomationPoint(pan, Beats(4.0)))
+        session.edit(MoveAutomationPoints(pan, 1, persistentListOf(AutomationPoint(Beats(4.0), 40f))))
+        session.closeEditGroup()
+        session.seek(Beats(2.0))
+        runCurrent()
+        assertEquals(Pan(20), viewModel.uiState.value.strips[0].pan, "the case's own ground: halfway up the curve the knob does not show 20 % right")
+        assertEquals(Pan.Centre, storedDrums().pan, "the case's own ground: the stored pan is the one on show")
+        val step = session.state.value.historyStep
+
+        viewModel.setPan(drums, Pan(20))
+        viewModel.gestureSettled()
+        runCurrent()
+        assertEquals(step, session.state.value.historyStep, "a touch that changed nothing was an edit")
+        assertTrue(follows(pan), "a touch that changed nothing switched the automation off")
+
+        viewModel.setPan(drums, Pan(21))
+        viewModel.gestureSettled()
+        runCurrent()
+        assertEquals(Pan(21), storedDrums().pan, "one percent, the knob's smallest step, was not stored")
+        assertFalse(follows(pan), "the knob's move left the pan with its curve")
+    }
+
+    /** Where no curve is followed the value on show is the stored one: the same gain and the same pan again are no step. */
+    @Test
+    fun theStoredGainAndPanAgainAreNoStepOfTheHistory() = test {
+        val viewModel = openDemo()
+        val step = session.state.value.historyStep
+        viewModel.setGain(drums, storedDrums().gainDb)
+        viewModel.setPan(drums, storedDrums().pan)
+        viewModel.gestureSettled()
+        runCurrent()
+        assertEquals(step, session.state.value.historyStep, "a touch that changed nothing was an edit")
+        assertFalse(session.state.value.canUndo, "a touch that changed nothing is a step of the history")
+    }
+
+    /**
+     * Rule 6 is for a setting that is not being written (spec FR-041). While the project plays, every report of an
+     * armed setting's control is a sample of the pass (spec FR-032), also the gain the strip showed before the hand
+     * came, which it composes all through the stretch: a hand that takes the fader away and back to where it stood has
+     * written both moves.
+     */
+    @Test
+    fun everyReportOfAnArmedSettingsControlIsThePassesWhileTheProjectPlays() = test {
+        val viewModel = openDemo()
+        val volume = AutomationTarget.TrackVolume(drums)
+        viewModel.automation.onArm(volume, true)
+        runCurrent()
+        at(1.0)
+        session.play()
+        runCurrent()
+        session.grip(volume)
+        at(1.5)
+        viewModel.setGain(drums, GainDb(-12f))
+        at(2.0)
+        assertEquals(GainDb.Unity, storedDrums().gainDb, "the case's own ground: a move of the pass changed the stored gain")
+        viewModel.setGain(drums, GainDb.Unity)
+        at(3.0)
+        session.release(volume)
+        session.pause()
+        runCurrent()
+
+        val written = checkNotNull(project().automation(volume)) { "the pass wrote no curve" }.points
+        assertTrue(written.any { it.value in -12.01f..-11.99f }, "the move away was not written: $written")
+        assertEquals(0f, written.last().value, 0.01f, "the return to where the fader stood was not written: $written")
+    }
+
+    /**
+     * Spec FR-041: a fader moved by hand hands its volume over, and the window, in front, is handed the session's
+     * notice of it as it is handed a recorded pass's. Its "Turn on" switches the automation on again, as a step of its
+     * own that leaves the hand's value stored; undoing the hand's move brings the value and the switch back together.
+     */
+    @Test
+    fun theWindowIsHandedTheNoticeOfAHandedOverSettingAndItsTurnOnSwitchesTheAutomationOnAgain() = test {
+        val viewModel = openDemo()
+        val volume = volumeOnAFallingCurve()
+        val received = mutableListOf<AutomationMessage>()
+        backgroundScope.launch { viewModel.automationNotices.collect { received += it } }
+        runCurrent()
+        assertTrue(received.isEmpty(), "drawing a curve is not a hand on a control")
+
+        viewModel.setGain(drums, GainDb(-3f))
+        viewModel.gestureSettled()
+        runCurrent()
+        assertFalse(follows(volume))
+        val message = received.single()
+        val notice = assertIs<AutomationNotice.HandedOver>(message.notice)
+        assertEquals(listOf(volume), notice.targets.toList())
+        assertEquals("Automation off: Volume, Drums", message.words)
+        assertEquals("Turn on", message.action)
+        assertTrue(viewModel.automationNoticeShown(notice), "the window shows it")
+
+        viewModel.automation.onNoticeAction(notice)
+        runCurrent()
+        assertTrue(follows(volume), "\"Turn on\" did not switch the automation on again")
+        assertEquals(GainDb(-3f), storedDrums().gainDb, "\"Turn on\" took the hand's value back")
+        assertEquals(1, received.size, "\"Turn on\" says nothing itself")
+
+        session.undo()
+        runCurrent()
+        assertFalse(follows(volume), "\"Turn on\" was not a step of its own")
+        assertEquals(GainDb(-3f), storedDrums().gainDb)
+        session.undo()
+        runCurrent()
+        assertTrue(follows(volume), "undoing the hand's move did not bring the switch back")
+        assertEquals(GainDb.Unity, storedDrums().gainDb, "undoing the hand's move did not bring the value back")
     }
 
     /** The scripted engine is rendering [beats]. */

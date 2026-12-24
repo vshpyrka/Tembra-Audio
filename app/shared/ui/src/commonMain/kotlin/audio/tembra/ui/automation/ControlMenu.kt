@@ -33,12 +33,14 @@ import kotlinx.coroutines.launch
 
 /**
  * A fader, a slider or a knob of an automatable setting, with what automation adds around it (feature 015, spec
- * FR-008, FR-031, FR-039; research R25; contracts/automation-ui.md §10). The control itself is the [content] slot and
- * is called exactly as without automation; nothing here is one of its parameters.
+ * FR-008, FR-031, FR-039, FR-042, FR-044; research R25; contracts/automation-ui.md §10). The control itself is the
+ * [content] slot and is called exactly as without automation; nothing here is one of its parameters.
  *
- * - **The menu**: "Show automation" and "Record moves", ticked while the setting is armed. It opens on a touch held
- *   still for the long-press time, on a secondary click and, inside a strip or a card that takes every secondary press
- *   itself, through that owner's [ControlMenuRegions].
+ * - **The menu**: "Show automation" and "Record moves", ticked while the setting is armed; and for a setting with a
+ *   curve the switch, which reads "Turn automation off" while the setting follows its curve and "Turn automation on"
+ *   while it does not, and "Clear automation". A setting without a curve has nothing to switch or to clear, and
+ *   neither is listed. The menu opens on a touch held still for the long-press time, on a secondary click and, inside
+ *   a strip or a card that takes every secondary press itself, through that owner's [ControlMenuRegions].
  * - **Nothing is taken from the control's drag.** The held touch is watched in the initial pass and consumes no press
  *   and no move: a finger that moves past the slop of an axis before the menu opened opens none, and one that moves
  *   after it opened closes it, and either way the control's own drag begins at its slop as always. One thing is
@@ -51,7 +53,8 @@ import kotlinx.coroutines.launch
  * - **The mark** of the setting's automation and the ring of an armed one are drawn over the control by
  *   [automationMark], at [markAlignment] inside the wrapper's bounds: nothing is measured or placed for them.
  *
- * [locked] while a count-in or a take runs: "Record moves" is listed and unavailable (spec FR-038).
+ * [locked] while a count-in or a take runs: "Record moves" and "Clear automation" are listed and unavailable; the
+ * switch keeps working, as the one in a lane's header does (spec FR-038).
  *
  * `compose-component-design`: [modifier] goes to the root, once; the wrapper's root is the menu's own box, which
  * measures [content] with the constraints it is given and takes its size, so a control keeps its place and its bounds.
@@ -79,11 +82,15 @@ internal fun ControlMenu(
     val armed by rememberUpdatedState(automation.armed)
     val performing by rememberUpdatedState(automation.armed && playing)
     val current by rememberUpdatedState(callbacks)
-    val items = remember(automation.armed, locked) {
-        listOf(
-            MenuItemSpec(ENTRY_SHOW, AutomationCopy.showAutomation),
-            MenuItemSpec(ENTRY_RECORD, AutomationCopy.recordMoves, enabled = !locked, selected = automation.armed),
-        )
+    val items = remember(automation.armed, automation.hasCurve, automation.on, locked) {
+        buildList {
+            add(MenuItemSpec(ENTRY_SHOW, AutomationCopy.showAutomation))
+            add(MenuItemSpec(ENTRY_RECORD, AutomationCopy.recordMoves, enabled = !locked, selected = automation.armed))
+            if (automation.hasCurve) {
+                add(MenuItemSpec(ENTRY_SWITCH, AutomationCopy.switchEntry(automation.on)))
+                add(MenuItemSpec(ENTRY_CLEAR, AutomationCopy.clearAutomation, enabled = !locked))
+            }
+        }
     }
     TembraMenu(
         expanded = state.open,
@@ -93,6 +100,8 @@ internal fun ControlMenu(
             when (entry) {
                 ENTRY_SHOW -> callbacks.onShow(target)
                 ENTRY_RECORD -> callbacks.onArm(target, !automation.armed)
+                ENTRY_SWITCH -> callbacks.onSetOn(target, !automation.on)
+                ENTRY_CLEAR -> callbacks.onClear(target)
             }
         },
         modifier = modifier
@@ -241,6 +250,8 @@ private fun strayed(at: Offset, from: Offset, slop: Float): Boolean = abs(at.x -
 
 private const val ENTRY_SHOW = "show"
 private const val ENTRY_RECORD = "record"
+private const val ENTRY_SWITCH = "switch"
+private const val ENTRY_CLEAR = "clear"
 
 /** What the rows' tags begin with: `automation.control.menu`, taken from the entries' own builder. */
 private val ROW_TAGS = AutomationTestTags.controlMenuEntry("").removeSuffix(".")

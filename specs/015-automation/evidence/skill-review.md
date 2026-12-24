@@ -636,3 +636,152 @@ The rows are those of `screenshots/NOTES.md`.
 - Run 0179, `checkAndroidHost` and `checkIos` on the iPhone 18 Pro simulator with all of the above: host
   `:shared:ui` 1 423, simulator `:shared:ui` 3 047, no failure.
 - The other targets of the phase are in the notes' "Targets of Phase 6 at its close".
+
+## Phase 7, taking a setting back by hand (T101, 2026-12-24)
+
+**What was reviewed.** The phase's work before its commit, against `93c8f2ca`, scoped to `app/` (53 changed files and
+the new `UI/curve/ValueGlide.kt`): the editor's hand-over and the notices (`CORE/project/ProjectEditor.kt`,
+`UI/session/ProjectSession.kt`, `SessionState.kt`, `AutomationNotice.kt`, `AutomationRecorder.take`); the three
+ViewModels' value edits and what they are held against (`TimelineViewModel`, `MixerWindowViewModel`,
+`TrackSettingsViewModel`); the rack's naming of what a hand moved (`UI/effects/RackController.kt`, `RackCallbacks.kt`,
+`PlotState.kt`, `EffectKnobs.kt`); "Turn on", "Clear automation" and its "Undo" (`UI/automation/AutomationController.kt`,
+`AutomationMessage.kt`, `AutomationCopy.kt`, `ShowAutomationNotices.kt`, `ControlMenu.kt`, `LaneHeader.kt`,
+`LaneStrip.kt`, `LaneColumn.kt`, `UI/designsystem/SnackbarOffer.kt`); the glide of a control whose automation goes on
+(`UI/curve/ValueGlide.kt`, `UI/designsystem/Fader.kt`, `Knob.kt`, `PanKnob.kt`, `TembraSlider.kt`,
+`UI/tracksettings/GainSlider.kt`, `PanSlider.kt`); the plain-number conversions in `CORE/effects/SettingLaw.kt`,
+`EffectSetting.kt`, `CORE/automation/PanScale.kt` and `MasterVolumeScale.kt` with the three JVM flags of
+`shared/ui/build.gradle.kts`; and the phase's test classes in `commonTest`, `androidHostTest` and `uiTest`.
+
+**How.** A read-only agent of this session did the reading with `kotlin-concurrency-and-flow`, `kotlin-control-flow`,
+`compose-animations` and `compose-state-and-effects`, against spec FR-030 to FR-044, FR-057 and FR-061,
+`contracts/document-and-session.md` (whole), `contracts/automation-ui.md` §2, §5, §10 and §11 and research R29. It
+edited, built and ran nothing. It owned one slip: a `grep -r` for the JDK's version also read files under
+`app/build-logic/build/`. It reported one reading of the contract to decide, two defects, one smaller defect and one
+risk that no clause speaks of, and named what only a run can show. I read the cited lines of each finding before I
+changed anything. The phase itself was written by four helper agents of this session in a side worktree from one
+brief; what they decided beyond the brief is in `screenshots/NOTES.md`.
+
+### Findings
+
+| # | File | Skill | Rule | What was found | What was done |
+|---|------|-------|------|----------------|---------------|
+| 1 | `UI/effects/RackController.kt` (`adjust`, `touched`), `PlotState.kt` | `kotlin-control-flow` | contracts/document-and-session.md §5 rule 7: a handle names "those of its band's frequency and gain whose value on show the drag changed, so that a drag to the side leaves the gain's curve on" | **A reading of the contract, decided for the rule.** While the project played the controller named every value of a handle's settings that was not the stored one. A node is taken with its gain as the gain's curve shows it, so a drag to the side named the gain too: its automation went off, "Automation off" was said of a setting the hand had not moved, and an armed gain was written samples of the curve's own value. The rule makes no exception for playback | The plot names what its gesture moved, as its return home already did: `PlotState.drag`, `step`, `page`, the wheel and the pinch compare what they ask for with the settings the gesture was taken at (`movedBetween`) and report through a new callback, `RackCallbacks.onHandle(id, settings, moved)`; `RackController.handle` makes the edit with that set. Knobs keep `adjust` and `touched`, whose description now speaks of knobs alone. The pinch is taken from the width on show, as the wheel was. Tests: `RackControllerTest.whileTheProjectPlaysAHandleDraggedToTheSideLeavesTheGainWithItsCurve` (the gain follows, the notice names the frequency alone), the stopped case through `handle`, and `EqPlotTest.aStepToTheSideOnANodeItsGainsCurveHoldsNamesTheFrequencyAlone` on the plot itself. **Not seen to fail first:** the callback is new, and the old path is gone with it |
+| 2 | `UI/effects/RackController.kt` (`returned`, and `adjust`'s guard for a handle) | `kotlin-control-flow` | spec FR-032 and contract §6, "A move": every report of an armed setting's control is a sample while the project plays; the three ViewModels hold it for volume and pan | **A defect.** A knob reports a return to the value its setting holds through `returned`, which left at once when no curve was on. On a first pass (armed, no curve yet) the hand's return to a stored default, by Home or a double tap, or a ride back to an end stop, never reached the recorder: the engine kept the value before it and the pointer went back there | `returned` and `handle` let the report through when a pass writes the knob (`written`: the project plays, no take runs, the knob is armed); every other case keeps the guard, without which the edit would be an empty step of the history. Test: `RackControllerTest.anArmedKnobsReturnToTheValueItsSettingHoldsIsASampleOfThePass`, seen to fail against the old guard in run 0209 ("the return to the value the setting holds was not written"), green in 0210. `RackTestSession` now shares its armed store with the controller under test |
+| 3 | `UI/effects/RackController.kt` (`adjust`, `touched`) | `kotlin-control-flow` | rule 7: a setting the hand moved from where it was seen is handed over "even when the stored value already is" the new one | **A defect.** At rest a handle moved onto the value its setting already holds, from where the setting's curve showed it, changed no stored value: `touched` skipped it and `adjust` returned. The curve stayed on and the handle went back to it | Finding 1's naming, and `handle`'s guard: no edit only where no stored value changes and no named setting has a curve that is on or is being written, as `home` and `replace` read. Tests: `RackControllerTest.aHandleMovedOntoTheValueItsSettingHoldsHandsTheSettingOver`, seen to fail against the old guard in run 0209, green in 0210; `EqPlotTest.aStepOfANodesGainOntoTheStoredGainNamesTheGain` on the plot |
+| 4 | `UI/designsystem/TembraSlider.kt` (the handle's layer) | `compose-performance` | contracts/automation-ui.md §16, `AutomationAllocationTest`: "a live control frame … allocate[s] nothing" | **A defect, smaller.** The layer of a slider that follows a source read the two ends of `valueRange` and called the generic `coerceIn(range)` twice at every frame: four boxed numbers a frame, the pattern the phase took out of the core's scales. No allocation test measured the slider's own frame | The ends are read once, in composition, and the layer's arithmetic is a plain function, `handleWay`, measured by `AutomationAllocationTest.aFrameOfASlidersHandleAllocatesNothing`. The same pattern where it is not per frame today: `FaderScale.Percent.throwOf` clamps with plain numbers (the master's fader gets a source in T112), and the recorder's `Stretch` reads its scale's ends once. `Fader.offer` and the strip's keys clamp through a range once per report of a hand and are left. **Not seen to fail first**; run 0201 measured the same pattern in the core at 1 264 960 bytes for 10 000 reads under the three flags |
+| 5 | `UI/timeline/TimelineScreen.kt`, `UI/session/ProjectSession.kt` (`automationNoticeShown`), `uiTest/.../TimelineAutomationTest.kt` | `kotlin-concurrency-and-flow` | No clause: contract §7 is silent on the Timeline's queue, and feature 010's "the queue behind it must move" is the older rule there | **A risk.** The Timeline shows its messages one after another, so a notice may wait up to ten seconds behind a message with an action. "Automation off: Volume, Track 1" could then be said of a setting whose automation was on again (an undo of the hand's move, the lane's switch), with a "Turn on" that does nothing. The test's host shows each message at once in the place of the one on show, which the screen does not | The session takes a hand-over down unshown when none of its settings has a curve that is off any more: `automationNoticeShown` answers false for it, on every screen. The Timeline's queue is left as feature 010 made it. Contract §7 holds the sentence. Test: `AutomationNoticeTest.aHandOverWhoseSettingsAllFollowTheirCurvesAgainIsTakenDownUnshown`, seen to fail first in run 0211, green in 0212. The UI case's description now says that its host replaces where the screen queues, and what the case holds either way |
+
+### Found by the Pixel's run, after the review
+
+- **A slider's handle showed the curve's value for one frame before its glide** (three cases of `LiveControlTest`
+  failed on the Pixel 6 Pro in run 0203: "it has gone 1.0001363 of the way after frame 1"). The review had read the
+  slider's first frame as in order ("the frame tick and the glide advance in the same frame, so the cached read is
+  fresh"). `compose-state-and-effects`, on the order of a frame: a `graphicsLayer` block is run as soon as snapshot
+  state it read is written, and again while a composition is applied, both before that composition's `SideEffect`s,
+  and it is observed only for what its latest run read. The slider's layer was so asked before the glide had been
+  told to set out, and kept the answer for the frame. Three changes, each needed (runs 0204 to 0208):
+  - a source that a composition writes to says so (`ComposedLiveValue.written`, snapshot state), and the slider's
+    `HandleFollow` asks again in the same frame when the count has moved;
+  - a glide takes the place it sets out from in composition (`ValueGlide.stands`), before the layer can have been
+    told the new value;
+  - `ValueGlide.over(target, frameNanos)` keeps the place of the frame before, for a source that is asked more than
+    once in a frame.
+  Two cases were added for a slider and a fader that draw from their source already when their automation goes on;
+  the slider's was seen to fail in runs 0205 and 0206 and passes in 0208 (50 cases of `LiveControlTest`, no failure).
+- **`AutomationTelemetryAllocationTest.readingALiveValueAllocatesNothing` failed on the host** at the phase's first
+  run (0192), by a defect of an earlier phase that the JVM's compiler had been hiding: a knob's travel was read
+  through a range whose ends come boxed. `compose-performance`: measure the code's own allocations, not what the
+  host's compiler leaves of them. The four core files convert with plain numbers, and every `Test` task of
+  `:shared:ui` runs with `-XX:-DoEscapeAnalysis -XX:-EliminateAllocations -XX:-EliminateAutoBox`, under which the
+  case fails without the fix (run 0201) and passes with it (0202). The notes have the measurements.
+
+### Checked and found in order
+
+- **The notice as state** (`kotlin-concurrency-and-flow`). Posted after the edit has settled, with the step the edit
+  left; a newer one replaces an unshown one; `automationNoticeShown` compares and clears on the main thread; a
+  project that opens starts from a fresh state, so nothing crosses projects. `AutomationController.notices` is cold,
+  so a screen that comes in front is handed a waiting notice, and of two collectors the first claim wins. The
+  Timeline's merge buffers each notice and `messageShown` drops one that a newer has replaced.
+- **Offers.** `passing` and `leaving` are suspend lambdas run as children of the screen's snackbar coroutine; the
+  controller launches nothing, and they are cancelled with the effect. The history's step moves only when an edit
+  settles and only forward within a project; arming and recording do not move it; a redo cannot bring an offer back.
+- **"Turn on"** is one step in every case: the first edit pushes, the later ones join, and a curve that is gone or
+  on again is skipped. **A written move** never reaches the editor, so it posts no notice.
+- **Exhaustive `when` without `else`** (`kotlin-control-flow`) over the sealed types the phase extends:
+  `automationNoticeOf` and `coalesces`, `AutomationRecorder.take`, `AutomationCopy.notice` and `action`,
+  `AutomationTestTags.noticeAction`, the controller's `noticeAction` and `message`, `TimelineMessage.text` and
+  `action`, `TimelineViewModel.messageAction`, `AutomationUiMapper.markOf`. The editor's `handedOver` and the
+  session's `applied` put the guarded branch before the general one. The early returns of `returned`, `undoClear`
+  and `clear` stand in the order their cases need; `locked()` covers the count-in.
+- **`ValueGlide`** (`compose-animations`): an `Animatable` in an effect keyed by the glide's number. No glide on
+  first composition, none on a seek or a scroll into view (strips are keyed by track, cards by effect, an
+  equaliser's knobs by band), none under reduce motion; one glide for each control; off and on again starts a new
+  number; a cancelled glide comes to rest for its own number alone. `over` and `gliding` are read in draw and layer
+  blocks alone; `shows` is read in composition only by the sliders, to add and take away their source.
+- **Fader and knob.** The fader draws through the glide at all times, so a glide starts from the place given last,
+  and a drag starts from the place on show. A knob glides only under a source; stopped, its own turn (feature 013)
+  is the glide. A control's source and its "follows a curve" come from one `ControlAutomationUi`, so they change in
+  one composition.
+- **Effects and state** (`compose-state-and-effects`). The glide's account is taken in a `SideEffect`, so an
+  abandoned composition changes nothing; the gliding source's `SideEffect` runs after the glide's. The long-lived
+  lambdas of the fader and the knob read the glide through `rememberUpdatedState`. A menu's open state is local to
+  the element that owns it, its items are remembered by what they show, and the switch's entry reads the state at
+  the press. "Clear automation" is disabled without a curve and while a take locks arming, and refused again in the
+  controller; the switch is not locked. The mixer's window and the track settings collect their notices in a
+  `LaunchedEffect` keyed by the ViewModel and the host; the inline settings row collects none, the Timeline shows
+  its own.
+- **Rule 6, a touch that changes nothing.** `setGain` and `setPan` of the three ViewModels are held against the
+  value on show (`heldAgainst`). The editor hands over on every such edit and gives a new project back also for an
+  unchanged value, so these guards are what holds the rule; their tests fail without them.
+- **Presets, returns, "Turn on", "Undo".** A preset names by the value on show and leaves a Mix it does not move
+  with its curve; a knob's double tap at a stored default is `returned`, at rest and playing; "Turn on" of a curve
+  that is gone or on again and "Undo" after another edit or in another project do nothing.
+- **Strings.** The phase adds no string literal outside test tags and menu keys; `AutomationCopy` gains the two
+  branches of `Cleared`.
+- **The new tests,** read case by case (`AutomationNoticeTest`, `AutomationControllerTest`, `RackControllerTest`,
+  the three ViewModels' tests, `LaneHeaderTest`, `ControlMenuTest`, `ShowAutomationNoticesTest`, `EffectCardTest`,
+  `EqPlotTest`, the glide cases of `LiveControlTest`): none found that cannot fail for what it names, apart from
+  finding 5 and the two points under "Left as it is".
+
+### Left as it is
+
+- **The two stopped knob glide cases** of `LiveControlTest` pass on the knob's own turn (feature 013), so they pin
+  behaviour older than the phase. They stay: they hold that the phase did not break it.
+- **No case puts a hand under a playing knob's glide or a pan slider's.** The fader's and the gain slider's cases
+  hold the rule (a hand ends the glide); the knob and the pan slider go through the same `take`.
+- **Automation that goes off in the middle of a glide** puts the handle at the composed value at once: a jump of
+  at most the rest of 300 ms. The contract's "stays where it is" is read for the value the hand left.
+- **A handle's drag still stores the value on show of its other setting** (a node dragged to the side stores the
+  gain its curve showed, under the curve that stays on). Keeping the stored one would make the rack's answer differ
+  from what the plot asked for, and the plot would glide a key's step that is to be shown at once. For the owner's
+  word (`screenshots/NOTES.md`).
+- **The Timeline's queue of messages** (finding 5): a late "Recorded" or "Automation cleared" is still true when
+  its turn comes, and the second is taken down at once when its "Undo" has passed.
+
+### Not checked in this review
+
+The existing cases of `LaneHeaderTest` and `TimelineAutomationTest` that the phase only gave the menu's tag were read
+as changed lines, not in full; `screenshots/NOTES.md` and the documents outside `app/`; the platform actuals, which
+the phase does not touch.
+
+### What only a run could show
+
+- **Whether the older allocation tests stay at nothing under the three JVM flags:** they do (runs 0199, 0202, 0210,
+  0212). CI's Temurin 21 knows the flags; a JVM without the C2 compiler would need
+  `-XX:+IgnoreUnrecognizedVMOptions` beside them.
+- **The glide tests' thresholds on devices and at 120 Hz,** and a slider's first glide frame on iOS: the lanes below.
+- **Finding 4's cost on a device** (an allocation trace of the track settings while a volume curve plays), and the
+  time inside `automation.laneFrame` with several gliding controls: the measurement session's (T152 on).
+- **Findings 1 and 2 by hand:** quickstart §9 with an equaliser's node dragged to the side during playback, and Home
+  on an armed knob during a first pass; **finding 5** with two hand-overs in a row on the Timeline. The walk is in
+  the notes.
+
+### Lanes run on the fixes (through `gradle-run`, `--warning-mode all`)
+
+The rows are those of `screenshots/NOTES.md`.
+
+- Run 0209: `RackControllerTest` against the old guards of `handle` and `returned`: 78 cases, the two new ones of
+  findings 2 and 3 fail, each for its reason. Run 0211: `AutomationNoticeTest` against the old
+  `automationNoticeShown`: 21 cases, finding 5's fails for its reason.
+- Run 0210, `:shared:core` and `:shared:ui` on the host with findings 1 to 4 fixed: `:shared:ui` 1 482 cases, no
+  failure, no warning. Run 0212, `checkAndroidHost` with all five: `:shared:ui` 1 483 cases, no failure, no warning.

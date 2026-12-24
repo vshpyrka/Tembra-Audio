@@ -10,9 +10,11 @@ import audio.tembra.core.automation.scale
 import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.project.AddAutomationPoint
 import audio.tembra.core.project.Beats
+import audio.tembra.core.project.ClearAutomation
 import audio.tembra.core.project.GridSize
 import audio.tembra.core.project.MoveAutomationPoints
 import audio.tembra.core.project.Project
+import audio.tembra.core.project.ProjectId
 import audio.tembra.core.project.RemoveAutomationPoints
 import audio.tembra.core.project.SetAutomationOn
 import audio.tembra.core.timeline.Snap
@@ -20,6 +22,7 @@ import audio.tembra.engine.perf.PerfSection
 import audio.tembra.engine.perf.PerfTrace
 import audio.tembra.ui.session.AutomationNotice
 import audio.tembra.ui.session.ProjectSession
+import audio.tembra.ui.session.SessionState
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -31,6 +34,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -49,8 +53,10 @@ import kotlinx.coroutines.launch
  * constructor. The one launch is `closeStepRun`, the wait that ends a run of the point bar's steps ([step], [nudge]),
  * owned by [scope], which is the scope of the ViewModel that built the controller and is cancelled with it; each step
  * starts the wait again, [settle] and a drag's first move end it, and one that ends after another edit closes nothing.
- * The owner calls [close] when it goes, so a run its scope can no longer close is closed there. Main thread only,
- * like the session.
+ * The owner calls [close] when it goes, so a run its scope can no longer close is closed there. A message whose offer
+ * can pass ("Undo" of a cleared curve) carries the wait for that as a suspending function: the screen's snackbar runs
+ * it in its own coroutine and cancels it with the message, so the controller launches nothing for it. Main thread
+ * only, like the session.
  */
 class AutomationController(
     private val session: ProjectSession,
@@ -62,6 +68,12 @@ class AutomationController(
 ) {
     /** The wait that ends the run of steps in the air; null when no run waits. */
     private var stepRun: Job? = null
+
+    /** A removed curve's [notice] as this controller handed it to its screen, with the [project] the curve was removed in. */
+    private class Offer(val notice: AutomationNotice.Cleared, val project: ProjectId?)
+
+    /** The removal whose "Undo" this controller's screen was handed last ([message]); null before the first. */
+    private var offered: Offer? = null
 
     /** The commands as the lane, its header and the controls take them: built once, the same object for the controller's life. */
     val callbacks: AutomationCallbacks = AutomationCallbacks.None.copy(
@@ -77,6 +89,7 @@ class AutomationController(
         onNudge = ::nudge,
         onDeleteSelection = ::deleteSelection,
         onSetOn = ::setOn,
+        onClear = ::clear,
         onShow = ::show,
         onArm = ::arm,
         onGrip = ::grip,
@@ -85,12 +98,13 @@ class AutomationController(
     )
 
     /**
-     * The session's notice as the screen in front words it ("Recorded: Tone, Track 1" with "Show"): handed to a
-     * collector when one is posted, and at once to a screen that comes in front while one waits. A screen says it is
-     * showing a notice with [noticeShown], and shows it only when that returns true.
+     * The session's notice as the screen in front words it ("Recorded: Tone, Track 1" with "Show", "Automation off:
+     * Volume, Track 1" with "Turn on", "Automation cleared" with "Undo"): handed to a collector when one is posted,
+     * and at once to a screen that comes in front while one waits. A screen says it is showing a notice with
+     * [noticeShown], and shows it only when that returns true.
      */
     val notices: Flow<AutomationMessage> = session.state.map { it.automationNotice }.distinctUntilChanged().filterNotNull()
-        .map { notice -> AutomationMessage(notice, AutomationCopy.notice(notice, project()), AutomationCopy.action(notice)) }
+        .map { notice -> message(notice) }
 
     // --- Lanes -------------------------------------------------------------------------------------------------------
 
@@ -331,7 +345,7 @@ class AutomationController(
         }
     }
 
-    // --- The switch --------------------------------------------------------------------------------------------------
+    // --- The switch and "Clear automation" ---------------------------------------------------------------------------
 
     /**
      * Switches [target]'s automation on or off (spec FR-042), at the playhead's place: the audible position while the
@@ -343,6 +357,17 @@ class AutomationController(
         if (curve.on == on) return
         settle()
         session.edit(SetAutomationOn(target, on, session.audiblePosition()))
+    }
+
+    /**
+     * "Clear automation" (spec FR-044): removes the curve of [target] at once, at the playhead's place, so that the
+     * setting keeps the value it has there. Nothing without a curve; refused while a count-in or a take runs. The
+     * session says "Automation cleared" to whichever screen is in front, and [noticeAction] is its "Undo".
+     */
+    fun clear(target: AutomationTarget) {
+        if (locked() || project()?.automation(target) == null) return
+        settle()
+        session.edit(ClearAutomation(target, session.audiblePosition()))
     }
 
     // --- Recording moves, Show and the notice (contracts/automation-ui.md §9 to §11) --------------------------------------
@@ -376,13 +401,16 @@ class AutomationController(
 
     /**
      * The action of [notice]'s message. "Show" of a recorded pass asks for the first setting it wrote with the written
-     * stretch in view (spec FR-036 d). A full curve's notice has none.
+     * stretch in view (spec FR-036 d). "Turn on" of a hand-over switches the named settings' automation on again as
+     * one undo step, whatever was edited meanwhile (spec FR-041), also while a take runs, as the switch does. "Undo"
+     * of a cleared curve takes the removal back while it is the latest step ([undoClear]). A full curve's notice has
+     * none.
      */
     fun noticeAction(notice: AutomationNotice) {
         when (notice) {
             is AutomationNotice.Recorded -> notice.targets.firstOrNull()?.let { ask(ShowRequest(it, ShowRequest.Stretch(notice.from, notice.to))) }
-            // "Turn on" comes with the notice that offers it (spec FR-041).
-            is AutomationNotice.HandedOver -> Unit
+            is AutomationNotice.HandedOver -> session.turnAutomationOn(notice)
+            is AutomationNotice.Cleared -> undoClear(notice)
             is AutomationNotice.CurveFull -> Unit
         }
     }
@@ -392,6 +420,44 @@ class AutomationController(
      * once (another screen may have been handed it too).
      */
     fun noticeShown(notice: AutomationNotice): Boolean = session.automationNoticeShown(notice)
+
+    /**
+     * [notice] as this controller's screen is handed it: its words, its action and, for an offer that can pass, the
+     * wait for that. "Undo" of a cleared curve is such an offer (spec FR-044): it is good while the removal is the
+     * latest step of the project it was made in, and the removal is remembered with that project for [undoClear].
+     * "Turn on" stays good whatever is edited meanwhile and is over only when another project is open, where the
+     * settings it names are not this project's ([leaving]). "Show" stays good.
+     */
+    private fun message(notice: AutomationNotice): AutomationMessage {
+        val passed = when (notice) {
+            is AutomationNotice.Cleared -> passing(Offer(notice, project()?.id).also { offered = it })
+            is AutomationNotice.HandedOver -> leaving(project()?.id)
+            is AutomationNotice.Recorded, is AutomationNotice.CurveFull -> null
+        }
+        return AutomationMessage(notice, AutomationCopy.notice(notice, project()), AutomationCopy.action(notice), passed)
+    }
+
+    /** Returns when [offer] has passed: another step is the latest, an edit, an undo or a redo from any screen, or another project is open. */
+    private fun passing(offer: Offer): suspend () -> Unit = { session.state.first { !stands(it, offer) } }
+
+    /** Returns when the project [id] is no longer the open one: the end of an offer that names its settings. */
+    private fun leaving(id: ProjectId?): suspend () -> Unit = { session.state.first { it.project?.id != id } }
+
+    /** The same count in the same project: no step since the removal of [offer]. Another project starts its count again. */
+    private fun stands(state: SessionState, offer: Offer): Boolean = state.historyStep == offer.notice.step && state.project?.id == offer.project
+
+    /**
+     * "Undo" of a cleared curve (spec FR-044): one step back, which brings the curve and the stored value back, for as
+     * long as the removal is the latest step of the project's history. Another step ends the offer, and the action
+     * does nothing from then on, where it would have taken that other step back and left the curve removed. Nothing
+     * for a removal this controller's screen was not handed, and nothing while a count-in or a take runs, when every
+     * undo is refused (contracts/document-and-session.md §9).
+     */
+    private fun undoClear(notice: AutomationNotice.Cleared) {
+        val offer = offered?.takeIf { it.notice == notice } ?: return
+        if (locked()) return
+        if (stands(session.state.value, offer)) session.undo()
+    }
 
     private fun ask(request: ShowRequest) {
         val project = project() ?: return

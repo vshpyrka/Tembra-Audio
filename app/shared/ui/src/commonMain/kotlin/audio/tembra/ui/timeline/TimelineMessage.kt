@@ -55,9 +55,16 @@ sealed interface TimelineMessage {
     /**
      * Automation's [notice] in its [words] ("A curve holds at most 4,000 points", "Recorded: Tone, Track 1"), with the
      * notice's action where it has one. [posted] says the session holds the notice for whichever screen is in front
-     * (contracts/document-and-session.md §7): the Timeline shows it only while it still waits there.
+     * (contracts/document-and-session.md §7): the Timeline shows it only while it still waits there. [passed] is the
+     * notice's own, for the one whose offer can pass: a cleared curve's "Undo", good while the removal is the project's
+     * latest step (spec FR-044).
      */
-    data class Automation(val notice: AutomationNotice, val words: String, val posted: Boolean = false) : TimelineMessage
+    data class Automation(
+        val notice: AutomationNotice,
+        val words: String,
+        val posted: Boolean = false,
+        override val passed: (suspend () -> Unit)? = null,
+    ) : TimelineMessage
 
     val text: String
         get() = when (this) {
@@ -96,15 +103,16 @@ sealed interface TimelineMessage {
 
     /**
      * The tag the snackbar's action answers to, for the messages whose action has one of its own (feature 015,
-     * contracts/automation-ui.md §13: a notice's "Show" and "Turn on"); null for the Timeline's own tag.
+     * contracts/automation-ui.md §13: a notice's "Show", "Turn on" and "Undo"); null for the Timeline's own tag.
      */
     val actionTag: String?
         get() = (this as? Automation)?.let { AutomationTestTags.noticeAction(it.notice) }
 
     /**
      * Returns when the message's [action] is no longer what it offers, for a message whose offer can pass: a removed
-     * effect's "Undo", good while the removal is the project's latest step (feature 013, spec FR-012). The snackbar
-     * takes the message down then. Null for every message whose action stays good, and for those without one.
+     * effect's "Undo", good while the removal is the project's latest step (feature 013, spec FR-012), and a cleared
+     * curve's (feature 015, spec FR-044), which an [Automation] message carries itself. The snackbar takes the message
+     * down then. Null for every message whose action stays good, and for those without one.
      */
     val passed: (suspend () -> Unit)?
         get() = ((this as? Rack)?.message as? RackMessage.Removed)?.passed

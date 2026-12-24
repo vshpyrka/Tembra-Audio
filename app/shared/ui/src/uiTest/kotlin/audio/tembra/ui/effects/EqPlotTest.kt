@@ -29,6 +29,7 @@ import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.dp
+import audio.tembra.core.automation.SettingKey
 import audio.tembra.core.effects.EffectSettings
 import audio.tembra.core.effects.EffectType
 import audio.tembra.core.effects.EqBand
@@ -427,8 +428,60 @@ class EqPlotTest : PlotTest(EqSettings.Default, EffectsCopy.parametricEq) {
         handle(BAND_3).performTouchInput { doubleClick() }
         waitForIdle()
         assertEquals(listOf<EffectSettings>(moved.withBand(2) { it.copy(gainDb = 0f) }), chosen)
+        assertEquals(listOf<Set<SettingKey>>(setOf(SettingKey.of(EqSettings.gain(2)))), homed, "the double tap names the gain it moved, and not the frequency it keeps")
         assertEquals(emptyList(), adjusted)
         assertEquals(0, settled)
+    }
+
+    /**
+     * Feature 015 (spec FR-041; contracts/document-and-session.md §5 rule 7): a node that its gain's curve holds away
+     * from 0 dB is taken from where it is seen, so a double tap names the gain as moved also where the stored gain is
+     * 0 dB already and the settings it reports are the stored ones.
+     */
+    @Test
+    fun aDoubleTapOnANodeItsCurveHoldsNamesTheGainAlsoWhereTheStoredGainIsZero() = runComposeUiTest {
+        val stored = presence.withBand(2) { it.copy(gainDb = 0f) }
+        effect.value = effect.value.copy(settings = stored, followed = stored.withBand(2) { it.copy(gainDb = 9f) })
+        setPlot()
+        handle(BAND_3).performTouchInput { doubleClick() }
+        waitForIdle()
+        assertEquals(listOf<EffectSettings>(stored), chosen, "the node's home is 0 dB, which the effect holds already")
+        assertEquals(listOf<Set<SettingKey>>(setOf(SettingKey.of(EqSettings.gain(2)))), homed)
+        assertEquals(emptyList(), adjusted)
+    }
+
+    /**
+     * Feature 015 (spec FR-041; contracts/document-and-session.md §5 rule 7): a node is taken with its gain as the
+     * gain's curve shows it, and a step to the side names the frequency alone, so the gain keeps its automation.
+     */
+    @Test
+    fun aStepToTheSideOnANodeItsGainsCurveHoldsNamesTheFrequencyAlone() = runComposeUiTest {
+        val stored = presence.withBand(2) { it.copy(gainDb = 0f) }
+        effect.value = effect.value.copy(settings = stored, followed = stored.withBand(2) { it.copy(gainDb = 9f) })
+        // The rack does not answer: the node stays where its curve shows it.
+        echo = false
+        setPlot()
+        handle(BAND_3).requestFocus()
+        handle(BAND_3).performKeyInput { pressKey(Key.DirectionRight) }
+        assertNear(2500f * 2f.pow(1f / 12f), band(adjusted.single(), 2).frequencyHz, 1f, "a semitone up")
+        assertEquals(9f, band(adjusted.single(), 2).gainDb, "the node was not taken with the gain its curve shows")
+        assertEquals(listOf<Set<SettingKey>>(setOf(SettingKey.of(EqSettings.frequency(2)))), handled)
+    }
+
+    /**
+     * And a step that takes the gain from where its curve shows it onto the gain the effect holds already names the
+     * gain: the settings reported are the stored ones, and the gain is handed over all the same.
+     */
+    @Test
+    fun aStepOfANodesGainOntoTheStoredGainNamesTheGain() = runComposeUiTest {
+        val stored = presence.withBand(2) { it.copy(gainDb = 8.5f) }
+        effect.value = effect.value.copy(settings = stored, followed = stored.withBand(2) { it.copy(gainDb = 9f) })
+        echo = false
+        setPlot()
+        handle(BAND_3).requestFocus()
+        handle(BAND_3).performKeyInput { pressKey(Key.DirectionDown) }
+        assertEquals(listOf<EffectSettings>(stored), adjusted, "half a decibel down from the gain on show is the stored gain")
+        assertEquals(listOf<Set<SettingKey>>(setOf(SettingKey.of(EqSettings.gain(2)))), handled)
     }
 
     /** Spec FR-019, FR-065: Left and Right move a node by a semitone, Up and Down by half a decibel, the pages by 6 dB, Home to 0 dB. */

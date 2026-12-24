@@ -56,6 +56,12 @@ compose.resources {
 // ThemeJsonParityTest reads design/stitch/theme.json from the repository root.
 tasks.withType<Test>().configureEach {
     systemProperty("tembra.repoRoot", rootDir.parentFile.absolutePath)
+    // The allocation tests (`*AllocationTest`) count the bytes a frame's code allocates. HotSpot's optimising compiler
+    // removes an allocation that does not leave its method, a number boxed on its way through a generic range for
+    // one, and the tests then read zero for code that allocates on every frame on Android, whose runtime does not.
+    // With the removals off (of objects that stay in their method, and of boxes that are only unboxed again) the count
+    // is the code's own.
+    jvmArgs("-XX:-DoEscapeAnalysis", "-XX:-EliminateAllocations", "-XX:-EliminateAutoBox")
     // UiTestEntryPointTest reads every source set of the module, the ones the host lane does not compile among them:
     // a change to any of them runs the host tests again instead of leaving them up to date.
     inputs.dir(layout.projectDirectory.dir("src"))

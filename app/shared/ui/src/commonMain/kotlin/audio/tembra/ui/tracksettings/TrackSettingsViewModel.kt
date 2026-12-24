@@ -107,9 +107,11 @@ class TrackSettingsViewModel(
 
     /**
      * The session's notice about automation for the screen above the Timeline while it is in front (feature 015,
-     * contracts/document-and-session.md §7): "Recorded: Tone, Track 1" with "Show". The screen says it is showing one
-     * with [automationNoticeShown] and shows it only when that returns true; the inline form does not collect them,
-     * the Timeline it stands in does.
+     * contracts/document-and-session.md §7): "Recorded: Tone, Track 1" with "Show"; "Automation off: Volume, Track 1"
+     * with "Turn on" after a hand on a slider or a knob (spec FR-041); "Automation cleared" with "Undo" (spec FR-044).
+     * The action of each is [automation]'s `onNoticeAction`. The screen says it is showing one with
+     * [automationNoticeShown] and shows it only when that returns true; the inline form does not collect them, the
+     * Timeline it stands in does.
      */
     val automationNotices: Flow<AutomationMessage> get() = automationController.notices
 
@@ -219,10 +221,26 @@ class TrackSettingsViewModel(
 
     fun setLabel(label: InstrumentLabel?) = track { session.edit(SetLabel(it, label)) }
 
-    fun setGain(gainDb: GainDb) = track { session.edit(SetGain(it, gainDb)) }
+    /**
+     * The gain slider. The gain the slider shows already is no edit (feature 015, spec FR-041;
+     * contracts/document-and-session.md §5 rule 6): a touch that changes nothing is no step of the history and switches
+     * no automation off. The slider shows and reports tenths of a decibel, so the gain on show, a curve's at the
+     * playhead and rarely a whole tenth, is held against the report as the slider rounds it ([sliderGain]). Any other
+     * gain is an edit, down to the slider's smallest step, and the session hands the volume over.
+     */
+    fun setGain(gainDb: GainDb) = track { id ->
+        val shown = heldAgainst(AutomationTarget.TrackVolume(id))
+        if (shown == null || sliderGain(shown) != gainDb) session.edit(SetGain(id, gainDb))
+    }
 
-    /** Feature 012 (spec FR-007): the pan slider's steps coalesce into one undo step until [panSettled]. */
-    fun setPan(pan: Pan) = track { session.edit(SetPan(it, pan)) }
+    /**
+     * Feature 012 (spec FR-007): the pan slider's steps coalesce into one undo step until [panSettled]. As [setGain],
+     * the pan the slider shows already, a whole percent, is no edit.
+     */
+    fun setPan(pan: Pan) = track { id ->
+        val shown = heldAgainst(AutomationTarget.TrackPan(id))
+        if (shown == null || shown.roundToInt() != pan.percent) session.edit(SetPan(id, pan))
+    }
 
     /** The pan slider released: the next step starts a new undo step (FR-005). */
     fun panSettled() = session.closeEditGroup()
@@ -287,6 +305,21 @@ class TrackSettingsViewModel(
         is PlaybackState.Stopped -> playback.positionBeats
         is PlaybackState.Starting -> playback.positionBeats
         PlaybackState.Playing, PlaybackState.Pausing -> session.audiblePosition()
+    }
+
+    /**
+     * The value a report of [target]'s slider is held against to know whether the hand moved it (feature 015,
+     * contracts/document-and-session.md §5 rule 6): the one the slider shows now, in the setting's own unit, as
+     * [mapState] composes it, which is the curve's at [placeOnShow] for a setting that follows one and else the stored
+     * one. Null where a report is held against nothing and is always an edit: without a project, for a setting the
+     * project does not have, and for a setting that is armed while the project plays, whose every report is a sample of
+     * the pass (spec FR-032), also one of the value the slider showed before the hand came.
+     */
+    private fun heldAgainst(target: AutomationTarget): Float? {
+        val state = session.state.value
+        val project = state.project ?: return null
+        if (state.isPlaying && automationStore.isArmed(target)) return null
+        return AutomationUiMapper.shown(project, target, placeOnShow(state), state.passCurves)
     }
 
     private fun mapState(state: SessionState, view: TrackSettingsViewState, transport: TransportUiState, rack: RackUi?): TrackSettingsUiState {

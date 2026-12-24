@@ -20,10 +20,23 @@ fun interface LiveValue {
 }
 
 /**
+ * A source that a composition writes to, such as a glide laid over a setting's own source (`ValueGlide`): [written]
+ * counts the compositions that have, in snapshot state. A reader that keeps one frame's answer, as a slider's handle
+ * does in its layer, reads the count with every ask and asks the source again when it has moved: a layer is asked when
+ * the frame's time is written and again while the composition is applied, both before that composition's effects have
+ * written to the source, and what it was told then says nothing of the frame to be drawn. The count's write is what
+ * has the layer asked once more.
+ */
+internal interface ComposedLiveValue : LiveValue {
+    val written: Int
+}
+
+/**
  * One frame of a control that draws from its source (feature 015, contracts/perf-instrumentation.md; spec FR-040):
  * [draw], which reads the source and draws the handle from it, runs inside the section `automation.laneFrame` while the
- * control is [following]. A control without a source draws as it did, in no section. Inline, so nothing is allocated
- * for a frame.
+ * control is [following]. A control without a source draws as it did, in no section; the frames of its glide to a
+ * curve whose automation went on (`ValueGlide`) are frames of a control that follows its curve, and say so. Inline, so
+ * nothing is allocated for a frame.
  */
 internal inline fun liveFrame(following: Boolean, draw: () -> Unit) {
     if (following) PerfTrace.section(PerfSection.AUTOMATION_LANE_FRAME, draw) else draw()

@@ -114,8 +114,16 @@ class EffectsKeyboardTest {
             recorder.callbacks.onAdjust(id, settings)
             show(id.value, settings)
         },
+        onHandle = { id, settings, moved ->
+            recorder.callbacks.onHandle(id, settings, moved)
+            show(id.value, settings)
+        },
         onChoose = { id, settings ->
             recorder.callbacks.onChoose(id, settings)
+            show(id.value, settings)
+        },
+        onHome = { id, settings, moved ->
+            recorder.callbacks.onHome(id, settings, moved)
             show(id.value, settings)
         },
     )

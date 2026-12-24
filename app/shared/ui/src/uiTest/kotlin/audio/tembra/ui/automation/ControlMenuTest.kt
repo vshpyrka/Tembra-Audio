@@ -18,11 +18,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -37,6 +40,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.rightClick
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.automation.AutomationTarget
 import audio.tembra.core.automation.SettingKey
@@ -72,6 +76,7 @@ import audio.tembra.ui.timeline.TimelineCallbacks
 import audio.tembra.ui.timeline.TimelineTestTags
 import audio.tembra.ui.timeline.components.MENU_SETTINGS
 import audio.tembra.ui.tracksettings.GainSlider
+import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -83,6 +88,11 @@ import kotlinx.collections.immutable.persistentMapOf
  * regions through which a strip or a card hands a secondary press to the control under it, the ring of an armed
  * setting, and the grip an armed control reports. The control under the wrapper is the real one, called as it is
  * called without automation: what it does with a finger is part of what is held here.
+ *
+ * And of a setting with a curve (spec FR-038, FR-039, FR-041, FR-042, FR-044): the menu's switch, which reads what a
+ * press does, and "Clear automation", neither of them listed for a setting without a curve and the second
+ * unavailable while a take runs; the mark that is a ring while the setting does not follow its curve; and the touch
+ * held still for the menu, which reports no value and so is no hand that takes the setting over.
  */
 @OptIn(ExperimentalTestApi::class)
 class ControlMenuTest {
@@ -94,6 +104,8 @@ class ControlMenuTest {
     private val callbacks = AutomationCallbacks.None.copy(
         onShow = { calls += "show($it)" },
         onArm = { setting, armed -> calls += "arm($setting, $armed)" },
+        onSetOn = { setting, on -> calls += "setOn($setting, $on)" },
+        onClear = { calls += "clear($it)" },
         onGrip = { calls += "grip($it)" },
         onRelease = { calls += "release($it)" },
     )
@@ -110,6 +122,7 @@ class ControlMenuTest {
     private var longPress = 0L
     private var slop = 0f
     private var record = Color.Unspecified
+    private var pixelDensity: Density = Density(1f)
 
     /** One control of [of] in its wrapper; [inOwner] puts it in an owner that takes every secondary press, as a strip does. */
     private fun ComposeUiTest.setControl(of: Kind, inOwner: Boolean = false) {
@@ -119,6 +132,7 @@ class ControlMenuTest {
                 longPress = LocalViewConfiguration.current.longPressTimeoutMillis
                 slop = LocalViewConfiguration.current.touchSlop
                 record = TembraTheme.daw.record
+                pixelDensity = LocalDensity.current
                 Box(Modifier.size(280.dp, 420.dp).background(TembraTheme.colors.surface).padding(24.dp)) {
                     if (inOwner) {
                         val regions = rememberControlMenuRegions()
@@ -486,6 +500,161 @@ class ControlMenuTest {
         assertEquals(listOf("show($target)"), calls)
     }
 
+    // --- The switch and "Clear automation" (FR-038, FR-042, FR-044) -------------------------------------------------------
+
+    /** A setting that has a curve and follows it or not, as [on] says, with the mark it then carries. */
+    private fun withCurve(on: Boolean) = ControlAutomationUi(target, mark = if (on) AutomationMark.On else AutomationMark.Off, hasCurve = true, on = on)
+
+    /** Spec FR-042: the menu of a setting with a curve carries the switch, which reads what a press does and asks for the other state. */
+    @Test
+    fun aSettingWithACurveOffersItsSwitchAndClearAutomationAfterRecordMoves() = runComposeUiTest {
+        automation = withCurve(on = true)
+        setControl(Kind.KNOB)
+        hold()
+        lift()
+        assertMenuOpen("after a held touch on a control whose setting has a curve")
+        onNodeWithTag(SWITCH).assertTextEquals(AutomationCopy.turnOff).assertIsEnabled()
+        onNodeWithTag(CLEAR).assertTextEquals(AutomationCopy.clearAutomation).assertIsEnabled()
+        // One under the other: "Show automation", "Record moves", the switch, "Clear automation".
+        val rows = listOf(SHOW, RECORD, SWITCH, CLEAR).map { it to onNodeWithTag(it).getUnclippedBoundsInRoot() }
+        for ((above, below) in rows.zipWithNext()) {
+            assertTrue(above.second.bottom <= below.second.top + EDGE, "${above.first} (${above.second.bottom}) does not stand above ${below.first} (${below.second.top})")
+        }
+
+        onNodeWithTag(SWITCH).performClick()
+        waitForIdle()
+        assertEquals(listOf("setOn($target, false)"), calls)
+        assertMenuClosed("after the switch was chosen")
+    }
+
+    @Test
+    fun theSwitchOfASettingThatDoesNotFollowItsCurveTurnsItOn() = runComposeUiTest {
+        automation = withCurve(on = false)
+        setControl(Kind.KNOB)
+        hold()
+        lift()
+        onNodeWithTag(SWITCH).assertTextEquals(AutomationCopy.turnOn).assertIsEnabled().performClick()
+        waitForIdle()
+        assertEquals(listOf("setOn($target, true)"), calls)
+        assertMenuClosed("after the switch was chosen")
+    }
+
+    /** Spec FR-044: "Clear automation" is reported with the control's setting, whether the setting follows its curve or not. */
+    @Test
+    fun clearAutomationIsReportedWithTheControlsSetting() = runComposeUiTest {
+        automation = withCurve(on = false)
+        setControl(Kind.KNOB)
+        hold()
+        lift()
+        onNodeWithTag(CLEAR).assertTextEquals(AutomationCopy.clearAutomation).assertIsEnabled().performClick()
+        waitForIdle()
+        assertEquals(listOf("clear($target)"), calls)
+        assertMenuClosed("after \"Clear automation\" was chosen")
+    }
+
+    /** A setting without a curve has nothing to switch and nothing to clear: its menu is the two entries alone. */
+    @Test
+    fun aSettingWithoutACurveOffersNeitherTheSwitchNorClearAutomation() = runComposeUiTest {
+        setControl(Kind.KNOB)
+        hold()
+        lift()
+        assertMenuOpen("after a held touch on a control whose setting has no curve")
+        assertEquals(0, onAllNodesWithTagCount(SWITCH), "the switch of a setting without a curve")
+        assertEquals(0, onAllNodesWithTagCount(CLEAR), "\"Clear automation\" of a setting without a curve")
+    }
+
+    /** Spec FR-038: while a count-in or a take runs no curve is cleared, and a setting is still switched off and on. */
+    @Test
+    fun whileATakeRunsTheSwitchKeepsWorkingAndClearAutomationIsUnavailable() = runComposeUiTest {
+        automation = withCurve(on = true)
+        locked = true
+        setControl(Kind.KNOB)
+        hold()
+        lift()
+        onNodeWithTag(CLEAR).assertTextEquals(AutomationCopy.clearAutomation).assertIsNotEnabled()
+        onNodeWithTag(CLEAR).performClick()
+        waitForIdle()
+        assertTrue(calls.none { it.startsWith("clear") }, "a curve was cleared during a take: $calls")
+        onNodeWithTag(SWITCH).assertTextEquals(AutomationCopy.turnOff).assertIsEnabled().performClick()
+        waitForIdle()
+        assertEquals(listOf("setOn($target, false)"), calls)
+    }
+
+    // --- The hand and the mark (FR-039, FR-041) ---------------------------------------------------------------------------
+
+    /**
+     * Spec FR-041: a hand that moves a control whose setting follows its curve takes the setting over. A touch held
+     * still to ask for the menu is no such hand: on a fader, a knob and a slider it reports no value while it is held,
+     * when it lifts or when an entry is chosen, also while the project plays. The touch lands away from the middle,
+     * where a slider would jump to a tap.
+     */
+    @Test
+    fun aTouchHeldStillOnAControlThatFollowsItsCurveReportsNoValue() = runComposeUiTest {
+        automation = withCurve(on = true)
+        playing = true
+        setControl(Kind.FADER)
+        for (each in Kind.entries) {
+            change(each)
+            val before = value
+            onNodeWithTag(CONTROL).performTouchInput { down(Offset(width * FAR_ALONG, centerY)) }
+            mainClock.advanceTimeBy(longPress + HOLD_SLACK_MS)
+            waitForIdle()
+            assertMenuOpen("after a touch held still on the $kind")
+            assertEquals(0, moves, "the held touch reported a value on the $kind")
+
+            lift()
+            assertEquals(0, moves, "the lift of the held touch reported a value on the $kind")
+            onNodeWithTag(SHOW).performClick()
+            waitForIdle()
+            assertEquals(0, moves, "choosing an entry reported a value on the $kind")
+            assertEquals(before, value, "the $kind was moved by a touch that never moved")
+            assertEquals(listOf("show($target)"), calls, "on the $kind")
+        }
+    }
+
+    /**
+     * Spec FR-039: a setting that keeps its curve and does not follow it, as after a hand took it over (FR-041), is
+     * marked with a ring where one that follows its curve is marked with a dot. The middle of the mark is the control
+     * as it is drawn without a mark under a ring, and is drawn over under a dot.
+     */
+    @Test
+    fun whileItsAutomationIsOffAControlIsMarkedWithARingAndNotADot() = runComposeUiTest {
+        setControl(Kind.FADER)
+        val plain = onNodeWithTag(WRAPPER).captureToImage().toPixelMap()
+
+        automation = withCurve(on = false)
+        waitForIdle()
+        val ring = drawnInTheCorner(plain, onNodeWithTag(WRAPPER).captureToImage().toPixelMap())
+        assertTrue(ring.isNotEmpty(), "a control whose automation is off carries no mark")
+        assertTrue(markMiddle() !in ring, "the mark of a control whose automation is off is filled: a dot, not a ring")
+
+        automation = withCurve(on = true)
+        waitForIdle()
+        val dot = drawnInTheCorner(plain, onNodeWithTag(WRAPPER).captureToImage().toPixelMap())
+        assertTrue(markMiddle() in dot, "the mark of a control that follows its curve is hollow")
+    }
+
+    /**
+     * What a mark drew in the wrapper's top-start corner, where the mark stands with its inset around it: every pixel
+     * of [marked] that differs from the same control's [plain] capture, as x to y.
+     */
+    private fun drawnInTheCorner(plain: PixelMap, marked: PixelMap): List<Pair<Int, Int>> {
+        val corner = with(pixelDensity) { (AutomationMarkDefaults.Inset * 2 + AutomationMarkDefaults.Size).roundToPx() }
+        val drawn = mutableListOf<Pair<Int, Int>>()
+        for (y in 0 until minOf(corner, plain.height, marked.height)) {
+            for (x in 0 until minOf(corner, plain.width, marked.width)) {
+                if (marked[x, y].distanceTo(plain[x, y]) > MARK_TOLERANCE) drawn += x to y
+            }
+        }
+        return drawn
+    }
+
+    /** The pixel at the middle of a mark in the top-start corner: inside a ring's line, and under a dot. */
+    private fun markMiddle(): Pair<Int, Int> {
+        val at = with(pixelDensity) { (AutomationMarkDefaults.Inset + AutomationMarkDefaults.Size / 2).toPx() }.roundToInt()
+        return at to at
+    }
+
     // --- The ring of an armed setting (FR-039) ---------------------------------------------------------------------------
 
     @Test
@@ -612,6 +781,8 @@ class ControlMenuTest {
         const val ELSEWHERE = "test.owner.elsewhere"
         val SHOW = AutomationTestTags.controlMenuEntry("show")
         val RECORD = AutomationTestTags.controlMenuEntry("record")
+        val SWITCH = AutomationTestTags.controlMenuEntry("switch")
+        val CLEAR = AutomationTestTags.controlMenuEntry("clear")
 
         /** What a held touch waits beyond the long-press time before the menu is looked for. */
         const val HOLD_SLACK_MS = 100L
@@ -624,5 +795,11 @@ class ControlMenuTest {
 
         /** How near the record colour a pixel of the ring is, and how far from it one that is not. */
         const val NEAR = 0.2f
+
+        /** Two captures of the same drawing agree to well within this distance in colour; a mark's pixels differ by more. */
+        const val MARK_TOLERANCE = 0.1f
+
+        /** What a row's edge may be off by after the layout's rounding to whole pixels. */
+        val EDGE = 0.5.dp
     }
 }

@@ -35,6 +35,7 @@ import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import audio.tembra.core.automation.SettingKey
 import audio.tembra.core.effects.EffectId
 import audio.tembra.core.effects.EffectSettings
 import audio.tembra.core.effects.plot.PlotFrame
@@ -78,6 +79,12 @@ abstract class PlotTest(initial: EffectSettings, effectName: String) {
     )
     protected val adjusted = mutableListOf<EffectSettings>()
     protected val chosen = mutableListOf<EffectSettings>()
+
+    /** The settings each return of a handle to its defaults named as moved, in order. */
+    protected val homed = mutableListOf<Set<SettingKey>>()
+
+    /** What each step of a handle's gesture named as moved by the hand; the step itself is among [adjusted]. */
+    protected val handled = mutableListOf<Set<SettingKey>>()
     protected val selected = mutableListOf<Int>()
     protected val heldCalls = mutableListOf<Boolean>()
     protected var settled = 0
@@ -102,8 +109,20 @@ abstract class PlotTest(initial: EffectSettings, effectName: String) {
             adjusted += next
             if (echo) show(next)
         },
+        // A step of a handle's gesture is the adjustment it is, with the settings it named.
+        onHandle = { _, next, moved ->
+            adjusted += next
+            handled += moved
+            if (echo) show(next)
+        },
         onChoose = { _, next ->
             chosen += next
+            if (echo) show(next)
+        },
+        // A handle's return to its defaults is the choice it is, with the settings it named.
+        onHome = { _, next, moved ->
+            chosen += next
+            homed += moved
             if (echo) show(next)
         },
         onSettled = { settled++ },

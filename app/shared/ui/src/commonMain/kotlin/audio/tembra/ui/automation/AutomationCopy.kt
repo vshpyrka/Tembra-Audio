@@ -191,12 +191,14 @@ object AutomationCopy {
     /**
      * What the snackbar of [notice] reads: "Automation off: Volume, Track 1", "Recorded: Tone and Mix, Track 1". One
      * setting is named with its row, two of one row are both named, and more, or two of two rows, are counted
-     * ("Automation off: 3 settings").
+     * ("Automation off: 3 settings"). A cleared curve is not named: "Automation cleared" follows the choice of "Clear
+     * automation" on that very setting (spec FR-044).
      */
     fun notice(notice: AutomationNotice, project: Project?): String = when (notice) {
         is AutomationNotice.HandedOver -> "Automation off: ${settings(notice.targets, project)}"
         is AutomationNotice.Recorded -> "Recorded: ${settings(notice.targets, project)}"
         is AutomationNotice.CurveFull -> curveFull
+        is AutomationNotice.Cleared -> cleared
     }
 
     /** The action offered with [notice]; none for a full curve, which only says why. */
@@ -204,6 +206,7 @@ object AutomationCopy {
         is AutomationNotice.HandedOver -> turnOnAction
         is AutomationNotice.Recorded -> show
         is AutomationNotice.CurveFull -> null
+        is AutomationNotice.Cleared -> undo
     }
 
     private fun settings(targets: List<AutomationTarget>, project: Project?): String {

@@ -45,3 +45,12 @@ data class ControlAutomation(
         val None = ControlAutomation()
     }
 }
+
+/**
+ * Whether this setting follows its curve, as its control is told for its glide (spec FR-042; contracts/automation-ui.md
+ * §10): a fader, a slider or a knob glides to the curve's value when this turns from false to true while it is on
+ * show, which is the automation going on by its switch, by "Turn on" or by an undo. Null for a setting without a
+ * curve: it has no automation to go on, and its control keeps nothing for a glide.
+ */
+internal val ControlAutomationUi.followsCurve: Boolean?
+    get() = if (hasCurve) on else null

@@ -21,6 +21,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertContentDescriptionContains
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
@@ -33,7 +34,9 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.DpSize
@@ -116,6 +119,7 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
+import kotlinx.coroutines.CompletableDeferred
 
 /**
  * A track's automation lane on the Timeline (feature 015, T051; contracts/automation-ui.md §2, §9; spec FR-004,
@@ -140,6 +144,11 @@ import kotlinx.collections.immutable.toPersistentList
  * an effect's knob through its effect's own list; a lane opens again on the setting it showed last; the list answers
  * while a take runs; a request to show a setting opens its lane while playback runs on; and the strip's pan knob
  * follows the pan's curve as the project plays.
+ *
+ * And of the hand that takes a setting over (§5, §10, §11; spec FR-038, FR-041, FR-042, FR-044): the notice of a
+ * hand-over with "Turn on" and that of a cleared curve with "Undo", each under its own tag and reported with its own
+ * notice, the second taken down when its offer has passed; and while a take runs the lane's switch and a control's
+ * "Turn automation off" still answer and "Clear automation" does not.
  */
 @OptIn(ExperimentalTestApi::class)
 class TimelineAutomationTest {
@@ -166,6 +175,11 @@ class TimelineAutomationTest {
     /** A message the content shows through its host, as the stateful screen does, and what came of each. */
     private val said = mutableStateOf<TimelineMessage?>(null)
     private val results = mutableListOf<SnackbarResult>()
+
+    /** The notices whose action was taken, the settings a switch asked to turn off or on, and those "Clear automation" named, in their order. */
+    private val acted = mutableListOf<AutomationNotice>()
+    private val switched = mutableListOf<Pair<AutomationTarget, Boolean>>()
+    private val cleared = mutableListOf<AutomationTarget>()
 
     /** The transport's commands the screen gave: playback is left alone while there is none (spec FR-010). */
     private val transportCalls = mutableListOf<String>()
@@ -275,6 +289,9 @@ class TimelineAutomationTest {
         onSelect = { target, first, count -> setSelection(PointSelection(target, first, count)) },
         onClearSelection = { setSelection(null) },
         onArm = { _, armed -> calls += "arm($armed)" },
+        onSetOn = { target, on -> switched += target to on },
+        onClear = { cleared += it },
+        onNoticeAction = { acted += it },
     )
 
     /** [owner]'s lane opened or closed in the store, and the rows as the store then has them: in a small window another lane closes for it. */
@@ -422,7 +439,10 @@ class TimelineAutomationTest {
                 val snackbars = remember { SnackbarHostState() }
                 LaunchedEffect(said.value) {
                     val message = said.value ?: return@LaunchedEffect
-                    results += snackbars.showTimelineMessage(message)
+                    val result = snackbars.showTimelineMessage(message)
+                    results += result
+                    // A notice's action is handed on with the notice, as the stateful screen has the ViewModel do.
+                    if (result == SnackbarResult.ActionPerformed && message is TimelineMessage.Automation) automation.onNoticeAction(message.notice)
                 }
                 CompositionLocalProvider(LocalTembraMotion provides motion) {
                     Box(Modifier.requiredSize(WINDOW_WIDTH, WINDOW_HEIGHT).testTag(WINDOW)) {
@@ -463,12 +483,19 @@ class TimelineAutomationTest {
 
     /**
      * The mixer sheet at its full height over the lanes, as the ViewModel holds it open: its heights from the lanes
-     * box, and a strip for each track of [project], whose pan knob is on show at that height.
+     * box, and a strip for each track of [project], whose pan knob is on show at that height. While a take runs the
+     * strips are locked, as the ViewModel maps them (feature 010, spec FR-018; spec FR-038).
      */
     private fun ComposeUiTest.openMixer(project: Project) {
         assertTrue(lanesHeight > 0.dp, "the lanes box was not measured")
         val anchors = MixerAnchors.of(TimelineLayout.Compact, lanesHeight)
-        val sheet = MixerUi(open = true, height = MixerHeight.Full, form = StripForm.of(MixerHeight.Full, anchors.full.value), anchors = anchors)
+        val sheet = MixerUi(
+            open = true,
+            height = MixerHeight.Full,
+            form = StripForm.of(MixerHeight.Full, anchors.full.value),
+            anchors = anchors,
+            canReorder = !screen.value.takeRunning,
+        )
         screen.value = screen.value.copy(mixer = sheet).over(project)
         settle()
     }
@@ -573,6 +600,26 @@ class TimelineAutomationTest {
         waitForIdle()
         assertFalse(shows(row), "the list's row $row is still on show $frames frames after a setting was chosen")
     }
+
+    /**
+     * The notice whose action is tagged [action] has left the snackbar. A snackbar leaves by its own short transition,
+     * which the clock this file holds still takes frame by frame.
+     */
+    private fun ComposeUiTest.assertTheNoticeHasGone(action: String) {
+        var frames = 0
+        while (shows(action) && frames < MOST_FRAMES) {
+            mainClock.advanceTimeByFrame()
+            frames++
+        }
+        waitForIdle()
+        assertFalse(shows(action), "the notice's action $action is still on show $frames frames after it was to leave")
+    }
+
+    /** The screen while a take runs on the drums, as the ViewModel has it then. */
+    private fun duringATake(): TimelineUiState = state(drums.copy(armed = true), bass).copy(
+        takeRunning = true,
+        liveTake = LiveTakeUi(trackId = drumsId, clipName = "Take 1", startBeats = Beats(8.0), overview = null, framesCaptured = 96_000, sampleRate = 48_000),
+    )
 
     /** Where [beats] lies in the lanes as they are measured, from their left. */
     private fun xOf(beats: Double): Dp = (screen.value.viewport.xOf(Beats(beats)) / densityScale).dp
@@ -1136,7 +1183,7 @@ class TimelineAutomationTest {
         val lane = laneOf(drums).copy(curve = curveOf(POINT_BEAT to QUIET_DB), on = true)
         setWindow(state(drums.copy(automationCount = 1, lane = lane), bass), PHONE)
         val bar = listOf(AutomationTestTags.BAR_LOWER, AutomationTestTags.BAR_RAISE, AutomationTestTags.BAR_EARLIER, AutomationTestTags.BAR_LATER, AutomationTestTags.BAR_DELETE)
-        val controls = listOf(AutomationTestTags.switch(0), AutomationTestTags.record(0), AutomationTestTags.close(0))
+        val controls = listOf(AutomationTestTags.switch(0), AutomationTestTags.record(0), AutomationTestTags.menu(0), AutomationTestTags.close(0))
         for (tag in bar) onNodeWithTag(tag).assertDoesNotExist()
         for (tag in controls) onNodeWithTag(tag).assertExists()
 
@@ -1180,7 +1227,8 @@ class TimelineAutomationTest {
         // The name is the text under the strip's tag for it, on the text itself or on what holds it.
         val tagged = hasTestTag(AutomationTestTags.track(0))
         val name = onNode(hasText("Drums") and (tagged or hasAnyAncestor(tagged)), useUnmergedTree = true).getUnclippedBoundsInRoot()
-        val controls = listOf(AutomationTestTags.setting(0), AutomationTestTags.switch(0), AutomationTestTags.record(0), AutomationTestTags.close(0)).map { it to bounds(it) }
+        val controls = listOf(AutomationTestTags.setting(0), AutomationTestTags.switch(0), AutomationTestTags.record(0), AutomationTestTags.menu(0), AutomationTestTags.close(0))
+            .map { it to bounds(it) }
         val frame = bounds(WINDOW)
         assertTrue(name.left >= frame.left - EDGE && name.right <= controls.first().second.left + EDGE, "the track's name ($name) stands before the setting's (${controls.first().second})")
         assertTrue(name.right - name.left > 8.dp, "the track's name has no size in a strip that has room for it ($name)")
@@ -1534,6 +1582,144 @@ class TimelineAutomationTest {
         onNodeWithTag(AutomationTestTags.record(0)).assertIsNotEnabled()
     }
 
+    // --- The hand still wins (FR-038, FR-041, FR-042, FR-044) -----------------------------------------------------------
+
+    /** A notice the session posted, in the words the session gives it over the open project of these cases. */
+    private fun posted(notice: AutomationNotice, passed: (suspend () -> Unit)? = null) =
+        TimelineMessage.Automation(notice, AutomationCopy.notice(notice, mix), posted = true, passed = passed)
+
+    /** [message] in the screen's snackbar, and the frames in which it comes up. */
+    private fun ComposeUiTest.say(message: TimelineMessage) {
+        said.value = message
+        mainClock.advanceTimeByFrame()
+        mainClock.advanceTimeByFrame()
+    }
+
+    /** Spec FR-041: the hand that took a setting over is named in the screen's snackbar, and "Turn on" answers to a tag of its own and is reported with the notice. */
+    @Test
+    fun aHandOverIsSaidWithTurnOnUnderItsOwnTagAndTurnOnReportsItsNotice() = runComposeUiTest {
+        setScreen(state(drums, bass))
+        val notice = AutomationNotice.HandedOver(persistentListOf(drumsVolume), step = 3)
+        say(posted(notice))
+
+        onNodeWithText(HANDED_OVER).assertExists()
+        onNodeWithTag(TimelineTestTags.DENIED_ACTION).assertDoesNotExist()
+        onNodeWithTag(AutomationTestTags.NOTICE_SHOW).assertDoesNotExist()
+        onNodeWithTag(AutomationTestTags.NOTICE_TURN_ON).assertTextEquals(AutomationCopy.turnOnAction).performClick()
+        mainClock.advanceTimeByFrame()
+        assertEquals(listOf(SnackbarResult.ActionPerformed), results)
+        assertEquals(listOf<AutomationNotice>(notice), acted)
+    }
+
+    /**
+     * Spec FR-041: "Turn on" is good whatever was said and done since the hand-over. Another notice takes the
+     * snackbar in between and its own action is reported with it; the hand-over, on show again, still offers "Turn
+     * on", and reports the notice it had, its step included.
+     *
+     * This host shows each message it is told at once, in the place of the one on show; the Timeline's screen shows
+     * its messages one after another (feature 010, FR-020). What the case holds is the same either way: an action is
+     * reported with the notice of the message it was offered by.
+     */
+    @Test
+    fun turnOnReportsItsHandOverAlsoAfterAnotherMessageWasShownInBetween() = runComposeUiTest {
+        setScreen(state(drums, bass))
+        val handOver = AutomationNotice.HandedOver(persistentListOf(drumsVolume), step = 3)
+        val pass = AutomationNotice.Recorded(persistentListOf(drumsPan), Beats(2.0), Beats(6.0), step = 4)
+        say(posted(handOver))
+        onNodeWithTag(AutomationTestTags.NOTICE_TURN_ON).assertExists()
+
+        // The pass's notice takes the hand-over's place, and "Show" is the pass's.
+        say(posted(pass))
+        assertTheNoticeHasGone(AutomationTestTags.NOTICE_TURN_ON)
+        onNodeWithTag(AutomationTestTags.NOTICE_SHOW).assertTextEquals(AutomationCopy.show).performClick()
+        mainClock.advanceTimeByFrame()
+        assertEquals(listOf<AutomationNotice>(pass), acted)
+        assertTheNoticeHasGone(AutomationTestTags.NOTICE_SHOW)
+
+        say(posted(handOver))
+        onNodeWithText(HANDED_OVER).assertExists()
+        onNodeWithTag(AutomationTestTags.NOTICE_TURN_ON).assertTextEquals(AutomationCopy.turnOnAction).performClick()
+        mainClock.advanceTimeByFrame()
+        assertEquals(listOf(pass, handOver), acted)
+        assertEquals(listOf(SnackbarResult.ActionPerformed, SnackbarResult.ActionPerformed), results)
+    }
+
+    /** Spec FR-044: a cleared curve is said with "Undo" under a tag of its own, and "Undo" is reported with the notice. */
+    @Test
+    fun aClearedCurveIsSaidWithUndoUnderItsOwnTagAndUndoReportsItsNotice() = runComposeUiTest {
+        setScreen(state(drums, bass))
+        val notice = AutomationNotice.Cleared(drumsVolume, step = 5)
+        say(posted(notice, passed = { CompletableDeferred<Unit>().await() }))
+
+        onNodeWithText(AutomationCopy.cleared).assertExists()
+        onNodeWithTag(TimelineTestTags.DENIED_ACTION).assertDoesNotExist()
+        onNodeWithTag(AutomationTestTags.NOTICE_TURN_ON).assertDoesNotExist()
+        onNodeWithTag(AutomationTestTags.NOTICE_UNDO).assertTextEquals(AutomationCopy.undo).performClick()
+        mainClock.advanceTimeByFrame()
+        assertEquals(listOf(SnackbarResult.ActionPerformed), results)
+        assertEquals(listOf<AutomationNotice>(notice), acted)
+    }
+
+    /**
+     * Spec FR-044: "Undo" is good while the removal is the project's latest step. When another step is, the offer has
+     * passed: the notice is taken down and nothing is reported, since the toolbar's Undo serves from then on.
+     */
+    @Test
+    fun aClearedCurvesNoticeIsTakenDownWhenItsOfferHasPassed() = runComposeUiTest {
+        setScreen(state(drums, bass))
+        val notice = AutomationNotice.Cleared(drumsVolume, step = 5)
+        val gate = CompletableDeferred<Unit>()
+        say(posted(notice, passed = { gate.await() }))
+        onNodeWithText(AutomationCopy.cleared).assertExists()
+        onNodeWithTag(AutomationTestTags.NOTICE_UNDO).assertTextEquals(AutomationCopy.undo)
+
+        gate.complete(Unit)
+        assertTheNoticeHasGone(AutomationTestTags.NOTICE_UNDO)
+        onNodeWithText(AutomationCopy.cleared).assertDoesNotExist()
+        assertEquals(listOf(SnackbarResult.Dismissed), results, "a notice whose offer passed reported its action")
+        assertTrue(acted.isEmpty(), "a notice whose offer passed was acted on: $acted")
+    }
+
+    /**
+     * Spec FR-038: while a count-in or a take runs a setting's automation is still switched off and on in the lane's
+     * header, and no curve is cleared: the menu opens, and "Clear automation" is listed and unavailable.
+     */
+    @Test
+    fun whileATakeRunsTheLanesSwitchStillAnswersAndClearAutomationDoesNot() = runComposeUiTest {
+        setProject(mix, shown = duringATake())
+        onNodeWithTag(AutomationTestTags.record(0)).assertIsNotEnabled()
+
+        onNodeWithTag(AutomationTestTags.switch(0)).assertIsEnabled().performClick()
+        assertEquals(listOf<Pair<AutomationTarget, Boolean>>(drumsVolume to false), switched)
+
+        onNodeWithTag(AutomationTestTags.menu(0)).assertContentDescriptionEquals(AutomationCopy.more).performClick()
+        settle()
+        onNodeWithTag(AutomationTestTags.laneMenuEntry(ENTRY_CLEAR)).assertTextEquals(AutomationCopy.clearAutomation).assertIsNotEnabled().performClick()
+        settle()
+        assertTrue(cleared.isEmpty(), "a curve was cleared while a take runs: $cleared")
+    }
+
+    /**
+     * Spec FR-038: the same in a control's menu, on the mixer's strip of the track whose volume follows its curve:
+     * "Turn automation off" answers while the take runs, and "Clear automation" is listed and unavailable.
+     */
+    @Test
+    fun whileATakeRunsAControlsMenuStillTurnsAutomationOffAndClearsNothing() = runComposeUiTest {
+        setProject(mix, shown = duringATake(), lane = false)
+        openMixer(mix)
+        onNodeWithTag(MixerTestTags.fader(0)).assertIsDisplayed().performMouseInput { rightClick(center) }
+        settle()
+
+        onNodeWithTag(AutomationTestTags.controlMenuEntry(ENTRY_SWITCH)).assertTextEquals(AutomationCopy.turnOff).assertIsEnabled()
+        onNodeWithTag(AutomationTestTags.controlMenuEntry(ENTRY_CLEAR)).assertTextEquals(AutomationCopy.clearAutomation).assertIsNotEnabled().performClick()
+        settle()
+        assertTrue(cleared.isEmpty(), "a curve was cleared while a take runs: $cleared")
+
+        onNodeWithTag(AutomationTestTags.controlMenuEntry(ENTRY_SWITCH)).performClick()
+        settle()
+        assertEquals(listOf<Pair<AutomationTarget, Boolean>>(drumsVolume to false), switched)
+    }
+
     private fun distance(a: Color, b: Color): Float = maxOf(abs(a.red - b.red), abs(a.green - b.green), abs(a.blue - b.blue))
 
     private fun DpRect.edges(): List<Dp> = listOf(left, top, right, bottom)
@@ -1543,6 +1729,13 @@ class TimelineAutomationTest {
 
         /** A pass's notice as the session words it: what was written, and on which track. */
         const val RECORDED = "Recorded: Volume, Drums"
+
+        /** A hand-over's notice as the session words it: the setting a hand took over, and its track. */
+        const val HANDED_OVER = "Automation off: Volume, Drums"
+
+        /** The entries of the lane's menu and of a control's that the cases read, by their keys. */
+        const val ENTRY_SWITCH = "switch"
+        const val ENTRY_CLEAR = "clear"
         val WINDOW_WIDTH = 411.dp
         val WINDOW_HEIGHT = 891.dp
 

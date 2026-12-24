@@ -761,6 +761,10 @@ class AutomationRecorder(
 
     /** One setting from a touch to its release: the samples in three growing arrays. */
     private class Stretch(val target: AutomationTarget, val scale: SettingScale, var gripped: Boolean, var moved: TimeMark) {
+        /** The ends of the scale's range as plain numbers, read once: a range hands its ends out boxed, and a sample is taken at every move. */
+        private val lowest = scale.range.start
+        private val highest = scale.range.endInclusive
+
         var beats = DoubleArray(INITIAL_SAMPLES)
             private set
         var values = FloatArray(INITIAL_SAMPLES)
@@ -778,14 +782,14 @@ class AutomationRecorder(
         val last: Double get() = beats[count - 1]
 
         fun start(place: Double, value: Float) {
-            this.value = value.coerceIn(scale.range)
+            this.value = value.coerceIn(lowest, highest)
             put(place, this.value)
         }
 
         /** A move to [value] at [place]. After more than [holdGap] beats without one the old value is written to stand until here. */
         fun add(place: Double, value: Float, holdGap: Double) {
             val at = maxOf(place, last)
-            val next = value.coerceIn(scale.range)
+            val next = value.coerceIn(lowest, highest)
             if (next != this.value && at - last > holdGap) put(at, this.value)
             this.value = next
             put(at, next)

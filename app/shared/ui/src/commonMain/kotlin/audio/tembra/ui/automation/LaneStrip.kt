@@ -35,19 +35,20 @@ import kotlin.math.min
 
 /**
  * The 48 dp arrangement of a lane's header between the track's strip and the lane (feature 015,
- * contracts/automation-ui.md §2 and §5; spec FR-011, FR-016, FR-024, FR-031, FR-042, FR-053): from the leading edge
- * the setting button with the setting's name and its value, the automation switch, "Record moves" and Close, each a
- * part of `LaneHeader.kt`. While points of the lane's curve are selected the point bar ([PointBar]) stands in the
- * place of the switch, "Record moves" and Close, and the setting button stays; while a count-in or a take runs the
- * three stand there whatever is selected, since the switch and Close keep working then (spec FR-038) and the bar
- * could change nothing. The header column, which is narrower than any window, has an arrangement of its own
- * ([LaneColumn]).
+ * contracts/automation-ui.md §2 and §5; spec FR-011, FR-016, FR-024, FR-031, FR-042, FR-044, FR-053): from the leading
+ * edge the setting button with the setting's name and its value, the automation switch, "Record moves", the menu and
+ * Close, each a part of `LaneHeader.kt`. While points of the lane's curve are selected the point bar ([PointBar])
+ * stands in the place of the switch, "Record moves", the menu and Close, and the setting button stays; while a
+ * count-in or a take runs the four stand there whatever is selected, since the switch and Close keep working then
+ * (spec FR-038) and the bar could change nothing. The header column, which is narrower than any window, has an
+ * arrangement of its own ([LaneColumn]).
  *
  * The setting button shows [lane]'s value at the session's place through composition and, while the project is
  * [playing] and [live] is given, the source's value drawn at each frame. The switch is unavailable while the setting
  * has no curve and otherwise asks for the other state; "Record moves" arms the setting or disarms it, and is
- * unavailable while a count-in or a take runs; Close hides the lane of its row. [row] is the row's place from 0, which
- * the parts' tags carry.
+ * unavailable while a count-in or a take runs; the menu ("More") offers "Clear automation", which removes the
+ * setting's curve and is unavailable while the setting has none and while a count-in or a take runs; Close hides the
+ * lane of its row. [row] is the row's place from 0, which the parts' tags carry.
  *
  * The bar's readout is one selected point's value and its place in [signature], or the number of several; the bar
  * steps, moves and removes what is selected through [callbacks]. A selection the curve does not have counts as none,
@@ -59,7 +60,9 @@ import kotlin.math.min
  * **Its width.** The strip is as wide as its caller makes it, a phone's window at the least, and where that is less
  * than its content the parts give way in a fixed order, never a control: every control keeps its touch target and the
  * track's disc its place. Without a bar the setting's value is written whole and has its constant room, and the
- * setting's name is shortened, its beginning and its end kept.
+ * setting's name is shortened, its beginning and its end kept. The four controls take 176 dp: a phone's 360 dp leave
+ * the setting button 184 dp, and in the short arrangement, after the track's disc, 154 dp, where "Volume" with its
+ * value leaves the track's name less than it is shown from.
  *
  * While the bar is up the setting's name comes first: it says which setting is edited and stands nowhere else, and
  * the setting's playing value is the least needed of the three while a point is stepped. Of what the bar's buttons
@@ -82,7 +85,8 @@ import kotlin.math.min
  * hangs from the button; whether it is open is the strip's own, as a picker's is. A setting chosen there is reported
  * with the lane's row, and the lane then shows it. The button and its list stay at hand beside the point bar and
  * while a count-in or a take runs (spec FR-038). The list is laid out in the button's own box and takes no room there,
- * so the strip measures and places the button as it would alone.
+ * so the strip measures and places the button as it would alone. The menu hangs from its own button in the same way,
+ * and whether it is open is the strip's own too.
  */
 @Composable
 internal fun LaneStrip(
@@ -188,6 +192,17 @@ internal fun LaneStrip(
                 onChange = { asked -> callbacks.onArm(target, asked) },
                 enabled = !locked,
                 testTag = AutomationTestTags.record(row),
+            )
+            // Whether the menu is open is remembered here, with the controls: when the point bar takes their place the
+            // menu leaves with them, and it is closed when they are back.
+            var menuOpen by remember { mutableStateOf(false) }
+            LaneMenu(
+                expanded = menuOpen,
+                onOpen = { menuOpen = true },
+                onDismiss = { menuOpen = false },
+                onClear = { callbacks.onClear(target) },
+                canClear = switchable && !locked,
+                testTag = AutomationTestTags.menu(row),
             )
             LaneClose(
                 master = owner == RackTarget.Master,

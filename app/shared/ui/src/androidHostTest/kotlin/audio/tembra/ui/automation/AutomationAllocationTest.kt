@@ -17,6 +17,7 @@ import audio.tembra.core.project.RecordAutomation
 import audio.tembra.core.project.SetGain
 import audio.tembra.core.timeline.TimelineViewport
 import audio.tembra.engine.TransportSnapshot
+import audio.tembra.ui.designsystem.handleWay
 import audio.tembra.ui.session.ArmedSettings
 import audio.tembra.ui.session.AutomationProjects
 import audio.tembra.ui.session.AutomationRecorder
@@ -96,6 +97,9 @@ class AutomationAllocationTest {
     /** How many of the measured frames were written and not passed over as unchanged. */
     private var written = 0
 
+    /** The sum of what the slider's handle was told: a field, so that the calls are not worked out of the measurement. */
+    private var way = 0f
+
     @Test
     fun theMeterSeesACallThatAllocates() {
         val allocated = allocatedBy { kept = FloatArray(1 + it % 2) }
@@ -141,6 +145,19 @@ class AutomationAllocationTest {
         read = 0f
         assertAllocatesNothing("a frame of a control that follows a curve") { read += live.read(it.toLong()) }
         assertTrue(read != 0f, "the control read nothing of its curve")
+    }
+
+    /**
+     * Spec FR-040: the handle of a slider that follows a curve is moved in its layer at every frame, by plain numbers.
+     * The slider's range is read once, in composition: its ends come out of it boxed.
+     */
+    @Test
+    fun aFrameOfASlidersHandleAllocatesNothing() {
+        way = 0f
+        assertAllocatesNothing("a frame of a slider's handle that follows a curve") {
+            way += handleWay(stands = (it % 80) - 66f, composed = 0f, lowest = -60f, highest = 6f, room = 240f)
+        }
+        assertTrue(way.isFinite(), "the handle's way is no number")
     }
 
     /**

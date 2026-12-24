@@ -32,6 +32,7 @@ import audio.tembra.core.project.ProjectNames
 import audio.tembra.ui.automation.AutomatedControl
 import audio.tembra.ui.automation.ControlAutomation
 import audio.tembra.ui.automation.ControlAutomationUi
+import audio.tembra.ui.automation.followsCurve
 import audio.tembra.ui.designsystem.TembraTextField
 import audio.tembra.ui.effects.EffectRackSection
 import audio.tembra.ui.effects.RackLayout
@@ -136,7 +137,15 @@ internal fun TrackSettingsForm(
             Text(TrackSettingsCopy.gain, style = TembraTheme.typography.bodyLarge, color = colors.onSurface)
             // The slider's own menu, the volume's mark and the ring of an armed one (feature 015, spec FR-008, FR-039): the slider is the one it was.
             Automated(state.volume, controls, Modifier.weight(1f)) {
-                GainSlider(gain = state.gainDb, onGain = callbacks.onGain, modifier = Modifier.fillMaxWidth(), testTag = TrackSettingsTestTags.GAIN_SLIDER, live = volumeLive)
+                GainSlider(
+                    gain = state.gainDb,
+                    onGain = callbacks.onGain,
+                    modifier = Modifier.fillMaxWidth(),
+                    testTag = TrackSettingsTestTags.GAIN_SLIDER,
+                    live = volumeLive,
+                    // When the volume's automation goes on, the slider glides to its curve (spec FR-042).
+                    followsCurve = state.volume?.followsCurve,
+                )
             }
             GainReadout(gain = state.gainDb, onGain = callbacks.onGain, testTag = TrackSettingsTestTags.GAIN, live = volumeLive)
         }
@@ -144,7 +153,15 @@ internal fun TrackSettingsForm(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.md)) {
             Text(TrackSettingsCopy.pan, style = TembraTheme.typography.bodyLarge, color = colors.onSurface)
             Automated(state.panAutomation, controls, Modifier.weight(1f)) {
-                PanSlider(pan = state.pan, onPan = callbacks.onPan, onSettled = callbacks.onPanSettled, modifier = Modifier.fillMaxWidth(), testTag = TrackSettingsTestTags.PAN, live = panLive)
+                PanSlider(
+                    pan = state.pan,
+                    onPan = callbacks.onPan,
+                    onSettled = callbacks.onPanSettled,
+                    modifier = Modifier.fillMaxWidth(),
+                    testTag = TrackSettingsTestTags.PAN,
+                    live = panLive,
+                    followsCurve = state.panAutomation?.followsCurve,
+                )
             }
         }
         // A drum track's kit (feature 014, spec FR-011): the row names it and opens the sequencer, where it is chosen.

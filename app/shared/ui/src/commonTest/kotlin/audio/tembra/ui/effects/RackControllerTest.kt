@@ -33,8 +33,10 @@ import audio.tembra.core.project.SetRackOn
 import audio.tembra.core.project.TrackField
 import audio.tembra.core.project.rack
 import audio.tembra.engine.perf.AudioHealth
+import audio.tembra.ui.session.AutomationNotice
 import audio.tembra.ui.session.AutomationProjects
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -46,6 +48,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.math.abs
+import kotlin.math.round
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -1110,26 +1113,47 @@ class RackControllerTest {
 
     // --- The settings a hand's adjustment names (feature 015; contracts/document-and-session.md §5 rule 7; FR-041) ------
 
-    /** The automated mix with curves on the second band's frequency and width as well, and a controller on the drums' rack. */
-    private class Automated(dispatcher: TestDispatcher) {
+    /**
+     * The automated mix with curves on the second band's frequency and width as well, and a controller on the drums'
+     * rack. [arranged] lays a case's own curves over the mix before the session opens it.
+     */
+    private class Automated(dispatcher: TestDispatcher, arranged: (Project) -> Project) {
         val frequency = AutomationTarget.EffectKnob(AutomationProjects.drumsRack, AutomationProjects.equaliser, SettingKey.of(EqSettings.frequency(BAND)))
         val width = AutomationTarget.EffectKnob(AutomationProjects.drumsRack, AutomationProjects.equaliser, SettingKey.of(EqSettings.width(BAND)))
         val bed = RackTestSession(
             dispatcher,
-            with(AutomationProjects) { automated().with(frequency, 0.0 to 0.25f, 4.0 to 0.5f).with(width, 0.0 to 0.25f, 4.0 to 0.5f) },
+            arranged(with(AutomationProjects) { automated().with(frequency, 0.0 to 0.25f, 4.0 to 0.5f).with(width, 0.0 to 0.25f, 4.0 to 0.5f) }),
         )
-        val controller = RackController(bed.session, RackViewStore(), bed.scope, AutomationProjects.drumsRack)
+        val controller = RackController(bed.session, RackViewStore(), bed.scope, AutomationProjects.drumsRack, bed.automation)
 
         fun project(): Project = assertNotNull(bed.session.state.value.project)
 
+        /** The scripted engine is rendering [beats]. */
+        fun at(beats: Double) {
+            val frames = round(beats * 60.0 / project().tempo.bpm * SAMPLE_RATE).toLong()
+            bed.engine.nextTransport.sampleRate = SAMPLE_RATE
+            bed.engine.nextTransport.positionFrames = frames
+            bed.engine.nextTransport.positionBeats = beats
+            bed.engine.nextTransport.audiblePositionSeconds = frames.toDouble() / SAMPLE_RATE
+        }
+
+        /** "Record moves" on for [target], as the control's menu sets it. */
+        fun arm(target: AutomationTarget) {
+            bed.automation.state(project())
+            bed.automation.update { it.arming(target, true) }
+        }
+
         fun settings(id: EffectId): EffectSettings = assertNotNull(project().effect(AutomationProjects.drumsRack, id)).settings
+
+        /** The settings the card of [id] shows: the stored ones with the value at the playhead of every setting that follows a curve. */
+        fun shown(id: EffectId): EffectSettings = assertNotNull(controller.current).effects.first { it.id == id }.shown
 
         /** Whether [target] has its curve and follows it. */
         fun follows(target: AutomationTarget): Boolean = assertNotNull(project().automation(target), "$target lost its curve").on
     }
 
-    private fun automated(block: suspend TestScope.(Automated) -> Unit) = runTest(dispatcher) {
-        val mix = Automated(dispatcher)
+    private fun automated(arranged: (Project) -> Project = { it }, block: suspend TestScope.(Automated) -> Unit) = runTest(dispatcher) {
+        val mix = Automated(dispatcher, arranged)
         mix.bed.open(this)
         try {
             block(mix)
@@ -1193,13 +1217,348 @@ class RackControllerTest {
         assertFalse(mix.follows(mix.width), "the wheel did not take the width from its curve")
     }
 
+    /**
+     * A hand that reports the settings the effect holds changed nothing while they are also what is on show: no edit
+     * and no step, and a curve that is on stays on. The drive's curve rests on the stored drive here.
+     */
     @Test
-    fun anAdjustmentToWhatTheEffectHoldsNamesNothingAndIsNoStep() = automated { mix ->
+    fun anAdjustmentToWhatTheEffectHoldsAndShowsNamesNothingAndIsNoStep() = automated(::withTheDriveAtRestWhereItIsStored) { mix ->
         val distortion = AutomationProjects.distortion
+        assertTrue(mix.follows(AutomationProjects.drive), "the case's own ground: the drive follows no curve")
+        assertEquals(mix.settings(distortion), mix.shown(distortion), "the case's own ground: a setting on show is not the stored one")
+
         mix.controller.adjust(distortion, mix.settings(distortion))
         mix.controller.settled()
         assertTrue(mix.follows(AutomationProjects.drive), "an adjustment that changed nothing switched a curve off")
         assertFalse(mix.bed.session.state.value.canUndo, "an adjustment that changed nothing is a step")
+    }
+
+    // --- A return to the stored value, a preset and "Reset to default" (rule 7; spec FR-041, FR-061) --------------------
+
+    /** The distortion's Mix on the drums' rack, which the fixture gives no curve. */
+    private val mixKnob = AutomationTarget.EffectKnob(AutomationProjects.drumsRack, AutomationProjects.distortion, SettingKey.of(DistortionSettings.Mix))
+
+    /** [project] with Mix on a curve that rests at four fifths of its travel: the Mix of the preset "Warm Tube", and not the stored one. */
+    private fun withMixAtFourFifths(project: Project): Project = with(AutomationProjects) { project.with(mixKnob, 0.0 to 0.8f) }
+
+    /** [project] with the drive's curve at rest on the stored drive: it is on, and says at every place what is stored. */
+    private fun withTheDriveAtRestWhereItIsStored(project: Project): Project = with(AutomationProjects) { project.with(drive, 0.0 to DistortionSettings().drive) }
+
+    /**
+     * A double tap returns a knob to its default. Where the stored value is the default already and the curve says
+     * another, the knob reports the return of its setting ([RackController.returned]), and the hand has moved the knob
+     * all the same: the setting is handed over, in one step that changes no stored value.
+     */
+    @Test
+    fun aKnobReturnedToTheValueItsSettingHoldsHandsTheSettingOver() = automated { mix ->
+        val distortion = AutomationProjects.distortion
+        val drive = SettingKey.of(DistortionSettings.Drive)
+        val session = mix.bed.session
+        val stored = mix.settings(distortion)
+        assertEquals(DistortionSettings(), stored, "the case's own ground: the distortion is not at its defaults")
+        assertNotEquals(DistortionSettings().drive, DistortionSettings.Drive.valueIn(mix.shown(distortion)), "the case's own ground: the drive on show is its default")
+        val step = session.state.value.historyStep
+
+        mix.controller.returned(distortion, drive)
+        mix.controller.settled()
+        assertFalse(mix.follows(AutomationProjects.drive), "the double tap left the drive with its curve")
+        assertEquals(stored, mix.settings(distortion), "the double tap changed a stored value")
+        assertEquals(stored, mix.shown(distortion), "the knob does not show its default")
+        assertEquals(step + 1, session.state.value.historyStep, "handing the drive over is one step")
+
+        // The knob stands at its default now: the same report again changes nothing.
+        mix.controller.returned(distortion, drive)
+        mix.controller.settled()
+        assertEquals(step + 1, session.state.value.historyStep, "a return to what is on show is a step")
+
+        session.undo()
+        assertTrue(mix.follows(AutomationProjects.drive), "Undo did not give the drive back to its curve")
+        assertFalse(session.state.value.canUndo, "the hand-over was more than one step")
+    }
+
+    /**
+     * The knob names its own setting, so its return hands over that one also where other settings of the effect show
+     * their curves' values, and none of those: an equaliser band's width returned while its frequency and its gain
+     * follow theirs. A report of the settings the effect holds that names no setting ([RackController.adjust]) stays
+     * no edit.
+     */
+    @Test
+    fun aKnobReturnedWhereOtherSettingsShowTheirCurvesHandsOverItsOwnAlone() = automated { mix ->
+        val equaliser = AutomationProjects.equaliser
+        val stored = mix.settings(equaliser)
+        val shown = mix.shown(equaliser)
+        assertNotEquals(EqSettings.frequency(BAND).valueIn(stored), EqSettings.frequency(BAND).valueIn(shown), "the case's own ground: the frequency on show is the stored one")
+        assertNotEquals(EqSettings.width(BAND).valueIn(stored), EqSettings.width(BAND).valueIn(shown), "the case's own ground: the width on show is the stored one")
+
+        mix.controller.adjust(equaliser, stored)
+        mix.controller.settled()
+        assertTrue(mix.follows(mix.frequency) && mix.follows(mix.width) && mix.follows(AutomationProjects.bandGain), "a curve was switched off for a setting nothing named")
+        assertFalse(mix.bed.session.state.value.canUndo, "an adjustment that named nothing is a step")
+
+        mix.controller.returned(equaliser, SettingKey.of(EqSettings.width(BAND)))
+        mix.controller.settled()
+        assertFalse(mix.follows(mix.width), "the width's return left it with its curve")
+        assertTrue(mix.follows(mix.frequency) && mix.follows(AutomationProjects.bandGain), "the width's return took another setting from its curve")
+        assertEquals(stored, mix.settings(equaliser), "the return changed a stored value")
+    }
+
+    /** A return of a setting that follows no curve, or of one the effect's type does not have, is no edit and no step. */
+    @Test
+    fun aKnobReturnedThatFollowsNoCurveIsNoStep() = automated { mix ->
+        val distortion = AutomationProjects.distortion
+        assertNull(mix.project().automation(mixKnob), "the case's own ground: the Mix has a curve")
+
+        mix.controller.returned(distortion, SettingKey.of(DistortionSettings.Mix))
+        mix.controller.returned(distortion, SettingKey("no such setting"))
+        mix.controller.settled()
+        assertTrue(mix.follows(AutomationProjects.drive), "a return of another setting switched the drive's curve off")
+        assertFalse(mix.bed.session.state.value.canUndo, "a return that handed nothing over is a step")
+    }
+
+    /**
+     * A double tap on a handle of a plot returns its settings to their defaults as one step that names the ones it
+     * moved from where they were seen ([RackController.home]): a node its curve held is handed over also where the
+     * stored gain is 0 dB already, and the frequency it keeps stays with its curve. Undo gives the curve back.
+     */
+    @Test
+    fun aHandleReturnedToItsDefaultsHandsOverWhatItNamedAlsoWhereTheStoredValueIsTheDefault() = automated { mix ->
+        val equaliser = AutomationProjects.equaliser
+        val gain = EqSettings.gain(BAND)
+        val session = mix.bed.session
+        // Halfway up the gain's rise, where its curve says another gain than the stored one.
+        session.seek(Beats(1.0))
+        runCurrent()
+        val stored = mix.settings(equaliser)
+        assertEquals(gain.default, gain.valueIn(stored), "the case's own ground: the stored gain is not its default")
+        assertNotEquals(gain.default, gain.valueIn(mix.shown(equaliser)), "the case's own ground: the gain on show is its default")
+        val step = session.state.value.historyStep
+
+        mix.controller.home(equaliser, stored, persistentSetOf(SettingKey.of(gain)))
+        assertFalse(mix.follows(AutomationProjects.bandGain), "the double tap left the gain with its curve")
+        assertTrue(mix.follows(mix.frequency) && mix.follows(mix.width), "the double tap took a setting it did not name from its curve")
+        assertEquals(stored, mix.settings(equaliser), "the double tap changed a stored value")
+        assertEquals(gain.default, gain.valueIn(mix.shown(equaliser)), "the node does not show 0 dB")
+        assertEquals(step + 1, session.state.value.historyStep, "a handle's return is one step")
+
+        session.undo()
+        assertTrue(mix.follows(AutomationProjects.bandGain), "Undo did not give the gain back to its curve")
+    }
+
+    /** A handle's return that names nothing and holds what the effect holds is no edit; one that changes a stored value is a step also with nothing named. */
+    @Test
+    fun aHandleReturnedThatNamesNothingIsAStepOnlyWhereItChangesAStoredValue() = automated { mix ->
+        val equaliser = AutomationProjects.equaliser
+        val session = mix.bed.session
+        val stored = mix.settings(equaliser)
+        val step = session.state.value.historyStep
+
+        mix.controller.home(equaliser, stored, persistentSetOf())
+        assertEquals(step, session.state.value.historyStep, "a return that changed nothing is a step")
+
+        val lowered = EqSettings.gain(BAND + 1).withValue(stored, -3f)
+        mix.controller.home(equaliser, lowered, persistentSetOf())
+        assertEquals(lowered, mix.settings(equaliser))
+        assertEquals(step + 1, session.state.value.historyStep)
+        assertTrue(mix.follows(mix.frequency) && mix.follows(mix.width) && mix.follows(AutomationProjects.bandGain), "a return that named nothing switched a curve off")
+    }
+
+    /**
+     * A handle is taken from where it is seen (contracts/automation-ui.md §10): its settings start from the stored
+     * ones with its band's frequency and gain as they are on show. A drag to the side so carries the gain on show,
+     * which is not the stored gain and not a value the hand set: the frequency alone is named, and the gain keeps its
+     * curve (spec FR-041).
+     */
+    @Test
+    fun aHandleDraggedToTheSideCarriesTheGainOnShowAndNamesTheFrequencyAlone() = automated { mix ->
+        val equaliser = AutomationProjects.equaliser
+        val frequency = EqSettings.frequency(BAND)
+        val gain = EqSettings.gain(BAND)
+        // Halfway up the gain's rise, where its curve says another gain than the stored one.
+        mix.bed.session.seek(Beats(1.0))
+        runCurrent()
+        val seen = mix.shown(equaliser)
+        assertNotEquals(gain.valueIn(mix.settings(equaliser)), gain.valueIn(seen), "the case's own ground: the gain on show is the stored one")
+        val taken = gain.withValue(frequency.withValue(mix.settings(equaliser), frequency.valueIn(seen)), gain.valueIn(seen))
+
+        mix.controller.handle(equaliser, frequency.withValue(taken, 900f), persistentSetOf(SettingKey.of(frequency)))
+        mix.controller.settled()
+        assertEquals(900f, frequency.valueIn(mix.settings(equaliser)))
+        assertFalse(mix.follows(mix.frequency), "a drag to the side did not take the frequency from its curve")
+        assertTrue(mix.follows(AutomationProjects.bandGain), "a drag to the side took the gain from its curve")
+        assertTrue(mix.follows(mix.width), "a drag of the handle took the width from its curve")
+    }
+
+    /**
+     * And so while the project plays (contracts/document-and-session.md §5 rule 7): the plot names what its gesture
+     * moved, so the gain the handle carries from its curve, which is no stored value, is not taken for the hand's.
+     */
+    @Test
+    fun whileTheProjectPlaysAHandleDraggedToTheSideLeavesTheGainWithItsCurve() = automated { mix ->
+        val equaliser = AutomationProjects.equaliser
+        val frequency = EqSettings.frequency(BAND)
+        val gain = EqSettings.gain(BAND)
+        val session = mix.bed.session
+        session.seek(Beats(1.0))
+        runCurrent()
+        val seen = mix.shown(equaliser)
+        assertNotEquals(gain.valueIn(mix.settings(equaliser)), gain.valueIn(seen), "the case's own ground: the gain on show is the stored one")
+        val taken = gain.withValue(frequency.withValue(mix.settings(equaliser), frequency.valueIn(seen)), gain.valueIn(seen))
+        session.play()
+        runCurrent()
+        assertTrue(session.state.value.isPlaying)
+
+        mix.controller.handle(equaliser, frequency.withValue(taken, 900f), persistentSetOf(SettingKey.of(frequency)))
+        mix.controller.settled()
+        assertEquals(900f, frequency.valueIn(mix.settings(equaliser)))
+        assertFalse(mix.follows(mix.frequency), "a drag to the side did not take the frequency from its curve")
+        assertTrue(mix.follows(AutomationProjects.bandGain), "a drag to the side took the gain from its curve while the project plays")
+        val notice = assertIs<AutomationNotice.HandedOver>(session.state.value.automationNotice)
+        assertEquals(listOf<AutomationTarget>(mix.frequency), notice.targets.toList(), "the notice names more than the frequency")
+    }
+
+    /**
+     * A handle moved onto the value its setting holds already, from where the setting's curve showed it, is the
+     * hand's move all the same: the plot names the setting, and it is handed over in one step that changes no stored
+     * value. Once the curve is off the same report is no edit.
+     */
+    @Test
+    fun aHandleMovedOntoTheValueItsSettingHoldsHandsTheSettingOver() = automated { mix ->
+        val equaliser = AutomationProjects.equaliser
+        val gain = EqSettings.gain(BAND)
+        val session = mix.bed.session
+        session.seek(Beats(1.0))
+        runCurrent()
+        val stored = mix.settings(equaliser)
+        assertNotEquals(gain.valueIn(stored), gain.valueIn(mix.shown(equaliser)), "the case's own ground: the gain on show is the stored one")
+        val step = session.state.value.historyStep
+
+        mix.controller.handle(equaliser, stored, persistentSetOf(SettingKey.of(gain)))
+        mix.controller.settled()
+        assertFalse(mix.follows(AutomationProjects.bandGain), "the handle's move onto the stored gain left the gain with its curve")
+        assertEquals(stored, mix.settings(equaliser), "the move changed a stored value")
+        assertEquals(step + 1, session.state.value.historyStep, "handing the gain over is one step")
+
+        mix.controller.handle(equaliser, stored, persistentSetOf(SettingKey.of(gain)))
+        mix.controller.settled()
+        assertEquals(step + 1, session.state.value.historyStep, "the same report, with the curve off, is a step")
+    }
+
+    /**
+     * Spec FR-032: every report of a knob whose moves a pass writes is a sample of the pass, also the one of the value
+     * its setting holds already, which is how a double tap or Home reports a return to a default that is stored. A
+     * first pass has no curve yet, and the return is written all the same; no sample is a step of the history.
+     */
+    @Test
+    fun anArmedKnobsReturnToTheValueItsSettingHoldsIsASampleOfThePass() = automated { mix ->
+        val distortion = AutomationProjects.distortion
+        val session = mix.bed.session
+        val key = SettingKey.of(DistortionSettings.Mix)
+        val target = AutomationTarget.EffectKnob(AutomationProjects.drumsRack, distortion, key)
+        val stored = DistortionSettings.Mix.valueIn(mix.settings(distortion))
+        assertNull(mix.project().automation(target), "the case's own ground: Mix has a curve")
+        mix.arm(target)
+        val step = session.state.value.historyStep
+
+        mix.at(1.0)
+        session.play()
+        runCurrent()
+        session.grip(target)
+        mix.at(1.5)
+        mix.controller.adjust(distortion, DistortionSettings.Mix.withValue(mix.settings(distortion), AWAY))
+        mix.at(2.0)
+        assertEquals(stored, DistortionSettings.Mix.valueIn(mix.settings(distortion)), "the case's own ground: a move of the pass changed the stored Mix")
+        mix.controller.returned(distortion, key)
+        mix.at(3.0)
+        assertEquals(step, session.state.value.historyStep, "a sample of the pass was a step of the history")
+        session.release(target)
+        session.pause()
+        runCurrent()
+
+        val written = assertNotNull(mix.project().automation(target), "the pass wrote no curve").points
+        assertTrue(written.any { abs(it.value - AWAY) <= NEAR }, "the move away was not written: $written")
+        assertNear(stored, written.last().value, "the return to the value the setting holds was not written: $written")
+    }
+
+    /**
+     * A preset names every setting whose value on show it changes (spec FR-061). "Warm Tube" asks for a Mix of four
+     * fifths, which is what Mix's curve says: Mix keeps its automation. The Drive, which the preset moves from what its
+     * curve says, is handed over. One step, which Undo takes back with the switch.
+     */
+    @Test
+    fun aPresetHandsOverTheSettingsWhoseValueOnShowItChangesAndNoOther() = automated(::withMixAtFourFifths) { mix ->
+        val distortion = AutomationProjects.distortion
+        val session = mix.bed.session
+        val before = mix.settings(distortion)
+        assertEquals(0.8f, DistortionSettings.Mix.valueIn(mix.shown(distortion)), "the case's own ground: Mix's curve does not say four fifths")
+        assertNotEquals(0.8f, DistortionSettings.Mix.valueIn(before), "the case's own ground: the stored Mix is four fifths already")
+
+        mix.controller.preset(distortion, "Warm Tube")
+        assertEquals(DistortionSettings(DistortionCharacter.Tube, drive = 0.25f, toneHz = 5000f, mix = 0.8f, outputDb = 0f), mix.settings(distortion))
+        assertFalse(mix.follows(AutomationProjects.drive), "the preset moved the Drive and left it with its curve")
+        assertTrue(mix.follows(mixKnob), "the preset left Mix where it stood and took it from its curve")
+
+        session.undo()
+        assertEquals(before, mix.settings(distortion))
+        assertTrue(mix.follows(AutomationProjects.drive), "Undo did not give the Drive back to its curve")
+        assertFalse(session.state.value.canUndo, "the preset was more than one step")
+    }
+
+    /**
+     * What a preset is held against is the value on show, not the stored one. "Tape Glue" asks for the Drive its curve
+     * says at the start, and for a full Mix, which is what is stored while Mix's curve says four fifths: the Drive
+     * keeps its automation and Mix is handed over.
+     */
+    @Test
+    fun aPresetIsHeldAgainstTheValuesOnShowAndNotAgainstTheStoredOnes() = automated(::withMixAtFourFifths) { mix ->
+        val distortion = AutomationProjects.distortion
+        assertEquals(0.2f, DistortionSettings.Drive.valueIn(mix.shown(distortion)), "the case's own ground: the Drive's curve does not start at a fifth")
+        assertEquals(1f, DistortionSettings.Mix.valueIn(mix.settings(distortion)), "the case's own ground: the stored Mix is not full")
+
+        mix.controller.preset(distortion, "Tape Glue")
+        assertEquals(DistortionSettings(DistortionCharacter.Tape, drive = 0.2f, toneHz = 12_000f, mix = 1f, outputDb = 0f), mix.settings(distortion))
+        assertTrue(mix.follows(AutomationProjects.drive), "the preset asked for the Drive on show and took it from its curve")
+        assertFalse(mix.follows(mixKnob), "the preset moved Mix on show and left it with its curve")
+    }
+
+    /** Spec FR-061: a preset carries and changes no curve. Each curve keeps its points, and no setting gains one. */
+    @Test
+    fun aPresetCarriesAndChangesNoCurve() = automated(::withMixAtFourFifths) { mix ->
+        val distortion = AutomationProjects.distortion
+        val drive = assertNotNull(mix.project().automation(AutomationProjects.drive))
+        val mixed = assertNotNull(mix.project().automation(mixKnob))
+        val gain = assertNotNull(mix.project().automation(AutomationProjects.bandGain))
+        assertNull(mix.project().automation(AutomationProjects.tone), "the case's own ground: Tone has a curve")
+
+        mix.controller.preset(distortion, "Warm Tube")
+        assertEquals(drive.points, assertNotNull(mix.project().automation(AutomationProjects.drive), "the preset removed the Drive's curve").points)
+        assertEquals(mixed, mix.project().automation(mixKnob), "the preset changed the curve of a setting it left where it stood")
+        assertNull(mix.project().automation(AutomationProjects.tone), "the preset gave Tone, which it changed, a curve")
+        assertEquals(gain, mix.project().automation(AutomationProjects.bandGain), "the preset changed a curve of another effect")
+    }
+
+    /**
+     * "Reset to default" of an effect whose stored settings are its defaults already still returns the knob that a
+     * curve holds elsewhere: the Drive on show is not its default, so it is named and handed over, in a step that
+     * changes no stored value. With every knob at its default on show a reset is no step.
+     */
+    @Test
+    fun resetToDefaultHandsOverASettingThatShowsAnotherValueThanItsStoredDefault() = automated { mix ->
+        val distortion = AutomationProjects.distortion
+        val session = mix.bed.session
+        assertEquals(DistortionSettings(), mix.settings(distortion), "the case's own ground: the distortion is not at its defaults")
+        val step = session.state.value.historyStep
+
+        mix.controller.reset(distortion)
+        assertFalse(mix.follows(AutomationProjects.drive), "the reset left the Drive with its curve")
+        assertEquals(DistortionSettings(), mix.settings(distortion))
+        assertEquals(step + 1, session.state.value.historyStep, "the reset is one step")
+
+        mix.controller.reset(distortion)
+        assertEquals(step + 1, session.state.value.historyStep, "resetting what is at its defaults on show made a step")
+
+        session.undo()
+        assertTrue(mix.follows(AutomationProjects.drive), "Undo did not give the Drive back to its curve")
+        assertFalse(session.state.value.canUndo, "the reset was more than one step")
     }
 
     // --- What a card shows of a setting that follows a curve (feature 015; contracts/automation-ui.md §10; FR-040) ------
@@ -1313,5 +1672,11 @@ class RackControllerTest {
 
         /** How far a value read off a curve may stand from the one the test works out: the arithmetic's own rounding. */
         const val NEAR = 1e-4f
+
+        /** The rate the scripted transport renders at. */
+        const val SAMPLE_RATE = 48_000
+
+        /** A Mix an armed knob is turned to, away from the stored one. */
+        const val AWAY = 0.3f
     }
 }

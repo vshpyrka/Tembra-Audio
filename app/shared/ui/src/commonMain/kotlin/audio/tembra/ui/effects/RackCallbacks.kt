@@ -1,9 +1,11 @@
 package audio.tembra.ui.effects
 
+import audio.tembra.core.automation.SettingKey
 import audio.tembra.core.effects.EffectId
 import audio.tembra.core.effects.EffectSettings
 import audio.tembra.core.effects.EffectType
 import audio.tembra.core.project.MoveDirection
+import kotlinx.collections.immutable.PersistentSet
 
 /**
  * A rack's intents as plain functions (feature 013, data-model.md §4; Constitution II), built once by the rack's
@@ -18,10 +20,27 @@ data class RackCallbacks(
     /** A card's switch and the rack's (spec FR-013). */
     val onEffectOn: (id: EffectId, on: Boolean) -> Unit,
     val onRackOn: (on: Boolean) -> Unit,
-    /** One step of a continuous gesture on a knob or a handle; the steps up to [onSettled] or [onStepSettled] are one undo step (spec FR-014). */
+    /** One step of a continuous gesture on a knob; the steps up to [onSettled] or [onStepSettled] are one undo step (spec FR-014). */
     val onAdjust: (id: EffectId, settings: EffectSettings) -> Unit,
+    /**
+     * One step of a continuous gesture on a plot's handle, as [onAdjust], with the settings the hand moved from where
+     * they were seen ([moved]): a handle is taken with its other setting as its curve shows it, so only the plot knows
+     * which of the two the hand changed (feature 015, spec FR-041; contracts/document-and-session.md §5 rule 7).
+     */
+    val onHandle: (id: EffectId, settings: EffectSettings, moved: PersistentSet<SettingKey>) -> Unit,
+    /**
+     * A knob reported the value its setting holds already: a double tap or Home on one whose stored value is its
+     * default. A step of the gesture as [onAdjust]; it hands the setting over where its curve held the knob elsewhere
+     * (feature 015, spec FR-041).
+     */
+    val onReturn: (id: EffectId, key: SettingKey) -> Unit,
     /** A choice that is an undo step by itself: a chip, a band's switch. */
     val onChoose: (id: EffectId, settings: EffectSettings) -> Unit,
+    /**
+     * A plot handle's double tap or Home: its settings at their defaults, an undo step by itself as [onChoose], with
+     * the settings the handle took from where they were seen, which are handed over (feature 015, spec FR-041).
+     */
+    val onHome: (id: EffectId, settings: EffectSettings, moved: PersistentSet<SettingKey>) -> Unit,
     /** A drag released or a double tap done: the undo step of [onAdjust] closes now. */
     val onSettled: () -> Unit,
     /** A key or wheel step done: the undo step closes 500 ms after the last one, so a run of steps is one (spec FR-014). */
@@ -43,7 +62,8 @@ data class RackCallbacks(
     companion object {
         val None = RackCallbacks(
             onAdd = {}, onRemove = {}, onMove = { _, _ -> }, onEffectOn = { _, _ -> }, onRackOn = {},
-            onAdjust = { _, _ -> }, onChoose = { _, _ -> }, onSettled = {}, onStepSettled = {},
+            onAdjust = { _, _ -> }, onHandle = { _, _, _ -> }, onReturn = { _, _ -> }, onChoose = { _, _ -> }, onHome = { _, _, _ -> },
+            onSettled = {}, onStepSettled = {},
             onPreset = { _, _ -> }, onReset = {}, onToggleCard = {}, onSelectBand = { _, _ -> },
             onUndo = {}, onRedo = {}, onHeld = {},
         )

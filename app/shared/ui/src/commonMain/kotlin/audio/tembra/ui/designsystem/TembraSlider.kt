@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import audio.tembra.engine.perf.PerfSection
 import audio.tembra.engine.perf.PerfTrace
 import audio.tembra.ui.platform.wheelDelta
+import audio.tembra.ui.session.ComposedLiveValue
 import audio.tembra.ui.session.LiveValue
 import kotlin.math.abs
 
@@ -80,6 +81,9 @@ internal fun TembraSlider(
     val frame = if (live != null) rememberFrameTick(active = true) else null
     val follow = if (live != null && frame != null) remember(live, frame) { HandleFollow(live, frame) } else null
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    // The range's ends as plain numbers, read here once: a range hands them out boxed, and the layer asks at every frame.
+    val lowest = valueRange.start
+    val highest = valueRange.endInclusive
     val handle = if (follow == null) {
         Modifier
     } else {
@@ -89,15 +93,9 @@ internal fun TembraSlider(
             // where it stood. At every other time it stands at the source's value.
             val reported = follow.reported
             val stands = if (state.isDragging && !reported.isNaN()) reported else read
-            // A source without a number leaves the handle where Material placed it.
-            translationX = if (stands.isNaN()) {
-                0f
-            } else {
-                val span = valueRange.endInclusive - valueRange.start
-                // Material lays the track out between the handle's middle at one end and its middle at the other.
-                val way = if (span > 0f) (stands.coerceIn(valueRange) - currentValue.coerceIn(valueRange)) / span * (follow.width - size.width) else 0f
-                if (rtl) -way else way
-            }
+            // Material lays the track out between the handle's middle at one end and its middle at the other.
+            val way = handleWay(stands, currentValue, lowest, highest, room = follow.width - size.width)
+            translationX = if (rtl) -way else way
         }
     }
     Slider(
@@ -159,9 +157,22 @@ internal fun TembraSlider(
 }
 
 /**
+ * How far, in pixels, the handle of a slider that follows a source stands from where Material placed it for the
+ * [composed] value (feature 015, spec FR-040): the way from [composed] to [stands] along the [room] the handle's middle
+ * travels, both held inside [lowest]…[highest]. Nothing for a source without a number and for a range without a span.
+ * Asked at every frame, so it takes plain numbers and allocates nothing.
+ */
+internal fun handleWay(stands: Float, composed: Float, lowest: Float, highest: Float, room: Float): Float {
+    val span = highest - lowest
+    if (stands.isNaN() || !(span > 0f)) return 0f
+    return (stands.coerceIn(lowest, highest) - composed.coerceIn(lowest, highest)) / span * room
+}
+
+/**
  * What the handle of a slider that follows [live] keeps between its frames (feature 015, spec FR-040): the slider's
- * width, from its layout, what the hand that holds it reported last, and the source's value at the frame asked last. The handle's layer may ask more than once in
- * a frame (a new composed value, a drag that begins); the source is asked once for each frame's time, inside the
+ * width, from its layout, what the hand that holds it reported last, and the source's value at the frame asked last.
+ * The handle's layer may ask more than once in a frame (a new composed value, a drag that begins); the source is asked
+ * once for each frame's time, and again when a composition has written to it since ([ComposedLiveValue]), inside the
  * section `automation.laneFrame`.
  */
 private class HandleFollow(private val live: LiveValue, private val frame: LongState) {
@@ -186,14 +197,20 @@ private class HandleFollow(private val live: LiveValue, private val frame: LongS
 
     private var asked = false
     private var askedAt = 0L
+    private var askedWritten = 0
     private var said = Float.NaN
 
-    /** The source's value at this frame; not a number where it has none to say. Reads the frame's tick: for the layer's block alone. */
+    /**
+     * The source's value at this frame; not a number where it has none to say. Reads the frame's tick: for the layer's
+     * block alone. A source that a composition has written to since it was asked is asked again in the same frame.
+     */
     fun read(): Float {
         val frameNanos = frame.longValue
-        if (!asked || frameNanos != askedAt) {
+        val written = if (live is ComposedLiveValue) live.written else 0
+        if (!asked || frameNanos != askedAt || written != askedWritten) {
             asked = true
             askedAt = frameNanos
+            askedWritten = written
             said = PerfTrace.section(PerfSection.AUTOMATION_LANE_FRAME) { live.read(frameNanos) }
         }
         return said

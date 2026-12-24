@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import audio.tembra.engine.perf.PerfSection
 import audio.tembra.engine.perf.PerfTrace
+import audio.tembra.ui.curve.rememberValueGlide
 import audio.tembra.ui.platform.wheelDelta
 import audio.tembra.ui.session.LiveValue
 import audio.tembra.ui.session.liveFrame
@@ -77,6 +78,12 @@ import kotlin.math.sin
  * `Animatable` over the motion token's standard time otherwise (a double tap, a page, a preset, an undo), continuing
  * from the frame on screen when a new change interrupts it, and at once under reduce motion (FR-048). The pointer's
  * place is read in the draw phase only.
+ *
+ * When the setting's automation goes on ([followsCurve]; feature 015, spec FR-042, FR-057) the pointer goes to the
+ * curve's value over that same time. With the project stopped the curve's value is a new [travel] and the turn above
+ * is that glide; nothing is added to it. While the project plays the pointer is drawn from [live], which no turn
+ * eases: what is left of the way from where the pointer stood is then laid over the source's place and taken out over
+ * the standard time, so the pointer joins the moving curve without a jump, and a hand that turns the knob ends it.
  *
  * Hover shows the tooltip ([description]) and the hover layer and tints the dial, keyboard focus draws the `primary`
  * ring, both through [interactionSource]. Touches reach it within the platform's minimum touch target, which is wider
@@ -123,6 +130,12 @@ internal fun Knob(
      * drag, a key and the wheel start from the value on show. Without a source the knob is what it was before.
      */
     live: LiveValue? = null,
+    /**
+     * Whether the setting follows its curve now (feature 015, spec FR-042; contracts/automation-ui.md §10): false while
+     * its curve is switched off, null for a setting without a curve. When it turns from false to true while the knob
+     * is on show, the automation has gone on and the pointer glides to the curve's value.
+     */
+    followsCurve: Boolean? = null,
 ) {
     val colors = TembraTheme.colors
     val spacing = TembraTheme.spacing
@@ -149,6 +162,21 @@ internal fun Knob(
     val frame = if (live != null) rememberFrameTick(active = true) else null
     // The travel last drawn from the source; not a number while none is. Plain: the draw phase writes it, the gestures read it.
     val drawn = remember { floatArrayOf(Float.NaN) }
+    // The glide to the curve when the setting's automation goes on while a source draws the pointer; stopped, the turn
+    // below takes the pointer to its new value, and a second glide over it would be one too many.
+    val glide = if (followsCurve != null) {
+        rememberValueGlide(
+            follows = followsCurve,
+            composed = target,
+            glides = live != null,
+            // Where the pointer stands: where the finger has it while it holds the knob, else where its source drew
+            // it last, else where the turn has brought it.
+            drawn = { drawn[0].let { if (held.value || it.isNaN()) shown.floatValue else it } },
+        )
+    } else {
+        null
+    }
+    val currentGlide by rememberUpdatedState(glide)
     val dial = if (hovered && enabled) colors.surfaceContainerHighest else colors.surfaceContainerHigh
     val track = if (enabled) colors.outlineVariant else colors.outlineVariant.copy(alpha = DISABLED_ALPHA)
     val lit = if (enabled) colors.primary else colors.primary.copy(alpha = DISABLED_ALPHA)
@@ -160,6 +188,8 @@ internal fun Knob(
     fun offer(next: Float): Boolean {
         val within = next.coerceIn(0f, 1f)
         if (within == current) return false
+        // A hand has the pointer: a glide to the curve, which runs under a source alone, is over.
+        currentGlide?.take(sourced = true)
         currentOnTravel(within)
         return true
     }
@@ -266,7 +296,15 @@ internal fun Knob(
                             // draw phase, so a frame redraws the knob and composes nothing. A finger on the knob owns the pointer.
                             val travelOnShow = if (live != null && frame != null && !held.value) {
                                 val read = live.read(frame.longValue)
-                                if (read.isNaN()) shown.floatValue else read.coerceIn(0f, 1f).also { drawn[0] = it }
+                                if (read.isNaN()) {
+                                    shown.floatValue
+                                } else {
+                                    // What is left of a glide to the curve is laid over the source's place; at rest that is the place itself.
+                                    val within = read.coerceIn(0f, 1f)
+                                    val place = if (glide != null) glide.over(within) else within
+                                    drawn[0] = place
+                                    place
+                                }
                             } else {
                                 shown.floatValue
                             }

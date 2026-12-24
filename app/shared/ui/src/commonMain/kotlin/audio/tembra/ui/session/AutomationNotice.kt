@@ -23,4 +23,10 @@ sealed interface AutomationNotice {
      * showing the first; a screen's own report of a tap that added nothing carries none.
      */
     data class CurveFull(val target: AutomationTarget, val serial: Int = 0) : AutomationNotice
+
+    /**
+     * The curve of [target] was removed with "Clear automation" (spec FR-044): "Automation cleared", with "Undo", which
+     * is good while the removal is the latest step of the history.
+     */
+    data class Cleared(val target: AutomationTarget, val step: Int) : AutomationNotice
 }

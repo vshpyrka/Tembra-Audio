@@ -1,11 +1,14 @@
 package audio.tembra.ui.session
 
 import audio.tembra.core.automation.AutomationTarget
+import audio.tembra.core.automation.automated
+import audio.tembra.core.automation.automation
 import audio.tembra.core.drums.DrumSound
 import audio.tembra.core.drums.HitLevel
 import audio.tembra.core.drums.RepeatSpan
 import audio.tembra.core.effects.EffectId
 import audio.tembra.core.effects.EffectType
+import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.metronome.MetronomeSettings
 import audio.tembra.core.project.AddAutomationPoint
 import audio.tembra.core.project.AddDrumTrack
@@ -130,6 +133,7 @@ import dev.zacsweers.metro.Named
 import dev.zacsweers.metro.SingleIn
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentMapOf
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toPersistentSet
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -449,8 +453,12 @@ class ProjectSession(
         return applied(current, rest)
     }
 
-    /** [edit] through the editor, into the history of [current], to the engine and to the save that follows. */
-    private fun applied(current: EditHistory, edit: ProjectEdit): EditRejection? {
+    /**
+     * [edit] through the editor, into the history of [current], to the engine and to the save that follows, and then
+     * what the session has to say about it ([automationNoticeOf]). With [joins] the edit becomes part of the step
+     * before it whatever the two are: how the settings of one "Turn on" are one step ([turnAutomationOn]).
+     */
+    private fun applied(current: EditHistory, edit: ProjectEdit, joins: Boolean = false): EditRejection? {
         if (edit is DeleteTrack) recording.trackDeleted(edit.id)
         return when (val result = ProjectEditor.apply(current.present, edit)) {
             is EditResult.Rejected -> result.reason
@@ -459,7 +467,7 @@ class ProjectSession(
             // engine, and a run of coalescing edits goes on (contracts/document-and-session.md §3).
             is EditResult.Applied if result.project === current.present -> null
             is EditResult.Applied -> {
-                val next = if (coalesces(edit, lastEdit)) current.copy(present = result.project) else current.push(result.project)
+                val next = if (joins || coalesces(edit, lastEdit)) current.copy(present = result.project) else current.push(result.project)
                 lastEdit = edit
                 history = next
                 // The engine is given what is heard: the same two documents unless a pass is being recorded.
@@ -467,10 +475,46 @@ class ProjectSession(
                 applyToEngine(recorder.shown(current.present), recorder.shown(result.project), edit)
                 topUpSources(result.project)
                 settle(next)
+                // The documents themselves, not what is heard: a setting a pass holds was not switched off by a hand.
+                automationNoticeOf(current.present, result.project, edit, step = _state.value.historyStep)?.let { notice ->
+                    _state.update { it.copy(automationNotice = notice) }
+                }
                 if (kitsJob == null && result.project.hasDrums) loadKitsOnce() // the first drum track was added
                 null
             }
         }
+    }
+
+    /**
+     * What the session says about automation after [edit] turned [before] into [after]
+     * (contracts/document-and-session.md §5 rule 6, §7), with [step] the step the edit left. A setting set by hand
+     * whose curve the editor switched off in the same result is named (spec FR-041): once for a drag, by its first
+     * edit, since the later ones find the curve off. A curve that "Clear automation" removed is said to be cleared
+     * (spec FR-044). Null for an edit that switched nothing off. A move the recorder took never comes here, and
+     * neither does an undo or a redo.
+     */
+    private fun automationNoticeOf(before: Project, after: Project, edit: ProjectEdit, step: Int): AutomationNotice? = when (edit) {
+        is SetGain -> handedOver(before, after, RackTarget.Track(edit.id), step)
+        is SetPan -> handedOver(before, after, RackTarget.Track(edit.id), step)
+        is SetMasterVolume -> handedOver(before, after, RackTarget.Master, step)
+        is AdjustEffect -> handedOver(before, after, edit.target, step)
+        is SetEffectSettings -> handedOver(before, after, edit.target, step)
+        is ClearAutomation -> AutomationNotice.Cleared(edit.target, step)
+        // The switch is not a hand on a control, a pass says what it recorded itself, and a curve's points are its lane's.
+        is SetAutomationOn, is RecordAutomation, is AddAutomationPoint, is MoveAutomationPoints, is RemoveAutomationPoints, is SetAutomationBend -> null
+        // No other edit sets the value of a setting that can follow a curve.
+        is AddTrack, is RenameTrack, is SetLabel, is SetMuted, is SetSoloed, is MoveTrack, is DeleteTrack, is ImportClips, is SplitClip,
+        is MoveClip, is DeleteClip, is SetFollowsTempo, is SetTempo, is SetTimeSignature, is RenameProject, is SetDescription, is SetKey,
+        is RecordTake, is SetCountIn, is AddEffect, is RemoveEffect, is MoveEffect, is SetEffectOn, is SetRackOn, is DrumEdit -> null
+    }
+
+    /**
+     * The notice of the settings of [owner] whose curve was on in [before] and is off in [after], in the order they
+     * are listed (a track's volume, its pan, then its effects' knobs in the rack's order); null when there is none.
+     */
+    private fun handedOver(before: Project, after: Project, owner: RackTarget, step: Int): AutomationNotice.HandedOver? {
+        val targets = before.automated(owner).filter { before.automation(it)?.on == true && after.automation(it)?.on == false }
+        return if (targets.isEmpty()) null else AutomationNotice.HandedOver(targets.toImmutableList(), step)
     }
 
     /**
@@ -704,12 +748,36 @@ class ProjectSession(
      * The screen in front is showing [notice]: it is taken down, but only while it is still the one that waits
      * ([SessionState.automationNotice]), so that of two screens that were handed the same notice (the Timeline and the
      * mixer's window) one shows it, and a newer notice is not taken down for an older one. True when this call took
-     * the notice down.
+     * the notice down and it is to be shown.
+     *
+     * A hand-over may have waited behind a message the screen was showing. When, by then, none of its settings has a
+     * curve that is off any more (an undo, the lane's switch, a cleared curve), "Automation off" would be untrue and
+     * "Turn on" would do nothing: the notice is taken down and the answer is false.
      */
     fun automationNoticeShown(notice: AutomationNotice): Boolean {
         if (_state.value.automationNotice != notice) return false
         _state.update { it.copy(automationNotice = null) }
-        return true
+        if (notice !is AutomationNotice.HandedOver) return true
+        val document = history?.present ?: return false
+        return notice.targets.any { document.automation(it)?.on == false }
+    }
+
+    /**
+     * "Turn on" of [notice] (spec FR-041): switches on again, as one step of the history, those of the notice's settings
+     * that still have a curve that is off, whatever was edited since; a setting whose curve is gone or on again is left.
+     * Each setting is an edit of its own, so the engine is given each curve as the switch gives one; the second and
+     * later ones join the step the first made. Works while a count-in or a take runs, as the switch does (spec
+     * FR-038), and says nothing.
+     */
+    fun turnAutomationOn(notice: AutomationNotice.HandedOver) {
+        val at = audiblePosition()
+        var joins = false
+        for (target in notice.targets) {
+            val current = history ?: return
+            if (current.present.automation(target)?.on != false) continue
+            applied(current, SetAutomationOn(target, on = true, at = at), joins)
+            if (history !== current) joins = true
+        }
     }
 
     /** How many times the recorder has said that a curve is full: what tells two such notices of one setting apart. */

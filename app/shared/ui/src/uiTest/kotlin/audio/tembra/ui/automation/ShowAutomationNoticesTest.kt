@@ -22,6 +22,7 @@ import audio.tembra.ui.session.AutomationNotice
 import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraTheme
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -32,7 +33,8 @@ import kotlin.test.assertTrue
  * (feature 015, contracts/document-and-session.md §7; spec FR-036 d; the Phase 4 review's 4.1 and 5.1): a notice is
  * shown only when the screen's claim says it still waited; its action is offered and reported; a notice without one
  * shows its words alone; and a notice takes the place of what the snackbar shows, so that one the screen has claimed
- * is never left waiting unseen behind another message.
+ * is never left waiting unseen behind another message. The two a hand leaves (spec FR-041, FR-044) are shown the same
+ * way, and the "Undo" of a cleared curve is taken down when its offer has passed.
  */
 @OptIn(ExperimentalTestApi::class)
 class ShowAutomationNoticesTest {
@@ -51,6 +53,8 @@ class ShowAutomationNoticesTest {
     private val volume = AutomationTarget.TrackVolume(TrackId("t1"))
     private val recorded = AutomationNotice.Recorded(persistentListOf(volume), Beats(1.0), Beats(3.0), step = 1)
     private val full = AutomationNotice.CurveFull(volume, serial = 1)
+    private val handed = AutomationNotice.HandedOver(persistentListOf(volume), step = 2)
+    private val cleared = AutomationNotice.Cleared(volume, step = 3)
 
     private fun ComposeUiTest.setHost() {
         setContent {
@@ -72,9 +76,9 @@ class ShowAutomationNoticesTest {
         waitForIdle()
     }
 
-    private fun post(notice: AutomationNotice, words: String, action: String?) {
+    private fun post(notice: AutomationNotice, words: String, action: String?, passed: (suspend () -> Unit)? = null) {
         waiting += notice
-        assertTrue(notices.tryEmit(AutomationMessage(notice, words, action)), "the screen's collector did not take the notice")
+        assertTrue(notices.tryEmit(AutomationMessage(notice, words, action, passed)), "the screen's collector did not take the notice")
     }
 
     @Test
@@ -140,9 +144,59 @@ class ShowAutomationNoticesTest {
         assertTrue(acted.isEmpty(), "a notice that gave way reported its action")
     }
 
+    @Test
+    fun aHandOversNoticeOffersTurnOnAndReportsIt() = runComposeUiTest {
+        setHost()
+        post(handed, HANDED, AutomationCopy.turnOnAction)
+        waitForIdle()
+        onNodeWithText(HANDED).assertExists()
+
+        onNodeWithText(AutomationCopy.turnOnAction).performClick()
+        waitForIdle()
+        assertEquals(listOf<AutomationNotice>(handed), acted)
+        onNodeWithText(HANDED).assertDoesNotExist()
+    }
+
+    @Test
+    fun aClearedCurvesNoticeOffersUndoWhileItsOfferStands() = runComposeUiTest {
+        val gate = CompletableDeferred<Unit>()
+        setHost()
+        post(cleared, AutomationCopy.cleared, AutomationCopy.undo, passed = { gate.await() })
+        waitForIdle()
+        onNodeWithText(AutomationCopy.cleared).assertExists()
+        assertEquals(listOf<AutomationNotice>(cleared), claimed)
+
+        onNodeWithText(AutomationCopy.undo).performClick()
+        waitForIdle()
+        assertEquals(listOf<AutomationNotice>(cleared), acted)
+        onNodeWithText(AutomationCopy.cleared).assertDoesNotExist()
+    }
+
+    /** Spec FR-044: once another step is the latest, "Undo" would take that step back, so the message goes with its offer. */
+    @Test
+    fun aClearedCurvesNoticeIsTakenDownWhenItsOfferHasPassed() = runComposeUiTest {
+        val gate = CompletableDeferred<Unit>()
+        setHost()
+        post(cleared, AutomationCopy.cleared, AutomationCopy.undo, passed = { gate.await() })
+        waitForIdle()
+        onNodeWithText(AutomationCopy.cleared).assertExists()
+
+        gate.complete(Unit)
+        waitForIdle()
+        onNodeWithText(AutomationCopy.cleared).assertDoesNotExist()
+        onNodeWithText(AutomationCopy.undo).assertDoesNotExist()
+        assertTrue(acted.isEmpty(), "an offer that passed reported its action")
+
+        // The snackbar is free for the next notice.
+        post(recorded, RECORDED, AutomationCopy.show)
+        waitForIdle()
+        onNodeWithText(RECORDED).assertExists()
+    }
+
     private companion object {
         const val RECORDED = "Recorded: Volume, Drums"
         const val FULL = "A curve holds 4,000 points"
         const val REMOVED = "Distortion removed"
+        const val HANDED = "Automation off: Volume, Drums"
     }
 }

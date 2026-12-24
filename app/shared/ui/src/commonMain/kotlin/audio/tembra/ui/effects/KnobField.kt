@@ -70,6 +70,8 @@ internal fun KnobField(
     live: LiveValue? = null,
     /** The same setting's value and the scale that writes it, for the value under the knob; null with [live], at every other time. */
     written: LiveReadout? = null,
+    /** Whether the setting follows its curve now, null without a curve (feature 015, spec FR-042); the knob's own `followsCurve`, for its glide when the automation goes on. */
+    followsCurve: Boolean? = null,
 ) {
     val colors = TembraTheme.colors
     val valueStyle = TembraTheme.typographyExtras.tabularParam
@@ -127,6 +129,7 @@ internal fun KnobField(
             interactionSource = interactionSource,
             testTag = testTag,
             live = live,
+            followsCurve = followsCurve,
         )
         Text(
             text = name,

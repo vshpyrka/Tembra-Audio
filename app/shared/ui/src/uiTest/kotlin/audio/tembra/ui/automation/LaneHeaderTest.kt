@@ -83,25 +83,30 @@ import kotlin.test.assertTrue
 
 /**
  * The lane's header as its strip arranges it (feature 015, contracts/automation-ui.md §2, §5 and §7; spec FR-011,
- * FR-016, FR-031, FR-038, FR-042; T050, T067): the setting button with the setting's name and its value in the
- * setting's own unit, the automation switch with its state, unavailable while the setting has no curve, "Record
- * moves", lit in the record colour while its setting is armed and unavailable while a take runs, and Close; what each
- * reports; the 44 dp touch areas; the hover states and the tooltips, driven through an injected interaction source;
- * the name that is shortened where the strip is narrower than its content, and never a control; the header column's
- * own arrangement of the same parts; and the value drawn from its source while the project plays, written again only
- * when it changes.
+ * FR-016, FR-031, FR-038, FR-042, FR-044; T050, T067): the setting button with the setting's name and its value in
+ * the setting's own unit, the automation switch with its state, unavailable while the setting has no curve, "Record
+ * moves", lit in the record colour while its setting is armed and unavailable while a take runs, the menu's button
+ * "More", and Close; what each reports; the 44 dp touch areas; the hover states and the tooltips, driven through an
+ * injected interaction source; the name that is shortened where the strip is narrower than its content, and never a
+ * control; the header column's own arrangement of the same parts; and the value drawn from its source while the
+ * project plays, written again only when it changes.
  *
  * With points of the lane's curve selected (spec FR-024, FR-053; T077) the point bar stands in the place of the switch,
- * "Record moves" and Close: what it shows and reports through the lane's callbacks, and how the strip shares a phone's
- * 360 dp between the setting button, the bar's five buttons and its readout, at twice the font size too: beside the
- * readout the setting's value gives way before its name does, and it is back as soon as no point is selected. In the
- * short arrangement the strip leads with the track's colour and name, which give way before the setting's name and
- * never before a control. The bar's own parts are `PointBarTest`'s.
+ * "Record moves", the menu's button and Close: what it shows and reports through the lane's callbacks, and how the
+ * strip shares a phone's 360 dp between the setting button, the bar's five buttons and its readout, at twice the font
+ * size too: beside the readout the setting's value gives way before its name does, and it is back as soon as no point
+ * is selected. In the short arrangement the strip leads with the track's colour and name, which give way before the
+ * setting's name and never before a control. The bar's own parts are `PointBarTest`'s.
  *
  * The setting button opens the list of its row's settings (spec FR-012, FR-038; T088) in the strip and in the header
  * column, also while a take runs and while points are selected; a setting chosen there is reported with the lane's
  * row; and the list, which hangs from the button, moves no part of the header. The list's own rows are
  * `SettingListTest`'s.
+ *
+ * The menu (spec FR-038, FR-044; contracts/automation-ui.md §5) hangs from its button between "Record moves" and
+ * Close, in the strip and in the header column: its one entry, "Clear automation", is reported with the lane's
+ * setting, and is listed and unavailable while the setting has no curve and while a take runs. The open menu moves no
+ * part of the header and leaves the list of settings closed.
  */
 @OptIn(ExperimentalTestApi::class)
 class LaneHeaderTest {
@@ -113,8 +118,10 @@ class LaneHeaderTest {
     private val nudges = mutableListOf<Int>()
     private var deletions = 0
     private val chosen = mutableListOf<Pair<RackTarget, AutomationTarget>>()
+    private val cleared = mutableListOf<AutomationTarget>()
     private val callbacks = AutomationCallbacks.None.copy(
         onSetOn = { target, on -> turned += target to on },
+        onClear = { cleared += it },
         onCloseLane = { closed += it },
         onChooseSetting = { owner, target -> chosen += owner to target },
         onArm = { target, armed -> armings += target to armed },
@@ -496,27 +503,29 @@ class LaneHeaderTest {
     @Test
     fun everyControlHasATouchAreaOfFortyFourDp() = runComposeUiTest {
         setStrip(volumeLane())
-        for (tag in listOf(AutomationTestTags.setting(ROW), AutomationTestTags.switch(ROW), AutomationTestTags.record(ROW), AutomationTestTags.close(ROW))) {
+        for (tag in listOf(AutomationTestTags.setting(ROW), AutomationTestTags.switch(ROW), AutomationTestTags.record(ROW), AutomationTestTags.menu(ROW), AutomationTestTags.close(ROW))) {
             onNodeWithTag(tag).assertWidthIsAtLeast(TARGET).assertHeightIsAtLeast(TARGET)
         }
     }
 
-    /** The strip is as wide as its window, a phone's at the least: there a long name gives way to the four controls. */
+    /** The strip is as wide as its window, a phone's at the least: there a long name gives way to the five controls. */
     @Test
     fun whereTheStripIsNarrowTheNameIsShortenedAndNeverAControl() = runComposeUiTest {
         setStrip(volumeLane(title = LONG_TITLE).copy(value = -60f))
         val setting = onNodeWithTag(AutomationTestTags.setting(ROW)).getUnclippedBoundsInRoot()
         val switch = onNodeWithTag(AutomationTestTags.switch(ROW)).getUnclippedBoundsInRoot()
         val record = onNodeWithTag(AutomationTestTags.record(ROW)).getUnclippedBoundsInRoot()
+        val menu = onNodeWithTag(AutomationTestTags.menu(ROW)).getUnclippedBoundsInRoot()
         val close = onNodeWithTag(AutomationTestTags.close(ROW)).getUnclippedBoundsInRoot()
-        for (tag in listOf(AutomationTestTags.switch(ROW), AutomationTestTags.record(ROW), AutomationTestTags.close(ROW))) {
+        for (tag in listOf(AutomationTestTags.switch(ROW), AutomationTestTags.record(ROW), AutomationTestTags.menu(ROW), AutomationTestTags.close(ROW))) {
             onNodeWithTag(tag).assertWidthIsAtLeast(TARGET).assertHeightIsAtLeast(TARGET)
         }
         onNodeWithTag(AutomationTestTags.setting(ROW)).assertWidthIsAtLeast(TARGET)
         // From the leading edge, each beside the last and all inside the strip.
         assertTrue(setting.right <= switch.left + EDGE, "the setting button (${setting.right}) runs under the switch (${switch.left})")
         assertTrue(switch.right <= record.left + EDGE, "the switch (${switch.right}) runs under \"Record moves\" (${record.left})")
-        assertTrue(record.right <= close.left + EDGE, "\"Record moves\" (${record.right}) runs under Close (${close.left})")
+        assertTrue(record.right <= menu.left + EDGE, "\"Record moves\" (${record.right}) runs under the menu's button (${menu.left})")
+        assertTrue(menu.right <= close.left + EDGE, "the menu's button (${menu.right}) runs under Close (${close.left})")
         assertTrue(close.right <= WIDE + EDGE, "Close leaves the strip: ${close.right} of $WIDE")
         // The name gives way, its beginning and its end kept; the value is written whole.
         val name = layoutOf(LONG_TITLE)
@@ -528,7 +537,8 @@ class LaneHeaderTest {
 
     /**
      * A fader moved while the project is stopped, a value that plays: the button's words change from one to the next,
-     * some shorter and some longer, and the switch, "Record moves" and Close stay where a finger expects them.
+     * some shorter and some longer, and the switch, "Record moves", the menu's button and Close stay where a finger
+     * expects them.
      */
     @Test
     fun theControlsKeepTheirPlacesWhileTheValuesWordsChange() = runComposeUiTest {
@@ -540,7 +550,7 @@ class LaneHeaderTest {
                 }
             }
         }
-        val parts = listOf(AutomationTestTags.setting(ROW), AutomationTestTags.switch(ROW), AutomationTestTags.record(ROW), AutomationTestTags.close(ROW))
+        val parts = listOf(AutomationTestTags.setting(ROW), AutomationTestTags.switch(ROW), AutomationTestTags.record(ROW), AutomationTestTags.menu(ROW), AutomationTestTags.close(ROW))
         fun places() = parts.map { onNodeWithTag(it).getUnclippedBoundsInRoot() }
         onNodeWithText(VolumeScale.format(0f), useUnmergedTree = true).assertExists()
         val first = places()
@@ -576,7 +586,7 @@ class LaneHeaderTest {
                 }
             }
         }
-        val parts = listOf(AutomationTestTags.setting(ROW), AutomationTestTags.switch(ROW), AutomationTestTags.record(ROW), AutomationTestTags.close(ROW))
+        val parts = listOf(AutomationTestTags.setting(ROW), AutomationTestTags.switch(ROW), AutomationTestTags.record(ROW), AutomationTestTags.menu(ROW), AutomationTestTags.close(ROW))
         fun places() = parts.map { onNodeWithTag(it).getUnclippedBoundsInRoot() }
         val first = places()
         val lengths = mutableSetOf(tone.format(tone.range.start).length)
@@ -599,16 +609,18 @@ class LaneHeaderTest {
         val setting = onNodeWithTag(AutomationTestTags.setting(ROW)).getUnclippedBoundsInRoot()
         val switch = onNodeWithTag(AutomationTestTags.switch(ROW)).getUnclippedBoundsInRoot()
         val record = onNodeWithTag(AutomationTestTags.record(ROW)).getUnclippedBoundsInRoot()
+        val menu = onNodeWithTag(AutomationTestTags.menu(ROW)).getUnclippedBoundsInRoot()
         val close = onNodeWithTag(AutomationTestTags.close(ROW)).getUnclippedBoundsInRoot()
-        for (tag in listOf(AutomationTestTags.setting(ROW), AutomationTestTags.switch(ROW), AutomationTestTags.record(ROW), AutomationTestTags.close(ROW))) {
+        for (tag in listOf(AutomationTestTags.setting(ROW), AutomationTestTags.switch(ROW), AutomationTestTags.record(ROW), AutomationTestTags.menu(ROW), AutomationTestTags.close(ROW))) {
             onNodeWithTag(tag).assertWidthIsAtLeast(TARGET).assertHeightIsAtLeast(TARGET)
         }
         assertTrue(setting.right <= NARROW + EDGE, "the setting button leaves the column: ${setting.right} of $NARROW")
-        for ((name, bounds) in listOf("the switch" to switch, "\"Record moves\"" to record, "Close" to close)) {
+        for ((name, bounds) in listOf("the switch" to switch, "\"Record moves\"" to record, "the menu's button" to menu, "Close" to close)) {
             assertTrue(setting.bottom <= bounds.top + EDGE, "the setting button (${setting.bottom}) runs over $name (${bounds.top})")
         }
         assertTrue(switch.right <= record.left + EDGE, "the switch (${switch.right}) runs under \"Record moves\" (${record.left})")
-        assertTrue(record.right <= close.left + EDGE, "\"Record moves\" (${record.right}) runs under Close (${close.left})")
+        assertTrue(record.right <= menu.left + EDGE, "\"Record moves\" (${record.right}) runs under the menu's button (${menu.left})")
+        assertTrue(menu.right <= close.left + EDGE, "the menu's button (${menu.right}) runs under Close (${close.left})")
         assertTrue(close.right <= NARROW + EDGE, "Close leaves the column: ${close.right} of $NARROW")
         // Two rows, each a touch target high: what the row's geometry keeps for them under the track's header.
         assertTrue(close.bottom <= TARGET * 2 + EDGE, "the controls end at ${close.bottom}, under the two rows the column has")
@@ -759,7 +771,7 @@ class LaneHeaderTest {
     @Test
     fun theOpenListMovesNoPartOfTheStrip() = runComposeUiTest {
         setStrip(volumeLane(title = LONG_TITLE).copy(value = -60f, settings = settings))
-        val parts = listOf(AutomationTestTags.setting(ROW), AutomationTestTags.switch(ROW), AutomationTestTags.record(ROW), AutomationTestTags.close(ROW))
+        val parts = listOf(AutomationTestTags.setting(ROW), AutomationTestTags.switch(ROW), AutomationTestTags.record(ROW), AutomationTestTags.menu(ROW), AutomationTestTags.close(ROW))
         fun places() = parts.map { boundsOf(it) }
         val before = places()
         openTheList()
@@ -770,13 +782,128 @@ class LaneHeaderTest {
         assertTrue(layoutOf(VolumeScale.format(-60f)).isWhole(), "the value was shortened: ${layoutOf(VolumeScale.format(-60f)).told()}")
     }
 
+    // --- The menu (FR-038, FR-044; contracts/automation-ui.md §5) --------------------------------------------------------
+
+    /** A press on the menu's button, which opens the menu. */
+    private fun ComposeUiTest.openTheMenu() {
+        onNodeWithTag(AutomationTestTags.menu(ROW)).performClick()
+        waitForIdle()
+    }
+
+    @Test
+    fun theMenuButtonIsNamedMoreAndStandsBetweenRecordMovesAndClose() = runComposeUiTest {
+        setStrip(volumeLane())
+        onNodeWithTag(AutomationTestTags.menu(ROW))
+            .assertContentDescriptionEquals(AutomationCopy.more)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            .assertIsEnabled()
+            .assertHasClickAction()
+        val record = boundsOf(AutomationTestTags.record(ROW))
+        val menu = boundsOf(AutomationTestTags.menu(ROW))
+        val close = boundsOf(AutomationTestTags.close(ROW))
+        assertTrue(record.right <= menu.left + EDGE, "\"Record moves\" (${record.right}) does not stand before the menu's button (${menu.left})")
+        assertTrue(menu.right <= close.left + EDGE, "the menu's button (${menu.right}) does not stand before Close (${close.left})")
+        // Closed until it is asked for.
+        onNodeWithTag(CLEAR).assertDoesNotExist()
+    }
+
+    @Test
+    fun theMenuOffersClearAutomationAndReportsItWithTheLanesSetting() = runComposeUiTest {
+        setStrip(volumeLane())
+        openTheMenu()
+        onNodeWithTag(CLEAR).assertTextEquals(AutomationCopy.clearAutomation).assertIsEnabled()
+        assertTrue(cleared.isEmpty(), "opening the menu cleared a curve: $cleared")
+
+        onNodeWithTag(CLEAR).performClick()
+        waitForIdle()
+        assertEquals(listOf<AutomationTarget>(volume), cleared)
+        onNodeWithTag(CLEAR).assertDoesNotExist()
+        assertTrue(turned.isEmpty() && armings.isEmpty() && closed.isEmpty() && chosen.isEmpty(), "clearing reported as another control: $turned, $armings, $closed, $chosen")
+    }
+
+    /** A setting without a curve has nothing to clear: the entry stays listed, reads as unavailable and reports nothing. */
+    @Test
+    fun withoutACurveClearAutomationIsUnavailable() = runComposeUiTest {
+        setStrip(volumeLane(curve = null))
+        onNodeWithTag(AutomationTestTags.menu(ROW)).assertIsEnabled()
+        openTheMenu()
+        onNodeWithTag(CLEAR).assertTextEquals(AutomationCopy.clearAutomation).assertIsNotEnabled().performClick()
+        waitForIdle()
+        assertTrue(cleared.isEmpty(), "a setting without a curve was cleared: $cleared")
+    }
+
+    /** Spec FR-038: while a count-in or a take runs no curve is cleared; the menu opens all the same and says so. */
+    @Test
+    fun whileATakeRunsClearAutomationIsUnavailable() = runComposeUiTest {
+        setStrip(volumeLane().copy(locked = true))
+        onNodeWithTag(AutomationTestTags.menu(ROW)).assertIsEnabled()
+        openTheMenu()
+        onNodeWithTag(CLEAR).assertTextEquals(AutomationCopy.clearAutomation).assertIsNotEnabled().performClick()
+        waitForIdle()
+        assertTrue(cleared.isEmpty(), "a curve was cleared while a take runs: $cleared")
+    }
+
+    /** The menu hangs from its button and is laid out in the button's own box: the strip's parts stand where they stood, and the list of settings stays closed. */
+    @Test
+    fun theOpenMenuMovesNoPartOfTheStripAndLeavesTheListOfSettingsClosed() = runComposeUiTest {
+        setStrip(volumeLane(title = LONG_TITLE).copy(value = -60f, settings = settings))
+        val parts = listOf(AutomationTestTags.setting(ROW), AutomationTestTags.switch(ROW), AutomationTestTags.record(ROW), AutomationTestTags.menu(ROW), AutomationTestTags.close(ROW))
+        fun places() = parts.map { boundsOf(it) }
+        val before = places()
+        openTheMenu()
+        onNodeWithTag(CLEAR).assertExists()
+        assertEquals(before, places(), "the open menu moved a part of the strip")
+        assertTheListIsClosed()
+        assertTrue(chosen.isEmpty(), "opening the menu chose a setting: $chosen")
+    }
+
+    /** The other way round: the list of settings opens from its own button and the menu stays closed. */
+    @Test
+    fun theOpenListOfSettingsLeavesTheMenuClosed() = runComposeUiTest {
+        setStrip(volumeLane().copy(settings = settings))
+        openTheList()
+        onNodeWithTag(LIST_VOLUME).assertExists()
+        onNodeWithTag(CLEAR).assertDoesNotExist()
+        assertTrue(cleared.isEmpty(), "opening the list cleared a curve: $cleared")
+    }
+
+    @Test
+    fun inTheHeaderColumnTheMenuOffersClearAutomationToo() = runComposeUiTest {
+        setColumn(volumeLane())
+        onNodeWithTag(AutomationTestTags.menu(ROW)).assertContentDescriptionEquals(AutomationCopy.more).assertIsEnabled()
+        onNodeWithTag(CLEAR).assertDoesNotExist()
+        openTheMenu()
+        onNodeWithTag(CLEAR).assertTextEquals(AutomationCopy.clearAutomation).assertIsEnabled().performClick()
+        waitForIdle()
+        assertEquals(listOf<AutomationTarget>(volume), cleared)
+        onNodeWithTag(CLEAR).assertDoesNotExist()
+    }
+
+    @Test
+    fun inTheHeaderColumnClearAutomationIsUnavailableWithoutACurve() = runComposeUiTest {
+        setColumn(volumeLane(curve = null))
+        openTheMenu()
+        onNodeWithTag(CLEAR).assertIsNotEnabled().performClick()
+        waitForIdle()
+        assertTrue(cleared.isEmpty(), "a setting without a curve was cleared: $cleared")
+    }
+
+    @Test
+    fun inTheHeaderColumnATakeLeavesClearAutomationUnavailable() = runComposeUiTest {
+        setColumn(volumeLane().copy(locked = true))
+        openTheMenu()
+        onNodeWithTag(CLEAR).assertIsNotEnabled().performClick()
+        waitForIdle()
+        assertTrue(cleared.isEmpty(), "a curve was cleared while a take runs: $cleared")
+    }
+
     // --- The point bar in the strip (FR-024; contracts/automation-ui.md §5) ----------------------------------------------
 
     @Test
     fun whilePointsAreSelectedThePointBarTakesThePlaceOfTheControls() = runComposeUiTest {
         setStripIn(PHONE, selectedLane())
         for (tag in BAR) onNodeWithTag(tag).assertExists()
-        for (tag in listOf(AutomationTestTags.switch(ROW), AutomationTestTags.record(ROW), AutomationTestTags.close(ROW))) onNodeWithTag(tag).assertDoesNotExist()
+        for (tag in listOf(AutomationTestTags.switch(ROW), AutomationTestTags.record(ROW), AutomationTestTags.menu(ROW), AutomationTestTags.close(ROW))) onNodeWithTag(tag).assertDoesNotExist()
         // The setting button stays, before the bar.
         onNodeWithTag(AutomationTestTags.setting(ROW))
             .assertContentDescriptionEquals(AutomationCopy.settingButton("Volume", VolumeScale.format(-6f)))
@@ -789,7 +916,7 @@ class LaneHeaderTest {
         setStripIn(PHONE, volumeLane())
         for (tag in BAR + AutomationTestTags.BAR_READOUT) onNodeWithTag(tag).assertDoesNotExist()
         onNodeWithTag(AutomationTestTags.track(ROW)).assertDoesNotExist()
-        assertStandInTheStrip(listOf(AutomationTestTags.setting(ROW), AutomationTestTags.switch(ROW), AutomationTestTags.record(ROW), AutomationTestTags.close(ROW)))
+        assertStandInTheStrip(listOf(AutomationTestTags.setting(ROW), AutomationTestTags.switch(ROW), AutomationTestTags.record(ROW), AutomationTestTags.menu(ROW), AutomationTestTags.close(ROW)))
     }
 
     /** A selection the curve does not have counts as none, as in the lane: the strip keeps its controls. */
@@ -1040,10 +1167,10 @@ class LaneHeaderTest {
 
     @Test
     fun theShortArrangementLeadsWithTheTracksColourAndItsName() = runComposeUiTest {
-        setStripIn(PHONE, volumeLane().copy(colorIndex = 2), leadsWithTrack = true)
+        setStripIn(SHORT_WITH_NAME, volumeLane().copy(colorIndex = 2), leadsWithTrack = true)
         onNodeWithTag(AutomationTestTags.track(ROW)).assertTextEquals("Track 1")
         assertStandInTheStrip(
-            listOf(AutomationTestTags.track(ROW), AutomationTestTags.setting(ROW), AutomationTestTags.switch(ROW), AutomationTestTags.record(ROW), AutomationTestTags.close(ROW)),
+            listOf(AutomationTestTags.track(ROW), AutomationTestTags.setting(ROW), AutomationTestTags.switch(ROW), AutomationTestTags.record(ROW), AutomationTestTags.menu(ROW), AutomationTestTags.close(ROW)),
         )
         // The disc in the track's colour before the name: its centre, mid-height in the strip.
         assertTrue(trackColours.size > 2, "the case's own ground: the theme has ${trackColours.size} track colours")
@@ -1051,21 +1178,21 @@ class LaneHeaderTest {
         assertTrue(disc.distanceTo(trackColours[2]) <= PIXEL_TOLERANCE, "the disc is $disc, not the track's colour ${trackColours[2]}")
         assertTrue(boundsOf(AutomationTestTags.track(ROW)).left >= boundsOf(STRIP).left + DISC_CENTRE, "the name stands over the disc")
         // With room for all of it, nothing is shortened.
-        assertTrue(layoutOf("Track 1").hasItsRoom(), "the track's name was shortened in a strip of $PHONE")
-        assertTrue(layoutOf("Volume").hasItsRoom(), "the setting's name was shortened in a strip of $PHONE")
+        assertTrue(layoutOf("Track 1").hasItsRoom(), "the track's name was shortened in a strip of $SHORT_WITH_NAME")
+        assertTrue(layoutOf("Volume").hasItsRoom(), "the setting's name was shortened in a strip of $SHORT_WITH_NAME")
     }
 
     @Test
     fun whereRoomIsShortTheTracksNameGivesWayBeforeTheSettingAndNeverAControl() = runComposeUiTest {
-        setStripIn(PHONE, volumeLane().copy(ownerName = LONG_TRACK, value = -60f), leadsWithTrack = true)
-        val controls = listOf(AutomationTestTags.switch(ROW), AutomationTestTags.record(ROW), AutomationTestTags.close(ROW))
+        setStripIn(SHORT_WITH_NAME, volumeLane().copy(ownerName = LONG_TRACK, value = -60f), leadsWithTrack = true)
+        val controls = listOf(AutomationTestTags.switch(ROW), AutomationTestTags.record(ROW), AutomationTestTags.menu(ROW), AutomationTestTags.close(ROW))
         for (tag in controls + AutomationTestTags.setting(ROW)) onNodeWithTag(tag).assertWidthIsAtLeast(TARGET).assertHeightIsAtLeast(TARGET)
         assertStandInTheStrip(listOf(AutomationTestTags.track(ROW), AutomationTestTags.setting(ROW)) + controls)
         // The track's name is shortened at its end; the setting's name and its value are whole.
         val name = layoutOf(LONG_TRACK)
         assertEquals(TextOverflow.Ellipsis, name.layoutInput.overflow)
         assertEquals(1, name.layoutInput.maxLines)
-        assertFalse(name.hasItsRoom(), "the track's name was not shortened in a strip of $PHONE")
+        assertFalse(name.hasItsRoom(), "the track's name was not shortened in a strip of $SHORT_WITH_NAME")
         assertTrue(sizeOf(AutomationTestTags.track(ROW)).width > 0, "the track's name is left out where it has room for a part of it")
         assertTrue(layoutOf("Volume").hasItsRoom(), "the setting's name gave way before the track's")
         assertTrue(layoutOf(VolumeScale.format(-60f)).isWhole(), "the value was shortened: ${layoutOf(VolumeScale.format(-60f)).told()}")
@@ -1075,7 +1202,7 @@ class LaneHeaderTest {
     @Test
     fun whereThereIsNoRoomForItTheTracksNameIsLeftOutAndTheValueStaysWhole() = runComposeUiTest {
         setStripIn(PHONE, volumeLane(title = LONG_TITLE).copy(ownerName = LONG_TRACK, value = -60f, colorIndex = 1), leadsWithTrack = true)
-        val controls = listOf(AutomationTestTags.switch(ROW), AutomationTestTags.record(ROW), AutomationTestTags.close(ROW))
+        val controls = listOf(AutomationTestTags.switch(ROW), AutomationTestTags.record(ROW), AutomationTestTags.menu(ROW), AutomationTestTags.close(ROW))
         for (tag in controls + AutomationTestTags.setting(ROW)) onNodeWithTag(tag).assertWidthIsAtLeast(TARGET).assertHeightIsAtLeast(TARGET)
         assertStandInTheStrip(listOf(AutomationTestTags.track(ROW), AutomationTestTags.setting(ROW)) + controls)
         assertEquals(0, sizeOf(AutomationTestTags.track(ROW)).width, "the track's name where the setting's own is shortened")
@@ -1083,6 +1210,25 @@ class LaneHeaderTest {
         assertTrue(layoutOf(VolumeScale.format(-60f)).isWhole(), "the value was shortened: ${layoutOf(VolumeScale.format(-60f)).told()}")
         val disc = colourIn(STRIP, DISC_CENTRE, STRIP_HEIGHT / 2)
         assertTrue(disc.distanceTo(trackColours[1]) <= PIXEL_TOLERANCE, "the disc is $disc, not the track's colour ${trackColours[1]}")
+    }
+
+    /**
+     * A phone's 360 dp, where the short arrangement is a window shorter than 480 dp: the four controls and "Volume" with
+     * its value leave the track's name less than it is shown from. The name is left out, the disc in the track's colour
+     * says whose lane it is, and nothing else gives way.
+     */
+    @Test
+    fun inAPhonesWidthTheShortArrangementLeavesTheTracksNameOutAndKeepsEveryControl() = runComposeUiTest {
+        setStripIn(PHONE, volumeLane().copy(colorIndex = 2), leadsWithTrack = true)
+        val controls = listOf(AutomationTestTags.switch(ROW), AutomationTestTags.record(ROW), AutomationTestTags.menu(ROW), AutomationTestTags.close(ROW))
+        for (tag in controls + AutomationTestTags.setting(ROW)) onNodeWithTag(tag).assertWidthIsAtLeast(TARGET).assertHeightIsAtLeast(TARGET)
+        assertStandInTheStrip(listOf(AutomationTestTags.track(ROW), AutomationTestTags.setting(ROW)) + controls)
+        assertEquals(0, sizeOf(AutomationTestTags.track(ROW)).width, "the track's name beside \"Volume\", its value and four controls in $PHONE")
+        assertTrue(trackColours.size > 2, "the case's own ground: the theme has ${trackColours.size} track colours")
+        val disc = colourIn(STRIP, DISC_CENTRE, STRIP_HEIGHT / 2)
+        assertTrue(disc.distanceTo(trackColours[2]) <= PIXEL_TOLERANCE, "the disc is $disc, not the track's colour ${trackColours[2]}")
+        assertTrue(layoutOf("Volume").hasItsRoom(), "the setting's name was shortened in a strip of $PHONE")
+        assertTrue(layoutOf(VolumeScale.format(-6f)).isWhole(), "the value was shortened: ${layoutOf(VolumeScale.format(-6f)).told()}")
     }
 
     /**
@@ -1205,6 +1351,19 @@ class LaneHeaderTest {
         assertTrue(source.tryEmit(HoverInteraction.Enter()))
         waitForIdle()
         onNodeWithText(AutomationCopy.hideMasterAutomation).assertExists()
+    }
+
+    @Test
+    fun theMenuButtonHasAHoverStateAndATooltipWithItsName() = runComposeUiTest {
+        val source = MutableInteractionSource()
+        setPart { LaneMenu(expanded = false, onOpen = {}, onDismiss = {}, onClear = {}, interactionSource = source, testTag = PART) }
+        onNodeWithText(AutomationCopy.more).assertDoesNotExist()
+        // Above the glyph's three dots, inside the round target.
+        val plain = colourIn(PART, 22.dp, 6.dp)
+        assertTrue(source.tryEmit(HoverInteraction.Enter()))
+        waitForIdle()
+        onNodeWithText(AutomationCopy.more).assertExists()
+        assertNotEquals(plain, colourIn(PART, 22.dp, 6.dp), "the hover state left the menu's button as it was")
     }
 
     // --- The value while the project plays (FR-016, FR-040) -----------------------------------------------------------
@@ -1384,10 +1543,21 @@ class LaneHeaderTest {
         val LIST_PAN = AutomationTestTags.listEntry("pan")
         val LIST_ROWS = listOf(LIST_VOLUME, LIST_PAN, AutomationTestTags.listEffect(0))
 
+        /** The one entry of the lane's menu. */
+        val CLEAR = AutomationTestTags.laneMenuEntry("clear")
+
         /** The narrowest phone among the targets, a tablet's window upright, and a phone on its side, where the short arrangement is in use. */
         val PHONE = 360.dp
         val TABLET = 600.dp
         val SIDEWAYS = 740.dp
+
+        /**
+         * A strip of the short arrangement with room for a track's name. A phone's 360 dp hold the track's disc (30 dp),
+         * the gap before the setting button (8 dp), "Volume" with its value (about 115 dp) and the four controls after
+         * it (176 dp), which leave the name about 31 dp of the 44 dp it is shown from; a touch target more leaves it
+         * about 75 dp.
+         */
+        val SHORT_WITH_NAME = 404.dp
 
         /** The strip's height (`spacing.automationLaneStrip`), whatever the font. */
         val STRIP_HEIGHT = 48.dp

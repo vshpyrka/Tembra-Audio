@@ -14,6 +14,12 @@ import kotlin.test.assertTrue
  * Runs on the JVM host only, where `com.sun.management.ThreadMXBean` counts the bytes a thread has allocated; the
  * Android class path this lane compiles against does not carry that interface, so it is reached by name, as
  * `CurveAllocationTest` does. Each read is made [WARM_UP] times first and the least of [ROUNDS] measurements counts.
+ *
+ * The lane runs with `-XX:-EliminateAllocations` (the module's build file): the JVM's optimising compiler otherwise
+ * removes an allocation that does not leave its method, and a read that allocates on every frame on Android, whose
+ * runtime does not, reads zero here. That is how a knob's travel came to be read through
+ * `ClosedFloatingPointRange<Float>`, whose ends come boxed, without this test seeing it (found on 2026-12-24, when
+ * the compiler was late for once).
  */
 class AutomationTelemetryAllocationTest {
 
@@ -52,16 +58,19 @@ class AutomationTelemetryAllocationTest {
         return least - meterCost
     }
 
+    /** One setting of each kind of scale: a track's volume and its pan, the master volume and an effect's knob. */
     @Test
     fun readingALiveValueAllocatesNothing() {
         val volume = assertNotNull(telemetry.valueOf(AutomationProjects.drumsVolume))
+        val pan = assertNotNull(telemetry.valueOf(AutomationProjects.drumsPan))
+        val master = assertNotNull(telemetry.valueOf(AutomationProjects.master))
         val drive = assertNotNull(telemetry.valueOf(AutomationProjects.drive))
         var sum = 0f
         val bytes = allocatedBy { call ->
             place = (call % 160) / 10.0
-            sum += volume.read(call.toLong()) + drive.read(call.toLong())
+            sum += volume.read(call.toLong()) + pan.read(call.toLong()) + master.read(call.toLong()) + drive.read(call.toLong())
         }
-        assertTrue(bytes <= METER_SLACK, "$CALLS reads of two live values allocated $bytes bytes (sum $sum)")
+        assertTrue(bytes <= METER_SLACK, "$CALLS reads of four live values allocated $bytes bytes (sum $sum)")
     }
 
     @Test

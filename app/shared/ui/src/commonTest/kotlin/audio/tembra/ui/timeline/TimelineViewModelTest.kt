@@ -106,6 +106,11 @@ import audio.tembra.core.automation.AutomationTarget
 import audio.tembra.core.automation.SettingKey
 import audio.tembra.core.automation.TrackAutomation
 import audio.tembra.core.project.AddAutomationPoint
+import audio.tembra.core.automation.AutomationPoint
+import audio.tembra.core.automation.automation
+import audio.tembra.core.project.MoveAutomationPoints
+import audio.tembra.ui.session.AutomationNotice
+import kotlin.test.assertNotNull
 import audio.tembra.core.project.RemoveEffect
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.serialization.json.JsonObject
@@ -1899,5 +1904,174 @@ class TimelineViewModelTest {
         // A phone turned on its side is short: the lane opened last is the bass's now.
         viewModel.lanesMeasured(TimelineLayout.Landscape, 300.dp)
         assertEquals(listOf(false, true, false, false), lanesOpen())
+    }
+
+    // --- Feature 015: a hand on a row's control and what the session says of it (spec FR-041, FR-044; rule 6) -------------
+
+    private fun document() = checkNotNull(session.state.value.project)
+
+    private fun storedDrums() = document().tracks.first { it.id == drumsTrack }
+
+    /** Whether [target] has its curve and follows it. */
+    private fun follows(target: AutomationTarget): Boolean = checkNotNull(document().automation(target)) { "$target has no curve" }.on
+
+    /** The drums' volume on a curve that falls from where it rests at the start to 12 dB under unity at beat 4. */
+    private fun volumeOnAFallingCurve(): AutomationTarget {
+        val volume = AutomationTarget.TrackVolume(drumsTrack)
+        session.edit(AddAutomationPoint(volume, Beats(0.0)))
+        session.edit(AddAutomationPoint(volume, Beats(4.0)))
+        session.edit(MoveAutomationPoints(volume, 1, persistentListOf(AutomationPoint(Beats(4.0), -12f))))
+        session.closeEditGroup()
+        return volume
+    }
+
+    /**
+     * contracts/document-and-session.md §5 rule 6: a touch that reports the gain a row's control shows already is no
+     * edit: no step of the history, nothing switched off and nothing said, also where the gain on show is the curve's
+     * at the playhead and not the stored one. The control's smallest step from there is a move: it is stored and the
+     * volume is handed over.
+     */
+    @Test
+    fun aGainTheRowShowsAlreadyIsNoEditAndATenthOfADecibelFromItIsOne() = test {
+        openDemo()
+        val volume = volumeOnAFallingCurve()
+        session.seek(Beats(4.0))
+        assertEquals(GainDb(-12f), ui().tracks[0].gainDb, "the case's own ground: the row does not show the curve's value at the playhead")
+        assertEquals(GainDb.Unity, storedDrums().gainDb, "the case's own ground: the stored gain is the one on show")
+        val received = collectMessages()
+        val step = session.state.value.historyStep
+
+        viewModel.setGain(drumsTrack, GainDb(-12f))
+        viewModel.gestureSettled()
+        runCurrent()
+        assertEquals(step, session.state.value.historyStep, "a touch that changed nothing was an edit")
+        assertTrue(follows(volume), "a touch that changed nothing switched the automation off")
+        assertTrue(received.isEmpty(), "a touch that changed nothing was said to have switched the automation off")
+
+        viewModel.setGain(drumsTrack, GainDb(-11.9f))
+        viewModel.gestureSettled()
+        assertEquals(GainDb(-11.9f), ui().tracks[0].gainDb)
+        assertEquals(GainDb(-11.9f), storedDrums().gainDb, "a tenth of a decibel, the control's smallest step, was not stored")
+        assertFalse(follows(volume), "the hand's move left the volume with its curve")
+    }
+
+    /**
+     * The same for a row's pan, in the pan's own unit: the knob shows whole percent, so a touch is held against the
+     * curve's value at the playhead as the knob shows it. One percent from there is a move.
+     */
+    @Test
+    fun aPanTheRowShowsAlreadyIsNoEditAndOnePercentFromItIsOne() = test {
+        openDemo()
+        val pan = AutomationTarget.TrackPan(drumsTrack)
+        // The pan goes from the centre at the start to 40 % right at beat 4; the playhead stops halfway.
+        session.edit(AddAutomationPoint(pan, Beats(0.0)))
+        session.edit(AddAutomationPoint(pan, Beats(4.0)))
+        session.edit(MoveAutomationPoints(pan, 1, persistentListOf(AutomationPoint(Beats(4.0), 40f))))
+        session.closeEditGroup()
+        session.seek(Beats(2.0))
+        assertEquals(Pan(20), ui().tracks[0].pan, "the case's own ground: halfway up the curve the knob does not show 20 % right")
+        assertEquals(Pan.Centre, storedDrums().pan, "the case's own ground: the stored pan is the one on show")
+        val step = session.state.value.historyStep
+
+        viewModel.setPan(drumsTrack, Pan(20))
+        viewModel.gestureSettled()
+        runCurrent()
+        assertEquals(step, session.state.value.historyStep, "a touch that changed nothing was an edit")
+        assertTrue(follows(pan), "a touch that changed nothing switched the automation off")
+
+        viewModel.setPan(drumsTrack, Pan(21))
+        viewModel.gestureSettled()
+        assertEquals(Pan(21), ui().tracks[0].pan)
+        assertEquals(Pan(21), storedDrums().pan, "one percent, the knob's smallest step, was not stored")
+        assertFalse(follows(pan), "the knob's move left the pan with its curve")
+    }
+
+    /** Where no curve is followed the value on show is the stored one: the same gain and the same pan again are no step. */
+    @Test
+    fun theStoredGainAndPanAgainAreNoStepOfTheHistory() = test {
+        openDemo()
+        val step = session.state.value.historyStep
+        viewModel.setGain(drumsTrack, storedDrums().gainDb)
+        viewModel.setPan(drumsTrack, storedDrums().pan)
+        viewModel.gestureSettled()
+        assertFalse(ui().canUndo, "a touch that changed nothing is a step of the history")
+        assertEquals(step, session.state.value.historyStep, "a touch that changed nothing was an edit")
+    }
+
+    /**
+     * Spec FR-041: a control moved by hand hands its setting over, and the Timeline, in front, is handed the session's
+     * notice of it among its messages, shown once. Its "Turn on" switches the automation on again, as a step of its own
+     * that leaves the hand's value stored; undoing the hand's move brings the value and the switch back together.
+     */
+    @Test
+    fun aHandedOverSettingIsTheScreensMessageWithTurnOn() = test {
+        openDemo()
+        val volume = volumeOnAFallingCurve()
+        val received = collectMessages()
+        runCurrent()
+        assertTrue(received.isEmpty(), "drawing a curve is not a hand on a control")
+
+        viewModel.setGain(drumsTrack, GainDb(-3f))
+        viewModel.gestureSettled()
+        runCurrent()
+        assertFalse(follows(volume))
+        val message = assertIs<TimelineMessage.Automation>(received.single())
+        val notice = assertIs<AutomationNotice.HandedOver>(message.notice)
+        assertEquals(listOf(volume), notice.targets.toList())
+        assertEquals("Automation off: Volume, Drums", message.text)
+        assertEquals("Turn on", message.action)
+        assertNotNull(message.passed, "\"Turn on\" is over when another project opens, and says when")
+        assertTrue(viewModel.messageShown(message), "this screen shows it")
+        assertFalse(viewModel.messageShown(message), "and no screen shows it again")
+
+        viewModel.messageAction(message)
+        assertTrue(follows(volume), "\"Turn on\" did not switch the automation on again")
+        assertEquals(GainDb(-3f), storedDrums().gainDb, "\"Turn on\" took the hand's value back")
+        runCurrent()
+        assertEquals(1, received.size, "\"Turn on\" says nothing itself")
+
+        session.undo()
+        assertFalse(follows(volume), "\"Turn on\" was not a step of its own")
+        session.undo()
+        assertTrue(follows(volume), "undoing the hand's move did not bring the switch back")
+        assertEquals(GainDb.Unity, storedDrums().gainDb, "undoing the hand's move did not bring the value back")
+    }
+
+    /**
+     * Spec FR-044: a cleared curve is the screen's message "Automation cleared" with "Undo". The message brings the
+     * wait for the end of its offer with it, as a removed effect's does, so the snackbar takes it down when another
+     * step is the latest; until then its action brings the curve back.
+     */
+    @Test
+    fun aClearedCurveIsTheScreensMessageWithAnUndoThatPassesWithTheNextStep() = test {
+        openDemo()
+        val volume = volumeOnAFallingCurve()
+        val curve = checkNotNull(document().automation(volume))
+        val received = collectMessages()
+        runCurrent()
+
+        viewModel.automation.onClear(volume)
+        runCurrent()
+        assertNull(document().automation(volume), "\"Clear automation\" left the curve")
+        val message = assertIs<TimelineMessage.Automation>(received.single())
+        assertIs<AutomationNotice.Cleared>(message.notice)
+        assertEquals("Automation cleared", message.text)
+        assertEquals("Undo", message.action)
+        val wait = assertNotNull(message.passed, "the message of a notice whose offer can pass does not say when it has")
+        var passed = false
+        backgroundScope.launch {
+            wait()
+            passed = true
+        }
+        runCurrent()
+        assertFalse(passed, "the removal is the latest step")
+        assertTrue(viewModel.messageShown(message), "this screen shows it")
+        runCurrent()
+        assertFalse(passed, "showing the message is no step")
+
+        viewModel.messageAction(message)
+        runCurrent()
+        assertEquals(curve, document().automation(volume), "\"Undo\" did not bring the curve back")
+        assertTrue(passed, "the undo is the latest step now: the offer has passed")
     }
 }

@@ -15,9 +15,16 @@ enum class SettingLaw {
     RatioCubic;
 
     /** The travel 0…1 of [value] in [range]; a value outside the range reads as the nearer end. */
-    fun travelOf(value: Float, range: ClosedFloatingPointRange<Float>): Float {
-        val low = range.start.toDouble()
-        val high = range.endInclusive.toDouble()
+    fun travelOf(value: Float, range: ClosedFloatingPointRange<Float>): Float = travelOf(value, range.start, range.endInclusive)
+
+    /**
+     * [travelOf] with the range's ends as plain numbers. Read through a `ClosedFloatingPointRange<Float>` each end
+     * comes boxed, an object for every read; a caller that converts at display rate keeps the two numbers and calls
+     * this (feature 015: a knob that follows a curve is converted for every frame).
+     */
+    fun travelOf(value: Float, lowest: Float, highest: Float): Float {
+        val low = lowest.toDouble()
+        val high = highest.toDouble()
         val held = value.toDouble().coerceIn(low, high)
         val travel = when (this) {
             Linear -> (held - low) / (high - low)
@@ -28,15 +35,18 @@ enum class SettingLaw {
     }
 
     /** The value in [range] at [travel], which is held inside 0…1. */
-    fun valueAt(travel: Float, range: ClosedFloatingPointRange<Float>): Float {
-        val low = range.start.toDouble()
-        val high = range.endInclusive.toDouble()
+    fun valueAt(travel: Float, range: ClosedFloatingPointRange<Float>): Float = valueAt(travel, range.start, range.endInclusive)
+
+    /** [valueAt] with the range's ends as plain numbers, for a caller that converts at display rate: see [travelOf]. */
+    fun valueAt(travel: Float, lowest: Float, highest: Float): Float {
+        val low = lowest.toDouble()
+        val high = highest.toDouble()
         val held = travel.toDouble().coerceIn(0.0, 1.0)
         val value = when (this) {
             Linear -> low + held * (high - low)
             Logarithmic -> low * (high / low).pow(held)
             RatioCubic -> low + held * held * held * (high - low)
         }
-        return value.toFloat().coerceIn(range.start, range.endInclusive)
+        return value.toFloat().coerceIn(lowest, highest)
     }
 }

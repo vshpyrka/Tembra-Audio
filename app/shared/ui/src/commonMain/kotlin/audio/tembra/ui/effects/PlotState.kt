@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isSpecified
+import audio.tembra.core.automation.SettingKey
 import audio.tembra.core.effects.EffectSetting
 import audio.tembra.core.effects.EffectSettings
 import audio.tembra.core.effects.EffectType
@@ -23,6 +24,8 @@ import audio.tembra.ui.curve.CurveGlide
 import audio.tembra.ui.curve.HandlePlaces
 import audio.tembra.ui.session.LiveSettings
 import audio.tembra.ui.theme.TembraMotion
+import kotlinx.collections.immutable.PersistentSet
+import kotlinx.collections.immutable.persistentSetOf
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -207,7 +210,7 @@ internal class PlotState(motion: TembraMotion) {
             takenY[index] = glide.frame().pointY(index)
         }
         val next = from.dragged(handle, x, y, signature, pressed, takenY[index])
-        if (next != from) adjust(next, jumps = false)
+        if (next != from) adjust(from, next, jumps = false)
     }
 
     /** A gesture on the handle at [index] ended: a drag was released, a double tap done, a value set by a screen reader. */
@@ -225,14 +228,14 @@ internal class PlotState(motion: TembraMotion) {
     fun step(handle: PlotHandle, dx: Int, dy: Int) {
         val from = from(handle) ?: return
         val next = from.stepped(handle, dx, dy)
-        if (next != from) adjust(next, jumps = false)
+        if (next != from) adjust(from, next, jumps = false)
     }
 
     /** One page on [handle], up for a positive [direction]: along its height where it has one, otherwise along its width. A jump: it glides. */
     fun page(handle: PlotHandle, direction: Int) {
         val from = from(handle) ?: return
         val next = if (handle.vertical != null) from.paged(handle, 0, direction) else from.paged(handle, direction, 0)
-        if (next != from) adjust(next, jumps = true)
+        if (next != from) adjust(from, next, jumps = true)
     }
 
     /** A key or wheel step on a handle ended. */
@@ -244,12 +247,21 @@ internal class PlotState(motion: TembraMotion) {
         callbacks.onStepSettled()
     }
 
-    /** [handle]'s settings return to their defaults, an equaliser's node to 0 dB: one undo step, which glides. */
+    /**
+     * [handle]'s settings return to their defaults, an equaliser's node to 0 dB: one undo step, which glides. The step
+     * names the handle's settings that it moved from where they were seen, so that one its curve held is handed over
+     * also where the stored value was the default already (feature 015, spec FR-041; contracts/document-and-session.md
+     * §5 rule 7).
+     */
     fun home(handle: PlotHandle) {
         wentHome = true
+        val id = effect?.id ?: return
         val from = from(handle) ?: return
         val next = from.homed(handle)
-        if (next != from) choose(next)
+        if (next == from) return
+        asked = next
+        askedJumps = true
+        callbacks.onHome(id, next, movedBetween(from, next))
     }
 
     /** A finger came down on the handle at [index]. */
@@ -326,7 +338,7 @@ internal class PlotState(motion: TembraMotion) {
             current.type.hasWidth -> {
                 val width = EqSettings.width(band)
                 val next = width.withValue(from, width.valueOf(width.travelOf(current.width) + direction * WHEEL_TRAVEL))
-                if (next != from) adjust(next, jumps = false)
+                if (next != from) adjust(from, next, jumps = false)
                 callbacks.onStepSettled()
             }
             current.type.hasSlope -> choose(from.withBand(band) { it.copy(slope = it.slope.other()) })
@@ -360,20 +372,23 @@ internal class PlotState(motion: TembraMotion) {
      * lower figure of its width, or, for a cut, its slope is the other one from a quarter more or less on, once.
      */
     fun pinch(zoom: Float) {
-        val from = latest as? EqSettings ?: return
-        val current = from.bands.getOrNull(pinchBand) ?: return
+        val held = latest as? EqSettings ?: return
+        val current = held.bands.getOrNull(pinchBand) ?: return
         if (!(zoom > 0f)) return
         when {
             current.type.hasWidth -> {
-                val next = EqSettings.width(pinchBand).withValue(from, pinchWidth / zoom)
+                // From the width as it stands on show, where it follows a curve: fingers that have not moved change nothing.
+                val width = EqSettings.width(pinchBand)
+                val from = onShow(width) ?: return
+                val next = width.withValue(from, pinchWidth / zoom)
                 if (next == from) return
                 dragging = true
                 pinchAdjusted = true
-                adjust(next, jumps = false)
+                adjust(from, next, jumps = false)
             }
             current.type.hasSlope && !pinchFlipped && (zoom >= PINCH_FLIP || zoom <= 1f / PINCH_FLIP) -> {
                 pinchFlipped = true
-                choose(from.withBand(pinchBand) { it.copy(slope = it.slope.other()) })
+                choose(held.withBand(pinchBand) { it.copy(slope = it.slope.other()) })
             }
         }
     }
@@ -398,11 +413,28 @@ internal class PlotState(motion: TembraMotion) {
         if (--holds == 0) callbacks.onHeld(false)
     }
 
-    private fun adjust(next: EffectSettings, jumps: Boolean) {
+    /** One step of a handle's gesture: [next], and what it moved from [from], the settings the gesture was taken at. */
+    private fun adjust(from: EffectSettings, next: EffectSettings, jumps: Boolean) {
         val id = effect?.id ?: return
         asked = next
         askedJumps = jumps
-        callbacks.onAdjust(id, next)
+        callbacks.onHandle(id, next, movedBetween(from, next))
+    }
+
+    /**
+     * The settings a hand's gesture moved (feature 015, spec FR-041; contracts/document-and-session.md §5 rule 7):
+     * those whose value in [next] is another than in [from], the settings the gesture set out from, in which the
+     * handle's own stand as they were seen ([onShow]). A node dragged to the side so names its frequency and leaves
+     * the gain its curve shows unnamed, at rest and while the project plays alike; a node held still against a curve
+     * that moves under it names the gain, because the hand has it.
+     */
+    private fun movedBetween(from: EffectSettings, next: EffectSettings): PersistentSet<SettingKey> {
+        val type = next.type ?: return persistentSetOf()
+        var moved = persistentSetOf<SettingKey>()
+        for (setting in EffectSettings.settingsOf(type)) {
+            if (setting.valueIn(next) != setting.valueIn(from)) moved = moved.adding(SettingKey.of(setting))
+        }
+        return moved
     }
 
     private fun choose(next: EffectSettings) {

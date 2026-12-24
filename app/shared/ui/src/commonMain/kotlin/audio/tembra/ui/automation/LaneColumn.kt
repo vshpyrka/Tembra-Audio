@@ -17,16 +17,18 @@ import audio.tembra.ui.theme.TembraTheme
 
 /**
  * The header column's arrangement of a lane's header, under the track's header (feature 015,
- * contracts/automation-ui.md §1, §2; spec FR-011, FR-016, FR-031, FR-042): the same parts as [LaneStrip] in two rows,
- * each a touch target high as the row's geometry has them (`RowGeometry.ROW_COLUMN_OPEN`), because the column is
- * narrower than the strip's one row of them: the setting button with the setting's name and its value, and under it
- * the automation switch, "Record moves" and Close. As wide as its caller makes it; where the setting's name and value
- * ask for more, the name is shortened, its beginning and its end kept.
+ * contracts/automation-ui.md §1, §2; spec FR-011, FR-016, FR-031, FR-042, FR-044): the same parts as [LaneStrip] in
+ * two rows, each a touch target high as the row's geometry has them (`RowGeometry.ROW_COLUMN_OPEN`), because the
+ * column is narrower than the strip's one row of them: the setting button with the setting's name and its value, and
+ * under it the automation switch, "Record moves", the menu and Close, whose four touch targets are 176 dp of the
+ * column's 200 dp. As wide as its caller makes it; where the setting's name and value ask for more, the name is
+ * shortened, its beginning and its end kept.
  *
  * What each part shows and reports is what it does in the strip; [row] is the row's place from 0, which the parts'
  * tags carry. The setting button opens the list of its row's settings as it does there ([SettingList]; spec FR-012),
  * also while a count-in or a take runs (spec FR-038); the list hangs from the button and takes no room in the column.
- * The point bar joins the column with its own story.
+ * The menu hangs from its own button likewise, and whether either is open is the column's own. The point bar joins
+ * the column with its own story.
  */
 @Composable
 internal fun LaneColumn(
@@ -43,6 +45,7 @@ internal fun LaneColumn(
     val owner = lane.owner
     val rowHeight = TembraTheme.spacing.touchTargetMin
     var listOpen by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
     Column(modifier = modifier) {
         Box(modifier = Modifier.height(rowHeight), contentAlignment = Alignment.CenterStart) {
             SettingList(
@@ -75,6 +78,14 @@ internal fun LaneColumn(
                 onChange = { armed -> callbacks.onArm(target, armed) },
                 enabled = !lane.locked,
                 testTag = AutomationTestTags.record(row),
+            )
+            LaneMenu(
+                expanded = menuOpen,
+                onOpen = { menuOpen = true },
+                onDismiss = { menuOpen = false },
+                onClear = { callbacks.onClear(target) },
+                canClear = lane.curve != null && !lane.locked,
+                testTag = AutomationTestTags.menu(row),
             )
             LaneClose(
                 master = owner == RackTarget.Master,

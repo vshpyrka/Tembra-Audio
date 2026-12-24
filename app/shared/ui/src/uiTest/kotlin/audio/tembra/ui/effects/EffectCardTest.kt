@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
+import audio.tembra.core.automation.SettingKey
 import audio.tembra.core.effects.CompressorSettings
 import audio.tembra.core.effects.DistortionCharacter
 import audio.tembra.core.effects.DistortionSettings
@@ -317,6 +318,26 @@ class EffectCardTest {
         assertNear(4f, (recorder.adjusted.last().second as CompressorSettings).ratio, "Home on Ratio", tolerance = 0.01f)
         // The other setting of the same card is kept: a knob changes its own setting only.
         assertNear(-40f, (recorder.adjusted.last().second as CompressorSettings).thresholdDb, "Threshold while Ratio went home", tolerance = 0.01f)
+    }
+
+    /**
+     * Feature 015 (spec FR-041; contracts/document-and-session.md §5 rule 7): Home on a knob whose setting holds its
+     * default already, while the knob shows its curve's value, is the hand's return of that setting, reported by its
+     * name and not as an adjustment; on a knob whose setting holds another value Home stays the adjustment it was.
+     */
+    @Test
+    fun homeOnAKnobThatHoldsItsDefaultWhileItShowsItsCurvesValueReportsTheSettingsReturn() = runComposeUiTest {
+        val stored = CompressorSettings(thresholdDb = -40f)
+        setCard(RackFixtures.effect(0, EffectType.Compressor, settings = stored).copy(followed = stored.copy(makeupDb = 12f)))
+        onNodeWithTag(EffectsTestTags.knob(0, "makeup")).requestFocus()
+        onNodeWithTag(EffectsTestTags.knob(0, "makeup")).performKeyInput { pressKey(Key.MoveHome) }
+        assertEquals(listOf(SettingKey.of(CompressorSettings.Makeup)), recorder.returned.map { it.second })
+        assertEquals(0, count("adjust(e0)"), "a return to the value the setting holds was reported as an adjustment: ${recorder.calls}")
+
+        onNodeWithTag(EffectsTestTags.knob(0, "threshold")).requestFocus()
+        onNodeWithTag(EffectsTestTags.knob(0, "threshold")).performKeyInput { pressKey(Key.MoveHome) }
+        assertEquals(1, count("adjust(e0)"), "Home on a knob that holds another value is its adjustment: ${recorder.calls}")
+        assertEquals(1, recorder.returned.size, "an adjustment was also reported as a return: ${recorder.calls}")
     }
 
     /** Spec FR-012 (T114): the card's menu moves, resets and removes the effect; each row closes the menu and reports itself. */

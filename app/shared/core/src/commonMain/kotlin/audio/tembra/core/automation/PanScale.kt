@@ -8,7 +8,7 @@ import kotlin.math.roundToInt
  * equal parts. A point may lie between two whole figures; the readout and the track's own pan are whole.
  */
 data object PanScale : SettingScale {
-    override val range: ClosedFloatingPointRange<Float> = -Pan.MAX.toFloat()..Pan.MAX.toFloat()
+    override val range: ClosedFloatingPointRange<Float> = -FULL..FULL
     override val default: Float = 0f
     override val law: TravelLaw = TravelLaw.Linear
     override val settlesOnDefault: Boolean = true
@@ -35,8 +35,13 @@ data object PanScale : SettingScale {
         }
     }
 
-    /** [value] inside the range; the default for a value that is not a number. */
-    internal fun held(value: Float): Float = if (value.isNaN()) default else value.coerceIn(range.start, range.endInclusive)
+    /**
+     * [value] inside the range; the default for a value that is not a number. Held against the two figures themselves:
+     * read through [range] each end comes boxed, and a pan that follows a curve is converted for every frame.
+     */
+    internal fun held(value: Float): Float = if (value.isNaN()) default else value.coerceIn(-FULL, FULL)
+
+    private const val FULL = Pan.MAX.toFloat()
 
     private const val SPAN = 2f * Pan.MAX
     private const val STEP = 1f

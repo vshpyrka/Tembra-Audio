@@ -45,6 +45,11 @@ internal fun PanKnob(
      * 015, spec FR-040); null at every other time. The caller remembers it; the knob reads it in its draw phase.
      */
     live: LiveValue? = null,
+    /**
+     * Whether the pan follows its curve now (feature 015, spec FR-042): false while its curve is switched off, null
+     * without a curve. The knob's own: when it turns from false to true the pointer glides to the curve's value.
+     */
+    followsCurve: Boolean? = null,
 ) {
     val current by rememberUpdatedState(pan)
     // The source on the knob's travel: made once for each source, read once a frame.
@@ -95,6 +100,7 @@ internal fun PanKnob(
         testTag = testTag,
         section = PerfSection.TIMELINE_PAN_TURN,
         live = travelLive,
+        followsCurve = followsCurve,
     )
 }
 

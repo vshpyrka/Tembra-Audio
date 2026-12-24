@@ -2,6 +2,7 @@ package audio.tembra.ui.mixer
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import audio.tembra.core.automation.AutomationTarget
 import audio.tembra.core.project.GainDb
 import audio.tembra.core.project.Pan
 import audio.tembra.core.project.Percent
@@ -15,6 +16,7 @@ import audio.tembra.core.project.findTrack
 import audio.tembra.ui.automation.AutomationCallbacks
 import audio.tembra.ui.automation.AutomationController
 import audio.tembra.ui.automation.AutomationMessage
+import audio.tembra.ui.automation.AutomationUiMapper
 import audio.tembra.ui.automation.AutomationViewStore
 import audio.tembra.ui.platform.WindowCapabilities
 import audio.tembra.ui.session.AutomationNotice
@@ -27,6 +29,7 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -99,9 +102,10 @@ class MixerWindowViewModel(
 
     /**
      * The session's notice about automation for this window (feature 015, contracts/document-and-session.md §7):
-     * "Recorded: Volume, Track 1" with "Show", whose request the Timeline in the main window answers. The window says
-     * it is showing one with [automationNoticeShown] and shows it only when that returns true, so the two windows do
-     * not both show it.
+     * "Recorded: Volume, Track 1" with "Show", whose request the Timeline in the main window answers; "Automation off:
+     * Volume, Track 1" with "Turn on" after a hand on a strip's control (spec FR-041); "Automation cleared" with "Undo"
+     * (spec FR-044). The action of each is [automation]'s `onNoticeAction`. The window says it is showing one with
+     * [automationNoticeShown] and shows it only when that returns true, so the two windows do not both show it.
      */
     val automationNotices: Flow<AutomationMessage> get() = automationController.notices
 
@@ -114,11 +118,21 @@ class MixerWindowViewModel(
         session.setMetering(true)
     }
 
+    /**
+     * A strip's fader. The gain the fader shows already is no edit (feature 015, spec FR-041;
+     * contracts/document-and-session.md §5 rule 6): a touch that changes nothing is no step of the history and switches
+     * no automation off. Any other gain is one, down to the fader's smallest step, and the session hands the volume over.
+     */
     fun setGain(id: TrackId, gainDb: GainDb) {
+        val shown = heldAgainst(AutomationTarget.TrackVolume(id))
+        if (shown != null && GainDb.clamped(shown).value == gainDb.value) return
         session.edit(SetGain(id, gainDb))
     }
 
+    /** A strip's pan knob: as [setGain], held against the whole percent the knob shows. */
     fun setPan(id: TrackId, pan: Pan) {
+        val shown = heldAgainst(AutomationTarget.TrackPan(id))
+        if (shown != null && shown.roundToInt() == pan.percent) return
         session.edit(SetPan(id, pan))
     }
 
@@ -151,6 +165,21 @@ class MixerWindowViewModel(
 
     override fun onCleared() {
         session.setMetering(false)
+    }
+
+    /**
+     * The value a report of [target]'s control is held against to know whether the hand moved it (feature 015,
+     * contracts/document-and-session.md §5 rule 6): the one the control shows now, in the setting's own unit, as
+     * [mapState] gives it to the strips, which is the curve's where the listener is for a setting that follows one and
+     * else the stored one. Null where a report is held against nothing and is always an edit: without a project, for a
+     * setting the project does not have, and for a setting that is armed while the project plays, whose every report
+     * is a sample of the pass (spec FR-032), also one of the value the strip showed before the hand came.
+     */
+    private fun heldAgainst(target: AutomationTarget): Float? {
+        val state = session.state.value
+        val project = state.project ?: return null
+        if (state.isPlaying && automationStore.isArmed(target)) return null
+        return AutomationUiMapper.shown(project, target, session.audiblePosition(), state.passCurves)
     }
 
     private fun mapState(state: SessionState): MixerWindowUiState {

@@ -44,6 +44,8 @@ internal class RackTestSession(
 
     /** The audio route: the built-in speaker until a test plugs headphones in, which is what lets monitoring sound. */
     val routes = FakeAudioRouteMonitor()
+    /** What is armed for "Record moves", as the session's recorder and a controller that is given it read it. */
+    val automation = AutomationViewStore()
     val session = ProjectSession(
         repository = repository,
         audio = engine,
@@ -66,7 +68,7 @@ internal class RackTestSession(
             tokens = { "take-1" },
             mirrorIntervalMs = 100,
         ),
-        armed = AutomationViewStore(),
+        armed = automation,
         scope = scope,
         overviewReader = { WaveformOverview(channels = 1, frames = 512, completedBaseBuckets = 2, levels = emptyList()) },
         ioDispatcher = dispatcher,

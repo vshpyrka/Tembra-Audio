@@ -54,6 +54,7 @@ import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.metronome.TimeSignature
 import audio.tembra.ui.automation.AutomatedControl
 import audio.tembra.ui.automation.ControlAutomation
+import audio.tembra.ui.automation.followsCurve
 import audio.tembra.ui.designsystem.ChipAccent
 import audio.tembra.ui.designsystem.ChipSpec
 import audio.tembra.ui.designsystem.TembraChipRow
@@ -238,7 +239,8 @@ private fun SettingKnobs(
             } else {
                 // What the card shows: the curve's value at the playhead for a setting that follows one. A turn is built from the stored settings.
                 val value = setting.valueIn(effect.shown)
-                val automation = effect.automation[remember(setting) { SettingKey.of(setting) }]
+                val key = remember(setting) { SettingKey.of(setting) }
+                val automation = effect.automation[key]
                 // The setting's source, asked for once: the knob reads it on its own travel and the value under it in its unit, each in its draw phase.
                 val source = remember(controls, automation) { automation?.let { controls.liveOf(it) } }
                 val live = remember(source, setting) { source?.let { LiveValue { frameNanos -> travelOf(setting, it.read(frameNanos)) } } }
@@ -252,7 +254,8 @@ private fun SettingKnobs(
                             val now = current.value
                             val next = setting.withValue(now.settings, setting.valueOf(travel))
                             hold.asked(next, from = now.settings)
-                            callbacks.onAdjust(now.id, next)
+                            // The value the setting holds already is no step of its own; where the knob's curve held it elsewhere, it is the hand's return there.
+                            if (next == now.settings) callbacks.onReturn(now.id, key) else callbacks.onAdjust(now.id, next)
                         },
                         onSettled = callbacks.onSettled,
                         onStepped = callbacks.onStepSettled,
@@ -272,6 +275,8 @@ private fun SettingKnobs(
                         followsAtOnce = hold.held,
                         live = live,
                         written = written,
+                        // When the setting's automation goes on, its knob glides to the curve (spec FR-042).
+                        followsCurve = automation?.followsCurve,
                     )
                 }
                 if (automation == null) {

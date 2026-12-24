@@ -58,7 +58,8 @@ internal sealed interface FaderScale {
         override val page: Float = 10f
         override val ticks: List<FaderTick> = listOf(100, 80, 60, 40, 20, 0).map { FaderTick(it / 100f, it.toString()) }
 
-        override fun throwOf(value: Float): Float = value.coerceIn(range) / 100f
+        // Plain ends: a range hands its own out boxed, and a fader that follows a curve asks at every frame.
+        override fun throwOf(value: Float): Float = value.coerceIn(0f, 100f) / 100f
 
         override fun valueOf(throwPosition: Float): Float = throwPosition.coerceIn(0f, 1f) * 100f
 

@@ -59,7 +59,7 @@ data class AutomationCallbacks(
     val onRelease: (target: AutomationTarget) -> Unit,
     /** The keys' point. */
     val onCursorTo: (target: AutomationTarget, index: Int) -> Unit,
-    /** The action of a notice's snackbar: "Turn on", "Show". */
+    /** The action of a notice's snackbar: "Turn on", "Show", "Undo". */
     val onNoticeAction: (notice: AutomationNotice) -> Unit,
 ) {
     companion object {

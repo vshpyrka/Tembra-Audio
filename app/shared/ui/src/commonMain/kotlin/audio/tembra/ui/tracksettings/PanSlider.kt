@@ -33,6 +33,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.automation.PanScale
 import audio.tembra.core.project.Pan
+import audio.tembra.ui.curve.rememberGlidingSource
+import audio.tembra.ui.curve.rememberValueGlide
 import audio.tembra.ui.designsystem.TembraSlider
 import audio.tembra.ui.designsystem.TembraSliderDefaults
 import audio.tembra.ui.designsystem.TembraSliderThumb
@@ -51,6 +53,11 @@ import kotlin.math.roundToInt
  * each frame, in percent, and the readout is written from it in the draw phase, in the composed readout's place and
  * as it is written there; nothing composes for either. What the slider and the readout say of themselves stays the
  * composed [pan], and a drag owns the handle while it lasts ([TembraSlider]). Without a source both are what they were.
+ *
+ * When the pan's automation goes on ([followsCurve]; spec FR-042, FR-057) the handle glides from where it stood to the
+ * curve's value over the motion token's standard time, as the gain slider's does and by the same means, and is there
+ * at once under reduce motion; a hand that sets a value ends it. The readout says the curve's value from the first
+ * frame: what glides is the handle. Nothing else glides, and when the automation goes off the handle stays where it is.
  */
 @Composable
 internal fun PanSlider(
@@ -62,19 +69,34 @@ internal fun PanSlider(
     testTag: String? = null,
     /** The setting's playing value while it follows a curve: the handle and the value are drawn from it, once a frame (spec FR-040). */
     live: LiveValue? = null,
+    /**
+     * Whether the pan follows its curve now (feature 015, spec FR-042; contracts/automation-ui.md §10): false while its
+     * curve is switched off, null without a curve. When it turns from false to true while the slider is on show, the
+     * automation has gone on and the handle glides to the curve's value.
+     */
+    followsCurve: Boolean? = null,
 ) {
     val colors = TembraTheme.colors
     val spacing = TembraTheme.spacing
     val source = interactionSource ?: remember { MutableInteractionSource() }
     val readoutStyle = TembraTheme.typographyExtras.tabularParam
     val written = if (live != null) rememberWrittenPan(live, readoutStyle, colors.onSurface) else null
+    val percent = pan.percent.toFloat()
+    // The glide to the curve when the pan's automation goes on, in percent; a pan without a curve has none.
+    val glide = if (followsCurve != null) rememberValueGlide(follows = followsCurve, composed = percent) else null
+    // What moves the handle: the pan's source, and for a glide's time the gliding value over it.
+    val handleLive = if (glide != null && followsCurve != null) rememberGlidingSource(glide, followsCurve, live, percent) else live
     Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(spacing.md), verticalAlignment = Alignment.CenterVertically) {
         TembraSlider(
             tooltip = TrackSettingsCopy.pan,
-            value = pan.percent.toFloat(),
+            value = percent,
             onValueChange = { raw ->
                 val next = Pan.clamped(raw.roundToInt())
-                if (next != pan) onPan(next)
+                if (next != pan) {
+                    // A hand has the handle: a glide to the curve is over (contracts/automation-ui.md §10).
+                    glide?.take(sourced = live != null)
+                    onPan(next)
+                }
             },
             modifier = Modifier
                 .weight(1f)
@@ -87,7 +109,7 @@ internal fun PanSlider(
             steps = 2 * Pan.MAX - 1,
             onValueChangeFinished = onSettled,
             interactionSource = source,
-            live = live,
+            live = handleLive,
             thumb = { TembraSliderThumb(source) },
             track = {
                 Box(

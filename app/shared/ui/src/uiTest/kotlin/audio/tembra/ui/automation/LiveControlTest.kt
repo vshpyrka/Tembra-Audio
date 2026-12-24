@@ -1,5 +1,6 @@
 package audio.tembra.ui.automation
 
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,8 +10,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -106,6 +109,8 @@ import audio.tembra.ui.session.LiveValue
 import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.DawColors
 import audio.tembra.ui.theme.LocalDawColors
+import audio.tembra.ui.theme.LocalTembraMotion
+import audio.tembra.ui.theme.TembraMotion
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.ScriptedTransportTelemetry
 import audio.tembra.ui.timeline.TimelineCallbacks
@@ -145,6 +150,13 @@ import kotlinx.collections.immutable.persistentMapOf
  * handle until it lifts; an [EffectPlot] with a [LiveSettings] source fills its frame at each frame from the stored
  * settings with the source's values laid over them, so an equaliser's node travels along the plot with its curve,
  * asked once a frame and never eased, and on a card the selected band's Frequency knob turns with the node.
+ *
+ * When a setting's automation goes on its control glides to the curve (spec FR-042, FR-057; contracts/automation-ui.md
+ * §10): a [Fader], a [Knob], a [GainSlider] and a [PanSlider] stand between the stored value and the curve's at the
+ * middle of the motion token's standard time and at the curve's after it, at once under reduce motion, and stay where
+ * they are when the automation goes off. A playing control joins its moving source without a jump, a hand under the
+ * glide ends it, and no other change of a control's value glides. The motion token's easing is linear in these cases,
+ * so the share of the time is the share of the way.
  */
 @OptIn(ExperimentalTestApi::class)
 class LiveControlTest {
@@ -1275,6 +1287,565 @@ class LiveControlTest {
         assertFalse(litAt(bell.travelOf(STORED_HZ) - NEAR_TRAVEL, knob), "the Frequency knob is lit up to the stored frequency while its curve plays")
     }
 
+    // --- The glide to the curve when automation goes on (FR-042, FR-057) ------------------------------------------------
+
+    /** Whether the setting of the control under test follows its curve, as its screen's state says it. */
+    private var follows by mutableStateOf(false)
+
+    /** What that control has composed: the stored value until the automation goes on, the curve's at the playhead from then on. */
+    private var composedValue by mutableFloatStateOf(0f)
+
+    /** That control's source: none while the project is stopped, and none for a setting that follows no curve. */
+    private var playingSource by mutableStateOf<LiveValue?>(null)
+
+    /**
+     * The theme with the motion token's standard time run evenly, as the knob's own tests run it, so that the share of
+     * the time is the share of the way, and with reduce motion as given whatever the device says.
+     */
+    @Composable
+    private fun GlideTheme(reduceMotion: Boolean, content: @Composable () -> Unit) {
+        TembraTheme {
+            CompositionLocalProvider(LocalTembraMotion provides TembraMotion(standardEasing = LinearEasing, reduceMotion = reduceMotion), content = content)
+        }
+    }
+
+    /**
+     * The automation goes on, in one step of the screen's state: the setting follows its curve and its control has
+     * composed the curve's value, [curve]. With [source] the project plays and the control is given its source too.
+     */
+    private fun ComposeUiTest.automationGoesOn(curve: Float, source: LiveValue? = null) = runOnUiThread {
+        composedValue = curve
+        playingSource = source
+        follows = true
+    }
+
+    /** How much of the way from [from] to [to] a handle seen at [seen] has gone; not a number when none was seen. */
+    private fun wayGone(seen: Float, from: Float, to: Float): Float = (seen - from) / (to - from)
+
+    /** True for a handle that has not left where it stood by more than a glide's first frames take it. */
+    private fun settingOut(way: Float): Boolean = abs(way) < SET_OUT
+
+    /** True for a handle that stands between the two ends of its way and clear of both. */
+    private fun wellOnItsWay(way: Float): Boolean = way > WELL_INSIDE && way < 1f - WELL_INSIDE
+
+    /** A fader that has composed [stored] and whose setting has a curve: followed or not as [following] says. A hand's move is answered as its screen answers it. */
+    private fun ComposeUiTest.setGlidingFader(stored: Float, reduceMotion: Boolean = false, following: Boolean = false) {
+        composedValue = stored
+        follows = following
+        playingSource = null
+        mainClock.autoAdvance = false
+        setContent {
+            GlideTheme(reduceMotion) {
+                pixelDensity = LocalDensity.current
+                slopPx = LocalViewConfiguration.current.touchSlop
+                ground = TembraTheme.colors.surface
+                handleLine = TembraTheme.colors.onSurface
+                Box(Modifier.background(ground)) {
+                    Fader(
+                        value = composedValue,
+                        // The hand wins (spec FR-041): the value is the hand's and the setting's automation goes off.
+                        onValue = {
+                            offered += it
+                            composedValue = it
+                            follows = false
+                            playingSource = null
+                        },
+                        onSettled = { settled++ },
+                        description = "Drums, gain",
+                        readout = FaderScale.Gain.gainOf(composedValue).readout,
+                        modifier = Modifier.size(FaderDefaults.HandleWidth, FADER_HEIGHT),
+                        testTag = FADER,
+                        live = playingSource,
+                        followsCurve = follows,
+                    )
+                }
+            }
+        }
+        mainClock.autoAdvance = false
+    }
+
+    /**
+     * Where the handle of the fader tagged [tag] is seen along its throw, 0 at the bottom and 1 at the top; not a number
+     * when no handle is seen. The middle of the handle's line, read in the fader's own picture in the column
+     * [handleAt] probes, where nothing else of a fader is light.
+     */
+    private fun ComposeUiTest.handleThrow(tag: String = FADER): Float {
+        val pixels = onNodeWithTag(tag).captureToImage().toPixelMap()
+        val x = (pixels.width * HANDLE_LINE_AT).toInt()
+        var first = -1
+        var last = -1
+        for (y in 0 until pixels.height) {
+            if (!pixels[x, y].isCloserTo(handleLine, ground)) continue
+            if (first < 0) first = y
+            last = y
+        }
+        if (first < 0) return Float.NaN
+        val handle = with(pixelDensity) { FaderDefaults.HandleHeight.toPx() }
+        return 1f - ((first + last + 1) / 2f - handle / 2f) / (pixels.height - handle)
+    }
+
+    @Test
+    fun whenAutomationGoesOnTheFaderGlidesToItsCurveAndWhenItGoesOffItStaysWhereItIs() = runComposeUiTest {
+        val from = FaderScale.Gain.throwOf(FAR_DB)
+        val to = FaderScale.Gain.throwOf(CURVE_DB)
+        setGlidingFader(stored = FAR_DB)
+        frames(2)
+        assertTrue(handleAt(FAR_DB), "the handle does not stand at the stored value")
+        automationGoesOn(CURVE_DB)
+        // The glide sets out from where the handle stood: the curve's value is shown in neither of the first two frames.
+        repeat(2) { frame ->
+            frames(1)
+            val first = wayGone(handleThrow(), from, to)
+            assertTrue(settingOut(first), "the handle did not set out from the stored value: it has gone $first of the way after frame ${frame + 1}")
+        }
+        mainClock.advanceTimeBy(GLIDE_MILLIS / 2)
+        val way = wayGone(handleThrow(), from, to)
+        assertTrue(wellOnItsWay(way), "half the standard time in the handle has gone $way of the way, not about half of it")
+        mainClock.advanceTimeBy(GLIDE_MILLIS)
+        assertTrue(handleAt(CURVE_DB), "the handle did not arrive at the curve's value: it stands at ${handleThrow()} of its throw")
+        assertTrue(offered.isEmpty(), "a fader that glides to its curve reported a value: $offered")
+        // The automation goes off: the setting keeps the value it has there, and the handle its place.
+        runOnUiThread { follows = false }
+        frames(2)
+        assertTrue(handleAt(CURVE_DB), "the handle moved when the automation went off")
+        mainClock.advanceTimeBy(GLIDE_MILLIS / 2)
+        assertTrue(handleAt(CURVE_DB), "the handle glided away after the automation went off")
+    }
+
+    @Test
+    fun underReduceMotionTheFaderStandsAtItsCurveAtOnce() = runComposeUiTest {
+        setGlidingFader(stored = FAR_DB, reduceMotion = true)
+        frames(2)
+        automationGoesOn(CURVE_DB)
+        // The frame that composes the change and the one that shows it: where a glide has only set out.
+        frames(2)
+        assertTrue(handleAt(CURVE_DB), "under reduce motion the handle was eased to the curve's value: it stands at ${handleThrow()} of its throw")
+    }
+
+    /** An undo, a preset, the playhead moved while stopped: the value changes and the automation's switch does not go on. */
+    @Test
+    fun aChangeOfAFadersValueThatIsNotAutomationGoingOnIsShownAtOnce() = runComposeUiTest {
+        setGlidingFader(stored = FAR_DB, following = true)
+        frames(2)
+        assertTrue(handleAt(FAR_DB), "a fader that comes on show following its curve does not stand at its value")
+        runOnUiThread { composedValue = CURVE_DB }
+        frames(2)
+        assertTrue(handleAt(CURVE_DB), "a change of the value of a setting that follows its curve glided: the handle stands at ${handleThrow()} of its throw")
+        // The same under a curve that is switched off, and the switch going off with a new value.
+        runOnUiThread {
+            follows = false
+            composedValue = OTHER_DB
+        }
+        frames(2)
+        assertTrue(handleAt(OTHER_DB), "a change of the value as the automation went off glided: the handle stands at ${handleThrow()} of its throw")
+        runOnUiThread { composedValue = FAR_DB }
+        frames(2)
+        assertTrue(handleAt(FAR_DB), "a change of the value of a setting whose curve is off glided: the handle stands at ${handleThrow()} of its throw")
+    }
+
+    @Test
+    fun whileTheProjectPlaysTheFaderGlidesToItsMovingCurveAndJoinsItWithoutAJump() = runComposeUiTest {
+        // From unity down, 3 dB a beat; the stored gain stands far below.
+        val fade = { at: Double -> -3f * at.toFloat() }
+        val from = FaderScale.Gain.throwOf(FAR_DB)
+        setGlidingFader(stored = FAR_DB)
+        frames(2)
+        automationGoesOn(fade(beats), live(fade))
+        repeat(2) { frame ->
+            frames(1)
+            val first = wayGone(handleThrow(), from, FaderScale.Gain.throwOf(fade(beats)))
+            assertTrue(settingOut(first), "the handle jumped to its source: it has gone $first of the way after frame ${frame + 1}")
+        }
+        // The curve moves on under the glide: half the time in the handle is between where it stood and where the curve now is.
+        beats = 2.0
+        mainClock.advanceTimeBy(GLIDE_MILLIS / 2)
+        val way = wayGone(handleThrow(), from, FaderScale.Gain.throwOf(fade(beats)))
+        assertTrue(wellOnItsWay(way), "half the standard time in the handle has gone $way of the way to its moving source")
+        beats = 4.0
+        mainClock.advanceTimeBy(GLIDE_MILLIS)
+        assertTrue(handleAt(fade(beats)), "the handle did not join its source at ${fade(beats)} dB: it stands at ${handleThrow()} of its throw")
+        // From here it is the source's, frame by frame and never eased.
+        beats = 6.0
+        frames(2)
+        assertTrue(handleAt(fade(beats)), "after the glide the handle does not follow its source to ${fade(beats)} dB")
+        assertTrue(offered.isEmpty(), "a fader that glides to its curve reported a value: $offered")
+    }
+
+    @Test
+    fun aFaderThatAlreadyDrawsFromItsSourceGlidesWhenItsAutomationGoesOn() = runComposeUiTest {
+        // A setting that is armed has its source while its automation is off: it says the stored value until the curve is followed.
+        var says = FAR_DB
+        val source = LiveValue { says }
+        val from = FaderScale.Gain.throwOf(FAR_DB)
+        val to = FaderScale.Gain.throwOf(0f)
+        setGlidingFader(stored = FAR_DB)
+        runOnUiThread { playingSource = source }
+        frames(2)
+        assertTrue(handleAt(FAR_DB), "the handle does not stand at its source's value: it stands at ${handleThrow()} of its throw")
+        says = 0f
+        automationGoesOn(0f, source)
+        // The source says the curve's value from the first frame on; the handle sets out from where it stood all the same.
+        repeat(2) { frame ->
+            frames(1)
+            val first = wayGone(handleThrow(), from, to)
+            assertTrue(settingOut(first), "the handle jumped to its source: it has gone $first of the way after frame ${frame + 1}")
+        }
+        mainClock.advanceTimeBy(GLIDE_MILLIS / 2)
+        val way = wayGone(handleThrow(), from, to)
+        assertTrue(wellOnItsWay(way), "half the standard time in the handle has gone $way of the way, not about half of it")
+        mainClock.advanceTimeBy(GLIDE_MILLIS)
+        assertTrue(handleAt(0f), "the handle did not arrive at the curve's value: it stands at ${handleThrow()} of its throw")
+        assertTrue(offered.isEmpty(), "a fader that glides to its curve reported a value: $offered")
+    }
+
+    @Test
+    fun aDragThatStartsUnderAFadersGlideEndsItAndTakesTheHandleFromWhereItStands() = runComposeUiTest {
+        val from = FaderScale.Gain.throwOf(FAR_DB)
+        val to = FaderScale.Gain.throwOf(CURVE_DB)
+        setGlidingFader(stored = FAR_DB)
+        frames(2)
+        automationGoesOn(CURVE_DB)
+        frames(2)
+        mainClock.advanceTimeBy(GLIDE_MILLIS / 3)
+        val stood = handleThrow()
+        assertTrue(wellOnItsWay(wayGone(stood, from, to)), "the case's own ground: the handle is not on its way, it stands at $stood of its throw")
+        val throwPx = with(pixelDensity) { (FADER_HEIGHT - FaderDefaults.HandleHeight).toPx() }
+        onNodeWithTag(FADER).performTouchInput {
+            down(center)
+            moveBy(Offset(0f, -(slopPx + DRAGGED_THROW * throwPx)))
+            up()
+        }
+        // From the stored value the same drag ends some 15 dB lower, from the curve's some 10 dB higher.
+        val expected = FaderTaper.dbOf(stood + DRAGGED_THROW).value
+        assertTrue(offered.isNotEmpty(), "the drag reported no value")
+        val set = offered.last()
+        assertTrue(abs(set - expected) < NEAR_DB, "the drag landed at $set dB, not near $expected: it did not start from where the handle stood")
+        assertEquals(1, settled, "one gesture settles once")
+        // The hand has the handle: nothing of the glide carries it on.
+        frames(2)
+        assertTrue(handleAt(set), "the handle does not stand where the hand left it, at $set dB: it stands at ${handleThrow()} of its throw")
+        mainClock.advanceTimeBy(GLIDE_MILLIS)
+        assertTrue(handleAt(set), "the glide went on after the hand took the handle: it stands at ${handleThrow()} of its throw")
+    }
+
+    /** A knob that has composed [stored] and whose setting has a curve that is switched off. */
+    private fun ComposeUiTest.setGlidingKnob(stored: Float, reduceMotion: Boolean = false) {
+        composedValue = stored
+        follows = false
+        playingSource = null
+        mainClock.autoAdvance = false
+        setContent {
+            GlideTheme(reduceMotion) {
+                pixelDensity = LocalDensity.current
+                ground = TembraTheme.colors.surface
+                lit = TembraTheme.colors.primary
+                unlit = TembraTheme.colors.outlineVariant
+                Box(Modifier.background(ground)) {
+                    Knob(
+                        travel = composedValue,
+                        onTravel = { travels += it },
+                        onSettled = { settled++ },
+                        description = "Drums, Distortion, Tone",
+                        readout = "",
+                        modifier = Modifier.size(KnobDefaults.Size),
+                        testTag = KNOB,
+                        live = playingSource,
+                        followsCurve = follows,
+                    )
+                }
+            }
+        }
+        mainClock.autoAdvance = false
+    }
+
+    /** Stopped, the curve's value is a new composed travel, and the knob's own turn is the glide. */
+    @Test
+    fun whenAutomationGoesOnTheKnobTurnsToItsCurveAndWhenItGoesOffItStaysWhereItIs() = runComposeUiTest {
+        setGlidingKnob(stored = STORED_TRAVEL)
+        frames(2)
+        assertTrue(pointerAt(STORED_TRAVEL), "the pointer does not stand at the stored value")
+        automationGoesOn(CURVE_TRAVEL)
+        repeat(2) { frame ->
+            frames(1)
+            assertFalse(litAt(LEFT_BEHIND_TRAVEL), "the pointer jumped toward the curve's value in frame ${frame + 1}")
+        }
+        mainClock.advanceTimeBy(GLIDE_MILLIS / 2)
+        assertTrue(litAt(LEFT_BEHIND_TRAVEL), "half the standard time in the pointer has not left the stored value")
+        assertFalse(litAt(NOT_YET_TRAVEL), "half the standard time in the pointer is at the curve's value already")
+        mainClock.advanceTimeBy(GLIDE_MILLIS)
+        assertTrue(pointerAt(CURVE_TRAVEL), "the pointer did not arrive at the curve's value")
+        assertTrue(travels.isEmpty(), "a knob that turns to its curve reported a value: $travels")
+        // The automation goes off: the setting keeps the value it has there, and the pointer its place.
+        runOnUiThread { follows = false }
+        frames(2)
+        mainClock.advanceTimeBy(GLIDE_MILLIS / 2)
+        assertTrue(pointerAt(CURVE_TRAVEL), "the pointer moved when the automation went off")
+    }
+
+    @Test
+    fun underReduceMotionTheKnobStandsAtItsCurveAtOnce() = runComposeUiTest {
+        setGlidingKnob(stored = STORED_TRAVEL, reduceMotion = true)
+        frames(2)
+        automationGoesOn(CURVE_TRAVEL)
+        frames(2)
+        assertTrue(pointerAt(CURVE_TRAVEL), "under reduce motion the pointer was eased to the curve's value")
+    }
+
+    /** Playing, the pointer is drawn from its source, which no turn eases: the glide is laid over the source's place. */
+    @Test
+    fun whileTheProjectPlaysTheKnobGlidesToItsMovingCurveAndJoinsItWithoutAJump() = runComposeUiTest {
+        // From six tenths of the travel up, a twentieth a beat; the stored value stands far below.
+        val rise = { at: Double -> 0.6f + 0.05f * at.toFloat() }
+        setGlidingKnob(stored = STORED_TRAVEL)
+        frames(2)
+        automationGoesOn(rise(beats), live(rise))
+        repeat(2) { frame ->
+            frames(1)
+            assertFalse(litAt(LEFT_BEHIND_TRAVEL), "the pointer jumped to its source in frame ${frame + 1}")
+        }
+        // The curve moves on under the glide: half the time in the pointer is between where it stood and where the curve now is.
+        beats = 2.0
+        mainClock.advanceTimeBy(GLIDE_MILLIS / 2)
+        assertTrue(litAt(LEFT_BEHIND_TRAVEL), "half the standard time in the pointer has not left the stored value")
+        assertFalse(litAt(rise(beats) - NEAR_TRAVEL), "half the standard time in the pointer is at its source already")
+        beats = 4.0
+        mainClock.advanceTimeBy(GLIDE_MILLIS)
+        assertTrue(pointerAt(rise(beats)), "the pointer did not join its source at ${rise(beats)}")
+        // From here it is the source's, frame by frame and never eased.
+        beats = 6.0
+        frames(2)
+        assertTrue(pointerAt(rise(beats)), "after the glide the pointer does not follow its source to ${rise(beats)}")
+        assertTrue(travels.isEmpty(), "a knob that glides to its curve reported a value: $travels")
+    }
+
+    /** A gain slider that has composed [stored] decibels and whose setting has a curve that is switched off. A hand's move is answered as its screen answers it. */
+    private fun ComposeUiTest.setGlidingGainSlider(stored: Float, reduceMotion: Boolean = false) {
+        composedValue = stored
+        follows = false
+        playingSource = null
+        mainClock.autoAdvance = false
+        setContent {
+            GlideTheme(reduceMotion) {
+                pixelDensity = LocalDensity.current
+                slopPx = LocalViewConfiguration.current.touchSlop
+                ground = TembraTheme.colors.surface
+                lit = TembraTheme.colors.primary
+                rail = TembraTheme.colors.surfaceContainerHighest
+                Box(Modifier.background(ground)) {
+                    GainSlider(
+                        gain = GainDb(composedValue),
+                        // The hand wins (spec FR-041): the value is the hand's and the setting's automation goes off.
+                        onGain = {
+                            gains += it
+                            composedValue = it.value
+                            follows = false
+                            playingSource = null
+                        },
+                        modifier = Modifier.size(SLIDER_WIDTH, SLIDER_HEIGHT),
+                        testTag = SLIDER,
+                        live = playingSource,
+                        followsCurve = follows,
+                    )
+                }
+            }
+        }
+        mainClock.autoAdvance = false
+    }
+
+    /** Where the handle of the slider tagged [tag] is seen along its track; not a number when none is seen. */
+    private fun ComposeUiTest.thumbSeenAt(tag: String = SLIDER): Float = thumbTravel(tag) ?: Float.NaN
+
+    @Test
+    fun whenAutomationGoesOnTheGainSliderGlidesToItsCurveAndWhenItGoesOffItStaysWhereItIs() = runComposeUiTest {
+        val from = gainTravel(SLIDER_STORED_DB)
+        val to = gainTravel(SLIDER_CURVE_DB)
+        setGlidingGainSlider(stored = SLIDER_STORED_DB)
+        frames(2)
+        assertTrue(thumbAt(from), "the handle does not stand at the stored value: ${thumbSeen()}")
+        automationGoesOn(SLIDER_CURVE_DB)
+        // The glide sets out from where the handle stood: the curve's value is shown in neither of the first two frames.
+        repeat(2) { frame ->
+            frames(1)
+            val first = wayGone(thumbSeenAt(), from, to)
+            assertTrue(settingOut(first), "the handle did not set out from the stored value: it has gone $first of the way after frame ${frame + 1}")
+        }
+        mainClock.advanceTimeBy(GLIDE_MILLIS / 2)
+        val way = wayGone(thumbSeenAt(), from, to)
+        assertTrue(wellOnItsWay(way), "half the standard time in the handle has gone $way of the way, not about half of it")
+        mainClock.advanceTimeBy(GLIDE_MILLIS)
+        assertTrue(thumbAt(to), "the handle did not arrive at the curve's value, $to of the track: ${thumbSeen()}")
+        // The words and the value a screen reader is given are the curve's from the first frame; nothing was reported.
+        onNodeWithTag(SLIDER).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, GainDb(SLIDER_CURVE_DB).readout))
+        assertTrue(gains.isEmpty(), "a slider that glides to its curve reported a value: $gains")
+        // The automation goes off: the setting keeps the value it has there, and the handle its place.
+        runOnUiThread { follows = false }
+        frames(2)
+        assertTrue(thumbAt(to), "the handle moved when the automation went off: ${thumbSeen()}")
+        mainClock.advanceTimeBy(GLIDE_MILLIS / 2)
+        assertTrue(thumbAt(to), "the handle glided away after the automation went off: ${thumbSeen()}")
+        // A change that is not the automation going on is shown as it comes.
+        runOnUiThread { composedValue = SLIDER_OTHER_DB }
+        frames(2)
+        assertTrue(thumbAt(gainTravel(SLIDER_OTHER_DB)), "a plain change of the value glided: ${thumbSeen()}")
+    }
+
+    @Test
+    fun underReduceMotionTheGainSliderStandsAtItsCurveAtOnce() = runComposeUiTest {
+        setGlidingGainSlider(stored = SLIDER_STORED_DB, reduceMotion = true)
+        frames(2)
+        automationGoesOn(SLIDER_CURVE_DB)
+        frames(2)
+        assertTrue(thumbAt(gainTravel(SLIDER_CURVE_DB)), "under reduce motion the handle was eased to the curve's value: ${thumbSeen()}")
+    }
+
+    @Test
+    fun whileTheProjectPlaysTheGainSliderGlidesToItsMovingCurveAndJoinsItWithoutAJump() = runComposeUiTest {
+        // From far down up, 6 dB a beat; the stored gain stands at unity.
+        val swell = { at: Double -> SLIDER_CURVE_DB + 6f * at.toFloat() }
+        val from = gainTravel(SLIDER_STORED_DB)
+        setGlidingGainSlider(stored = SLIDER_STORED_DB)
+        frames(2)
+        automationGoesOn(swell(beats), live(swell))
+        repeat(2) { frame ->
+            frames(1)
+            val first = wayGone(thumbSeenAt(), from, gainTravel(swell(beats)))
+            assertTrue(settingOut(first), "the handle jumped to its source: it has gone $first of the way after frame ${frame + 1}")
+        }
+        // The curve moves on under the glide: half the time in the handle is between where it stood and where the curve now is.
+        beats = 2.0
+        mainClock.advanceTimeBy(GLIDE_MILLIS / 2)
+        val way = wayGone(thumbSeenAt(), from, gainTravel(swell(beats)))
+        assertTrue(wellOnItsWay(way), "half the standard time in the handle has gone $way of the way to its moving source")
+        beats = 4.0
+        mainClock.advanceTimeBy(GLIDE_MILLIS)
+        assertTrue(thumbAt(gainTravel(swell(beats))), "the handle did not join its source at ${swell(beats)} dB: ${thumbSeen()}")
+        // From here it is the source's, frame by frame and never eased.
+        beats = 6.0
+        frames(2)
+        assertTrue(thumbAt(gainTravel(swell(beats))), "after the glide the handle does not follow its source to ${swell(beats)} dB: ${thumbSeen()}")
+        assertTrue(gains.isEmpty(), "a slider that glides to its curve reported a value: $gains")
+    }
+
+    @Test
+    fun aGainSliderThatAlreadyDrawsFromItsSourceGlidesWhenItsAutomationGoesOn() = runComposeUiTest {
+        // A setting that is armed has its source while its automation is off: it says the stored value until the curve is followed.
+        var says = SLIDER_STORED_DB
+        val source = LiveValue { says }
+        val from = gainTravel(SLIDER_STORED_DB)
+        val to = gainTravel(SLIDER_CURVE_DB)
+        setGlidingGainSlider(stored = SLIDER_STORED_DB)
+        runOnUiThread { playingSource = source }
+        frames(2)
+        assertTrue(thumbAt(from), "the handle does not stand at its source's value: ${thumbSeen()}")
+        says = SLIDER_CURVE_DB
+        automationGoesOn(SLIDER_CURVE_DB, source)
+        // The source says the curve's value from the first frame on; the handle sets out from where it stood all the same.
+        repeat(2) { frame ->
+            frames(1)
+            val first = wayGone(thumbSeenAt(), from, to)
+            assertTrue(settingOut(first), "the handle jumped to its source: it has gone $first of the way after frame ${frame + 1}")
+        }
+        mainClock.advanceTimeBy(GLIDE_MILLIS / 2)
+        val way = wayGone(thumbSeenAt(), from, to)
+        assertTrue(wellOnItsWay(way), "half the standard time in the handle has gone $way of the way, not about half of it")
+        mainClock.advanceTimeBy(GLIDE_MILLIS)
+        assertTrue(thumbAt(to), "the handle did not arrive at the curve's value, $to of the track: ${thumbSeen()}")
+        assertTrue(gains.isEmpty(), "a slider that glides to its curve reported a value: $gains")
+    }
+
+    @Test
+    fun aHandThatMovesTheGainSliderUnderItsGlideEndsIt() = runComposeUiTest {
+        setGlidingGainSlider(stored = SLIDER_STORED_DB)
+        frames(2)
+        automationGoesOn(SLIDER_CURVE_DB)
+        frames(2)
+        mainClock.advanceTimeBy(GLIDE_MILLIS / 4)
+        // A finger comes down on the slider's middle and moves toward its left end: past the slop, then as far again.
+        val way = with(pixelDensity) { HAND_WAY.toPx() }
+        onNodeWithTag(SLIDER).performTouchInput {
+            down(center)
+            moveBy(Offset(-(slopPx + way), 0f))
+            moveBy(Offset(-way, 0f))
+        }
+        // Material's slider takes its drag in a coroutine of its own: it runs before the frames that show it.
+        waitForIdle()
+        frames(2)
+        assertTrue(gains.isNotEmpty(), "the drag reported no value")
+        val set = gains.last().value
+        assertTrue(abs(gainTravel(set) - gainTravel(SLIDER_CURVE_DB)) > 2 * NEAR_TRAVEL_OF_TRACK, "the case's own ground: the finger holds the handle at the curve's value, $set dB")
+        assertTrue(thumbAt(gainTravel(set)), "the handle does not stand where the finger set it, at $set dB (${gainTravel(set)} of the track): ${thumbSeen()}")
+        onNodeWithTag(SLIDER).performTouchInput { up() }
+        waitForIdle()
+        frames(2)
+        // The hand has the handle: nothing of the glide carries it on to the curve's value.
+        mainClock.advanceTimeBy(GLIDE_MILLIS)
+        assertTrue(thumbAt(gainTravel(set)), "the glide went on after the hand took the handle: ${thumbSeen()}")
+    }
+
+    /** A pan slider that has composed [stored] percent and whose pan has a curve that is switched off. */
+    private fun ComposeUiTest.setGlidingPanSlider(stored: Int, reduceMotion: Boolean = false) {
+        composedValue = stored.toFloat()
+        follows = false
+        playingSource = null
+        mainClock.autoAdvance = false
+        setContent {
+            GlideTheme(reduceMotion) {
+                pixelDensity = LocalDensity.current
+                ground = TembraTheme.colors.surface
+                lit = TembraTheme.colors.primary
+                rail = TembraTheme.colors.surfaceContainerHighest
+                Column(Modifier.width(SLIDER_WIDTH).background(ground)) {
+                    PanSlider(
+                        pan = Pan(composedValue.roundToInt()),
+                        onPan = { pans += it },
+                        onSettled = { settled++ },
+                        testTag = SLIDER,
+                        live = playingSource,
+                        followsCurve = follows,
+                    )
+                }
+            }
+        }
+        mainClock.autoAdvance = false
+    }
+
+    @Test
+    fun whenAutomationGoesOnThePanSliderGlidesToItsCurveAndWhenItGoesOffItStaysWhereItIs() = runComposeUiTest {
+        val from = panTravel(STORED_PAN.toFloat())
+        val to = panTravel(CURVE_PAN.toFloat())
+        setGlidingPanSlider(stored = STORED_PAN)
+        frames(2)
+        assertTrue(thumbAt(from), "the handle does not stand at the stored value: ${thumbSeen()}")
+        automationGoesOn(CURVE_PAN.toFloat())
+        // The glide sets out from where the handle stood, while the readout says the curve's value from the first frame.
+        repeat(2) { frame ->
+            frames(1)
+            val first = wayGone(thumbSeenAt(), from, to)
+            assertTrue(settingOut(first), "the handle did not set out from the stored value: it has gone $first of the way after frame ${frame + 1}")
+        }
+        onNodeWithText(Pan(CURVE_PAN).readout, useUnmergedTree = true).assertExists()
+        mainClock.advanceTimeBy(GLIDE_MILLIS / 2)
+        val way = wayGone(thumbSeenAt(), from, to)
+        assertTrue(wellOnItsWay(way), "half the standard time in the handle has gone $way of the way, not about half of it")
+        mainClock.advanceTimeBy(GLIDE_MILLIS)
+        assertTrue(thumbAt(to), "the handle did not arrive at the curve's value, $to of the track: ${thumbSeen()}")
+        assertTrue(pans.isEmpty(), "a slider that glides to its curve reported a value: $pans")
+        // The automation goes off: the pan keeps the value it has there, and the handle its place.
+        runOnUiThread { follows = false }
+        frames(2)
+        mainClock.advanceTimeBy(GLIDE_MILLIS / 2)
+        assertTrue(thumbAt(to), "the handle moved when the automation went off: ${thumbSeen()}")
+    }
+
+    @Test
+    fun underReduceMotionThePanSliderStandsAtItsCurveAtOnce() = runComposeUiTest {
+        setGlidingPanSlider(stored = STORED_PAN, reduceMotion = true)
+        frames(2)
+        automationGoesOn(CURVE_PAN.toFloat())
+        frames(2)
+        assertTrue(thumbAt(panTravel(CURVE_PAN.toFloat())), "under reduce motion the handle was eased to the curve's value: ${thumbSeen()}")
+    }
+
     // --- The mark (FR-039) --------------------------------------------------------------------------------------------
 
     /** A label with room before its words, once for each mark; the node is tagged with the mark's name. */
@@ -1450,6 +2021,42 @@ class LiveControlTest {
         val PLOT_HEIGHT = 160.dp
         val CARD_WIDTH = 360.dp
         val CARD_WINDOW = 800.dp
+
+        /** The motion token's standard time, over which a control glides to its curve. */
+        val GLIDE_MILLIS = TembraMotion().standardDuration.toLong()
+
+        /** Where a fader's curve stands in the glides here, far from the stored gain ([FAR_DB]), and a third gain apart from both. */
+        const val CURVE_DB = 0f
+        const val OTHER_DB = -12f
+
+        /**
+         * How near the gain it is expected at a drag from a measured place lands: room for the frame or two a glide goes on
+         * between the picture and the finger, and well under the distance to the same drag from either end of the glide.
+         */
+        const val NEAR_DB = 4.5f
+
+        /** A knob's stored travel and its curve's, and two places between them: one a pointer on its way has left behind, one it has not reached at the middle of the time. */
+        const val STORED_TRAVEL = 0.1f
+        const val CURVE_TRAVEL = 0.9f
+        const val LEFT_BEHIND_TRAVEL = 0.3f
+        const val NOT_YET_TRAVEL = 0.75f
+
+        /** A gain slider's stored gain, its curve's, and a third apart from both: each clear of the rail's two ends. */
+        const val SLIDER_STORED_DB = 0f
+        const val SLIDER_CURVE_DB = -54f
+        const val SLIDER_OTHER_DB = -20f
+
+        /** A pan slider's stored pan and its curve's. */
+        const val STORED_PAN = -80
+        const val CURVE_PAN = 40
+
+        /**
+         * The most of its way a glide has gone in the two frames after the change that starts it, and how far from both ends
+         * of its way a handle stands at the middle of the standard time: the glide's first frame is the one after the
+         * composition that starts it.
+         */
+        const val SET_OUT = 0.2f
+        const val WELL_INSIDE = 0.25f
 
         /** The stand-ins for the plot's tokens, as the plots' own tests have them: a curve of pure green on a black ground, the grid a faint blue. */
         val PlotColors = DawColors.Default.copy(

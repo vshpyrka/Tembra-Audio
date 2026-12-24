@@ -29,10 +29,14 @@ object AutomationTestTags {
     const val NOTICE_TURN_ON = PerfAnchors.AUTOMATION_NOTICE_TURN_ON
     const val NOTICE_UNDO = PerfAnchors.AUTOMATION_NOTICE_UNDO
 
-    /** The tag of the action [notice]'s message offers: "Show" of a recorded pass, "Turn on" of a hand-over; null for a notice that only says why. */
+    /**
+     * The tag of the action [notice]'s message offers: "Show" of a recorded pass, "Turn on" of a hand-over, "Undo" of
+     * a cleared curve; null for a notice that only says why.
+     */
     fun noticeAction(notice: AutomationNotice): String? = when (notice) {
         is AutomationNotice.Recorded -> NOTICE_SHOW
         is AutomationNotice.HandedOver -> NOTICE_TURN_ON
+        is AutomationNotice.Cleared -> NOTICE_UNDO
         is AutomationNotice.CurveFull -> null
     }
 

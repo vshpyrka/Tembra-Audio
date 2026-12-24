@@ -43,6 +43,7 @@ import audio.tembra.ui.automation.AutomationCopy
 import audio.tembra.ui.automation.ControlAutomation
 import audio.tembra.ui.automation.LocalControlMenuRegions
 import audio.tembra.ui.automation.controlMenuRegions
+import audio.tembra.ui.automation.followsCurve
 import audio.tembra.ui.automation.rememberControlMenuRegions
 import audio.tembra.ui.designsystem.Fader
 import audio.tembra.ui.designsystem.FaderScale
@@ -231,6 +232,8 @@ private fun StripBody(
                     description = MixerCopy.panDescription(strip.name),
                     testTag = MixerTestTags.pan(index),
                     live = panLive,
+                    // When the pan's automation goes on, the knob glides to its curve (spec FR-042).
+                    followsCurve = strip.panAutomation.followsCurve,
                 )
             }
         }
@@ -270,6 +273,8 @@ private fun StripBody(
                     modifier = Modifier.fillMaxHeight(),
                     testTag = MixerTestTags.fader(index),
                     live = volumeLive,
+                    // When the volume's automation goes on, the fader glides to its curve (spec FR-042).
+                    followsCurve = strip.volume.followsCurve,
                 )
             }
             LevelMeter(

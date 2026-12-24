@@ -3,6 +3,7 @@ package audio.tembra.ui.effects
 import audio.tembra.core.automation.AutomationCurve
 import audio.tembra.core.automation.AutomationTarget
 import audio.tembra.core.automation.SettingKey
+import audio.tembra.core.automation.automation
 import audio.tembra.core.effects.Effect
 import audio.tembra.core.effects.EffectId
 import audio.tembra.core.effects.EffectPresets
@@ -106,7 +107,7 @@ class RackController(
         session.state.map { it.effectsOverloaded }.distinctUntilChanged().filter { it }.map { RackMessage.Overloaded },
     )
 
-    /** The sixteen intents as the section, its cards and their controls take them: built once, the same object for the controller's life. */
+    /** The nineteen intents as the section, its cards and their controls take them: built once, the same object for the controller's life. */
     val callbacks: RackCallbacks = RackCallbacks(
         onAdd = ::add,
         onRemove = ::remove,
@@ -114,7 +115,10 @@ class RackController(
         onEffectOn = ::setOn,
         onRackOn = ::setRackOn,
         onAdjust = ::adjust,
+        onHandle = ::handle,
+        onReturn = ::returned,
         onChoose = ::choose,
+        onHome = ::home,
         onSettled = ::settled,
         onStepSettled = ::stepSettled,
         onPreset = ::preset,
@@ -326,32 +330,88 @@ class RackController(
     }
 
     /**
-     * One step of a continuous gesture on a knob or a handle (spec FR-014): the steps of one effect up to [settled], or
-     * to half a second after the last [stepSettled], are one undo step. Settings the effect already holds are no edit.
-     * While a control is held ([held]) the card is marked as the one it changes.
+     * One step of a continuous gesture on a knob (spec FR-014): the steps of one effect up to [settled], or to half a
+     * second after the last [stepSettled], are one undo step. Settings the effect already holds are no edit. While a
+     * control is held ([held]) the card is marked as the one it changes.
      *
      * The edit names the settings the hand changed (feature 015, spec FR-041; contracts/document-and-session.md §5
-     * rule 7), so that each one's curve hands the setting over and no other does: see [touched].
+     * rule 7), so that each one's curve hands the setting over and no other does: see [touched]. A knob that the hand
+     * returned to the value its setting holds already, from where its curve held it, says so by itself: [returned]. A
+     * plot's handle names what its gesture moved: [handle].
      */
     fun adjust(id: EffectId, settings: EffectSettings) {
         val target = target ?: return
+        val state = session.state.value
+        val project = state.project ?: return
         val effect = effect(id) ?: return
         if (effect.settings == settings) return
+        val atRest = if (state.isPlaying) null else shown(state, project, target, effect)
         marks.update { if (it.holds > 0) it.copy(heldCards = it.heldCards.adding(id)) else it }
-        session.edit(AdjustEffect(target, id, settings, touched(effect, settings)))
+        session.edit(AdjustEffect(target, id, settings, touched(effect, atRest, settings)))
     }
 
     /**
-     * The settings of [effect] that [next] changes: what the hand moved. Every hand builds its settings from the
-     * effect's own, a knob with its one value, a handle of an equaliser's plot with those of its band's frequency and
-     * gain that its drag changed, the wheel over it with the width, so the ones that differ are the ones it touched: a
-     * drag to the side names the frequency and leaves the gain with its curve.
+     * One step of a continuous gesture on a plot's handle (spec FR-014), as [adjust], with the settings the hand moved
+     * from where they were seen named by the plot ([moved]; feature 015, spec FR-041;
+     * contracts/document-and-session.md §5 rule 7). A handle is taken with both its settings as their curves show
+     * them, so the settings alone do not say which the hand changed: a node dragged to the side carries the gain its
+     * curve says and names the frequency, at rest and while the project plays alike, and the gain keeps its automation.
+     * A setting the hand moved onto the value the effect holds already is named too and is so handed over, in an edit
+     * that changes no stored value. Settings the effect holds that name nothing a curve or a pass has are no edit.
      */
-    private fun touched(effect: Effect, next: EffectSettings): PersistentSet<SettingKey> {
+    fun handle(id: EffectId, settings: EffectSettings, moved: PersistentSet<SettingKey>) {
+        val target = target ?: return
+        val state = session.state.value
+        val project = state.project ?: return
+        val effect = effect(id) ?: return
+        if (effect.settings == settings && moved.none { curveOn(project, target, id, it) || written(state, target, id, it) }) return
+        marks.update { if (it.holds > 0) it.copy(heldCards = it.heldCards.adding(id)) else it }
+        session.edit(AdjustEffect(target, id, settings, moved))
+    }
+
+    /**
+     * A knob reported the value its setting [key] of the effect [id] holds already (feature 015, spec FR-041;
+     * contracts/document-and-session.md §5 rule 7): a double tap or Home on a knob whose stored value is its default
+     * while its curve says another. The hand moved the knob all the same, so the setting is handed over, in an edit that
+     * changes no stored value and joins the gesture's undo step as [adjust]'s do. Nothing for a setting whose curve in
+     * the document is not on, which would be an empty step of the history, and nothing at rest for a knob that shows
+     * the stored value already: a touch that changes nothing switches nothing off (rule 6). While the project plays a
+     * knob draws each frame's value, which the composed one only comes near, so the report is the hand's; and every
+     * report of a knob whose moves a pass writes is a sample of the pass (spec FR-032), with a curve or without one.
+     */
+    fun returned(id: EffectId, key: SettingKey) {
+        val target = target ?: return
+        val state = session.state.value
+        val project = state.project ?: return
+        val effect = effect(id) ?: return
+        val type = effect.type ?: return
+        if (!curveOn(project, target, id, key) && !written(state, target, id, key)) return
+        if (!state.isPlaying) {
+            val setting = EffectSettings.settingsOf(type).firstOrNull { SettingKey.of(it) == key } ?: return
+            if (setting.valueIn(shown(state, project, target, effect)) == setting.valueIn(effect.settings)) return
+        }
+        marks.update { if (it.holds > 0) it.copy(heldCards = it.heldCards.adding(id)) else it }
+        session.edit(AdjustEffect(target, id, effect.settings, persistentSetOf(key)))
+    }
+
+    /**
+     * The settings of [effect] that a knob's [next] changes by hand: those whose value in [next] is neither the stored
+     * one nor the one at rest on show ([atRest]). A knob builds its settings from the effect's own and puts its one
+     * value in them, so the one that differs is the one it turned; turned onto the value on show at rest, it has
+     * changed nothing and names nothing (rule 6). A plot's handle, which is taken with its settings as they are seen,
+     * names what it moved by itself ([handle]).
+     *
+     * [atRest] is null while the project plays. A knob then draws each frame's value, which the composed settings
+     * only come near, and a move may be a sample of a pass that is being recorded (spec FR-032), whatever the curve
+     * under the hand says at that place: every value that is not the stored one is the hand's.
+     */
+    private fun touched(effect: Effect, atRest: EffectSettings?, next: EffectSettings): PersistentSet<SettingKey> {
         val type = effect.type ?: return persistentSetOf()
         var named = persistentSetOf<SettingKey>()
         for (setting in EffectSettings.settingsOf(type)) {
-            if (setting.valueIn(next) != setting.valueIn(effect.settings)) named = named.adding(SettingKey.of(setting))
+            val value = setting.valueIn(next)
+            if (value == setting.valueIn(effect.settings)) continue
+            if (atRest == null || value != setting.valueIn(atRest)) named = named.adding(SettingKey.of(setting))
         }
         return named
     }
@@ -363,19 +423,58 @@ class RackController(
     }
 
     /**
+     * A plot handle's double tap or Home (spec FR-020): [settings], the effect's own with what the handle sets back at
+     * its default, as one undo step, and [moved], the settings the handle took from where they were seen (feature 015,
+     * spec FR-041; contracts/document-and-session.md §5 rule 7). A handle that followed its curve is so handed over
+     * also where the stored value was the default already; without that, settings the effect holds are no edit.
+     */
+    fun home(id: EffectId, settings: EffectSettings, moved: PersistentSet<SettingKey>) {
+        val target = target ?: return
+        val project = session.state.value.project ?: return
+        val handsOver = moved.any { curveOn(project, target, id, it) }
+        if (differs(id, settings) || handsOver) session.edit(SetEffectSettings(target, id, settings, moved))
+    }
+
+    /**
      * A preset chosen by its [name] in the card's menu (spec FR-061, FR-062): every setting of the effect in one step,
-     * its switch as it is. A name the effect's type does not have changes nothing.
+     * its switch as it is. A name the effect's type does not have changes nothing. The preset carries no curve and
+     * changes none; the settings it moves are handed over ([replace]).
      */
     fun preset(id: EffectId, name: String) {
         val type = effect(id)?.type ?: return
         val preset = EffectPresets.of(type).firstOrNull { it.name == name } ?: return
-        choose(id, preset.settings)
+        replace(id, preset.settings)
     }
 
     /** "Reset to default" (spec FR-012): every setting of the effect at once, which is its preset "Default". */
     fun reset(id: EffectId) {
         val type = effect(id)?.type ?: return
-        choose(id, EffectSettings.defaultOf(type))
+        replace(id, EffectSettings.defaultOf(type))
+    }
+
+    /**
+     * Every setting of the effect [id] at once, as a preset and "Reset to default" give them: one undo step, which
+     * names every setting whose value on show differs from the new one (feature 015, spec FR-041, FR-061;
+     * contracts/document-and-session.md §5 rule 7), so that a setting the step leaves where it stands keeps its
+     * automation, and one it moves from what its curve says is handed over even where the stored value was the new one
+     * already. Settings that are held and shown already are no edit.
+     */
+    private fun replace(id: EffectId, settings: EffectSettings) {
+        val target = target ?: return
+        val state = session.state.value
+        val project = state.project ?: return
+        val effect = effect(id) ?: return
+        val type = effect.type ?: return
+        val shown = shown(state, project, target, effect)
+        var moved = persistentSetOf<SettingKey>()
+        var handsOver = false
+        for (setting in EffectSettings.settingsOf(type)) {
+            if (setting.valueIn(settings) == setting.valueIn(shown)) continue
+            val key = SettingKey.of(setting)
+            moved = moved.adding(key)
+            if (curveOn(project, target, id, key)) handsOver = true
+        }
+        if (effect.settings != settings || handsOver) session.edit(SetEffectSettings(target, id, settings, moved))
     }
 
     /** A drag released or a double tap done: the undo step of [adjust] ends now. */
@@ -524,6 +623,29 @@ class RackController(
         is PlaybackState.Starting -> playback.positionBeats
         PlaybackState.Playing, PlaybackState.Pausing -> session.audiblePosition()
     }
+
+    /**
+     * [effect]'s settings on show now, as its card is given them ([map]): the stored ones with the value at
+     * [placeOnShow] of every setting that follows a curve, and the stored ones themselves, the same object, when none
+     * does. What a hand's edit is held against to know which settings it moved (contracts/document-and-session.md §5
+     * rule 7). The place is asked for only where a setting of the effect may follow a curve.
+     */
+    private fun shown(state: SessionState, project: Project, target: RackTarget, effect: Effect): EffectSettings {
+        if (state.passCurves.isEmpty() && effect.automation.curves.isEmpty()) return effect.settings
+        return AutomationUiMapper.shown(project, target, effect, placeOnShow(state), state.passCurves)
+    }
+
+    /** Whether the knob [key] of the effect [id] has a curve in the document that is on: what an edit that names it switches off. */
+    private fun curveOn(project: Project, target: RackTarget, id: EffectId, key: SettingKey): Boolean =
+        project.automation(AutomationTarget.EffectKnob(target, id, key))?.on == true
+
+    /**
+     * Whether a pass writes the moves of the knob [key] of the effect [id] now (feature 015, spec FR-032): it is armed
+     * and the project plays without a take. Every report of such a knob is a sample, also one of the value its setting
+     * holds, as the mixer's strips have it for an armed fader.
+     */
+    private fun written(state: SessionState, target: RackTarget, id: EffectId, key: SettingKey): Boolean =
+        state.isPlaying && !state.recording.takeRunning && automation?.isArmed(AutomationTarget.EffectKnob(target, id, key)) == true
 
     /**
      * What each knob of [effect] needs for its mark and its menu (feature 015): one entry for each continuous setting
