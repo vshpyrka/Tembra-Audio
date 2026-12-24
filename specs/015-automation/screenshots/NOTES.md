@@ -368,6 +368,11 @@ the wrapper is given `./app/gradlew -p app …`.
 | 181 | 0181 | broad | Does `checkIos` pass on the iPad Pro 13-inch (M5) simulator with Phase 6 and its fixes (a tablet's layout)? | `./gradlew checkIos "-Ptembra.iosSimulator=iPad Pro 13-inch (M5)" --continue --warning-mode all` | BUILD SUCCESSFUL in 2 m 16 s, all four modules' tests run; the counts were not read before the next run wrote over them; no warning |
 | 182 | 0182 | broad | Does `checkIos` pass on the iPhone Duo simulator with Phase 6 and its fixes (the fold on iOS)? | `./gradlew checkIos "-Ptembra.iosSimulator=iPhone Duo" --continue --warning-mode all` | BUILD SUCCESSFUL in 2 m 17 s: `:shared:core` 1 032, `:shared:engine` 176, `:shared:data` 249, `:shared:ui` 3 047, no failure, none skipped; no warning |
 | 183 | 0183 | broad | Does `checkIos` pass on the iPad mini (A17 Pro) simulator with Phase 6 and its fixes (a small tablet)? | `./gradlew checkIos "-Ptembra.iosSimulator=iPad mini (A17 Pro)" --continue --warning-mode all` | BUILD SUCCESSFUL in 2 m 15 s: the same four counts, no failure, none skipped; no warning; no simulator left booted |
+| 184 | 0184 | broad | Does the Android device lane pass on the Pixel 9 Pro Fold emulator, opened, with Phase 6 and its fixes? | `tools/gradlew-device.sh emulator-5554 checkAndroidDevice --continue --warning-mode all` (`cmd device_state state 2` first) | BUILD SUCCESSFUL in 18 m 40 s: `:shared:core` 1 032, `:shared:data` 249, `:shared:engine` 176, `:shared:ui` 3 042, no failure, `TooltipCoverageTest`'s 8 skipped; feature 014's two cases pass there, as before; no warning; no touch left held |
+| 185 | 0185 | targeted | Do the automation, effects and track-settings screen tests pass on the Pixel 9 Pro Fold emulator, closed, with Phase 6 and its fixes? | `tools/gradlew-device.sh emulator-5554 :shared:ui:connectedAndroidDeviceTest -Pandroid.testInstrumentationRunnerArguments.package=audio.tembra.ui.automation,audio.tembra.ui.effects,audio.tembra.ui.tracksettings --continue --warning-mode all` (`cmd device_state state 0` first) | No result: stopped by me after ten minutes. Closing the fold had put the emulator to sleep behind its lock screen, and every case failed in four seconds with "No compose hierarchies found in the app" (112 by then). The emulator's state, mine to have checked |
+| 186 | 0186 | targeted | With the closed fold awake and unlocked: do the automation, effects and track-settings screen tests pass on the Pixel 9 Pro Fold emulator, closed, with Phase 6 and its fixes? | the same (`input keyevent KEYCODE_WAKEUP`, `wm dismiss-keyguard` first) | BUILD SUCCESSFUL in 6 m 27 s: 820 cases, no failure, none skipped; no warning; no touch left held. The emulator was shut down afterwards |
+| 187 | 0187 | targeted | Do the automation, effects, track-settings, timeline and design-system screen tests (with the tooltip coverage) pass in the Android 17 desktop emulator with Phase 6 and its fixes? | `tools/gradlew-device.sh emulator-5582 :shared:ui:connectedAndroidDeviceTest -Pandroid.testInstrumentationRunnerArguments.package=audio.tembra.ui.automation,audio.tembra.ui.effects,audio.tembra.ui.tracksettings,audio.tembra.ui.timeline,audio.tembra.ui.designsystem --continue --warning-mode all` | No result: I had started it behind an `adb` command in one shell line, which the wrapper's rule forbids (its command is to stand alone), and stopped it within a minute. Row 188 is its standalone repeat. Row 180 was started the same way by mistake and is repeated standalone in a later row |
+| 188 | 0188 | targeted | The same, standing alone | the same | BUILD SUCCESSFUL in 9 m 5 s: 1 415 cases, no failure, none skipped (the tooltip coverage runs there); no warning; no touch left held. I had put the emulator's `animator_duration_scale` back to 0, its recorded state, which a cold boot had at 1 again. The emulator was shut down afterwards |
 
 ## Where the work stood when the session's usage limit was reached (2026-12-22, late)
 
@@ -1040,13 +1045,30 @@ from the Mac. Both walks `TEST EXECUTE SUCCEEDED` at the first try, 2 m 19 s and
 - **`testAutomationWalkEffects` (§8)** printed on the phone what it prints on the simulator, line for line, but for
   the node's places on the narrower plot (258, 261, 283). The list's rows, "Parametric EQ · Band 3 · Frequency"
   among them, and the header "Parametric EQ · Band 3 · Gain +0.0dB" with its switch, "Record moves" and Close fit in
-  390 pt. Its knob read "25 %" to a screen reader while it showed 35 %: the build was made before the fix below.
+  390 pt. Its knob read "25 %" to a screen reader while it showed 35 %: the first run's build was made before the
+  fix below.
 - **`testAutomationWalk` (§5 to §7)** did its §5 steps and §6.1 to §6.3 as on the simulator (the fader read −41.2 dB
   playing and −13.3 dB by hand: this phone's demo has the Drums at 0 dB, the simulator's at +6 dB). **It did not do
   §6.6 and §6.7:** the walk selects a point in §5.3 and never let the selection go, and since Phase 5 the point bar
   stands in the place of the switch and "Record moves" while a point is selected ("no automation.lane.0.switch",
   "no automation.lane.0.record"). The walk's own fault, and the same on the simulator since Phase 5, where it had
-  not been run again; it now taps away from the line after §5.3. Not yet run again on the phone.
+  not been run again; it now taps away from the line after §5.3 (the second run, below).
+- **The second run, on a build with the fixes below** (both walks `TEST EXECUTE SUCCEEDED` again, 2 m 35 s and
+  4 m 30 s). The first walk now does every step: "5.4: switched on again, …2 points, on", "6.6: Drums, Volume
+  automation, 23 points, on, notice true", "6.6: after Show, …23 points, on", and the notice "Recorded: Volume,
+  Drums" with "Show" stands above the mixer (`phase6/iphone14-walk-6-6-recorded.png`); the tap that lets the
+  selection go added and moved nothing (two points before and after it). The sweep of two bars was written as 23
+  points on this Debug build, against 10 to 19 on the simulator's: the stairs of a Debug build, as in Phase 4's
+  notes. The second walk reads the knob moving: "Mix stopped 25 %, playing 26 %, three seconds on 55 %", and the
+  third node "reads 5.9 kHz, 0 dB" where it read 2.5 kHz; under the playing node the band's row reads
+  "3 · Bell · 3.3 kHz · +0.0dB" (`phase6/iphone14-walk-8-3-playing-node-after.png`; the first run's capture beside it
+  has "2.5 kHz" under a node in the same place).
+- **Not explained: the node's frame as XCUITest reads it.** In both runs the third node's frame stood at x 258, 261
+  and 283, and in the second its value read a tenth of a second after the last of them says 5.9 kHz, which on the
+  plot's axis lies some 10 pt further right. The handle is placed from the frame of the moment
+  (`CurveHandle`'s `offset { }`), which no capture of that instant shows; whether the frame iOS hands a test or
+  VoiceOver for a node that moves by placement alone is refreshed late was not looked into. For the screen reader's
+  pass (T117, T157).
 - **On this phone the mixer at half height lies over the lane's foot** (`phase6/iphone14-walk-5-4-playing.png`): the
   point at −∞ is half behind the sheet's top edge and the scale's foot label is cut. On the 844 pt tall phone the
   open row and half a sheet do not both fit; the simulator's taller phone shows the lane whole. Feature 012's sheet
