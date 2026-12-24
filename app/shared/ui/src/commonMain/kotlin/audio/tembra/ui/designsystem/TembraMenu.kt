@@ -30,6 +30,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,8 +51,10 @@ import audio.tembra.ui.shortcuts.RegisterOverlay
  * `primary` focus ring on keyboard focus); choosing a row calls [onSelect] with its id and the caller closes the
  * menu through [onDismiss]. Disabled rows stay listed in `onSurfaceVariant` at the disabled alpha and select nothing.
  * A choice row ([MenuItemSpec.selected] not null) reads selected or not; the current one is drawn in `primary` with a
- * trailing check (`<testTag>.<id>.check`). The menu carries [testTag] and each row `<testTag>.<id>`; a caller whose
- * rows are named after something else than the list (a kit's rows after the picker's pill) gives [rowTagPrefix].
+ * trailing check (`<testTag>.<id>.check`). A row that carries a [MenuItemSpec.modifier] has it before its own
+ * modifiers, and one with a [MenuItemSpec.description] is read by it in its label's place. The menu carries [testTag]
+ * and each row `<testTag>.<id>`; a caller whose rows are named after something else than the list (a kit's rows after
+ * the picker's pill) gives [rowTagPrefix].
  *
  * [offset] is where a pointer opened the menu, counted from the anchor's bottom-left ([menuOffsetAt] turns a pointer
  * position into it): a menu opened by a secondary click has a corner at the pointer (feature 011, FR-012). The list
@@ -142,6 +145,8 @@ private fun TembraMenuRow(item: MenuItemSpec, onClick: () -> Unit, checkTag: Str
         text = {
             Text(
                 text = item.label,
+                // What a screen reader is given in the label's place, where the row says more than its label shows.
+                modifier = item.description?.let { words -> Modifier.semantics { contentDescription = words } } ?: Modifier,
                 style = TembraTheme.typography.labelMedium,
                 color = content,
                 maxLines = 1,
@@ -150,6 +155,7 @@ private fun TembraMenuRow(item: MenuItemSpec, onClick: () -> Unit, checkTag: Str
         },
         onClick = onClick,
         modifier = modifier
+            .then(item.modifier)
             .pointerHoverIcon(PointerIcon.Hand)
             .heightIn(min = spacing.touchTargetMin)
             .then(if (item.selected != null) Modifier.semantics { selected = current } else Modifier)

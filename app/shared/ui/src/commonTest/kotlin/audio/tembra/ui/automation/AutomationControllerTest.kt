@@ -16,6 +16,7 @@ import audio.tembra.core.project.GridSize
 import audio.tembra.core.project.Pan
 import audio.tembra.core.project.Project
 import audio.tembra.core.project.SetGain
+import audio.tembra.core.project.TrackId
 import audio.tembra.ui.session.AutomationNotice
 import audio.tembra.ui.session.AutomationProjects
 import audio.tembra.ui.session.AutomationProjects.with
@@ -45,7 +46,8 @@ import kotlinx.coroutines.test.runTest
  * Automation's commands over the session and the store (feature 015, T046; contracts/automation-ui.md §11): the first
  * story's eight, on the fake engine. What a command changes is read from the project, the store and the engine's
  * calls: one edit is one `setAutomation` of that curve. The point bar's three (T078; §5, spec FR-024, FR-025) are read
- * the same way, and the half second that closes a run of steps on the test dispatcher's virtual time.
+ * the same way, and the half second that closes a run of steps on the test dispatcher's virtual time. The list's choice
+ * (T089; §6, spec FR-012, FR-038, FR-062) is read from the store alone: it is no edit.
  *
  * The mix of [AutomationProjects.automated]: the drums are track 0, their volume runs from a quarter of the fader's
  * travel at beat 0 to three quarters at beat 8, their pan from the centre at beat 0 to the right at beat 4.
@@ -131,6 +133,127 @@ class AutomationControllerTest {
         bed.controller.closeLane(drums)
         assertNull(store.state(bed.project()).selection)
         // A drag in the lane once it is open again is a step of its own.
+        bed.move(volume, 1, listOf(point(7.0, bed.valueOf(volume, 1))))
+        bed.t.session.undo()
+        assertEquals(listOf(0.0, 6.0), bed.places(volume))
+    }
+
+    // --- The list's choice (T089; contracts/automation-ui.md §6, §11; spec FR-012, FR-038, FR-062) -----------------------
+
+    @Test
+    fun aChosenSettingIsShownInTheRowsOpenLaneAndRememberedForTheRow() = test { bed ->
+        bed.controller.openLane(drums)
+        val before = bed.project()
+        val from = bed.t.engine.calls.size
+
+        bed.controller.chooseSetting(drums, pan)
+        assertEquals(pan, store.state(bed.project()).settingOf(drums))
+        assertEquals(persistentListOf<RackTarget>(drums), store.state(bed.project()).lanes, "in the lane that is open, which stays where it is")
+        val lane = assertNotNull(AutomationUiMapper.lane(bed.project(), store.state(bed.project()), drums, Beats.Zero, locked = false))
+        assertEquals(pan, lane.target)
+        assertEquals("Pan", lane.title)
+        assertEquals(bed.curve(pan), lane.curve)
+
+        // A setting without a curve is chosen as any other: its lane draws the stored value.
+        bed.controller.chooseSetting(drums, AutomationProjects.tone)
+        assertEquals(AutomationProjects.tone, store.state(bed.project()).settingOf(drums))
+
+        // Spec FR-062: closed and opened again, the lane is on the setting the row showed last.
+        bed.controller.closeLane(drums)
+        assertEquals(AutomationProjects.tone, store.state(bed.project()).settingOf(drums))
+        bed.controller.openLane(drums)
+        assertEquals(persistentListOf<RackTarget>(drums), store.state(bed.project()).lanes)
+        assertEquals(AutomationProjects.tone, store.state(bed.project()).settingOf(drums))
+        assertEquals(AutomationProjects.bassVolume, store.state(bed.project()).settingOf(AutomationProjects.bassRack), "each row remembers its own")
+
+        assertSame(before, bed.project(), "choosing a setting is no edit")
+        assertEquals(emptyList(), bed.t.engine.calls.drop(from), "and nothing of it reaches the engine")
+    }
+
+    /** A row whose lane is closed remembers the choice all the same: its lane opens on it. */
+    @Test
+    fun aSettingChosenForARowWhoseLaneIsClosedIsTheOneItsLaneOpensOn() = test { bed ->
+        bed.controller.chooseSetting(drums, pan)
+        assertTrue(store.state(bed.project()).lanes.isEmpty(), "the choice opens nothing")
+        bed.controller.openLane(drums)
+        assertEquals(pan, store.state(bed.project()).settingOf(drums))
+    }
+
+    /** Spec FR-038: choosing the setting a lane shows keeps working while a count-in or a take runs. */
+    @Test
+    fun aSettingIsChosenWhileATakeRuns() = test { bed ->
+        bed.controller.openLane(drums)
+        bed.startTake(this)
+
+        bed.controller.chooseSetting(drums, pan)
+        assertEquals(pan, store.state(bed.project()).settingOf(drums))
+        bed.controller.chooseSetting(drums, AutomationProjects.drive)
+        assertEquals(AutomationProjects.drive, store.state(bed.project()).settingOf(drums))
+        assertEquals(persistentListOf<RackTarget>(drums), store.state(bed.project()).lanes)
+    }
+
+    @Test
+    fun aSettingThatNamesNothingOrBelongsToAnotherRowIsNotChosen() = test { bed ->
+        bed.controller.openLane(drums)
+        bed.controller.chooseSetting(drums, pan)
+        val shown = store.states.value
+
+        // An effect the rack does not hold, and a choice of FR-003, which is no setting of its effect.
+        bed.controller.chooseSetting(drums, AutomationTarget.EffectKnob(drums, EffectId("gone"), SettingKey("mix")))
+        bed.controller.chooseSetting(drums, AutomationTarget.EffectKnob(drums, AutomationProjects.distortion, SettingKey("character")))
+        // Another row's setting, the master's, and a row's own setting given to another row.
+        bed.controller.chooseSetting(drums, AutomationProjects.bassVolume)
+        bed.controller.chooseSetting(drums, AutomationProjects.delayTime)
+        bed.controller.chooseSetting(drums, AutomationTarget.MasterVolume)
+        bed.controller.chooseSetting(AutomationProjects.bassRack, pan)
+        bed.controller.chooseSetting(RackTarget.Master, volume)
+        // A row the project does not hold.
+        val gone = TrackId("gone")
+        bed.controller.chooseSetting(RackTarget.Track(gone), AutomationTarget.TrackVolume(gone))
+
+        assertSame(shown, store.states.value, "nothing was written")
+        val view = store.state(bed.project())
+        assertEquals(pan, view.settingOf(drums))
+        assertEquals(AutomationProjects.bassVolume, view.settingOf(AutomationProjects.bassRack))
+        assertEquals(AutomationTarget.MasterVolume, view.settingOf(RackTarget.Master))
+        assertTrue(RackTarget.Track(gone) !in view.shown)
+    }
+
+    @Test
+    fun choosingAnotherSettingDropsTheSelectionOfTheOneShownBefore() = test(threePoints()) { bed ->
+        bed.controller.openLane(drums)
+        bed.controller.select(volume, 1, 1)
+        store.update { it.copy(cursor = PointCursor(volume, 1)) }
+
+        bed.controller.chooseSetting(drums, volume)
+        assertEquals(bed.selected(volume, 1), store.state(bed.project()).selection, "the setting on show chosen again changes nothing")
+        assertEquals(PointCursor(volume, 1), store.state(bed.project()).cursor)
+
+        bed.controller.chooseSetting(drums, pan)
+        assertNull(store.state(bed.project()).selection, "its points are no longer on show")
+        assertNull(store.state(bed.project()).cursor)
+
+        // Back on the volume nothing is selected again.
+        bed.controller.chooseSetting(drums, volume)
+        assertNull(store.state(bed.project()).selection)
+
+        // A selection in another row's lane is not this row's choice to drop.
+        bed.controller.openLane(AutomationProjects.bassRack)
+        bed.controller.select(AutomationProjects.bassVolume, 0, 1)
+        bed.controller.chooseSetting(drums, pan)
+        assertEquals(bed.selected(AutomationProjects.bassVolume, 0), store.state(bed.project()).selection)
+    }
+
+    /** The points of a drag leave the lane with their setting: the drag ends as the step it is, as when the lane closes. */
+    @Test
+    fun choosingAnotherSettingEndsADragAsTheStepItIs() = test { bed ->
+        bed.controller.openLane(drums)
+        bed.move(volume, 1, listOf(point(6.0, bed.valueOf(volume, 1))))
+
+        bed.controller.chooseSetting(drums, pan)
+        bed.controller.chooseSetting(drums, volume)
+
+        // A drag of the same point once its setting is on show again is a step of its own.
         bed.move(volume, 1, listOf(point(7.0, bed.valueOf(volume, 1))))
         bed.t.session.undo()
         assertEquals(listOf(0.0, 6.0), bed.places(volume))
@@ -1189,6 +1312,21 @@ class AutomationControllerTest {
         callbacks.onDeleteSelection()
         assertEquals(listOf(0.0, 8.0), bed.places(volume))
         assertNull(store.state(bed.project()).selection)
+    }
+
+    /** Contracts/automation-ui.md §11: the list's choice is among the callbacks the lane's header is given. */
+    @Test
+    fun theListsCallbackReachesTheCommand() = test { bed ->
+        val callbacks = bed.controller.callbacks
+        callbacks.onOpenLane(drums)
+
+        callbacks.onChooseSetting(drums, pan)
+        assertEquals(pan, store.state(bed.project()).settingOf(drums))
+        callbacks.onChooseSetting(drums, AutomationProjects.bandGain)
+        assertEquals(AutomationProjects.bandGain, store.state(bed.project()).settingOf(drums))
+        // What the command refuses, the callback refuses.
+        callbacks.onChooseSetting(drums, AutomationProjects.bassVolume)
+        assertEquals(AutomationProjects.bandGain, store.state(bed.project()).settingOf(drums))
     }
 
     /** Arms the keys' track and presses Record: a count-in runs, which is a running take to every screen. */

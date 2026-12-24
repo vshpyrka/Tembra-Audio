@@ -8,7 +8,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
@@ -75,8 +78,11 @@ import kotlin.math.min
  * name comes last in either case: it has what the others leave, shortened at its end, and is left out where a few
  * letters would remain.
  *
- * The list of settings comes with its own story (User Story 4): until then the setting button is drawn and named and
- * a tap on it does nothing.
+ * The setting button opens the list of its row's settings ([SettingList] of [LaneUi.settings]; spec FR-012), which
+ * hangs from the button; whether it is open is the strip's own, as a picker's is. A setting chosen there is reported
+ * with the lane's row, and the lane then shows it. The button and its list stay at hand beside the point bar and
+ * while a count-in or a take runs (spec FR-038). The list is laid out in the button's own box and takes no room there,
+ * so the strip measures and places the button as it would alone.
  */
 @Composable
 internal fun LaneStrip(
@@ -107,6 +113,8 @@ internal fun LaneStrip(
     val switchable = lane.curve != null
     val armed = lane.armed
     val locked = lane.locked
+    val settings = lane.settings
+    var listOpen by remember { mutableStateOf(false) }
 
     // The selection the curve has, as the lane draws it: another counts as none. While a take or a count-in runs the
     // strip is the lane's header whatever is selected: its switch and Close are among what keeps working then.
@@ -139,15 +147,25 @@ internal fun LaneStrip(
         }
     }
     val setting: @Composable () -> Unit = {
-        LaneSettingButton(
-            name = title,
-            value = value,
-            scale = scale,
-            onClick = {},
-            live = if (playing) live else null,
-            testTag = AutomationTestTags.setting(row),
-            beside = readoutRoom,
-        )
+        // The list's box is the button's: it has the button's size and hands it the strip's constraints as they are.
+        SettingList(
+            expanded = listOpen,
+            list = settings,
+            current = target,
+            onDismiss = { listOpen = false },
+            onChoose = { chosen -> callbacks.onChooseSetting(owner, chosen) },
+            master = owner == RackTarget.Master,
+        ) {
+            LaneSettingButton(
+                name = title,
+                value = value,
+                scale = scale,
+                onClick = { listOpen = true },
+                live = if (playing) live else null,
+                testTag = AutomationTestTags.setting(row),
+                beside = readoutRoom,
+            )
+        }
     }
     val trailing: @Composable () -> Unit = {
         if (readout != null) {

@@ -12,6 +12,7 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertContentDescriptionContains
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
@@ -27,7 +28,12 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import audio.tembra.core.automation.AutomationTarget
+import audio.tembra.core.automation.SettingKey
 import audio.tembra.core.automation.automation
+import audio.tembra.core.effects.EffectType
+import audio.tembra.core.effects.RackTarget
+import audio.tembra.core.effects.ReverbSettings
+import audio.tembra.core.project.AddEffect
 import audio.tembra.core.project.GainDb
 import audio.tembra.core.project.SetGain
 import audio.tembra.core.project.TrackId
@@ -35,6 +41,7 @@ import audio.tembra.ui.automation.AutomationCopy
 import audio.tembra.ui.automation.AutomationTestTags
 import audio.tembra.ui.drop.FakeProjectFromAudio
 import audio.tembra.ui.drop.NoOpenedFiles
+import audio.tembra.ui.effects.EffectsTestTags
 import audio.tembra.ui.mixer.MixerTestTags
 import audio.tembra.ui.perf.PerfAnchors
 import audio.tembra.ui.platform.FakeWindowCapabilities
@@ -163,6 +170,47 @@ class ShowAutomationTest {
         }
     }
 
+    /**
+     * Spec US4 and FR-010 with FR-016: "Show automation" on an effect's own knob shows the lane on that knob, a setting
+     * the lane's list holds under its effect and marks as the one on show. The case goes through the app's own state:
+     * the session's project with the reverb added, the track settings' card, the ViewModel's mapping of the list.
+     */
+    @Test
+    fun fromAnEffectsKnobOnTheSettingsScreenTheTimelineShowsTheLaneOnThatKnob() = runComposeUiTest {
+        val track = setShell()
+        runOnUiThread {
+            factory.edit(AddEffect(RackTarget.Track(track), EffectType.Reverb))
+            shell.openTrackSettings(track)
+        }
+        waitForIdle()
+        onNodeWithTag(TrackSettingsTestTags.ROOT).assertExists()
+        val knob = EffectsTestTags.knob(0, ReverbSettings.Decay.id)
+        if (onAllNodes(hasTestTag(knob)).fetchSemanticsNodes().isEmpty()) {
+            // The card is closed: its header opens it.
+            onNodeWithTag(EffectsTestTags.cardHeader(0)).performScrollTo().performClick()
+            waitForIdle()
+        }
+        val calls = runOnIdle { factory.engineCalls.size }
+
+        showAutomationOf(knob, scroll = true)
+
+        onNodeWithTag(TrackSettingsTestTags.ROOT).assertDoesNotExist()
+        onNodeWithTag(PerfAnchors.TIMELINE_ROOT).assertIsDisplayed()
+        onNodeWithTag(AutomationTestTags.lane(0)).assertIsDisplayed()
+        assertLaneOn(REVERB_DECAY)
+        runOnIdle {
+            assertNull(shell.uiState.value.nested, "the nested screen is still on the shell's stack")
+            assertPlaybackLeftAlone(calls)
+        }
+
+        // The lane's list has the knob under its effect, as the one on show.
+        onNodeWithTag(AutomationTestTags.setting(0)).performClick()
+        waitForIdle()
+        onNodeWithTag(AutomationTestTags.listEffect(0)).assertTextEquals("Reverb").performClick()
+        waitForIdle()
+        onNodeWithTag(AutomationTestTags.listSetting(0, SettingKey.of(ReverbSettings.Decay))).assertTextEquals("Decay").assertIsSelected()
+    }
+
     @Test
     fun fromTheInlineFormTheFormClosesAndItsRowShowsTheLane() = runComposeUiTest {
         val track = setShell(width = WIDE_WIDTH)
@@ -273,6 +321,9 @@ class ShowAutomationTest {
         val SHORT_HEIGHT = 360.dp
 
         const val LOAD_MS = 10_000L
+
+        /** The lane's name of the first reverb's Decay knob (`AutomationCopy.title`). */
+        const val REVERB_DECAY = "Reverb · Decay"
         const val PASS_FRAMES = 6
         const val FROM_BEATS = 4.0
         const val TO_BEATS = 8.0

@@ -5,6 +5,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import audio.tembra.core.effects.RackTarget
@@ -20,7 +24,9 @@ import audio.tembra.ui.theme.TembraTheme
  * ask for more, the name is shortened, its beginning and its end kept.
  *
  * What each part shows and reports is what it does in the strip; [row] is the row's place from 0, which the parts'
- * tags carry. The point bar joins the column with its own story.
+ * tags carry. The setting button opens the list of its row's settings as it does there ([SettingList]; spec FR-012),
+ * also while a count-in or a take runs (spec FR-038); the list hangs from the button and takes no room in the column.
+ * The point bar joins the column with its own story.
  */
 @Composable
 internal fun LaneColumn(
@@ -36,16 +42,26 @@ internal fun LaneColumn(
     val target = lane.target
     val owner = lane.owner
     val rowHeight = TembraTheme.spacing.touchTargetMin
+    var listOpen by remember { mutableStateOf(false) }
     Column(modifier = modifier) {
         Box(modifier = Modifier.height(rowHeight), contentAlignment = Alignment.CenterStart) {
-            LaneSettingButton(
-                name = lane.title,
-                value = lane.value,
-                scale = lane.scale,
-                onClick = {},
-                live = if (playing) live else null,
-                testTag = AutomationTestTags.setting(row),
-            )
+            SettingList(
+                expanded = listOpen,
+                list = lane.settings,
+                current = target,
+                onDismiss = { listOpen = false },
+                onChoose = { chosen -> callbacks.onChooseSetting(owner, chosen) },
+                master = owner == RackTarget.Master,
+            ) {
+                LaneSettingButton(
+                    name = lane.title,
+                    value = lane.value,
+                    scale = lane.scale,
+                    onClick = { listOpen = true },
+                    live = if (playing) live else null,
+                    testTag = AutomationTestTags.setting(row),
+                )
+            }
         }
         Row(modifier = Modifier.height(rowHeight), verticalAlignment = Alignment.CenterVertically) {
             LaneSwitch(

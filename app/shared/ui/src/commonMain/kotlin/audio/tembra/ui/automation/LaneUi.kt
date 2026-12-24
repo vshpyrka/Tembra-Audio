@@ -32,6 +32,10 @@ data class LaneUi(
     val armed: Boolean = false,
     /** The setting's effect is not using it now (spec FR-050): the curve is kept, drawn grey and not played. */
     val unused: Boolean = false,
+    /** Why the setting is not in use, as the lane says it ("Not in use: this band is a cut"); null while it is in use. */
+    val unusedReason: String? = null,
+    /** The list the setting button opens (spec FR-012). */
+    val settings: LaneListUi = LaneListUi.Empty,
     /** The selected points, when they are this lane's. */
     val selection: PointSelection? = null,
     /** The point the keys are on, when it is this lane's. */

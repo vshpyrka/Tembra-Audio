@@ -45,6 +45,7 @@ import audio.tembra.engine.perf.PerfSection
 import audio.tembra.engine.perf.PerfTrace
 import audio.tembra.ui.platform.wheelDelta
 import audio.tembra.ui.session.LiveValue
+import audio.tembra.ui.session.liveFrame
 import audio.tembra.ui.shortcuts.EffectShortcuts
 import audio.tembra.ui.shortcuts.KeyInput
 import audio.tembra.ui.shortcuts.LocalShortcutPlatform
@@ -257,32 +258,35 @@ internal fun Knob(
                     val ringStroke = Stroke(ring)
                     val originAngle = START_ANGLE + SWEEP * origin.travel
                     onDrawBehind {
-                        drawCircle(dial, radius = radius - stroke, center = centre)
-                        drawArc(track, START_ANGLE, SWEEP, useCenter = false, topLeft = arcTopLeft, size = arcSize, style = arc)
-                        // With a source the pointer stands where it says at this frame: the frame's tick is read here, in the
-                        // draw phase, so a frame redraws the knob and composes nothing. A finger on the knob owns the pointer.
-                        val travelOnShow = if (live != null && frame != null && !held.value) {
-                            val read = live.read(frame.longValue)
-                            if (read.isNaN()) shown.floatValue else read.coerceIn(0f, 1f).also { drawn[0] = it }
-                        } else {
-                            shown.floatValue
+                        // A knob that follows is measured as a lane's frame is: the source's read and the pointer's drawing (spec FR-040).
+                        liveFrame(following = live != null && frame != null) {
+                            drawCircle(dial, radius = radius - stroke, center = centre)
+                            drawArc(track, START_ANGLE, SWEEP, useCenter = false, topLeft = arcTopLeft, size = arcSize, style = arc)
+                            // With a source the pointer stands where it says at this frame: the frame's tick is read here, in the
+                            // draw phase, so a frame redraws the knob and composes nothing. A finger on the knob owns the pointer.
+                            val travelOnShow = if (live != null && frame != null && !held.value) {
+                                val read = live.read(frame.longValue)
+                                if (read.isNaN()) shown.floatValue else read.coerceIn(0f, 1f).also { drawn[0] = it }
+                            } else {
+                                shown.floatValue
+                            }
+                            val pointerAngle = START_ANGLE + SWEEP * travelOnShow
+                            if (pointerAngle != originAngle) {
+                                drawArc(lit, minOf(originAngle, pointerAngle), abs(pointerAngle - originAngle), useCenter = false, topLeft = arcTopLeft, size = arcSize, style = arc)
+                            }
+                            val radians = pointerAngle * PI / 180.0
+                            val x = cos(radians).toFloat()
+                            val y = sin(radians).toFloat()
+                            val inner = radius * POINTER_FROM
+                            drawLine(
+                                color = pointer,
+                                start = Offset(centre.x + inner * x, centre.y + inner * y),
+                                end = Offset(centre.x + radius * x, centre.y + radius * y),
+                                strokeWidth = pointerStroke,
+                                cap = StrokeCap.Round,
+                            )
+                            if (focused) drawCircle(ringColor, radius = size.minDimension / 2 - ring / 2, center = centre, style = ringStroke)
                         }
-                        val pointerAngle = START_ANGLE + SWEEP * travelOnShow
-                        if (pointerAngle != originAngle) {
-                            drawArc(lit, minOf(originAngle, pointerAngle), abs(pointerAngle - originAngle), useCenter = false, topLeft = arcTopLeft, size = arcSize, style = arc)
-                        }
-                        val radians = pointerAngle * PI / 180.0
-                        val x = cos(radians).toFloat()
-                        val y = sin(radians).toFloat()
-                        val inner = radius * POINTER_FROM
-                        drawLine(
-                            color = pointer,
-                            start = Offset(centre.x + inner * x, centre.y + inner * y),
-                            end = Offset(centre.x + radius * x, centre.y + radius * y),
-                            strokeWidth = pointerStroke,
-                            cap = StrokeCap.Round,
-                        )
-                        if (focused) drawCircle(ringColor, radius = size.minDimension / 2 - ring / 2, center = centre, style = ringStroke)
                     }
                 }
                 .then(

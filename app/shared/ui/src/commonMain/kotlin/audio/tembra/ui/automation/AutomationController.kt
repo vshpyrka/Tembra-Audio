@@ -67,6 +67,7 @@ class AutomationController(
     val callbacks: AutomationCallbacks = AutomationCallbacks.None.copy(
         onOpenLane = ::openLane,
         onCloseLane = ::closeLane,
+        onChooseSetting = ::chooseSetting,
         onAddPoint = ::addPoint,
         onSelect = ::select,
         onClearSelection = ::clearSelection,
@@ -106,6 +107,22 @@ class AutomationController(
     fun closeLane(owner: RackTarget) {
         settle()
         store.update { it.closed(owner) }
+    }
+
+    /**
+     * Shows [target] in the lane of [owner]'s row (spec FR-012, FR-062); works during a take (FR-038). Refused for a
+     * target that does not resolve or is not the row's. The store remembers the setting for the row, so the lane shows
+     * it again when it is opened the next time; a row whose lane is closed is given it all the same, and nothing opens.
+     * The points selected in the lane leave it with the setting they belong to: a drag of them in the air ends as the
+     * step it is, as when the lane closes. The setting the lane shows already changes nothing.
+     */
+    fun chooseSetting(owner: RackTarget, target: AutomationTarget) {
+        val project = project() ?: return
+        if (target.owner != owner || project.scale(target) == null) return
+        val view = store.state(project)
+        if (view.settingOf(owner) == target) return
+        if (view.selection?.target?.owner == owner) settle()
+        store.update { it.showing(owner, target) }
     }
 
     // --- Points ------------------------------------------------------------------------------------------------------

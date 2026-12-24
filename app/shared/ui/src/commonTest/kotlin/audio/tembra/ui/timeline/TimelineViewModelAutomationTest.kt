@@ -6,13 +6,17 @@ import audio.tembra.core.automation.AutomationTarget
 import audio.tembra.core.automation.automation
 import audio.tembra.core.automation.plain
 import audio.tembra.core.automation.scale
+import audio.tembra.core.effects.EqBandType
+import audio.tembra.core.effects.EqSettings
 import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.project.Beats
 import audio.tembra.core.project.GainDb
 import audio.tembra.core.project.GridSize
 import audio.tembra.core.project.Project
 import audio.tembra.core.project.RemoveEffect
+import audio.tembra.core.project.SetEffectSettings
 import audio.tembra.core.project.SetGain
+import audio.tembra.core.project.effect
 import audio.tembra.data.metronome.FakeMetronomePreferences
 import audio.tembra.data.timeline.FakeTimelinePreferences
 import audio.tembra.ui.automation.AutomationMark
@@ -57,7 +61,9 @@ import kotlinx.coroutines.test.setMain
  * scale for every kind of setting, the strips' marks, a lane that goes with its row, and an undone step that is named
  * where no lane shows it. And of a recorded pass (T066; contracts/automation-ui.md §9 to §11, spec FR-010, FR-035,
  * FR-036 d): the request to show a setting, which the Timeline acts on, the pass's notice among the screen's messages
- * and the lane of a setting while a pass holds its curve.
+ * and the lane of a setting while a pass holds its curve. And of the list of a lane's settings (T089, T091;
+ * contracts/automation-ui.md §6, spec FR-012, FR-050, FR-062): the list a lane carries, the setting chosen from it,
+ * and the line of a setting its effect is not using.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class TimelineViewModelAutomationTest {
@@ -243,6 +249,100 @@ class TimelineViewModelAutomationTest {
         bed.session.edit(RemoveEffect(drumsRow, AutomationProjects.distortion))
 
         assertEquals(AutomationProjects.drumsVolume, assertNotNull(track(0).lane).target)
+    }
+
+    // --- The list of a lane's settings (T089, T091; contracts/automation-ui.md §6) -------------------------------------------
+
+    @Test
+    fun aLaneCarriesTheListOfItsRowsSettingsAndShowsTheOneThatIsChosen() = test { bed ->
+        viewModel.automation.onOpenLane(drumsRow)
+
+        val list = assertNotNull(track(0).lane).settings
+        assertEquals(listOf("Volume" to AutomationMark.On, "Pan" to AutomationMark.On), list.fixed.map { it.label to it.mark })
+        assertEquals(listOf("Distortion · Drive", "Parametric EQ · Band 2 · Gain"), list.automated.map { it.label })
+        assertEquals(listOf("Distortion", "Parametric EQ"), list.effects.map { it.label })
+        assertEquals(listOf(4, 12), list.effects.map { it.entries.size })
+
+        viewModel.automation.onChooseSetting(drumsRow, AutomationProjects.drive)
+
+        val lane = assertNotNull(track(0).lane)
+        assertEquals(AutomationProjects.drive, lane.target)
+        assertEquals("Distortion · Drive", lane.title)
+        assertEquals(project(bed).automation(AutomationProjects.drive), lane.curve, "the chosen setting's curve takes the place of the volume's")
+        assertEquals(list, lane.settings, "the list is the row's, whichever setting is on show")
+
+        // A setting without a curve: the lane draws its stored value.
+        viewModel.automation.onChooseSetting(drumsRow, AutomationProjects.tone)
+        val tone = assertNotNull(track(0).lane)
+        assertNull(tone.curve)
+        assertEquals(project(bed).plain(AutomationProjects.tone), tone.plain)
+
+        // Spec FR-062: the setting a row showed last is the one its lane opens on next.
+        viewModel.automation.onCloseLane(drumsRow)
+        assertNull(track(0).lane)
+        viewModel.automation.onOpenLane(drumsRow)
+        assertEquals(AutomationProjects.tone, assertNotNull(track(0).lane).target)
+
+        // A row without effects has none to list, and a row's list holds its own rack alone.
+        viewModel.automation.onOpenLane(keysRow)
+        assertTrue(assertNotNull(track(2).lane).settings.effects.isEmpty())
+        viewModel.automation.onOpenLane(bassRow)
+        assertEquals(listOf("Delay"), assertNotNull(track(1).lane).settings.effects.map { it.label })
+        assertEquals(listOf("Volume" to AutomationMark.Off, "Pan" to AutomationMark.None), assertNotNull(track(1).lane).settings.fixed.map { it.label to it.mark })
+    }
+
+    @Test
+    fun undoBringsARemovedEffectBackToTheListWithItsCurvesAndTheLaneStaysOnTheVolume() = test { bed ->
+        viewModel.automation.onOpenLane(drumsRow)
+        viewModel.automation.onChooseSetting(drumsRow, AutomationProjects.drive)
+        assertEquals(AutomationProjects.drive, assertNotNull(track(0).lane).target)
+
+        bed.session.edit(RemoveEffect(drumsRow, AutomationProjects.distortion))
+
+        val without = assertNotNull(track(0).lane)
+        assertEquals(AutomationProjects.drumsVolume, without.target)
+        assertEquals(listOf("Parametric EQ"), without.settings.effects.map { it.label })
+        assertEquals(listOf("Parametric EQ · Band 2 · Gain"), without.settings.automated.map { it.label }, "the drive's curve left with its effect")
+        assertEquals(3, track(0).automationCount)
+
+        viewModel.undo()
+
+        val back = assertNotNull(track(0).lane)
+        assertEquals(AutomationProjects.drumsVolume, back.target, "the lane stays on the volume: the setting was forgotten when it named nothing")
+        assertEquals(listOf("Distortion", "Parametric EQ"), back.settings.effects.map { it.label })
+        assertEquals(listOf("Distortion · Drive", "Parametric EQ · Band 2 · Gain"), back.settings.automated.map { it.label })
+        assertEquals(4, track(0).automationCount)
+
+        // Chosen again, the drive is shown again with the curve it had.
+        viewModel.automation.onChooseSetting(drumsRow, AutomationProjects.drive)
+        assertEquals(2, assertNotNull(track(0).lane).pointCount)
+    }
+
+    @Test
+    fun aLaneSaysWhyItsSettingIsNotInUse() = test { bed ->
+        viewModel.automation.onOpenLane(drumsRow)
+        viewModel.automation.onChooseSetting(drumsRow, AutomationProjects.bandGain)
+        val used = assertNotNull(track(0).lane)
+        assertFalse(used.unused)
+        assertNull(used.unusedReason)
+        assertTrue(used.playing)
+
+        // The band becomes a cut, which has no gain to move.
+        val equaliser = assertIs<EqSettings>(assertNotNull(project(bed).effect(drumsRow, AutomationProjects.equaliser)).settings)
+        assertNull(bed.session.edit(SetEffectSettings(drumsRow, AutomationProjects.equaliser, equaliser.withBand(1) { it.copy(type = EqBandType.LowCut) })))
+
+        val lane = assertNotNull(track(0).lane)
+        assertEquals(AutomationProjects.bandGain, lane.target, "the lane stays on the setting")
+        assertTrue(lane.unused)
+        assertEquals("Not in use: this band is a cut", lane.unusedReason)
+        assertEquals(2, lane.pointCount, "its curve is kept")
+        assertFalse(lane.playing)
+
+        // A bell again: the curve plays as it did.
+        viewModel.undo()
+        val again = assertNotNull(track(0).lane)
+        assertNull(again.unusedReason)
+        assertTrue(again.playing)
     }
 
     // --- Points --------------------------------------------------------------------------------------------------------

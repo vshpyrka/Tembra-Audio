@@ -1,12 +1,16 @@
 package audio.tembra.ui.effects
 
+import androidx.compose.runtime.LongState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isSpecified
+import audio.tembra.core.effects.EffectSetting
 import audio.tembra.core.effects.EffectSettings
+import audio.tembra.core.effects.EffectType
 import audio.tembra.core.effects.EqSettings
 import audio.tembra.core.effects.EqSlope
 import audio.tembra.core.effects.plot.PlotFrame
@@ -17,6 +21,7 @@ import audio.tembra.engine.perf.PerfSection
 import audio.tembra.engine.perf.PerfTrace
 import audio.tembra.ui.curve.CurveGlide
 import audio.tembra.ui.curve.HandlePlaces
+import audio.tembra.ui.session.LiveSettings
 import audio.tembra.ui.theme.TembraMotion
 import kotlin.math.abs
 import kotlin.math.max
@@ -33,6 +38,13 @@ import kotlin.math.max
  * ([glideIfWaiting], which the plot runs in an effect). A plot's first settings are drawn in from the effect's plain
  * shape (FR-045).
  *
+ * **What is shown and what is edited** (feature 015, spec FR-040; contracts/automation-ui.md §10). The picture is of
+ * the settings on show, `EffectUi.shown`: the stored ones, with the value its curve has at the playhead for a knob that
+ * follows one. An edit is built from the stored settings alone, and what the plot asked for is known again by them:
+ * what a curve says at the playhead is not what a hand set. While the plot has a source of the settings as they sound,
+ * the frame on screen is filled from it at each frame ([PlotGlide]) and nothing composed glides; when the source goes,
+ * the picture returns to the composed one from the frame it drew last.
+ *
  * **Editing.** A handle's drag, step, page and return home, a pinch and the wheel each make new settings from the latest
  * ones through the plot mathematics and hand them to the rack: a continuous change through `onAdjust`, closed by
  * `onSettled` (a gesture) or `onStepSettled` (a key or a notch), a jump through `onChoose`. The plot remembers what it
@@ -44,7 +56,7 @@ import kotlin.math.max
  */
 internal class PlotState(motion: TembraMotion) {
     val canvas = PlotCanvas()
-    val glide = CurveGlide(motion)
+    val glide = PlotGlide(motion)
 
     /** Where a pointer hovers over the plot, in the plot's own pixels; unspecified while none does. Read by the hover readout alone. */
     var hover by mutableStateOf(Offset.Unspecified)
@@ -60,6 +72,9 @@ internal class PlotState(motion: TembraMotion) {
     /** The frame of the settings last shown: scratch, filled in place, and the settings and project it was filled for. */
     private val target = PlotFrame()
     private var shown: EffectSettings? = null
+
+    /** The stored settings as of the picture last shown: what the rack's answer to the plot's own edit is known by. */
+    private var shownStored: EffectSettings? = null
     private var shownTempo = Tempo.Default
     private var shownSignature = TimeSignature.Default
     private var glideWaits = false
@@ -88,9 +103,10 @@ internal class PlotState(motion: TembraMotion) {
     private val latest: EffectSettings? get() = asked ?: effect?.settings
 
     /**
-     * Takes this composition's inputs and makes the effect's settings the picture. [held] answers whether a control of
-     * the card is held, [stepped] whether the settings it is asked about are what a single key or wheel step of one of
-     * the card's knobs asked for.
+     * Takes this composition's inputs and makes the effect's settings on show the picture. [held] answers whether a
+     * control of the card is held, [stepped] whether the stored settings it is asked about are what a single key or
+     * wheel step of one of the card's knobs asked for. [live] is the source of the settings as they sound and [tick]
+     * the frame's time it is read at, both null while the picture comes through composition alone.
      */
     fun update(
         effect: EffectUi,
@@ -100,6 +116,8 @@ internal class PlotState(motion: TembraMotion) {
         held: () -> Boolean,
         stepped: (EffectSettings) -> Boolean,
         motion: TembraMotion,
+        live: LiveSettings?,
+        tick: LongState?,
     ) {
         this.effect = effect
         this.callbacks = callbacks
@@ -108,7 +126,8 @@ internal class PlotState(motion: TembraMotion) {
         cardHeld = held
         cardStepped = stepped
         glide.motion = motion
-        show(effect.settings)
+        val left = glide.follow(live, tick, effect.settings, tempo, signature)
+        show(effect.shown, effect.settings, left)
     }
 
     /** Runs the glide [update] left waiting, inside the `timeline.curveGlide` animation section; returns when it has arrived. */
@@ -364,27 +383,40 @@ internal class PlotState(motion: TembraMotion) {
         callbacks.onChoose(id, next)
     }
 
-    /** Makes [settings] the picture, at once or by a glide left for [glideIfWaiting]; nothing happens while they are the ones on show. */
-    private fun show(settings: EffectSettings) {
-        if (settings == shown && tempo == shownTempo && signature == shownSignature) return
+    /**
+     * Makes [picture] the picture, at once or by a glide left for [glideIfWaiting]; [stored] are the settings it shows
+     * the playing values of, the same object where no setting follows a curve. Nothing happens while both are the ones
+     * last shown, unless the plot's source has just gone ([left]): the glide then stands at the frame the source drew
+     * last, and the picture returns from it as it would after a change from outside the plot.
+     */
+    private fun show(picture: EffectSettings, stored: EffectSettings, left: Boolean) {
+        val same = picture == shown && tempo == shownTempo && signature == shownSignature
+        val changed = !same || stored != shownStored
+        if (!changed && !left) return
         val first = shown == null
-        val own = settings == asked
+        val own = stored == asked
         val glides = when {
             glide.motion.reduceMotion -> false
+            // What moves with a curve is never eased, as what is dragged (research R19): the frame on screen is the source's.
+            glide.follows -> false
             first -> true
             own -> askedJumps
             // From outside the plot: at once while a control of the card is held and for a knob's single step, a glide otherwise.
-            else -> !(dragging || holds > 0 || cardHeld() || cardStepped(settings))
+            else -> !(dragging || holds > 0 || cardHeld() || cardStepped(stored))
         }
-        asked = null
-        shown = settings
+        // The rack's answer is new settings: a source that goes under the same ones leaves what was asked for waiting.
+        if (changed) asked = null
+        shownStored = stored
+        // New stored settings under a picture that stays: a hand set what a curve still plays over.
+        if (same && !left) return
+        shown = picture
         shownTempo = tempo
         shownSignature = signature
-        settings.fillPlot(tempo, signature, target)
+        if (!same) picture.fillPlot(tempo, signature, target)
         if (first && glides) {
             // The card opens: its curve is drawn in from the effect's plain shape.
             val plain = PlotFrame()
-            settings.plainShape().fillPlot(tempo, signature, plain)
+            picture.plainShape().fillPlot(tempo, signature, plain)
             layFlat(plain, target)
             glide.snapTo(plain)
         }
@@ -419,5 +451,150 @@ internal class PlotState(motion: TembraMotion) {
 
         /** The fingers a quarter further apart, or as much closer, flip a cut's slope. */
         const val PINCH_FLIP = 1.25f
+    }
+}
+
+/**
+ * The frame a plot draws (feature 015, spec FR-040; research R19): the glide's, while the effect's settings reach the
+ * plot through composition, and the playing one while the plot has a source of the settings as they sound ([follow]).
+ *
+ * The playing frame is filled from the stored settings with the source's values laid over them: each knob whose value
+ * the source gives another than the stored one is set to it, and the plot mathematics fill the frame from the result.
+ * That is done where [frame] is asked, in the plot's placement and draw lambdas, once for each frame's time, inside the
+ * section `automation.laneFrame`, and again only when a value has changed since the last frame; the handles a frame
+ * places and the curve it draws are therefore of one fill. Nothing is eased: what moves with a curve stands where the
+ * curve has it, as what is dragged stands under the finger. A frame at which a value changes makes one settings object
+ * for each knob that moved; a frame at which none does allocates nothing.
+ *
+ * `compose-performance`: [frame] reads snapshot state, the frame's tick among it while a source is followed, so it
+ * belongs in a placement or draw lambda, which a frame then invalidates without composing anything. No snapshot state
+ * is written while a frame is filled. One per plot, used from the main thread only.
+ */
+internal class PlotGlide(motion: TembraMotion) {
+    private val composed = CurveGlide(motion)
+
+    /** The theme's motion, read when a glide starts; it may be replaced at any time. */
+    var motion: TembraMotion
+        get() = composed.motion
+        set(value) {
+            composed.motion = value
+        }
+
+    /** Counts the changes of what is followed, so a reader looks again when a source comes, goes or is given other stored settings. */
+    private val followed = mutableIntStateOf(0)
+
+    private var live: LiveSettings? = null
+    private var tick: LongState? = null
+    private var stored: EffectSettings? = null
+    private var tempo = Tempo.Default
+    private var signature = TimeSignature.Default
+
+    /** The knobs of the stored settings' type and the place of each among the effect's values in the ABI's order; -1 for a knob the type has no value for. */
+    private var type: EffectType? = null
+    private var knobs: List<EffectSetting> = emptyList()
+    private var places = IntArray(0)
+
+    /** The stored settings' values, the source's at the frame asked last, and those the playing frame was filled from. */
+    private var base = NoValues
+    private var values = NoValues
+    private var laid = NoValues
+
+    private val playing = PlotFrame()
+    private var filled = false
+    private var filledAt = 0L
+
+    /** True while the frame on screen is a source's: a change of the composed picture is then not glided to. */
+    val follows: Boolean get() = live != null
+
+    /** Shows [frame] at once and ends a glide that is running. */
+    fun snapTo(frame: PlotFrame) = composed.snapTo(frame)
+
+    /** Travels from the composed frame on screen to [frame] over the standard time; returns when it has arrived. */
+    suspend fun glideTo(frame: PlotFrame) = composed.glideTo(frame)
+
+    /**
+     * Follows [live], read at the frame time [tick] holds, over [stored] in a project at [tempo] in [signature]; with
+     * either null, or for settings of a type this version does not know, the frame is the glide's again. True when a
+     * source has just gone: the glide then stands at the frame the source drew last, for the picture to return from.
+     */
+    fun follow(live: LiveSettings?, tick: LongState?, stored: EffectSettings, tempo: Tempo, signature: TimeSignature): Boolean {
+        val kind = stored.type
+        val source = if (tick != null && kind != null) live else null
+        if (source == null) {
+            if (this.live == null) return false
+            // A source that went before it drew a frame leaves the glide where it stood.
+            if (filled) composed.snapTo(playing)
+            this.live = null
+            this.tick = null
+            this.stored = null
+            filled = false
+            followed.intValue++
+            return true
+        }
+        if (source === this.live && tick === this.tick && stored == this.stored && tempo == this.tempo && signature == this.signature) return false
+        this.live = source
+        this.tick = tick
+        this.stored = stored
+        this.tempo = tempo
+        this.signature = signature
+        if (kind != type && kind != null) {
+            type = kind
+            knobs = EffectSettings.settingsOf(kind)
+            // The place of a knob among the effect's values, as the session's source lays them: an equaliser's band by band.
+            places = IntArray(knobs.size) { index ->
+                val knob = knobs[index]
+                val within = kind.parameters.indexOf(knob.id)
+                if (within < 0) -1 else (knob.band ?: 0) * kind.parameters.size + within
+            }
+        }
+        base = stored.values(signature)
+        if (values.size != base.size) {
+            values = FloatArray(base.size)
+            laid = FloatArray(base.size)
+        }
+        filled = false
+        followed.intValue++
+        return false
+    }
+
+    /** The frame to draw now: the playing one while a source is followed, else the glide's. Read it where the plot is placed and drawn. */
+    fun frame(): PlotFrame {
+        followed.intValue
+        val source = live
+        val clock = tick
+        val settings = stored
+        if (source == null || clock == null || settings == null) return composed.frame()
+        // The frame's tick is read here, by whichever placement or draw lambda asks: a frame places and draws the plot and composes nothing.
+        val frameNanos = clock.longValue
+        if (!filled || frameNanos != filledAt) fill(source, settings, frameNanos)
+        return playing
+    }
+
+    /** Asks [source] for the values as of [frameNanos] and fills the playing frame from [settings] with them laid over, unless they are the ones it was filled from. */
+    private fun fill(source: LiveSettings, settings: EffectSettings, frameNanos: Long) {
+        PerfTrace.section(PerfSection.AUTOMATION_LANE_FRAME) {
+            // A source that holds fewer values than the effect has leaves the stored ones in the rest.
+            base.copyInto(values)
+            source.read(frameNanos, values)
+            if (!filled || !values.contentEquals(laid)) {
+                var sounding = settings
+                for (index in knobs.indices) {
+                    val place = places[index]
+                    if (place < 0 || place >= values.size) continue
+                    val value = values[place]
+                    // A value the source has no number for, and one that is the stored one, leave the stored setting as it is.
+                    if (value.isNaN() || value == base[place]) continue
+                    sounding = knobs[index].withValue(sounding, value)
+                }
+                sounding.fillPlot(tempo, signature, playing)
+                values.copyInto(laid)
+                filled = true
+            }
+            filledAt = frameNanos
+        }
+    }
+
+    private companion object {
+        val NoValues = FloatArray(0)
     }
 }

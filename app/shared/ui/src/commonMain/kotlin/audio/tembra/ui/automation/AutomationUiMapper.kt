@@ -15,12 +15,14 @@ import audio.tembra.core.project.Beats
 import audio.tembra.core.project.Project
 import audio.tembra.core.project.effect
 import audio.tembra.core.project.findTrack
+import audio.tembra.core.project.rack
+import kotlinx.collections.immutable.toPersistentList
 
 /**
  * The one mapping from the open project and the store's view state to what the screens are given of automation
- * (feature 015, data-model.md §4.2; spec SC-010): a row's lane, a control's mark and menu state, and a row's count of
- * curves. Every ViewModel maps through it, so the lanes, the marks on the strips, the cards and the headers and the
- * menus' counts cannot disagree. Pure.
+ * (feature 015, data-model.md §4.2; spec SC-010): a row's lane with the list of its settings, a control's mark and menu
+ * state, and a row's count of curves. Every ViewModel maps through it, so the lanes, the lists, the marks on the
+ * strips, the cards and the headers and the menus' counts cannot disagree. Pure.
  */
 object AutomationUiMapper {
     /**
@@ -29,6 +31,8 @@ object AutomationUiMapper {
      * effect was removed) gives way to the row's volume. [locked] says a take or a count-in runs. [pass] holds the
      * working curve of each setting the pass that is being recorded has written (`SessionState.passCurves`): the lane
      * of such a setting draws that curve until the pass ends, and shows no selection, whose points are the document's.
+     * The lane carries the list its setting button opens ([list]) and, for a setting its effect is not using, the line
+     * that says why (spec FR-050).
      */
     fun lane(
         project: Project,
@@ -59,12 +63,49 @@ object AutomationUiMapper {
             on = on,
             armed = target in view.armed,
             unused = unused,
+            unusedReason = AutomationCopy.unusedReason(target, project),
+            settings = list(project, owner, pass),
             selection = view.selection?.takeIf { it.target == target && written == null },
             cursor = view.cursor?.takeIf { it.target == target && written == null }?.index,
             value = if (curve != null && on && !unused) curve.valueAt(position, scale) else plain,
             locked = locked,
             written = written != null,
             colorIndex = colorIndex(project, owner),
+        )
+    }
+
+    /**
+     * The list of [owner]'s row (spec FR-012; contracts/automation-ui.md §6): its volume and its pan, or the master
+     * volume alone; every other setting that has a curve, named with its effect; and the rack's effects in the rack's
+     * order, each with its knobs of FR-002 in the order of `EffectSettings.settingsOf`. An effect of an unknown type
+     * and a kept curve of one are not listed, nor is any switch or choice of FR-003: an effect lists what
+     * `EffectSettings.settingsOf` gives its type, and no more. A setting carries the mark its control carries wherever
+     * it is listed, so one the pass that is being recorded has written ([pass]) is marked by its working curve and
+     * stands among the automated ones. Empty for a row the project does not hold.
+     */
+    fun list(project: Project, owner: RackTarget, pass: Map<AutomationTarget, AutomationCurve> = emptyMap()): LaneListUi {
+        val rack = project.rack(owner) ?: return LaneListUi.Empty
+        val own: List<AutomationTarget> = when (owner) {
+            is RackTarget.Track -> listOf(AutomationTarget.TrackVolume(owner.id), AutomationTarget.TrackPan(owner.id))
+            RackTarget.Master -> listOf(AutomationTarget.MasterVolume)
+        }
+        val effects = rack.chain.mapIndexedNotNull { index, effect ->
+            val type = effect.type ?: return@mapIndexedNotNull null
+            val entries = EffectSettings.settingsOf(type).map { setting ->
+                val target = AutomationTarget.EffectKnob(owner, effect.id, SettingKey.of(setting))
+                LaneEntryUi(target, AutomationCopy.title(target, project), markOf(pass[target] ?: project.automation(target)))
+            }
+            LaneEffectUi(effect.id, index, AutomationCopy.effect(owner, effect.id, project), entries.toPersistentList())
+        }
+        // The automated ones are the marked knobs in the order the effects list them, which is the document's
+        // (`Project.automated`): the rack's order, then the settings' order.
+        val automated = effects.flatMap { effect ->
+            effect.entries.filter { it.mark != AutomationMark.None }.map { it.copy(label = AutomationCopy.listed(it.target, project)) }
+        }
+        return LaneListUi(
+            fixed = own.map { LaneEntryUi(it, AutomationCopy.title(it, project), markOf(pass[it] ?: project.automation(it))) }.toPersistentList(),
+            automated = automated.toPersistentList(),
+            effects = effects.toPersistentList(),
         )
     }
 
@@ -81,11 +122,7 @@ object AutomationUiMapper {
         val curve = pass[target] ?: project.automation(target)
         return ControlAutomationUi(
             target = target,
-            mark = when {
-                curve == null -> AutomationMark.None
-                curve.on -> AutomationMark.On
-                else -> AutomationMark.Off
-            },
+            mark = markOf(curve),
             armed = target in view.armed,
             hasCurve = curve != null,
             on = curve?.on == true,
@@ -93,9 +130,13 @@ object AutomationUiMapper {
     }
 
     /** The mark beside [target]'s control: nothing without a curve, [AutomationMark.On] while the setting follows it. */
-    fun mark(project: Project, target: AutomationTarget): AutomationMark {
-        val curve = project.automation(target) ?: return AutomationMark.None
-        return if (curve.on) AutomationMark.On else AutomationMark.Off
+    fun mark(project: Project, target: AutomationTarget): AutomationMark = markOf(project.automation(target))
+
+    /** The mark of a setting whose curve is [curve]: none without one, [AutomationMark.Off] for one that is switched off. */
+    private fun markOf(curve: AutomationCurve?): AutomationMark = when (curve?.on) {
+        null -> AutomationMark.None
+        true -> AutomationMark.On
+        false -> AutomationMark.Off
     }
 
     /**

@@ -2,8 +2,11 @@ package audio.tembra.ui.automation
 
 import audio.tembra.core.automation.AutomationTarget
 import audio.tembra.core.automation.SettingKey
+import audio.tembra.core.effects.DelaySettings
 import audio.tembra.core.effects.EffectId
 import audio.tembra.core.effects.EffectType
+import audio.tembra.core.effects.EqBandType
+import audio.tembra.core.effects.EqSettings
 import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.project.AddEffect
 import audio.tembra.core.project.AutomationChange
@@ -14,6 +17,7 @@ import audio.tembra.core.project.Project
 import audio.tembra.core.project.ProjectChange
 import audio.tembra.core.project.ProjectEdit
 import audio.tembra.core.project.ProjectEditor
+import audio.tembra.core.project.SetEffectSettings
 import audio.tembra.core.project.TrackId
 import audio.tembra.data.projects.DemoProject
 import audio.tembra.data.projects.DemoProjectIds
@@ -120,9 +124,40 @@ class AutomationCopyTest {
     fun theEmptyLaneTheListAndASettingNotInUseHaveTheirLines() {
         assertEquals("Tap the line to add a point", AutomationCopy.emptyLane)
         assertEquals("Automated", AutomationCopy.automated)
-        assertEquals("No effects on this track", AutomationCopy.noEffects)
+        assertEquals("No effects on this track", AutomationCopy.noEffects(master = false))
+        assertEquals("No effects on the master", AutomationCopy.noEffects(master = true))
         assertEquals("Not in use: this band is a cut", AutomationCopy.unusedCut)
         assertEquals("Not in use: the delay follows the tempo", AutomationCopy.unusedSync)
+    }
+
+    /** Spec FR-050: the line of a lane whose setting its effect is not using at the moment, and no line for any other. */
+    @Test
+    fun aSettingItsEffectIsNotUsingSaysWhy() {
+        val delay = EffectId("fx-delay")
+        val time = AutomationTarget.EffectKnob(track, delay, SettingKey("timeMs"))
+        val bandThreeGain = AutomationTarget.EffectKnob(track, eq1, SettingKey("gain", band = 2))
+
+        // A new delay is in time with the project: it reads its note value, not its free time.
+        val inTime = project.with(AddEffect(track, EffectType.Delay, delay))
+        assertEquals("Not in use: the delay follows the tempo", AutomationCopy.unusedReason(time, inTime))
+        assertNull(AutomationCopy.unusedReason(AutomationTarget.EffectKnob(track, delay, SettingKey("feedback")), inTime), "its other knobs are in use")
+        val free = inTime.with(SetEffectSettings(track, delay, DelaySettings(sync = false)))
+        assertNull(AutomationCopy.unusedReason(time, free))
+
+        assertNull(AutomationCopy.unusedReason(bandThreeGain, project), "a bell has a gain")
+        val cut = project.with(SetEffectSettings(track, eq1, EqSettings.Default.withBand(2) { it.copy(type = EqBandType.HighCut) }))
+        assertEquals("Not in use: this band is a cut", AutomationCopy.unusedReason(bandThreeGain, cut))
+        assertNull(AutomationCopy.unusedReason(bandThreeFrequency, cut), "the cut's own frequency is in use")
+        assertNull(AutomationCopy.unusedReason(secondEqBandOneGain, cut), "and so is the gain of the equaliser beside it")
+        assertNull(AutomationCopy.unusedReason(reverbMix, cut))
+
+        // A row's own settings are always in use; a setting that names nothing, and no project, give no reason.
+        assertNull(AutomationCopy.unusedReason(volume, cut))
+        assertNull(AutomationCopy.unusedReason(pan, cut))
+        assertNull(AutomationCopy.unusedReason(master, cut))
+        assertNull(AutomationCopy.unusedReason(AutomationTarget.EffectKnob(track, EffectId("gone"), SettingKey("gain", band = 2)), cut))
+        assertNull(AutomationCopy.unusedReason(AutomationTarget.EffectKnob(track, eq1, SettingKey("slope", band = 2)), cut), "a choice is no setting of the equaliser")
+        assertNull(AutomationCopy.unusedReason(bandThreeGain, null))
     }
 
     // --- The settings' names (§12 "Settings", §6) --------------------------------------------------------------------

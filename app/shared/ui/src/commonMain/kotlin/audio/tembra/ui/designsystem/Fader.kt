@@ -58,6 +58,7 @@ import audio.tembra.engine.perf.PerfSection
 import audio.tembra.engine.perf.PerfTrace
 import audio.tembra.ui.platform.wheelDelta
 import audio.tembra.ui.session.LiveValue
+import audio.tembra.ui.session.liveFrame
 import audio.tembra.ui.theme.TembraShapes
 import audio.tembra.ui.theme.TembraTheme
 import kotlinx.coroutines.launch
@@ -186,57 +187,60 @@ internal fun Fader(
                 .focusable(interactionSource = source)
                 .pointerHoverIcon(PointerIcon.Hand)
                 .drawBehind {
-                    // With a source the handle stands where it says at this frame: the frame's tick is read here, in the draw
-                    // phase, so a frame redraws the fader and composes nothing. What was drawn is kept for the gestures.
-                    val throwPosition = if (live != null && frame != null) {
-                        val read = live.read(frame.longValue)
-                        val drawn = if (read.isNaN()) value else read
-                        shown.value = drawn
-                        scale.throwOf(drawn)
-                    } else {
-                        shown.value = Float.NaN
-                        composedThrow
-                    }
-                    if (readoutLayout != null) {
-                        // The bar is no higher than a small control; what the node has beyond it is the finger's.
-                        inset(horizontal = 0f, vertical = ((size.height - FaderDefaults.CompactBarHeight.toPx()) / 2).coerceAtLeast(0f)) {
-                            drawCompactFader(throwPosition, scale.throwOf(scale.unity), rtl, handleFill, lit, tickColor, handleLine, readoutLayout)
-                            if (focused) drawFocusRing(ringColor, ringWidth.toPx(), CornerRadius(TembraShapes.small.toPx()))
+                    // A fader that follows is measured as a lane's frame is: the source's read and the handle's drawing (spec FR-040).
+                    liveFrame(following = live != null && frame != null) {
+                        // With a source the handle stands where it says at this frame: the frame's tick is read here, in the draw
+                        // phase, so a frame redraws the fader and composes nothing. What was drawn is kept for the gestures.
+                        val throwPosition = if (live != null && frame != null) {
+                            val read = live.read(frame.longValue)
+                            val drawn = if (read.isNaN()) value else read
+                            shown.value = drawn
+                            scale.throwOf(drawn)
+                        } else {
+                            shown.value = Float.NaN
+                            composedThrow
                         }
-                        return@drawBehind
-                    }
-                    val handleHeight = FaderDefaults.HandleHeight.toPx()
-                    val throwPx = (size.height - handleHeight).coerceAtLeast(0f)
-                    val centreX = size.width / 2
-                    val railWidth = FaderDefaults.RailWidth.toPx()
-                    val railTop = handleHeight / 2
-                    val handleTop = (1f - throwPosition) * throwPx
-                    val handleCentre = handleTop + handleHeight / 2
-                    val railRadius = CornerRadius(railWidth / 2)
-                    drawRoundRect(rail, topLeft = Offset(centreX - railWidth / 2, railTop), size = Size(railWidth, throwPx), cornerRadius = railRadius)
-                    drawRoundRect(lit, topLeft = Offset(centreX - railWidth / 2, handleCentre), size = Size(railWidth, railTop + throwPx - handleCentre), cornerRadius = railRadius)
-                    val tickStart = centreX + railWidth / 2 + FaderDefaults.TickGap.toPx()
-                    val tickLength = FaderDefaults.TickLength.toPx()
-                    val labelled = size.width >= FaderDefaults.LabelledFrom.toPx()
-                    for (tick in ticks) {
-                        val y = railTop + (1f - tick.tick.throwPosition) * throwPx
-                        val length = if (tick.tick.throwPosition == scale.throwOf(scale.unity)) tickLength * 2 else tickLength
-                        drawRect(tickColor, topLeft = Offset(tickStart, y - TICK_THICKNESS_PX / 2), size = Size(length, TICK_THICKNESS_PX))
-                        if (labelled) drawText(tick.layout, color = tickColor, topLeft = Offset(tickStart + tickLength * 2 + FaderDefaults.TickGap.toPx(), y - tick.layout.size.height / 2))
-                    }
-                    val handleRadius = CornerRadius(TembraShapes.default.toPx())
-                    drawRoundRect(handleFill, topLeft = Offset(0f, handleTop), size = Size(size.width, handleHeight), cornerRadius = handleRadius)
-                    val lineHeight = HANDLE_LINE_DP.dp.toPx()
-                    drawRect(handleLine, topLeft = Offset(size.width * HANDLE_LINE_INSET, handleCentre - lineHeight / 2), size = Size(size.width * (1f - 2 * HANDLE_LINE_INSET), lineHeight))
-                    if (focused) {
-                        val ring = ringWidth.toPx()
-                        drawRoundRect(
-                            color = ringColor,
-                            topLeft = Offset(ring / 2, handleTop + ring / 2),
-                            size = Size(size.width - ring, handleHeight - ring),
-                            cornerRadius = CornerRadius(handleRadius.x - ring / 2),
-                            style = Stroke(width = ring),
-                        )
+                        if (readoutLayout != null) {
+                            // The bar is no higher than a small control; what the node has beyond it is the finger's.
+                            inset(horizontal = 0f, vertical = ((size.height - FaderDefaults.CompactBarHeight.toPx()) / 2).coerceAtLeast(0f)) {
+                                drawCompactFader(throwPosition, scale.throwOf(scale.unity), rtl, handleFill, lit, tickColor, handleLine, readoutLayout)
+                                if (focused) drawFocusRing(ringColor, ringWidth.toPx(), CornerRadius(TembraShapes.small.toPx()))
+                            }
+                            return@liveFrame
+                        }
+                        val handleHeight = FaderDefaults.HandleHeight.toPx()
+                        val throwPx = (size.height - handleHeight).coerceAtLeast(0f)
+                        val centreX = size.width / 2
+                        val railWidth = FaderDefaults.RailWidth.toPx()
+                        val railTop = handleHeight / 2
+                        val handleTop = (1f - throwPosition) * throwPx
+                        val handleCentre = handleTop + handleHeight / 2
+                        val railRadius = CornerRadius(railWidth / 2)
+                        drawRoundRect(rail, topLeft = Offset(centreX - railWidth / 2, railTop), size = Size(railWidth, throwPx), cornerRadius = railRadius)
+                        drawRoundRect(lit, topLeft = Offset(centreX - railWidth / 2, handleCentre), size = Size(railWidth, railTop + throwPx - handleCentre), cornerRadius = railRadius)
+                        val tickStart = centreX + railWidth / 2 + FaderDefaults.TickGap.toPx()
+                        val tickLength = FaderDefaults.TickLength.toPx()
+                        val labelled = size.width >= FaderDefaults.LabelledFrom.toPx()
+                        for (tick in ticks) {
+                            val y = railTop + (1f - tick.tick.throwPosition) * throwPx
+                            val length = if (tick.tick.throwPosition == scale.throwOf(scale.unity)) tickLength * 2 else tickLength
+                            drawRect(tickColor, topLeft = Offset(tickStart, y - TICK_THICKNESS_PX / 2), size = Size(length, TICK_THICKNESS_PX))
+                            if (labelled) drawText(tick.layout, color = tickColor, topLeft = Offset(tickStart + tickLength * 2 + FaderDefaults.TickGap.toPx(), y - tick.layout.size.height / 2))
+                        }
+                        val handleRadius = CornerRadius(TembraShapes.default.toPx())
+                        drawRoundRect(handleFill, topLeft = Offset(0f, handleTop), size = Size(size.width, handleHeight), cornerRadius = handleRadius)
+                        val lineHeight = HANDLE_LINE_DP.dp.toPx()
+                        drawRect(handleLine, topLeft = Offset(size.width * HANDLE_LINE_INSET, handleCentre - lineHeight / 2), size = Size(size.width * (1f - 2 * HANDLE_LINE_INSET), lineHeight))
+                        if (focused) {
+                            val ring = ringWidth.toPx()
+                            drawRoundRect(
+                                color = ringColor,
+                                topLeft = Offset(ring / 2, handleTop + ring / 2),
+                                size = Size(size.width - ring, handleHeight - ring),
+                                cornerRadius = CornerRadius(handleRadius.x - ring / 2),
+                                style = Stroke(width = ring),
+                            )
+                        }
                     }
                 }
                 .pointerInput(scale, compact, rtl, section) {

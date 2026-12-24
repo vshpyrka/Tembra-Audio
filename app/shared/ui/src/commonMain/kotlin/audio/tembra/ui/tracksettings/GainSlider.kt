@@ -17,6 +17,7 @@ import audio.tembra.core.project.GainDb
 import audio.tembra.ui.designsystem.TembraSlider
 import audio.tembra.ui.designsystem.TembraSliderDefaults
 import audio.tembra.ui.designsystem.TembraSliderThumb
+import audio.tembra.ui.session.LiveValue
 import audio.tembra.ui.theme.TembraTheme
 import kotlin.math.roundToInt
 
@@ -24,6 +25,10 @@ import kotlin.math.roundToInt
  * The track gain as a slider over −60…+6 dB in tenths (spec FR-025) on the design system's track and handle; its
  * left end is silence (−∞). It reads "Gain, −2.4dB" and keeps Material's range semantics for `setProgress`.
  * Changes reach [onGain] while dragging, so the engine's ramp follows the finger.
+ *
+ * With [live] (feature 015, spec FR-040; contracts/automation-ui.md §10) the handle stands where the source says at
+ * each frame, in decibels, and nothing composes for it; what the slider says of itself stays the composed [gain], and
+ * a drag owns the handle while it lasts ([TembraSlider]). Without a source the slider is what it was.
  */
 @Composable
 internal fun GainSlider(
@@ -32,6 +37,8 @@ internal fun GainSlider(
     modifier: Modifier = Modifier,
     interactionSource: MutableInteractionSource? = null,
     testTag: String? = null,
+    /** The setting's playing value while it follows a curve: the handle and the value are drawn from it, once a frame (spec FR-040). */
+    live: LiveValue? = null,
 ) {
     val colors = TembraTheme.colors
     val source = interactionSource ?: remember { MutableInteractionSource() }
@@ -51,6 +58,7 @@ internal fun GainSlider(
             },
         valueRange = MIN_DB..GainDb.MAX,
         interactionSource = source,
+        live = live,
         thumb = { TembraSliderThumb(source) },
         track = {
             Box(

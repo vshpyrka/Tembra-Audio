@@ -1,7 +1,10 @@
 package audio.tembra.ui.automation
 
 import androidx.compose.runtime.Immutable
+import audio.tembra.core.effects.RackTarget
+import audio.tembra.ui.effects.EffectUi
 import audio.tembra.ui.session.AutomationTelemetry
+import audio.tembra.ui.session.LiveSettings
 import audio.tembra.ui.session.LiveValue
 
 /**
@@ -33,6 +36,10 @@ data class ControlAutomation(
      * other time, when the control's value comes through composition. The caller remembers it.
      */
     fun liveOf(control: ControlAutomationUi): LiveValue? = if (playing && (control.on || control.armed)) values?.valueOf(control.target) else null
+
+    /** The source [effect]'s plot draws from: while the project plays and a knob of the effect follows a curve or is armed; null at every other time. The caller remembers it. */
+    fun liveOf(rack: RackTarget, effect: EffectUi): LiveSettings? =
+        if (playing && effect.automation.values.any { it.on || it.armed }) values?.settingsOf(rack, effect.id) else null
 
     companion object {
         val None = ControlAutomation()

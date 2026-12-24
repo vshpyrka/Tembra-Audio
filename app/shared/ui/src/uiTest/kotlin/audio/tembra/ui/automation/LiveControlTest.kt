@@ -2,11 +2,14 @@ package audio.tembra.ui.automation
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,8 +50,18 @@ import audio.tembra.core.automation.AutomationCurve
 import audio.tembra.core.automation.AutomationPoint
 import audio.tembra.core.automation.AutomationTarget
 import audio.tembra.core.automation.EffectSettingScale
+import audio.tembra.core.automation.SettingKey
 import audio.tembra.core.automation.withAutomation
 import audio.tembra.core.effects.DistortionSettings
+import audio.tembra.core.effects.Effect
+import audio.tembra.core.effects.EffectRack
+import audio.tembra.core.effects.EffectType
+import audio.tembra.core.effects.EqSettings
+import audio.tembra.core.effects.plot.EqPlot
+import audio.tembra.core.effects.plot.PlotAxis
+import audio.tembra.core.effects.plot.PlotFrame
+import audio.tembra.core.metronome.Tempo
+import audio.tembra.core.metronome.TimeSignature
 import audio.tembra.core.project.Beats
 import audio.tembra.core.project.FaderTaper
 import audio.tembra.core.project.GainDb
@@ -69,7 +82,14 @@ import audio.tembra.ui.designsystem.averageColorAt
 import audio.tembra.ui.designsystem.distanceTo
 import audio.tembra.ui.designsystem.isCloserTo
 import audio.tembra.ui.designsystem.rememberFrameTick
+import audio.tembra.ui.effects.EffectCard
+import audio.tembra.ui.effects.EffectPlot
+import audio.tembra.ui.effects.EffectsTestTags
 import audio.tembra.ui.effects.KnobField
+import audio.tembra.ui.effects.RackCallbacks
+import audio.tembra.ui.effects.RackFixtures
+import audio.tembra.ui.effects.RackLayout
+import audio.tembra.ui.effects.fillPlot
 import audio.tembra.ui.mixer.MeterFeed
 import audio.tembra.ui.mixer.MixerLevelMirror
 import audio.tembra.ui.mixer.MixerStrip
@@ -79,16 +99,23 @@ import audio.tembra.ui.mixer.StripUi
 import audio.tembra.ui.session.AutomationTelemetry
 import audio.tembra.ui.session.InputTelemetry
 import audio.tembra.ui.session.LiveReadout
+import audio.tembra.ui.session.LiveSettings
 import audio.tembra.ui.session.LiveValue
 import audio.tembra.ui.testing.runComposeUiTest
+import audio.tembra.ui.theme.DawColors
+import audio.tembra.ui.theme.LocalDawColors
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.ScriptedTransportTelemetry
 import audio.tembra.ui.timeline.TimelineCallbacks
 import audio.tembra.ui.timeline.components.GainReadout
 import audio.tembra.ui.timeline.components.GainReadoutText
+import audio.tembra.ui.tracksettings.GainSlider
+import audio.tembra.ui.tracksettings.MIN_DB
+import audio.tembra.ui.tracksettings.PanSlider
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.test.Test
@@ -98,6 +125,7 @@ import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
 
 /**
  * The controls of a setting that follows a curve (feature 015, contracts/automation-ui.md §10; spec FR-039, FR-040;
@@ -108,6 +136,13 @@ import kotlinx.collections.immutable.persistentListOf
  * mixer strip hands its fader the source only while the project plays, and says its mark after its value.
  * `Modifier.automationMark` draws a filled dot for a curve that is on, a ring for one that is off and nothing without
  * a curve, in the corner of what it is put on, and changes no bounds.
+ *
+ * The settings' sliders and an effect's plot follow in the same way (T087; research R19): a [GainSlider]'s and a
+ * [PanSlider]'s handle stand where their source says at each frame, and the pan's value is written from it, while the
+ * words and the value a screen reader is given stay the composed ones and a hand that moves the slider owns its
+ * handle until it lifts; an [EffectPlot] with a [LiveSettings] source fills its frame at each frame from the stored
+ * settings with the source's values laid over them, so an equaliser's node travels along the plot with its curve,
+ * asked once a frame and never eased, and on a card the selected band's Frequency knob turns with the node.
  */
 @OptIn(ExperimentalTestApi::class)
 class LiveControlTest {
@@ -317,9 +352,9 @@ class LiveControlTest {
         mainClock.autoAdvance = false
     }
 
-    /** Whether the knob's arc is lit where a pointer at [travel] would end: a probe on the arc's centre line. */
-    private fun ComposeUiTest.litAt(travel: Float): Boolean {
-        val node = onNodeWithTag(KNOB)
+    /** Whether the arc of the knob tagged [tag] is lit where a pointer at [travel] would end: a probe on the arc's centre line. */
+    private fun ComposeUiTest.litAt(travel: Float, tag: String = KNOB): Boolean {
+        val node = onNodeWithTag(tag)
         val bounds = node.getUnclippedBoundsInRoot()
         val size = minOf(bounds.width, bounds.height)
         val radius = size / 2 - KnobDefaults.ArcStroke
@@ -329,7 +364,7 @@ class LiveControlTest {
     }
 
     /** True when the arc, lit from the travel's start, ends at [travel]: lit a little before it and not a little after. */
-    private fun ComposeUiTest.pointerAt(travel: Float): Boolean = litAt(travel - NEAR_TRAVEL) && !litAt(travel + NEAR_TRAVEL)
+    private fun ComposeUiTest.pointerAt(travel: Float, tag: String = KNOB): Boolean = litAt(travel - NEAR_TRAVEL, tag) && !litAt(travel + NEAR_TRAVEL, tag)
 
     @Test
     fun whilePlayingTheKnobsPointerIsDrawnFromItsSourceWithoutComposingAgain() = runComposeUiTest {
@@ -641,6 +676,249 @@ class LiveControlTest {
         assertTrue(unlike < SAME, "a source without a number changed the value on show: $unlike of the pixels differ")
     }
 
+    // --- The settings' sliders (FR-040; T087) -------------------------------------------------------------------------
+
+    /**
+     * An element that counts how often the layout it is put on composes. A layout asks its modifier, element by
+     * element, whether any of it is a composed one each time it composes, and at no other time: so [asked] tells how
+     * often a control that hands its modifier on whole composed (a [PanSlider], to its row), where [CountingSize]
+     * counts the chains of a control that builds on its modifier.
+     */
+    private class CountingElement : Modifier.Element {
+        var asked = 0
+            private set
+
+        override fun all(predicate: (Modifier.Element) -> Boolean): Boolean {
+            asked++
+            return predicate(this)
+        }
+    }
+
+    private val sliderSize = CountingSize(SLIDER_WIDTH, SLIDER_HEIGHT)
+    private val panRow = CountingElement()
+    private var rail = Color.Unspecified
+
+    /** The gain the slider under test has composed: a hand's move is answered, as the slider's screen answers it. */
+    private var composedGain by mutableStateOf(GainDb(FAR_DB))
+
+    /** A gain slider that has composed [composed] until a hand moves it, so that where its handle stands tells the source from the composition. */
+    private fun ComposeUiTest.setGainSlider(composed: Float, live: LiveValue?) {
+        composedGain = GainDb(composed)
+        mainClock.autoAdvance = false
+        setContent {
+            TembraTheme {
+                pixelDensity = LocalDensity.current
+                slopPx = LocalViewConfiguration.current.touchSlop
+                ground = TembraTheme.colors.surface
+                lit = TembraTheme.colors.primary
+                rail = TembraTheme.colors.surfaceContainerHighest
+                Box(Modifier.background(ground)) {
+                    GainSlider(
+                        gain = composedGain,
+                        onGain = {
+                            gains += it
+                            composedGain = it
+                        },
+                        modifier = sliderSize,
+                        testTag = SLIDER,
+                        live = live,
+                    )
+                }
+            }
+        }
+        mainClock.autoAdvance = false
+    }
+
+    /** A pan slider with a source over one that shows [held] through composition, each as wide as the other. */
+    private fun ComposeUiTest.setPanSliders(live: LiveValue?, held: Int) {
+        mainClock.autoAdvance = false
+        setContent {
+            TembraTheme {
+                pixelDensity = LocalDensity.current
+                ground = TembraTheme.colors.surface
+                lit = TembraTheme.colors.primary
+                rail = TembraTheme.colors.surfaceContainerHighest
+                Column(Modifier.width(SLIDER_WIDTH).background(ground)) {
+                    PanSlider(pan = Pan(COMPOSED_PAN), onPan = { pans += it }, onSettled = { settled++ }, modifier = panRow, testTag = PLAYING, live = live)
+                    PanSlider(pan = Pan(held), onPan = {}, onSettled = {}, testTag = STOPPED)
+                }
+            }
+        }
+        mainClock.autoAdvance = false
+    }
+
+    /**
+     * Where the handle of the slider tagged [tag] is seen along its track, 0 at the track's start and 1 at its end; null
+     * when no handle or no rail is seen. It is measured in the slider's picture alone, on its middle line: the rail is
+     * drawn from the handle's middle at one end of its way to its middle at the other (Material lays the track out so),
+     * and the handle's disc is the lit run on it. Nothing is taken from the node's bounds, which are wider than the
+     * slider's layout by Material's own margin and whose picture a device scales when they reach past the window
+     * (seen on the Pixel 6 Pro, 2026-12-24: 260 dp of bounds around a slider of 240 dp). The cases here keep the handle
+     * clear of the rail's two ends, where it would hide them.
+     */
+    private fun ComposeUiTest.thumbTravel(tag: String = SLIDER): Float? {
+        val pixels = onNodeWithTag(tag).captureToImage().toPixelMap()
+        val y = pixels.height / 2
+        var drawnFirst = -1
+        var drawnLast = -1
+        var litFirst = -1
+        var litLast = -1
+        for (x in 0 until pixels.width) {
+            val colour = pixels[x, y]
+            val toGround = colour.distanceTo(ground)
+            val toRail = colour.distanceTo(rail)
+            val toLit = colour.distanceTo(lit)
+            if (toGround <= toRail && toGround <= toLit) continue
+            if (drawnFirst < 0) drawnFirst = x
+            drawnLast = x
+            if (toLit < toRail) {
+                if (litFirst < 0) litFirst = x
+                litLast = x
+            }
+        }
+        if (litFirst < 0 || drawnLast <= drawnFirst) return null
+        return ((litFirst + litLast + 1) / 2f - drawnFirst) / (drawnLast + 1 - drawnFirst)
+    }
+
+    /** True when the handle of the slider tagged [tag] stands at [travel] of its track, to within less than half its own width. */
+    private fun ComposeUiTest.thumbAt(travel: Float, tag: String = SLIDER): Boolean {
+        val seen = thumbTravel(tag) ?: return false
+        return abs(seen - travel) <= NEAR_TRAVEL_OF_TRACK
+    }
+
+    /** Where the handle of the slider tagged [tag] is seen, for a failure's message. */
+    private fun ComposeUiTest.thumbSeen(tag: String = SLIDER): String = thumbTravel(tag)?.let { "the handle is seen at $it of the track" } ?: "no handle is seen on the slider's middle line"
+
+    /** Where [db] lies along the gain slider's track, and [percent] along the pan slider's. */
+    private fun gainTravel(db: Float): Float = (db - MIN_DB) / (GainDb.MAX - MIN_DB)
+
+    private fun panTravel(percent: Float): Float = (percent + Pan.MAX) / (2f * Pan.MAX)
+
+    /** The picture of the place of the pan readout whose composed words are those of [percent]. */
+    private fun ComposeUiTest.panWritten(percent: Int): ImageBitmap = onNodeWithText(Pan(percent).readout, useUnmergedTree = true).captureToImage()
+
+    @Test
+    fun whilePlayingTheGainSlidersHandleIsDrawnFromItsSourceWithoutComposingAgain() = runComposeUiTest {
+        // A fade of 3 dB a beat from unity; the composed value stands far below it.
+        val fade = { at: Double -> -3f * at.toFloat() }
+        setGainSlider(composed = FAR_DB, live = live(fade))
+        frames(2)
+        assertTrue(thumbAt(gainTravel(0f)), "the handle does not stand at the source's value, ${gainTravel(0f)} of the track: ${thumbSeen()}")
+        assertFalse(thumbAt(gainTravel(FAR_DB)), "the handle stands at the composed value while a source is read")
+        val composed = sliderSize.chains
+        val read = transport.reads
+        val frame = transport.lastFrameNanos
+        assertTrue(composed > 0 && read > 0)
+        repeat(FRAMES) {
+            beats += 4.0 / FRAMES
+            mainClock.advanceTimeByFrame()
+        }
+        assertTrue(transport.reads >= read + FRAMES - 1, "the source was not read once a frame: ${transport.reads - read} reads in $FRAMES frames")
+        assertTrue(transport.lastFrameNanos > frame, "the source was not read with the frame's time")
+        assertEquals(composed, sliderSize.chains, "the slider composed again while only its source's value changed")
+        frames(1)
+        assertTrue(thumbAt(gainTravel(fade(beats))), "the handle did not follow its source to ${fade(beats)} dB")
+        assertFalse(thumbAt(gainTravel(0f)), "the handle stayed where the fade began")
+        // The words and the value a screen reader is given stay the composed ones: no node speaks a change by itself.
+        onNodeWithTag(SLIDER).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, GainDb(FAR_DB).readout))
+        assertEquals(FAR_DB, onNodeWithTag(SLIDER).fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current)
+        assertTrue(gains.isEmpty(), "a slider that only shows its source reported a value: $gains")
+
+        // A jump of the source is on show in the frame it is read in: nothing eases the handle behind it.
+        beats += 4.0
+        frames(2)
+        assertTrue(thumbAt(gainTravel(fade(beats))), "the handle is eased behind its source after a jump to ${fade(beats)} dB")
+        assertEquals(composed, sliderSize.chains, "the slider composed again for its source's jump")
+    }
+
+    @Test
+    fun withoutASourceTheGainSliderStandsAtItsComposedValue() = runComposeUiTest {
+        setGainSlider(composed = -12f, live = null)
+        frames(2)
+        val composed = sliderSize.chains
+        frames(FRAMES)
+        assertTrue(thumbAt(gainTravel(-12f)), "the handle does not stand at the composed value")
+        assertEquals(0, transport.reads)
+        assertEquals(composed, sliderSize.chains, "a slider without a source composed again as frames passed")
+    }
+
+    @Test
+    fun aSourceThatSaysNoNumberLeavesTheSlidersHandleAtItsComposedValue() = runComposeUiTest {
+        setGainSlider(composed = -12f, live = live { Float.NaN })
+        frames(FRAMES)
+        assertTrue(transport.reads > 0, "the slider's source was not asked")
+        assertTrue(thumbAt(gainTravel(-12f)), "a source without a number moved the handle from its composed value")
+    }
+
+    @Test
+    fun aHandThatMovesAPlayingSliderOwnsItsHandleUntilItLifts() = runComposeUiTest {
+        // The source holds unity while the composition has the value far below it.
+        setGainSlider(composed = FAR_DB, live = live { 0f })
+        frames(2)
+        assertTrue(thumbAt(gainTravel(0f)), "the handle does not stand at the source's value, ${gainTravel(0f)} of the track: ${thumbSeen()}")
+        // A finger comes down on the slider's middle and moves toward its left end: past the slop, then as far again.
+        val way = with(pixelDensity) { HAND_WAY.toPx() }
+        onNodeWithTag(SLIDER).performTouchInput {
+            down(center)
+            moveBy(Offset(-(slopPx + way), 0f))
+            moveBy(Offset(-way, 0f))
+        }
+        // Material's slider takes its drag in a coroutine of its own: it runs before the frames that show it.
+        waitForIdle()
+        frames(2)
+        assertTrue(gains.isNotEmpty(), "the drag reported no value")
+        val set = gains.last().value
+        assertTrue(thumbAt(gainTravel(set)), "the handle does not stand where the finger set it, at $set dB")
+        assertFalse(thumbAt(gainTravel(0f)), "the handle stayed on its source under the finger")
+        // The finger lifts. Here the setting keeps its source, and the handle is the source's again.
+        onNodeWithTag(SLIDER).performTouchInput { up() }
+        waitForIdle()
+        frames(2)
+        assertTrue(thumbAt(gainTravel(0f)), "the handle did not return to its source once the finger lifted")
+    }
+
+    @Test
+    fun whilePlayingThePanSlidersHandleAndValueAreDrawnFromItsSourceWithoutComposingAgain() = runComposeUiTest {
+        // Ten percent to the right a beat from where the slider under it stands; the composed pan is far left.
+        val sweep = { at: Double -> HELD_PAN + 10f * at.toFloat() }
+        setPanSliders(live(sweep), held = HELD_PAN)
+        frames(2)
+        assertTrue(thumbAt(panTravel(sweep(beats)), PLAYING), "the handle does not stand at the source's value")
+        assertFalse(thumbAt(panTravel(COMPOSED_PAN.toFloat()), PLAYING), "the handle stands at the composed value while a source is read")
+        val composed = panRow.asked
+        val read = transport.reads
+        assertTrue(composed > 0 && read > 0)
+        val shown = panWritten(COMPOSED_PAN)
+        val unlike = shown.differenceFrom(panWritten(HELD_PAN))
+        assertTrue(unlike < SAME, "the playing value does not read as its source's value composed does: $unlike of the pixels differ")
+        // The words a screen reader is given stay the composed ones: no node speaks a change by itself.
+        onNodeWithTag(PLAYING).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, Pan(COMPOSED_PAN).readout))
+        repeat(FRAMES) {
+            beats += 4.0 / FRAMES
+            mainClock.advanceTimeByFrame()
+        }
+        assertTrue(transport.reads >= read + FRAMES - 1, "the source was not read once a frame: ${transport.reads - read} reads in $FRAMES frames")
+        assertEquals(composed, panRow.asked, "the pan slider composed again while only its source's value changed")
+        frames(1)
+        assertTrue(thumbAt(panTravel(sweep(beats)), PLAYING), "the handle did not follow its source to ${sweep(beats)} %, ${panTravel(sweep(beats))} of the track: ${thumbSeen(PLAYING)}")
+        val moved = panWritten(COMPOSED_PAN).differenceFrom(shown)
+        assertTrue(moved > CHANGED, "the value still shows what it had before its source changed: $moved of the pixels differ")
+        assertEquals(composed, panRow.asked, "the pan slider composed again for its new words")
+        assertTrue(pans.isEmpty(), "a pan slider that only shows its source reported a value: $pans")
+    }
+
+    @Test
+    fun withoutASourceThePanSliderIsTheComposedOne() = runComposeUiTest {
+        setPanSliders(live = null, held = COMPOSED_PAN)
+        frames(2)
+        val composed = panRow.asked
+        frames(FRAMES)
+        assertEquals(0, transport.reads)
+        assertEquals(composed, panRow.asked, "a pan slider without a source composed again as frames passed")
+        assertTrue(thumbAt(panTravel(COMPOSED_PAN.toFloat()), PLAYING), "the handle does not stand at the composed value")
+        onAllNodesWithText(Pan(COMPOSED_PAN).readout, useUnmergedTree = true).assertCountEquals(2)
+    }
+
     // --- A mixer strip's fader (FR-039, FR-040) -----------------------------------------------------------------------
 
     private val track = TrackId("t1")
@@ -730,6 +1008,215 @@ class LiveControlTest {
         onNodeWithTag(MixerTestTags.fader(0)).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, GainDb(FAR_DB).readout))
     }
 
+    // --- An effect's plot (FR-040; research R19; T087) -----------------------------------------------------------------
+
+    private val plotSize = CountingSize(PLOT_WIDTH, PLOT_HEIGHT)
+
+    /** The plot's unit square lies this far inside its box at the sides and at the bottom, and this far at the top. */
+    private var plotSide = 0.dp
+    private var plotTop = 0.dp
+
+    /**
+     * An equaliser whose third band is a bell 12 dB up, stored at 10 kHz; the other three stand at the plot's two
+     * ends, clear of where the bell is taken and of where its curve is read.
+     */
+    private val equaliser = EqSettings.Default
+        .withBand(0) { it.copy(frequencyHz = 22f) }
+        .withBand(1) { it.copy(frequencyHz = 30f) }
+        .withBand(BAND) { it.copy(frequencyHz = STORED_HZ, gainDb = BELL_DB) }
+        .withBand(3) { it.copy(frequencyHz = 18_000f) }
+    private val bell = EqSettings.frequency(BAND)
+
+    /** The equaliser's values as the session hands them to its plot: the stored ones, and over them the bell's frequency from [sweep] at the audible place. */
+    private fun liveEqualiser(sweep: (beats: Double) -> Float): LiveSettings {
+        val snapshot = TransportSnapshot()
+        val stored = equaliser.values(TimeSignature.Default)
+        val parameters = EffectType.ParametricEq.parameters
+        val bellAt = BAND * parameters.size + parameters.indexOf(bell.id)
+        return LiveSettings { frameNanos, into ->
+            transport.read(frameNanos, snapshot)
+            stored.copyInto(into, endIndex = minOf(stored.size, into.size))
+            if (bellAt < into.size) into[bellAt] = sweep(snapshot.positionBeats)
+        }
+    }
+
+    /** The equaliser's plot alone, as its card gives it its size, under the plot tests' stand-ins for its curve and its ground. */
+    private fun ComposeUiTest.setPlot(live: LiveSettings?) {
+        val effect = RackFixtures.effect(CARD, EffectType.ParametricEq, settings = equaliser)
+        mainClock.autoAdvance = false
+        setContent {
+            TembraTheme {
+                CompositionLocalProvider(LocalDawColors provides PlotColors) {
+                    pixelDensity = LocalDensity.current
+                    plotSide = TembraTheme.spacing.lg
+                    plotTop = TembraTheme.spacing.md
+                    Box(Modifier.background(TembraTheme.colors.surface)) {
+                        EffectPlot(
+                            effect = effect,
+                            callbacks = RackCallbacks.None,
+                            telemetry = RackFixtures.NoTelemetry,
+                            spectrum = RackFixtures.NoSpectrum,
+                            tempo = Tempo.Default,
+                            signature = TimeSignature.Default,
+                            modifier = plotSize,
+                            owner = RackFixtures.OWNER,
+                            live = live,
+                        )
+                    }
+                }
+            }
+        }
+        mainClock.autoAdvance = false
+    }
+
+    /** Where the middle of the bell's node stands along the plot's unit square: 0 at its left edge, 1 at its right. */
+    private fun ComposeUiTest.nodeAlong(): Float {
+        val plot = onNodeWithTag(EffectsTestTags.plot(CARD)).getUnclippedBoundsInRoot()
+        val node = onNodeWithTag(EffectsTestTags.handle(CARD, EqPlot.nodeId(BAND))).getUnclippedBoundsInRoot()
+        return ((node.left + node.right) / 2 - plot.left - plotSide) / (plot.width - plotSide * 2)
+    }
+
+    /**
+     * The height of the plot's curve in the pixel column of [x] of its unit square, 0 at the square's bottom and 1 at
+     * its top: the middle of the rows the curve's stroke covers there, not a number where it covers none. For a column
+     * clear of every node.
+     */
+    private fun ComposeUiTest.curveDrawnAt(x: Float): Float {
+        val image = onNodeWithTag(EffectsTestTags.plot(CARD)).captureToImage().toPixelMap()
+        val side = with(pixelDensity) { plotSide.toPx() }
+        val top = with(pixelDensity) { plotTop.toPx() }
+        val bottom = image.height - side
+        val column = (side + x * (image.width - 2 * side)).toInt().coerceIn(0, image.width - 1)
+        var rows = 0
+        var sum = 0f
+        for (row in top.toInt().coerceAtLeast(0)..bottom.toInt().coerceAtMost(image.height - 1)) {
+            val pixel = image[column, row]
+            if (pixel.green - maxOf(pixel.red, pixel.blue) < CURVE_STROKE) continue
+            rows++
+            sum += row + 0.5f
+        }
+        return if (rows == 0) Float.NaN else (bottom - sum / rows) / (bottom - top)
+    }
+
+    /** The height the plot mathematics give the curve of [settings] at [x] of the unit square. */
+    private fun curveOf(settings: EqSettings, x: Float): Float =
+        PlotFrame().also { settings.fillPlot(Tempo.Default, TimeSignature.Default, it) }.curves[0].toCurve().yAt(x)
+
+    /** The bell's node stands at [hz], and the curve a little to its left is the curve of the equaliser with the bell there. */
+    private fun ComposeUiTest.assertPlotShowsTheBellAt(hz: Float, what: String) {
+        val x = PlotAxis.frequency(hz)
+        val node = nodeAlong()
+        assertTrue(abs(node - x) < NODE_TOLERANCE, "$what: the node stands at $node of the plot, not at $x, where $hz Hz lies")
+        val beside = x - BESIDE_NODE
+        val expected = curveOf(equaliser.withBand(BAND) { it.copy(frequencyHz = hz) }, beside)
+        val drawn = curveDrawnAt(beside)
+        assertTrue(abs(drawn - expected) < CURVE_TOLERANCE, "$what: the curve beside the node is drawn at $drawn, not at $expected")
+    }
+
+    @Test
+    fun whilePlayingAnEqualisersNodeAndCurveAreDrawnFromItsLiveSettingsWithoutComposingAgain() = runComposeUiTest {
+        // An octave up a beat from 100 Hz; the stored bell stands far above, at 10 kHz.
+        val sweep = { at: Double -> SWEPT_FROM_HZ * 2f.pow(at.toFloat()) }
+        setPlot(liveEqualiser(sweep))
+        frames(2)
+        assertPlotShowsTheBellAt(sweep(beats), "at the script's start")
+        assertFalse(abs(nodeAlong() - PlotAxis.frequency(STORED_HZ)) < NODE_TOLERANCE, "the node stands at the stored frequency while a source is read")
+        val composed = plotSize.chains
+        val read = transport.reads
+        val frame = transport.lastFrameNanos
+        assertTrue(composed > 0 && read > 0)
+        repeat(FRAMES) {
+            beats += 2.0 / FRAMES
+            mainClock.advanceTimeByFrame()
+        }
+        // The nodes' places and the two drawings of one frame ask the source once between them.
+        val asked = transport.reads - read
+        assertTrue(asked >= FRAMES - 1 && asked <= FRAMES + 1, "the source was not read once a frame: $asked reads in $FRAMES frames")
+        assertTrue(transport.lastFrameNanos > frame, "the source was not read with the frame's time")
+        assertEquals(composed, plotSize.chains, "the plot composed again while only its source's values changed")
+        frames(1)
+        assertPlotShowsTheBellAt(sweep(beats), "two beats on")
+
+        // A jump of the source is on show in the frame it is read in: the plot's glide is for composed changes.
+        beats += 1.5
+        frames(2)
+        assertPlotShowsTheBellAt(sweep(beats), "two frames after a jump of the source")
+        assertEquals(composed, plotSize.chains, "the plot composed again for its source's jump")
+    }
+
+    @Test
+    fun withoutASourceThePlotShowsItsComposedSettings() = runComposeUiTest {
+        setPlot(live = null)
+        // An opening plot draws its curve in over the standard time.
+        mainClock.advanceTimeBy(DRAWN_IN_MS)
+        val composed = plotSize.chains
+        frames(FRAMES)
+        assertEquals(0, transport.reads)
+        assertEquals(composed, plotSize.chains, "a plot without a source composed again as frames passed")
+        assertPlotShowsTheBellAt(STORED_HZ, "without a source")
+    }
+
+    private val swept = AutomationTarget.EffectKnob(RackFixtures.Track, RackFixtures.id(CARD), SettingKey.of(bell))
+
+    /** The track's equaliser in its rack, the bell's frequency following a curve from 100 Hz to 1.6 kHz over eight beats. */
+    private val equalised: Project = Project.new(ProjectId("p"), "Mix")
+        .copy(tracks = persistentListOf(Track.new(track, "Drums", 0).copy(effects = EffectRack(chain = persistentListOf(Effect(id = swept.effect, settings = equaliser))))))
+        .withAutomation(swept, AutomationCurve(on = true, points = persistentListOf(AutomationPoint(Beats(0.0), SWEPT_FROM_HZ), AutomationPoint(Beats(8.0), SWEPT_TO_HZ))))
+    private val equaliserValues = AutomationTelemetry(project = { equalised }) { frameNanos ->
+        transport.read(frameNanos, place)
+        place.positionBeats
+    }
+
+    /** The equaliser's card on a screen whose project plays, the bell's band selected: its plot and the band's knobs are given their sources by the card. */
+    private fun ComposeUiTest.setCard() {
+        val effect = RackFixtures.effect(CARD, EffectType.ParametricEq, settings = equaliser, selectedBand = BAND, id = swept.effect)
+            .copy(automation = persistentMapOf(swept.key to ControlAutomationUi(swept, mark = AutomationMark.On, hasCurve = true, on = true)))
+        val controls = ControlAutomation(values = equaliserValues, playing = true)
+        mainClock.autoAdvance = false
+        setContent {
+            TembraTheme {
+                pixelDensity = LocalDensity.current
+                plotSide = TembraTheme.spacing.lg
+                lit = TembraTheme.colors.primary
+                unlit = TembraTheme.colors.outlineVariant
+                Box(Modifier.width(CARD_WIDTH)) {
+                    EffectCard(
+                        effect = effect,
+                        index = CARD,
+                        callbacks = RackCallbacks.None,
+                        telemetry = RackFixtures.NoTelemetry,
+                        spectrum = RackFixtures.NoSpectrum,
+                        layout = RackLayout.from(CARD_WIDTH, CARD_WINDOW),
+                        tempo = Tempo.Default,
+                        signature = TimeSignature.Default,
+                        owner = RackFixtures.OWNER,
+                        controls = controls,
+                        rack = swept.rack,
+                    )
+                }
+            }
+        }
+        mainClock.autoAdvance = false
+    }
+
+    @Test
+    fun onAPlayingCardTheNodeTravelsAndTheSelectedBandsFrequencyKnobTurnsWithIt() = runComposeUiTest {
+        val knob = EffectsTestTags.knob(CARD, bell.id)
+        setCard()
+        frames(3)
+        assertTrue(transport.reads > 0, "the playing card read no source")
+        var node = nodeAlong()
+        assertTrue(abs(node - PlotAxis.frequency(SWEPT_FROM_HZ)) < NODE_TOLERANCE, "the node stands at $node of the plot, not where the curve begins")
+        assertTrue(pointerAt(bell.travelOf(SWEPT_FROM_HZ), knob), "the Frequency knob does not stand where the curve begins")
+        // The curve's end: the node and the knob are there in the frames that follow, neither eased.
+        beats = 8.0
+        frames(2)
+        node = nodeAlong()
+        assertTrue(abs(node - PlotAxis.frequency(SWEPT_TO_HZ)) < NODE_TOLERANCE, "the node stands at $node of the plot, not at the curve's end")
+        assertTrue(pointerAt(bell.travelOf(SWEPT_TO_HZ), knob), "the Frequency knob did not turn to the curve's end with the node")
+        assertFalse(litAt(bell.travelOf(STORED_HZ) - NEAR_TRAVEL, knob), "the Frequency knob is lit up to the stored frequency while its curve plays")
+    }
+
     // --- The mark (FR-039) --------------------------------------------------------------------------------------------
 
     /** A label with room before its words, once for each mark; the node is tagged with the mark's name. */
@@ -813,6 +1300,7 @@ class LiveControlTest {
     private companion object {
         const val FADER = "fader"
         const val KNOB = "knob"
+        const val SLIDER = "slider"
         const val PLAYING = "playing"
         const val STOPPED = "stopped"
         const val FRAMES = 12
@@ -864,5 +1352,53 @@ class LiveControlTest {
         /** The room a label keeps before and above its words, where its mark stands. */
         val LABEL_START = 20.dp
         val LABEL_TOP = 4.dp
+
+        /** A settings slider as its form gives it room, and how far a finger moves it after its slop, twice. */
+        val SLIDER_WIDTH = 240.dp
+
+        /** How near its place along the track a handle is taken to stand: 6 dp of the gain slider's 224 dp of track here and less of the pan slider's, under half the handle's 16 dp. */
+        const val NEAR_TRAVEL_OF_TRACK = 0.027f
+
+        val SLIDER_HEIGHT = 48.dp
+        val HAND_WAY = 16.dp
+
+        /** What the playing pan slider has composed, and what its source reads at the script's start: "L 80" and "R 20". */
+        const val COMPOSED_PAN = -80
+        const val HELD_PAN = 20
+
+        /** The equaliser's card, and the band whose frequency follows: the third, a bell. */
+        const val CARD = 0
+        const val BAND = 2
+
+        /** Where the bell is stored, far from every frequency a source gives here, how far it is raised, and the ends of its curve. */
+        const val STORED_HZ = 10_000f
+        const val BELL_DB = 12f
+        const val SWEPT_FROM_HZ = 100f
+        const val SWEPT_TO_HZ = 1_600f
+
+        /** How near its frequency a node stands, how far to its left the curve is read, clear of the node, and how near the mathematics' height it is drawn: all in parts of the unit square. */
+        const val NODE_TOLERANCE = 0.01f
+        const val BESIDE_NODE = 0.06f
+        const val CURVE_TOLERANCE = 0.05f
+
+        /** The share of a pixel the curve's two-dp stroke covers where it passes, as the plots' own tests read it. */
+        const val CURVE_STROKE = 0.5f
+
+        /** Longer than the standard time, over which an opening plot draws its curve in. */
+        const val DRAWN_IN_MS = 1_000L
+
+        /** A plot as a phone's card gives it its size, that card, and the window it stands in. */
+        val PLOT_WIDTH = 328.dp
+        val PLOT_HEIGHT = 160.dp
+        val CARD_WIDTH = 360.dp
+        val CARD_WINDOW = 800.dp
+
+        /** The stand-ins for the plot's tokens, as the plots' own tests have them: a curve of pure green on a black ground, the grid a faint blue. */
+        val PlotColors = DawColors.Default.copy(
+            canvasLevel0 = Color(0xFF000000),
+            lavenderPrimary = Color(0xFF00FF00),
+            gridOverlayFaint = Color(0x1F0000FF),
+            gridOverlay = Color(0x330000FF),
+        )
     }
 }

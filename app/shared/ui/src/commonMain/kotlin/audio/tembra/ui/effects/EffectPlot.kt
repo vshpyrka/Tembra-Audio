@@ -37,6 +37,7 @@ import audio.tembra.core.metronome.TimeSignature
 import audio.tembra.ui.curve.CurveHandle
 import audio.tembra.ui.designsystem.rememberFrameTick
 import audio.tembra.ui.session.EffectTelemetry
+import audio.tembra.ui.session.LiveSettings
 import audio.tembra.ui.session.SpectrumTelemetry
 import audio.tembra.ui.shortcuts.KeyInput
 import audio.tembra.ui.shortcuts.LocalShortcutPlatform
@@ -93,6 +94,15 @@ import audio.tembra.ui.theme.TembraTheme
  * [stepped] says of the new settings that a single key or wheel step of one of the card's knobs asked for them: a step
  * is shown at once whichever control made it, a page or a return home glides. Both are read in effects and in the draw
  * phase, never in the composable body.
+ *
+ * **Following a curve** (feature 015, spec FR-040; contracts/automation-ui.md §10; research R19). The picture, the
+ * handles' readouts and what the plot says of itself are of the settings on show (`EffectUi.shown`): for a knob that
+ * follows a curve, the curve's value at the playhead as the session last gave it, so a stopped plot follows the
+ * playhead when it is moved, as the knobs under it do. With [live], while the project plays, the frame on screen is
+ * filled from the source at each frame instead ([PlotGlide]): the handles are placed and the curve is drawn from the
+ * stored settings with the playing values laid over them, at the display's rate and never eased, and the frame's tick
+ * is read where the plot is placed and drawn, so nothing composes for it. An edit is built from the stored settings
+ * whichever is on show.
  */
 @Composable
 internal fun EffectPlot(
@@ -106,8 +116,11 @@ internal fun EffectPlot(
     owner: String = "",
     held: () -> Boolean = { false },
     stepped: (EffectSettings) -> Boolean = { false },
+    /** The effect's settings with the followed knobs' playing values laid over them; null when none follows a curve. */
+    live: LiveSettings? = null,
 ) {
-    val settings = effect.settings
+    // What the plot shows: the curve's value at the playhead for a setting that follows one. An edit is built from the stored settings ([PlotState]).
+    val settings = effect.shown
     val type = settings.type
     if (type == null) {
         Box(modifier)
@@ -116,10 +129,13 @@ internal fun EffectPlot(
     val style = rememberPlotStyle()
     val motion = TembraTheme.motion
     val state = remember(effect.id) { PlotState(motion) }
+    // No tick without a source: a plot that follows no curve asks for no frame of its own.
+    val frame = if (live != null) rememberFrameTick(active = true) else null
     // After the composition and before the layout and the drawing: what is held now decides how this composition's settings are shown.
-    SideEffect { state.update(effect, callbacks, tempo, signature, held, stepped, motion) }
-    // A jump of the settings: the glide the update left waiting runs here, and a newer jump takes it over.
-    LaunchedEffect(state, settings, tempo, signature) { state.glideIfWaiting() }
+    SideEffect { state.update(effect, callbacks, tempo, signature, held, stepped, motion, live, frame) }
+    // A jump of the settings: the glide the update left waiting runs here, and a newer jump takes it over. A source that
+    // has gone leaves one waiting too, from the frame it drew last.
+    LaunchedEffect(state, settings, tempo, signature, live) { state.glideIfWaiting() }
 
     val measurer = rememberTextMeasurer()
     val gridTexts = settings.plotGridLabels()

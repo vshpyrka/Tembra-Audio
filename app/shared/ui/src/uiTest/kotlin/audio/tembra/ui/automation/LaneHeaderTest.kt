@@ -33,8 +33,10 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.captureToImage
@@ -63,6 +65,7 @@ import audio.tembra.core.effects.DistortionSettings
 import audio.tembra.core.effects.EffectId
 import audio.tembra.core.effects.EqSettings
 import audio.tembra.core.effects.RackTarget
+import audio.tembra.core.effects.ReverbSettings
 import audio.tembra.core.metronome.TimeSignature
 import audio.tembra.core.project.Beats
 import audio.tembra.core.project.TrackId
@@ -94,6 +97,11 @@ import kotlin.test.assertTrue
  * readout the setting's value gives way before its name does, and it is back as soon as no point is selected. In the
  * short arrangement the strip leads with the track's colour and name, which give way before the setting's name and
  * never before a control. The bar's own parts are `PointBarTest`'s.
+ *
+ * The setting button opens the list of its row's settings (spec FR-012, FR-038; T088) in the strip and in the header
+ * column, also while a take runs and while points are selected; a setting chosen there is reported with the lane's
+ * row; and the list, which hangs from the button, moves no part of the header. The list's own rows are
+ * `SettingListTest`'s.
  */
 @OptIn(ExperimentalTestApi::class)
 class LaneHeaderTest {
@@ -104,9 +112,11 @@ class LaneHeaderTest {
     private val steps = mutableListOf<Int>()
     private val nudges = mutableListOf<Int>()
     private var deletions = 0
+    private val chosen = mutableListOf<Pair<RackTarget, AutomationTarget>>()
     private val callbacks = AutomationCallbacks.None.copy(
         onSetOn = { target, on -> turned += target to on },
         onCloseLane = { closed += it },
+        onChooseSetting = { owner, target -> chosen += owner to target },
         onArm = { target, armed -> armings += target to armed },
         onStep = { steps += it },
         onNudge = { nudges += it },
@@ -123,6 +133,19 @@ class LaneHeaderTest {
     private val track = TrackId("t1")
     private val volume = AutomationTarget.TrackVolume(track)
     private val fade = AutomationCurve(on = true, points = persistentListOf(AutomationPoint(Beats(0.0), 0f), AutomationPoint(Beats(8.0), -12f)))
+    private val pan = AutomationTarget.TrackPan(track)
+    private val reverbMix = AutomationTarget.EffectKnob(RackTarget.Track(track), EffectId("e1"), SettingKey.of(ReverbSettings.Mix))
+
+    /** The list of a track with a reverb: its volume, which follows a curve, its pan, and the reverb with its Mix. */
+    private val settings = LaneListUi(
+        fixed = persistentListOf(
+            LaneEntryUi(target = volume, label = AutomationCopy.volume, mark = AutomationMark.On),
+            LaneEntryUi(target = pan, label = AutomationCopy.pan),
+        ),
+        effects = persistentListOf(
+            LaneEffectUi(effect = EffectId("e1"), index = 0, label = "Reverb", entries = persistentListOf(LaneEntryUi(target = reverbMix, label = "Mix"))),
+        ),
+    )
 
     /** The lane of a track's volume at −6 dB: with [curve] it follows it or not as [on] says, without one it has nothing to switch. */
     private fun volumeLane(curve: AutomationCurve? = fade, on: Boolean = curve != null, title: String = AutomationCopy.volume, scale: SettingScale = VolumeScale) = LaneUi(
@@ -618,6 +641,133 @@ class LaneHeaderTest {
         setStrip(volumeLane())
         assertTrue(layoutOf("Volume").hasItsRoom(), "the name was shortened in a strip of $WIDE")
         assertTrue(layoutOf(VolumeScale.format(-6f)).isWhole(), "the value was shortened: ${layoutOf(VolumeScale.format(-6f)).told()}")
+    }
+
+    // --- The list of settings (FR-012, FR-038; contracts/automation-ui.md §6) --------------------------------------------
+
+    private fun ComposeUiTest.assertTheListIsClosed() {
+        for (row in LIST_ROWS) onNodeWithTag(row).assertDoesNotExist()
+    }
+
+    /** A press on the setting button, which opens its list. */
+    private fun ComposeUiTest.openTheList() {
+        onNodeWithTag(AutomationTestTags.setting(ROW)).performClick()
+        waitForIdle()
+    }
+
+    private fun ComposeUiTest.chooseInTheList(row: String) {
+        onNodeWithTag(row).performClick()
+        waitForIdle()
+    }
+
+    @Test
+    fun theSettingButtonOpensTheListOfItsRowsSettings() = runComposeUiTest {
+        setStrip(volumeLane().copy(settings = settings))
+        assertTheListIsClosed()
+        openTheList()
+        // The lane's own setting is the checked one, and a mark stands as the list was given it.
+        onNodeWithTag(LIST_VOLUME).assertTextEquals("Volume").assertContentDescriptionEquals("Volume, automated").assertIsSelected()
+        onNodeWithTag(LIST_PAN).assertTextEquals("Pan").assertIsNotSelected()
+        onNodeWithTag(AutomationTestTags.listEffect(0)).assertTextEquals("Reverb")
+        assertTrue(chosen.isEmpty(), "opening the list chose a setting: $chosen")
+        // The button is the lane's own all the while.
+        onNodeWithTag(AutomationTestTags.setting(ROW)).assertContentDescriptionEquals(AutomationCopy.settingButton("Volume", VolumeScale.format(-6f)))
+    }
+
+    @Test
+    fun aSettingChosenInTheListIsReportedWithTheLanesRow() = runComposeUiTest {
+        setStrip(volumeLane().copy(settings = settings))
+        openTheList()
+        chooseInTheList(LIST_PAN)
+        assertEquals(listOf<Pair<RackTarget, AutomationTarget>>(RackTarget.Track(track) to pan), chosen)
+        assertTheListIsClosed()
+
+        // An effect's setting, through the effect's own list.
+        openTheList()
+        chooseInTheList(AutomationTestTags.listEffect(0))
+        assertEquals(1, chosen.size, "opening an effect chose a setting: $chosen")
+        chooseInTheList(AutomationTestTags.listSetting(0, SettingKey.of(ReverbSettings.Mix)))
+        assertEquals(listOf<Pair<RackTarget, AutomationTarget>>(RackTarget.Track(track) to pan, RackTarget.Track(track) to reverbMix), chosen)
+        assertTheListIsClosed()
+        assertTrue(turned.isEmpty() && armings.isEmpty() && closed.isEmpty(), "choosing a setting reported as another control: $turned, $armings, $closed")
+    }
+
+    @Test
+    fun inTheHeaderColumnTheSettingButtonOpensTheListToo() = runComposeUiTest {
+        setColumn(volumeLane().copy(settings = settings))
+        assertTheListIsClosed()
+        openTheList()
+        onNodeWithTag(LIST_VOLUME).assertIsSelected()
+        onNodeWithTag(AutomationTestTags.listEffect(0)).assertTextEquals("Reverb")
+        chooseInTheList(LIST_PAN)
+        assertEquals(listOf<Pair<RackTarget, AutomationTarget>>(RackTarget.Track(track) to pan), chosen)
+        assertTheListIsClosed()
+    }
+
+    /** The Master row's list is the master's: its volume alone, and its own line where its rack is empty. */
+    @Test
+    fun theMasterRowsButtonOpensTheMastersList() = runComposeUiTest {
+        val masters = LaneListUi(fixed = persistentListOf(LaneEntryUi(target = AutomationTarget.MasterVolume, label = AutomationCopy.masterVolume)))
+        setStrip(volumeLane().copy(owner = RackTarget.Master, target = AutomationTarget.MasterVolume, title = AutomationCopy.masterVolume, ownerName = "Master", settings = masters))
+        openTheList()
+        onNodeWithTag(LIST_VOLUME).assertTextEquals("Master volume").assertIsSelected()
+        onNodeWithTag(LIST_PAN).assertDoesNotExist()
+        onNodeWithTag(AutomationTestTags.listEntry("noEffects")).assertTextEquals("No effects on the master").assertIsNotEnabled()
+        chooseInTheList(LIST_VOLUME)
+        assertEquals(listOf<Pair<RackTarget, AutomationTarget>>(RackTarget.Master to AutomationTarget.MasterVolume), chosen)
+    }
+
+    /** Spec FR-038: choosing the setting a lane shows keeps working while a count-in or a take runs, as the switch and Close do. */
+    @Test
+    fun theListOpensAndASettingIsChosenWhileATakeRuns() = runComposeUiTest {
+        setStripIn(PHONE, selectedLane().copy(locked = true, settings = settings))
+        onNodeWithTag(AutomationTestTags.record(ROW)).assertIsNotEnabled()
+        openTheList()
+        onNodeWithTag(LIST_VOLUME).assertIsEnabled().assertIsSelected()
+        chooseInTheList(LIST_PAN)
+        assertEquals(listOf<Pair<RackTarget, AutomationTarget>>(RackTarget.Track(track) to pan), chosen)
+        assertTheListIsClosed()
+    }
+
+    @Test
+    fun inTheHeaderColumnTheListOpensWhileATakeRuns() = runComposeUiTest {
+        setColumn(volumeLane().copy(locked = true, settings = settings))
+        openTheList()
+        chooseInTheList(AutomationTestTags.listEffect(0))
+        chooseInTheList(AutomationTestTags.listSetting(0, SettingKey.of(ReverbSettings.Mix)))
+        assertEquals(listOf<Pair<RackTarget, AutomationTarget>>(RackTarget.Track(track) to reverbMix), chosen)
+    }
+
+    /** The point bar stands after the setting button and takes nothing of it: the button opens its list beside the bar. */
+    @Test
+    fun theListOpensWhilePointsAreSelectedAndTheBarKeepsItsPlace() = runComposeUiTest {
+        setStripIn(PHONE, selectedLane().copy(settings = settings))
+        val parts = listOf(AutomationTestTags.setting(ROW)) + BAR
+        fun places() = parts.map { boundsOf(it) }
+        val before = places()
+        openTheList()
+        onNodeWithTag(LIST_VOLUME).assertIsSelected()
+        assertEquals(before, places(), "the open list moved the setting button or the bar")
+        chooseInTheList(LIST_PAN)
+        assertEquals(listOf<Pair<RackTarget, AutomationTarget>>(RackTarget.Track(track) to pan), chosen)
+        assertTheListIsClosed()
+        assertEquals(before, places(), "choosing a setting moved the setting button or the bar")
+        assertTrue(steps.isEmpty() && nudges.isEmpty() && deletions == 0, "the list reported as the bar: $steps, $nudges, $deletions")
+    }
+
+    /** The list hangs from the button and is laid out in the button's own box: the strip's parts stand where they stood. */
+    @Test
+    fun theOpenListMovesNoPartOfTheStrip() = runComposeUiTest {
+        setStrip(volumeLane(title = LONG_TITLE).copy(value = -60f, settings = settings))
+        val parts = listOf(AutomationTestTags.setting(ROW), AutomationTestTags.switch(ROW), AutomationTestTags.record(ROW), AutomationTestTags.close(ROW))
+        fun places() = parts.map { boundsOf(it) }
+        val before = places()
+        openTheList()
+        onNodeWithTag(LIST_VOLUME).assertExists()
+        assertEquals(before, places(), "the open list moved a part of the strip")
+        // The name is shortened and the value written whole, as without a list.
+        assertFalse(layoutOf(LONG_TITLE).hasItsRoom(), "the name was not shortened in a strip of $WIDE")
+        assertTrue(layoutOf(VolumeScale.format(-60f)).isWhole(), "the value was shortened: ${layoutOf(VolumeScale.format(-60f)).told()}")
     }
 
     // --- The point bar in the strip (FR-024; contracts/automation-ui.md §5) ----------------------------------------------
@@ -1228,6 +1378,11 @@ class LaneHeaderTest {
         val BAR = listOf(
             AutomationTestTags.BAR_LOWER, AutomationTestTags.BAR_RAISE, AutomationTestTags.BAR_EARLIER, AutomationTestTags.BAR_LATER, AutomationTestTags.BAR_DELETE,
         )
+
+        /** The rows of the list of settings that the cases read, and those every list here has. */
+        val LIST_VOLUME = AutomationTestTags.listEntry("volume")
+        val LIST_PAN = AutomationTestTags.listEntry("pan")
+        val LIST_ROWS = listOf(LIST_VOLUME, LIST_PAN, AutomationTestTags.listEffect(0))
 
         /** The narrowest phone among the targets, a tablet's window upright, and a phone on its side, where the short arrangement is in use. */
         val PHONE = 360.dp

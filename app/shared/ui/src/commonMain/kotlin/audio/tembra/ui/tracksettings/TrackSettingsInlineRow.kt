@@ -132,7 +132,7 @@ internal fun TrackSettingsInlineContent(
     modifier: Modifier = Modifier,
     effectTelemetry: EffectTelemetry = EffectTelemetry { _, _ -> },
     spectrumTelemetry: SpectrumTelemetry = SpectrumTelemetry.None,
-    /** The values the curves give their settings, read per frame by a knob of the rack (feature 015, spec FR-040). */
+    /** The values the curves give their settings, read per frame by the form's sliders and the knobs and plots of the rack (feature 015, spec FR-040). */
     automationValues: AutomationTelemetry? = null,
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxWidth().background(TembraTheme.daw.surfaceLevel1).testTag(TrackSettingsTestTags.INLINE)) {

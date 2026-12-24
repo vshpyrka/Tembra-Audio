@@ -73,7 +73,10 @@ internal fun TrackSettingsForm(
     showHistory: Boolean = false,
     viewportHeight: Dp = Dp.Unspecified,
     sectionModifier: Modifier = Modifier,
-    /** The values the curves give their settings, read per frame by a knob of the rack (feature 015, spec FR-040); null where nothing reads them. */
+    /**
+     * The values the curves give their settings, read per frame by the form's sliders, the gain's readout and the knobs
+     * and plots of the rack (feature 015, spec FR-040); null where nothing reads them.
+     */
     automationValues: AutomationTelemetry? = null,
 ) {
     val spacing = TembraTheme.spacing
@@ -81,6 +84,10 @@ internal fun TrackSettingsForm(
     val controls = remember(callbacks.automation, automationValues, state.playing, state.automationLocked) {
         ControlAutomation(callbacks.automation, automationValues, state.playing, state.automationLocked)
     }
+    // Each slider's source while the project plays and its setting follows a curve or is being written: asked for here,
+    // once for the setting, and read by the slider and its value in their draw phase alone (spec FR-040).
+    val volumeLive = remember(controls, state.volume) { state.volume?.let { controls.liveOf(it) } }
+    val panLive = remember(controls, state.panAutomation) { state.panAutomation?.let { controls.liveOf(it) } }
     val colors = TembraTheme.colors
     val tint = TembraTheme.daw.trackTints[state.colorIndex % TembraTheme.daw.trackTints.size]
     var labelMenuOpen by remember { mutableStateOf(false) }
@@ -129,15 +136,15 @@ internal fun TrackSettingsForm(
             Text(TrackSettingsCopy.gain, style = TembraTheme.typography.bodyLarge, color = colors.onSurface)
             // The slider's own menu, the volume's mark and the ring of an armed one (feature 015, spec FR-008, FR-039): the slider is the one it was.
             Automated(state.volume, controls, Modifier.weight(1f)) {
-                GainSlider(gain = state.gainDb, onGain = callbacks.onGain, modifier = Modifier.fillMaxWidth(), testTag = TrackSettingsTestTags.GAIN_SLIDER)
+                GainSlider(gain = state.gainDb, onGain = callbacks.onGain, modifier = Modifier.fillMaxWidth(), testTag = TrackSettingsTestTags.GAIN_SLIDER, live = volumeLive)
             }
-            GainReadout(gain = state.gainDb, onGain = callbacks.onGain, testTag = TrackSettingsTestTags.GAIN)
+            GainReadout(gain = state.gainDb, onGain = callbacks.onGain, testTag = TrackSettingsTestTags.GAIN, live = volumeLive)
         }
         // The pan row after the gain (feature 012, spec FR-007): the slider with its readout.
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.md)) {
             Text(TrackSettingsCopy.pan, style = TembraTheme.typography.bodyLarge, color = colors.onSurface)
             Automated(state.panAutomation, controls, Modifier.weight(1f)) {
-                PanSlider(pan = state.pan, onPan = callbacks.onPan, onSettled = callbacks.onPanSettled, modifier = Modifier.fillMaxWidth(), testTag = TrackSettingsTestTags.PAN)
+                PanSlider(pan = state.pan, onPan = callbacks.onPan, onSettled = callbacks.onPanSettled, modifier = Modifier.fillMaxWidth(), testTag = TrackSettingsTestTags.PAN, live = panLive)
             }
         }
         // A drum track's kit (feature 014, spec FR-011): the row names it and opens the sequencer, where it is chosen.

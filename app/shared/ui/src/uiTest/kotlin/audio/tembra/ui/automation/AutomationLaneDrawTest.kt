@@ -10,6 +10,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toPixelMap
@@ -20,9 +21,11 @@ import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
@@ -70,7 +73,9 @@ import kotlinx.collections.immutable.toPersistentList
  * and after its last, with its tint and its points; a curve that is not played in grey without a tint; lanes on an
  * effect's Mix and on a frequency; the selected point as the toolkit's handle with its readout and its guide line; the
  * travel's ends 12 dp inside the lane; and the stretch a pass is writing (spec FR-035; T067), which grows in the record
- * colour at each frame without a composition, over the part of the old curve it replaces, drawn grey.
+ * colour at each frame without a composition, over the part of the old curve it replaces, drawn grey. A curve of a
+ * setting its effect is not using (spec FR-050; T087) is drawn as one that is switched off, and the lane says why in
+ * one line at its top, beside the scale's top label, which takes no touch.
  *
  * The lane is 320 by 168 dp on black, and every token it draws with is replaced by a pure colour, so that a pixel
  * tells which layer covers it and how much of it: the row's colour is green (its tint the same green at the faint grid
@@ -103,6 +108,9 @@ class AutomationLaneDrawTest {
 
     /** What a pass is writing to the lane's setting, as the lane is given it; null in every test that records nothing. */
     private var stretch: WritingSource? = null
+
+    /** What the lane reports to; set before the lane by the one case that taps it. */
+    private var callbacks = AutomationCallbacks.None
 
     /** The content's density and the view it shows, set as the content is composed. */
     private var pixelDensity: Density = Density(1f)
@@ -186,7 +194,7 @@ class AutomationLaneDrawTest {
                                 signature = TimeSignature.Default,
                                 live = null,
                                 writing = stretch,
-                                callbacks = AutomationCallbacks.None,
+                                callbacks = callbacks,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
@@ -503,6 +511,147 @@ class AutomationLaneDrawTest {
             val under = image.at(xOf(2.0), image.rowOf(-40f, VolumeScale) + px(8.dp))
             assertTrue(under.idle() < BARE && under.row() < BARE, "$what has a tint under its line: $under")
         }
+    }
+
+    // ---- A setting its effect is not using (spec FR-050) ----
+
+    /**
+     * A lane on the gain of an equaliser's first band, ±18 dB about 0 dB: on [curve], which by default falls from
+     * +6 dB to −6 dB, well under the lane's top. With a [reason] the band is not using its gain, and the lane says so.
+     */
+    private fun gainLane(curve: AutomationCurve? = flat(6f, -6f), reason: String? = null): LaneUi =
+        knobLane(EffectType.ParametricEq, "gain", curve ?: flat(0f, 0f)).copy(curve = curve, on = curve != null, unused = reason != null, unusedReason = reason)
+
+    /** Where the scale's top label ends across a lane that says nothing beside it: the last column of the label's row with anything written in it. */
+    private fun PixelMap.topLabelEnd(): Int {
+        val rows = px(GAP).toInt()..(px(GAP) + px(LABEL_HEIGHT)).toInt()
+        var end = 0
+        for (column in 0 until px(CLEAR_OF_LABELS).toInt()) if (rows.any { this[column, it].idle() >= BARE }) end = column
+        return end
+    }
+
+    /** Spec FR-050: the curve of a setting its effect is not using is kept and drawn as one that is switched off, and one line at the lane's top says why. */
+    @Test
+    fun aCurveOfASettingNotInUseIsGreyAsOneThatIsOffAndTheLaneSaysWhyAtItsTop() = runComposeUiTest {
+        val inUse = gainLane()
+        val off = inUse.copy(curve = inUse.curve?.copy(on = false), on = false)
+        val cut = gainLane(reason = CUT)
+        setLane(off)
+        val switchedOff = picture()
+        show(cut)
+        val image = picture()
+
+        // Grey through its values, with its points, and nothing in the row's colour: no line, no point, no tint.
+        assertTrue(image.mostIn(0f, 0f, image.width.toFloat(), image.height.toFloat()) { it.row() } < BARE, "a curve of a setting not in use shows the row's colour, or a tint")
+        image.assertLineThroughValues(cut, "a curve of a setting not in use") { it.idle() }
+        val x = xOf(4.0)
+        val row = image.rowOf(6f, cut.scale)
+        assertTrue(image.at(x, row - px(3.dp)).idle() >= STROKE && image.at(x, row + px(3.dp)).idle() >= STROKE, "a curve of a setting not in use has no grey point at beat 4")
+        // Under the lane's top row it is, pixel for pixel, the picture of the same curve switched off.
+        var differing = 0
+        for (scanned in (px(GAP) * 2 + px(LABEL_HEIGHT)).toInt() until image.height) {
+            for (column in 0 until image.width) {
+                val here = image[column, scanned]
+                val there = switchedOff[column, scanned]
+                if (abs(here.red - there.red) > BARE || abs(here.green - there.green) > BARE || abs(here.blue - there.blue) > BARE) differing++
+            }
+        }
+        assertEquals(0, differing, "pixels in which a curve that is not in use differs from the same curve switched off")
+
+        // The line that says why: at the lane's top start, on the row of the scale's top label and clear of it.
+        val lane = onNodeWithTag(TAG).getUnclippedBoundsInRoot()
+        val line = onNodeWithText(CUT).assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertInside(line, lane, "the line that says why")
+        val labelEnd = switchedOff.topLabelEnd()
+        assertTrue(labelEnd > px(GAP), "the case's own ground: no label was found at the lane's top")
+        val left = px(line.left - lane.left)
+        assertTrue(left > labelEnd, "the line that says why begins at $left pixels, over the scale's top label, which ends at $labelEnd")
+        assertTrue(left <= labelEnd + px(BESIDE), "the line that says why begins at $left pixels, not beside the scale's top label, which ends at $labelEnd")
+        assertTrue(line.top - lane.top <= GAP + 1.dp, "the line that says why is not at the lane's top: $line in $lane")
+        assertTrue(
+            image.mostIn(left, px(line.top - lane.top), px(line.right - lane.left), px(line.bottom - lane.top)) { it.idle() } >= INK,
+            "nothing is written where the line that says why stands",
+        )
+        // The scale's own labels stand as ever.
+        assertTrue(image.isWritten(GAP, px(GAP)), "the scale's top label has gone")
+        assertTrue(image.isWritten(GAP, image.height - px(GAP) - px(LABEL_HEIGHT)), "the scale's foot label has gone")
+    }
+
+    /** Spec FR-050: only a setting that is not in use says so; one in use, on or off, has the lane's top to its scale alone. */
+    @Test
+    fun aSettingInUseShowsNoSuchLine() = runComposeUiTest {
+        val inUse = gainLane()
+        setLane(inUse)
+        onNodeWithText(CUT).assertDoesNotExist()
+        val image = picture()
+        // Played: in the row's colour, flat before its first point and after its last.
+        image.assertFlatLineAt(xOf(2.0), image.rowOf(6f, inUse.scale), "a band's gain in use, before its first point")
+        image.assertFlatLineAt(xOf(12.0), image.rowOf(-6f, inUse.scale), "a band's gain in use, after its last point")
+        assertTrue(
+            image.mostIn(px(CLEAR_OF_LABELS), 0f, image.width.toFloat(), px(GAP) + px(LABEL_HEIGHT)) { it.idle() } < BARE,
+            "something is written at the top of a lane whose setting is in use",
+        )
+
+        // Switched off it is grey and still in use.
+        show(inUse.copy(curve = inUse.curve?.copy(on = false), on = false))
+        onNodeWithText(CUT).assertDoesNotExist()
+
+        // The line comes when the band becomes a cut and goes when it is a bell again.
+        show(gainLane(reason = CUT))
+        onNodeWithText(CUT).assertIsDisplayed()
+        show(inUse)
+        onNodeWithText(CUT).assertDoesNotExist()
+    }
+
+    /** The line that says why is words alone: a touch on it is the lane's, as if the words were not there. */
+    @Test
+    fun theLineThatSaysWhyTakesNoTouch() = runComposeUiTest {
+        val added = mutableListOf<Pair<AutomationTarget, Beats>>()
+        callbacks = AutomationCallbacks.None.copy(onAddPoint = { target, beats -> added += target to beats })
+        // The gain at the top of its travel from the project's start on: its line passes under the words.
+        val top = gainLane(curveOf(AutomationPoint(Beats(0.0), 18f), AutomationPoint(Beats(14.0), 18f)))
+        val cut = top.copy(unused = true, unusedReason = CUT)
+        setLane(cut)
+        val lane = onNodeWithTag(TAG).getUnclippedBoundsInRoot()
+        val line = onNodeWithText(CUT).assertIsDisplayed().getUnclippedBoundsInRoot()
+        val x = px((line.left + line.right) / 2 - lane.left)
+        val y = px((line.top + line.bottom) / 2 - lane.top)
+        assertTrue(
+            abs(y - px(INSET)) < px(REACH) && abs(x - xOf(0.0)) > px(REACH) && abs(x - xOf(14.0)) > px(REACH),
+            "the case's own ground: the words' middle ($x, $y) is not on the line and away from its points",
+        )
+
+        onNodeWithTag(TAG).performTouchInput { click(Offset(x, y)) }
+        waitForIdle()
+        assertEquals(1, added.size, "a tap on the words, which lie on the line")
+        assertEquals(cut.target, added[0].first)
+        assertTrue(abs(added[0].second.value - viewport.beatsAt(x.toDouble()).value) * viewport.devicePixelsPerBeat <= 1.0, "the point is added at beat ${added[0].second.value}, not under the tap")
+
+        // The same tap on the lane without the words adds the same point.
+        show(top)
+        onNodeWithText(CUT).assertDoesNotExist()
+        onNodeWithTag(TAG).performTouchInput { click(Offset(x, y)) }
+        waitForIdle()
+        assertEquals(2, added.size, "a tap at the same place on the lane that says nothing")
+        assertEquals(added[0], added[1], "the words changed what a tap on them adds")
+    }
+
+    /** Spec FR-059 beside FR-050: a setting that is not in use and has no curve shows both lines, the help line clear of the one that says why. */
+    @Test
+    fun theHelpLineKeepsClearOfTheLineThatSaysWhy() = runComposeUiTest {
+        // The gain rests at the top of its travel: the dashed line lies at the lane's top, where the help line stands under it.
+        setLane(gainLane(curve = null, reason = CUT).copy(plain = 18f))
+        val lane = onNodeWithTag(TAG).getUnclippedBoundsInRoot()
+        val line = onNodeWithText(CUT).assertIsDisplayed().getUnclippedBoundsInRoot()
+        val help = onNodeWithText(AutomationCopy.emptyLane).assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue(help.left < line.right && line.left < help.right, "the case's own ground: the two lines share no column: $help and $line")
+        assertTrue(help.top >= line.bottom, "the help line ($help) lies over the line that says why ($line)")
+        assertInside(help, lane, "the help line")
+
+        // In use, the help line stands under the dashed line as ever.
+        show(gainLane(curve = null).copy(plain = 18f))
+        val alone = onNodeWithText(AutomationCopy.emptyLane).assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue(alone.top >= lane.top + INSET + 1.dp && alone.top <= help.top, "the help line of a setting in use is not under its dashed line: $alone")
     }
 
     // ---- Other scales ----
@@ -934,5 +1083,14 @@ class AutomationLaneDrawTest {
         val LABEL_HEIGHT = 18.dp
         val LABEL_WIDTH = 44.dp
         val CLEAR_OF_LABELS = 64.dp
+
+        /** Why a cut band's gain is not in use, as the lane says it. */
+        const val CUT = "Not in use: this band is a cut"
+
+        /** How far after the scale's top label the line that says why begins at the most. */
+        val BESIDE = 16.dp
+
+        /** How near a touch counts as on the line or on a point (`spacing.automationReach`). */
+        val REACH = 22.dp
     }
 }

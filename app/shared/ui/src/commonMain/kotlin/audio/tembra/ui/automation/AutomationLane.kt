@@ -59,6 +59,11 @@ import kotlin.math.roundToInt
  * the line is drawn in the draw phase from [lane] and [viewport]: a scroll, a zoom or a dragged point redraws and
  * never lays out, save the readout that follows the point.
  *
+ * **A setting its effect is not using** ([LaneUi.unusedReason]; spec FR-050): its curve is drawn as one that is
+ * switched off, grey and without a tint, and one line at the lane's top start says why ([LaneUnusedLine]), on the row
+ * of the scale's top label and after it. That is under the setting's name where the header is a strip and beside it
+ * where the headers stand in their column. The line takes no touch, and the help line keeps clear of it.
+ *
  * **What it answers** ([laneGestures]): a tap on a point, on the line and elsewhere, the drag of a selected point,
  * and a touch held still on an unselected point, which selects it and whose drag then moves it; every other gesture
  * is the timeline's. One point that is let go by the default of a setting that settles there rests on it, and a touch
@@ -155,7 +160,13 @@ internal fun AutomationLane(
         // The help line and the readout are laid out from the lane's top left corner, whichever way the text runs.
         contentAlignment = AbsoluteAlignment.TopLeft,
     ) {
-        if (lane.curve == null) LaneHelp(frame, lane.scale.travelOf(lane.plain))
+        val reason = lane.unusedReason
+        // The scale's top label is drawn a gap inside the lane's left edge and its top: the line that says why a setting
+        // is not in use stands on that row, after the label, and the help line keeps clear of the row.
+        val labelRow = style.labelGap.roundToInt()
+        val kept = if (reason == null) 0 else labelRow * 2 + unusedLineHeight()
+        if (lane.curve == null) LaneHelp(frame, lane.scale.travelOf(lane.plain), kept)
+        if (reason != null) LaneUnused(reason, labelEnd = labelRow + labels.top.size.width, top = labelRow)
         val point = selection?.takeIf { it.count == 1 }?.let { lane.curve?.points?.getOrNull(it.first) }
         // A point that is out of view has no readout.
         if (point != null && viewport.xOf(point.beats) in 0.0..viewport.widthPx) {
@@ -205,10 +216,11 @@ private fun readoutText(point: AutomationPoint, scale: SettingScale, signature: 
 /**
  * The one line of help of a lane whose setting has no curve (spec FR-059), by the dashed line at [travel]: centred
  * across the lane, above the line where there is room and under it otherwise. It takes no room in the lane and no
- * touch; it leaves with the first point.
+ * touch; it leaves with the first point. The [kept] pixels at the lane's top are another line's, the one that says
+ * why a setting is not in use, and the help line stands under them.
  */
 @Composable
-private fun LaneHelp(frame: LaneFrame, travel: Float) {
+private fun LaneHelp(frame: LaneFrame, travel: Float, kept: Int) {
     val gap = TembraTheme.spacing.xs
     Text(
         text = AutomationCopy.emptyLane,
@@ -221,8 +233,28 @@ private fun LaneHelp(frame: LaneFrame, travel: Float) {
             layout(0, 0) {
                 val row = frame.rowOf(travel).roundToInt()
                 val above = row - gap.roundToPx() - help.height
-                help.place(max(0, (frame.width.roundToInt() - help.width) / 2), if (above >= 0) above else row + gap.roundToPx())
+                help.place(max(0, (frame.width.roundToInt() - help.width) / 2), if (above >= kept) above else max(row + gap.roundToPx(), kept))
             }
+        },
+    )
+}
+
+/**
+ * The line of a lane whose setting its effect is not using (spec FR-050): [reason] at the lane's top start, a gap
+ * after the scale's top label, which ends [labelEnd] pixels from the lane's left edge, and [top] pixels down, where
+ * that label stands. It has what the lane's width leaves after the label, and takes no room in the lane and no touch,
+ * as the help line takes none.
+ */
+@Composable
+private fun LaneUnused(reason: String, labelEnd: Int, top: Int) {
+    val gap = TembraTheme.spacing.sm
+    LaneUnusedLine(
+        reason = reason,
+        modifier = Modifier.layout { measurable, constraints ->
+            val left = labelEnd + gap.roundToPx()
+            val room = if (constraints.hasBoundedWidth) (constraints.maxWidth - left).coerceAtLeast(0) else Constraints.Infinity
+            val line = measurable.measure(Constraints(maxWidth = room))
+            layout(0, 0) { line.place(left, top) }
         },
     )
 }

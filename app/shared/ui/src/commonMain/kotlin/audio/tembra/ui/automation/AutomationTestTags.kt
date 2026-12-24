@@ -1,13 +1,15 @@
 package audio.tembra.ui.automation
 
+import audio.tembra.core.automation.SettingKey
 import audio.tembra.ui.perf.PerfAnchors
 import audio.tembra.ui.session.AutomationNotice
 
 /**
  * Every `testTag` of automation's parts (feature 015, contracts/automation-ui.md §13): aliases of [PerfAnchors], which
  * the journeys on both platforms mirror. Rows and places count from 0; the Master row's lane has a tag of its own.
- * Two tags are not anchors, because no journey reads them, and are spelled out here: the bar's readout and the
- * track's name on a strip that leads with it.
+ * Some tags are not anchors, because no journey reads them, and are spelled out here: the bar's readout, the track's
+ * name on a strip that leads with it, and the two lists of a lane's settings themselves. A row of an effect's
+ * settings is the anchors' list entry with its key built here ([listSetting]).
  */
 object AutomationTestTags {
     const val TRACK_MENU_ENTRY = PerfAnchors.TIMELINE_TRACK_MENU_AUTOMATION
@@ -50,9 +52,25 @@ object AutomationTestTags {
     /** A row of the lane's menu: `selectAll`, `clear`, `addPoint`. */
     fun laneMenuEntry(entry: String): String = PerfAnchors.automationLaneMenuEntry(entry)
 
+    /** The list of a lane's settings, which every row's tag begins with. */
+    const val LIST = "automation.list"
+
     /** A row of the list of settings (`volume`, `pan`, `effect.0.mix`) and an effect's row in it. */
     fun listEntry(key: String): String = PerfAnchors.automationListEntry(key)
     fun listEffect(index: Int): String = PerfAnchors.automationListEffect(index)
+
+    /** The settings of the effect at [effect] in the rack, from 0: the list that takes the first one's place when the effect's row is chosen. */
+    fun listSettings(effect: Int): String = "${listEffect(effect)}.settings"
+
+    /**
+     * The row of the knob [key] among the settings of the effect at [effect]: `automation.list.effect.0.mix`, and an
+     * equaliser's with its band counted from 1 as on screen, `automation.list.effect.1.band3.frequency`.
+     */
+    fun listSetting(effect: Int, key: SettingKey): String {
+        val band = key.band
+        val setting = if (band == null) key.name else "band${band + 1}.${key.name}"
+        return "${listEffect(effect)}.$setting"
+    }
 
     /** The point at [index] of the curve in row [row], and the bend handle after it. */
     fun point(row: Int, index: Int): String = PerfAnchors.automationPoint(row, index)

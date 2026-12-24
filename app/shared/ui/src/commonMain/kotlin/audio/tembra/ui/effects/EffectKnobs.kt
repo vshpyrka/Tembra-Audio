@@ -240,7 +240,7 @@ private fun SettingKnobs(
                 val value = setting.valueIn(effect.shown)
                 val automation = effect.automation[remember(setting) { SettingKey.of(setting) }]
                 // The setting's source, asked for once: the knob reads it on its own travel and the value under it in its unit, each in its draw phase.
-                val source = remember(controls, automation) { automation?.let(controls::liveOf) }
+                val source = remember(controls, automation) { automation?.let { controls.liveOf(it) } }
                 val live = remember(source, setting) { source?.let { LiveValue { frameNanos -> travelOf(setting, it.read(frameNanos)) } } }
                 val written = remember(source, setting) { source?.let { LiveReadout(it, EffectSettingScale.of(setting)) } }
                 val knob = @Composable {

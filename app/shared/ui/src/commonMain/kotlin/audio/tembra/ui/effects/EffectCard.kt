@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.isSpecified
 import audio.tembra.core.effects.EqSettings
+import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.metronome.TimeSignature
 import audio.tembra.core.project.MoveDirection
@@ -45,6 +46,7 @@ import audio.tembra.ui.designsystem.onSecondaryClick
 import audio.tembra.ui.designsystem.pointerMenuItem
 import audio.tembra.ui.designsystem.verticalScrollWithScrollbar
 import audio.tembra.ui.session.EffectTelemetry
+import audio.tembra.ui.session.LiveSettings
 import audio.tembra.ui.session.SpectrumTelemetry
 import audio.tembra.ui.theme.TembraTheme
 
@@ -71,6 +73,10 @@ import audio.tembra.ui.theme.TembraTheme
  * [index] is the card's place in its rack, which its tags carry; [owner], [tempo] and [signature] are the rack's. The
  * last two have no default: a composable's default of the value class `Tempo` is built from zero on iOS, which the
  * class refuses, so the rack's are always handed down.
+ *
+ * While the project plays and a knob of the effect follows a curve or is being written, the card asks the screen's
+ * automation for the effect's settings as they sound and hands them to its plot, which draws from them at each frame
+ * (feature 015, spec FR-040); its knobs are given theirs one by one, where they are composed.
  */
 @Composable
 internal fun EffectCard(
@@ -87,8 +93,13 @@ internal fun EffectCard(
     viewportHeight: Dp = Dp.Unspecified,
     /** The automation the rack's screen shares with the card's knobs (feature 015); none, and they are what they were. */
     controls: ControlAutomation = ControlAutomation.None,
+    /** Whose rack the effect is in: the plot's playing settings are asked for under it (spec FR-040). Null, and the plot is what it was. */
+    rack: RackTarget? = null,
 ) {
     val motion = TembraTheme.motion
+    // The plot's source while the project plays and a knob of the effect follows a curve or is being written: asked for
+    // here, once for the effect's automation, and read by the plot where it is placed and drawn.
+    val live = remember(controls, rack, effect.id, effect.automation) { rack?.let { controls.liveOf(it, effect) } }
     // Read in the layer block only: a switch dims the card without recomposing it.
     val dim = animateFloatAsState(
         targetValue = if (effect.sounds) 1f else EffectCardDefaults.DimmedAlpha,
@@ -160,6 +171,7 @@ internal fun EffectCard(
                         viewportHeight = viewportHeight,
                         hold = hold,
                         controls = controls,
+                        live = live,
                     )
                 }
             }
@@ -225,6 +237,7 @@ private fun EffectCardBody(
     viewportHeight: Dp,
     hold: CardHold,
     controls: ControlAutomation,
+    live: LiveSettings?,
 ) {
     val spacing = TembraTheme.spacing
     // The plot tells the card, not the rack, that one of its handles is held: the card's knobs then follow it (spec FR-043).
@@ -244,6 +257,7 @@ private fun EffectCardBody(
                 signature = signature,
                 held = hold.held,
                 stepped = hold.takeStep,
+                live = live,
             )
             EffectControls(
                 effect = effect,
@@ -273,6 +287,7 @@ private fun EffectCardBody(
                 signature = signature,
                 held = hold.held,
                 stepped = hold.takeStep,
+                live = live,
             )
             EffectControls(
                 effect = effect,

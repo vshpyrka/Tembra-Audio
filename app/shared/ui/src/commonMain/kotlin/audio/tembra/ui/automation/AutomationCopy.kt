@@ -68,11 +68,37 @@ object AutomationCopy {
 
     /** The list's first group: the settings that have a curve (spec FR-012). */
     const val automated = "Automated"
-    const val noEffects = "No effects on this track"
 
-    // Why a setting's curve changes nothing just now (spec FR-003).
+    /** "No effects on this track"; the master's list says "No effects on the master". */
+    fun noEffects(master: Boolean): String = if (master) "No effects on the master" else "No effects on this track"
+
+    // Why a setting's curve changes nothing just now (spec FR-050).
     const val unusedCut = "Not in use: this band is a cut"
     const val unusedSync = "Not in use: the delay follows the tempo"
+
+    /**
+     * The reason of FR-050 for [target] in [project]: [unusedCut] for a band's gain while the band is a cut,
+     * [unusedSync] for a delay's free time while "Sync" is on; null for a setting that is in use, and for one that
+     * names nothing. It reads what the engine and the lane's grey curve go by, `EffectSetting.usedBy`, so a setting
+     * has a reason exactly when it plays nothing.
+     */
+    fun unusedReason(target: AutomationTarget, project: Project?): String? = when (target) {
+        is AutomationTarget.TrackVolume, is AutomationTarget.TrackPan, AutomationTarget.MasterVolume -> null
+        is AutomationTarget.EffectKnob -> effect(target, project)?.let { unusedReason(target.key, it) }
+    }
+
+    /** Why [effect] is not using its knob [key] at the moment; null while it is, and for a key its type has no knob for. */
+    private fun unusedReason(key: SettingKey, effect: Effect): String? {
+        val type = effect.type ?: return null
+        val setting = key.settingOf(type) ?: return null
+        if (setting.usedBy(effect.settings)) return null
+        return when (type) {
+            EffectType.ParametricEq -> unusedCut
+            EffectType.Delay -> unusedSync
+            // Every knob of these is in use at all times.
+            EffectType.Distortion, EffectType.Compressor, EffectType.Reverb -> null
+        }
+    }
 
     // --- The settings' names (§6, §12) -------------------------------------------------------------------------------
 

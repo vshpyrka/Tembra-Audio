@@ -56,12 +56,15 @@ import audio.tembra.ui.theme.TembraShapes
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.transport.TransportButton
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 // The parts of a lane's header (feature 015, contracts/automation-ui.md §2 and §5; spec FR-011, FR-016, FR-031,
 // FR-042): the setting button, the automation switch, "Record moves" and Close. Each is stateless and stands by itself,
 // so the 48 dp strip (`LaneStrip`) and the header column (`LaneColumn`) arrange the same parts, each its own way. Every
 // part has a touch area of 44 dp and a hover state through its interaction source; those that show no words carry a
-// tooltip with their name, which is their name for a screen reader too.
+// tooltip with their name, which is their name for a screen reader too. The line of a setting that is not in use
+// (spec FR-050) is the header's as well; the lane shows it at its own top, where it stands by the header in both
+// arrangements.
 
 /**
  * The lane's setting: its [name] ("Volume", "Distortion · Tone") and its [value] in the setting's own unit as [scale]
@@ -337,6 +340,29 @@ internal fun LaneClose(
         testTag = testTag,
     )
 }
+
+/**
+ * The one line of a lane whose setting its effect is not using (spec FR-050; contracts/automation-ui.md §5): [reason],
+ * "Not in use: this band is a cut" or "Not in use: the delay follows the tempo", in the header's grey. Words alone:
+ * they take no touch, so what lies under them answers as if they were not there, and where they are given less room
+ * than they ask for they are shortened at their end. The lane's name for a screen reader says "not in use"; the line
+ * adds why.
+ */
+@Composable
+internal fun LaneUnusedLine(reason: String, modifier: Modifier = Modifier) {
+    Text(
+        text = reason,
+        modifier = modifier,
+        style = TembraTheme.typography.labelSmall,
+        color = TembraTheme.colors.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+/** The height of [LaneUnusedLine] in pixels: one line of its type, whatever it says. What stands under it keeps clear of it by this. */
+@Composable
+internal fun unusedLineHeight(): Int = with(LocalDensity.current) { TembraTheme.typography.labelSmall.lineHeight.toPx().roundToInt() }
 
 /** How an unavailable control is drawn, as the app's other controls are. */
 private const val UNAVAILABLE_ALPHA = 0.38f

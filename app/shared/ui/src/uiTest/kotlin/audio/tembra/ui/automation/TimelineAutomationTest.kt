@@ -41,24 +41,48 @@ import androidx.compose.ui.unit.dp
 import audio.tembra.core.automation.AutomationCurve
 import audio.tembra.core.automation.AutomationPoint
 import audio.tembra.core.automation.AutomationTarget
+import audio.tembra.core.automation.PanScale
+import audio.tembra.core.automation.SettingKey
 import audio.tembra.core.automation.VolumeScale
+import audio.tembra.core.automation.automation
+import audio.tembra.core.automation.withAutomation
+import audio.tembra.core.effects.Effect
+import audio.tembra.core.effects.EffectId
+import audio.tembra.core.effects.EffectRack
 import audio.tembra.core.effects.RackTarget
+import audio.tembra.core.effects.ReverbSettings
 import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.metronome.TimeSignature
+import audio.tembra.core.project.AddAutomationPoint
 import audio.tembra.core.project.Beats
+import audio.tembra.core.project.EditResult
 import audio.tembra.core.project.GainDb
 import audio.tembra.core.project.InstrumentLabel
+import audio.tembra.core.project.Pan
 import audio.tembra.core.project.PlaybackState
+import audio.tembra.core.project.Project
+import audio.tembra.core.project.ProjectEditor
+import audio.tembra.core.project.ProjectId
+import audio.tembra.core.project.Track
 import audio.tembra.core.project.TrackId
 import audio.tembra.core.timeline.LaneLayout
 import audio.tembra.core.timeline.RowGeometry
 import audio.tembra.core.timeline.RowKind
 import audio.tembra.core.timeline.TimelineViewport
+import audio.tembra.engine.TransportSnapshot
+import audio.tembra.ui.designsystem.KnobDefaults
 import audio.tembra.ui.drop.DropZone
+import audio.tembra.ui.mixer.MixerAnchors
+import audio.tembra.ui.mixer.MixerHeight
+import audio.tembra.ui.mixer.MixerTestTags
+import audio.tembra.ui.mixer.MixerUi
+import audio.tembra.ui.mixer.StripForm
+import audio.tembra.ui.mixer.StripUi
 import audio.tembra.ui.navigation.LayoutMode
 import audio.tembra.ui.pads.PadsHost
 import audio.tembra.ui.perf.PerfAnchors
 import audio.tembra.ui.session.AutomationNotice
+import audio.tembra.ui.session.AutomationTelemetry
 import audio.tembra.ui.session.LiveTakeUi
 import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.LocalTembraMotion
@@ -78,12 +102,17 @@ import audio.tembra.ui.timeline.components.TrackList
 import audio.tembra.ui.timeline.components.dropZoneAt
 import audio.tembra.ui.timeline.showTimelineMessage
 import audio.tembra.ui.transport.ROOT_TAG
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
@@ -103,6 +132,14 @@ import kotlinx.collections.immutable.toPersistentList
  * the lane's height at twice the font size. Which lanes are open is the store's to say there, with its own rule for a
  * small window: the callbacks tell it the window's layout and open and close in it, as the ViewModel and the
  * controller do.
+ *
+ * And of any setting of a row (T088; §5, §6, §9; spec FR-010 to FR-012, FR-038, FR-040, FR-062), over a project the
+ * cases hold as the session holds the open one ([setProject]): the rows, their lanes and the lists of their settings
+ * are mapped from it as the ViewModel maps them, a setting chosen in a list is the one the store has the lane show,
+ * and a tap on a line is the editor's edit. The header's button opens the list and the chosen setting takes the lane,
+ * an effect's knob through its effect's own list; a lane opens again on the setting it showed last; the list answers
+ * while a take runs; a request to show a setting opens its lane while playback runs on; and the strip's pan knob
+ * follows the pan's curve as the project plays.
  */
 @OptIn(ExperimentalTestApi::class)
 class TimelineAutomationTest {
@@ -122,12 +159,65 @@ class TimelineAutomationTest {
     private val window = mutableStateOf(PHONE)
     private val fonts = mutableStateOf(1f)
 
-    /** The theme's primary, which the dot on a "…" button is drawn in. */
+    /** The theme's primary, which the dot on a "…" button and the lit part of a knob's arc are drawn in, and the rest of the arc's track. */
     private var primary = Color.Unspecified
+    private var arcTrack = Color.Unspecified
 
     /** A message the content shows through its host, as the stateful screen does, and what came of each. */
     private val said = mutableStateOf<TimelineMessage?>(null)
     private val results = mutableListOf<SnackbarResult>()
+
+    /** The transport's commands the screen gave: playback is left alone while there is none (spec FR-010). */
+    private val transportCalls = mutableListOf<String>()
+
+    /** The lanes box's height as the screen measured it, which the mixer sheet's heights come from. */
+    private var lanesHeight = 0.dp
+
+    /** The drums' row, the reverb on its rack, and the settings of the row that the cases choose among. */
+    private val drumsRow = RackTarget.Track(drumsId)
+    private val reverbId = EffectId("fx1")
+    private val drumsVolume = AutomationTarget.TrackVolume(drumsId)
+    private val drumsPan = AutomationTarget.TrackPan(drumsId)
+    private val reverbMix = AutomationTarget.EffectKnob(drumsRow, reverbId, SettingKey("mix"))
+    private val reverbDecay = AutomationTarget.EffectKnob(drumsRow, reverbId, SettingKey("decay"))
+
+    /**
+     * A project for the rows [drums] and [bass]: the drums with a reverb, a volume curve that holds 0 dB between its
+     * two points, the second past the clip that lies under the lane, and a pan that stands half left without a curve,
+     * clear of the centre, where the line of the pan's default lies; the bass as a track is made.
+     */
+    private val mix: Project = Project.new(ProjectId("p1"), "Automation")
+        .copy(
+            tracks = persistentListOf(
+                Track.new(drumsId, "Drums", 0).copy(pan = Pan(HALF_LEFT), effects = EffectRack(chain = persistentListOf(Effect(reverbId, settings = ReverbSettings())))),
+                Track.new(bassId, "Bass", 2),
+            ),
+        )
+        .withAutomation(drumsVolume, curveOf(CURVE_FROM to LOUD_DB, CURVE_TO to LOUD_DB))
+
+    /** The open project, held as the session holds it: an edit replaces it. Null in the cases whose rows are made by hand. */
+    private var document: Project? = null
+
+    /** The settings a tap on a lane's line added a point to, in their order. */
+    private val addedTo = mutableListOf<AutomationTarget>()
+
+    /** Where the script of a case that plays a curve has the listener, in beats; the case moves it between frames. */
+    private var heard = 0.0
+    private val scripted = ScriptedTransportTelemetry {
+        TransportSnapshot().apply {
+            playing = true
+            positionBeats = heard
+            audiblePositionSeconds = heard / BEATS_PER_SECOND
+            sampleRate = 48000
+        }
+    }
+    private val snapshot = TransportSnapshot()
+
+    /** The curves' values at the place the script has the listener at a frame, as the session hands them to the controls. */
+    private val curveValues = AutomationTelemetry(project = { document }) { frameNanos ->
+        scripted.read(frameNanos, snapshot)
+        snapshot.positionBeats
+    }
 
     private val callbacks = TimelineCallbacks.None.copy(
         onViewportMeasured = { width, density, leadIn -> screen.value = screen.value.copy(viewport = screen.value.viewport.remeasured(width, density, leadIn)) },
@@ -137,8 +227,9 @@ class TimelineAutomationTest {
         onClipDragEnd = { moves += "end" },
         onClipDragCancel = { moves += "cancel" },
         // The window's layout reaches the store when the lanes are measured under it, as the ViewModel passes it on; the
-        // rows follow when the store closes a lane for it.
-        onLanesMeasured = { layout, _ ->
+        // rows follow when the store closes a lane for it. The box's height is kept for the mixer sheet's heights.
+        onLanesMeasured = { layout, height ->
+            lanesHeight = height
             val before = store.states.value.lanes
             store.takeOneLane(layout.oneLaneAtATime)
             if (store.states.value.lanes != before) showLanes()
@@ -152,9 +243,20 @@ class TimelineAutomationTest {
             calls += "revealed"
             screen.value = screen.value.copy(revealRow = null)
         },
+        // The transport's commands are counted apart from the rest: a case that leaves playback alone finds none.
+        onPlayPause = { transportCalls += "playPause" },
+        onSkipToStart = { transportCalls += "skipToStart" },
+        onStepBar = { transportCalls += "stepBar" },
+        onSeek = { transportCalls += "seek" },
+        onScrubStart = { transportCalls += "scrub" },
     )
 
-    /** The lane opens and closes in the store and a point is selected in the state, as the controller's commands do. */
+    /**
+     * The lane opens and closes in the store and a point is selected in the state, as the controller's commands do.
+     * Over an open project ([setProject]) a setting chosen in a lane's list is the one the store has the lane show
+     * from then on, and a tap on a line is the editor's edit; Snap and the selection of the new point are the
+     * controller's own, and its test's.
+     */
     private val automation = AutomationCallbacks.None.copy(
         onOpenLane = { owner ->
             calls += "open"
@@ -164,6 +266,12 @@ class TimelineAutomationTest {
             calls += "close"
             setLane(owner, open = false)
         },
+        onChooseSetting = { owner, target ->
+            calls += "choose"
+            store.update { it.showing(owner, target) }
+            showLanes()
+        },
+        onAddPoint = { target, beats -> addPoint(target, beats) },
         onSelect = { target, first, count -> setSelection(PointSelection(target, first, count)) },
         onClearSelection = { setSelection(null) },
         onArm = { _, armed -> calls += "arm($armed)" },
@@ -175,12 +283,67 @@ class TimelineAutomationTest {
         showLanes()
     }
 
-    /** The rows with the lanes the store holds, as the ViewModel maps them: an open lane keeps what it shows, a new one is on the volume. */
+    /**
+     * The rows with the lanes the store holds, as the ViewModel maps them: from the open project where a case has one
+     * ([over]); among rows that are made by hand an open lane keeps what it shows, and a new one is on the volume.
+     */
     private fun showLanes() {
+        val project = document
+        if (project != null) {
+            screen.value = screen.value.over(project)
+            return
+        }
         val open = store.states.value.lanes
         screen.value = screen.value.copy(
             tracks = screen.value.tracks.map { track -> track.copy(lane = if (RackTarget.Track(track.id) in open) track.lane ?: laneOf(track) else null) }.toPersistentList(),
         )
+    }
+
+    /**
+     * This state with its rows and the mixer's strips as the ViewModel maps them from [project] and the store
+     * (`AutomationUiMapper`, `StripUi.forProject`): each open lane on the setting the store has it show, with the list
+     * of its row's settings; the values on show; and the number of a row's curves. A take that runs locks the lanes
+     * (spec FR-038). The clips and the rest of the screen stay as they stand.
+     */
+    private fun TimelineUiState.over(project: Project): TimelineUiState {
+        val view = store.state(project)
+        return copy(
+            tracks = tracks.map { row ->
+                val track = project.tracks.firstOrNull { it.id == row.id } ?: return@map row
+                val owner = RackTarget.Track(track.id)
+                row.copy(
+                    gainDb = AutomationUiMapper.shown(project, AutomationTarget.TrackVolume(track.id), positionBeats)?.let { GainDb.clamped(it) } ?: track.gainDb,
+                    pan = AutomationUiMapper.shown(project, AutomationTarget.TrackPan(track.id), positionBeats)?.let { Pan(it.roundToInt()) } ?: track.pan,
+                    effectCount = track.effects.chain.size,
+                    automationCount = AutomationUiMapper.count(project, owner),
+                    lane = AutomationUiMapper.lane(project, view, owner, positionBeats, locked = takeRunning),
+                    volume = AutomationUiMapper.control(project, view, AutomationTarget.TrackVolume(track.id)),
+                )
+            }.toPersistentList(),
+            mixer = mixer.copy(strips = StripUi.forProject(project, armedTrack = null, automation = view, position = positionBeats)),
+        )
+    }
+
+    /** A point at [beats] on the line of [target] in the open project, as the editor adds it (spec FR-019), and the rows as they then are. */
+    private fun addPoint(target: AutomationTarget, beats: Beats) {
+        val project = document ?: return
+        val edited = ProjectEditor.apply(project, AddAutomationPoint(target, beats)) as? EditResult.Applied ?: return
+        addedTo += target
+        document = edited.project
+        showLanes()
+    }
+
+    /**
+     * What the ViewModel does with the request that waits in the store once the Timeline is in front
+     * (`TimelineViewModel.showAutomation`; spec FR-010): the row's lane open on the setting, the request taken down
+     * and the row to bring into view. Nothing of it is a command to the transport.
+     */
+    private fun showRequested() {
+        val project = document ?: return
+        val request = store.state(project).request ?: return
+        val owner = request.target.owner
+        store.update { it.opened(owner).showing(owner, request.target).copy(request = null) }
+        screen.value = screen.value.over(project).copy(revealRow = owner)
     }
 
     /** The selected points in the lane that shows their setting, and in no other. */
@@ -237,13 +400,24 @@ class TimelineAutomationTest {
 
     private val telemetry = ScriptedTransportTelemetry.playing(0.0, beatsPerSecond = 2.0)
 
-    /** The screen in a phone's window; the clock is the test's, since a playing project never comes to rest. */
-    private fun ComposeUiTest.setScreen(state: TimelineUiState, reduceMotion: Boolean = false) {
+    /**
+     * The screen in a phone's window; the clock is the test's, since a playing project never comes to rest. [transport]
+     * is a script of the case's own for the playhead, and [values] what the controls of the settings that follow a
+     * curve read while the project plays.
+     */
+    private fun ComposeUiTest.setScreen(
+        state: TimelineUiState,
+        reduceMotion: Boolean = false,
+        transport: ScriptedTransportTelemetry? = null,
+        values: AutomationTelemetry? = null,
+    ) {
         screen.value = state
         mainClock.autoAdvance = false
         setContent {
             TembraTheme {
                 densityScale = LocalDensity.current.density
+                primary = TembraTheme.colors.primary
+                arcTrack = TembraTheme.colors.outlineVariant
                 val motion = if (reduceMotion) TembraTheme.motion.copy(reduceMotion = true) else TembraTheme.motion
                 val snackbars = remember { SnackbarHostState() }
                 LaunchedEffect(said.value) {
@@ -255,15 +429,47 @@ class TimelineAutomationTest {
                         TimelineScreenContent(
                             state = screen.value,
                             callbacks = callbacks,
-                            telemetry = if (state.isPlaying) telemetry else ScriptedTransportTelemetry.stopped(0.0),
+                            telemetry = transport ?: if (state.isPlaying) telemetry else ScriptedTransportTelemetry.stopped(0.0),
                             layout = TimelineLayout.Compact,
                             snackbarHostState = snackbars,
                             automation = automation,
+                            values = values,
                         )
                     }
                 }
             }
         }
+        settle()
+    }
+
+    /**
+     * The screen over [project] as the open one: the rows and the strips of [shown] are mapped from it as the
+     * ViewModel maps them ([over]), and with [lane] the drums' lane is open in the store, as a user left it. From then
+     * on the callbacks keep the rows to the project and the store.
+     */
+    private fun ComposeUiTest.setProject(
+        project: Project,
+        shown: TimelineUiState = state(drums, bass),
+        lane: Boolean = true,
+        transport: ScriptedTransportTelemetry? = null,
+        values: AutomationTelemetry? = null,
+    ) {
+        document = project
+        // The store holds a project from the first time it is read for it: a lane opened before that is another project's.
+        store.state(project)
+        if (lane) store.update { it.opened(drumsRow) }
+        setScreen(shown.over(project), transport = transport, values = values)
+    }
+
+    /**
+     * The mixer sheet at its full height over the lanes, as the ViewModel holds it open: its heights from the lanes
+     * box, and a strip for each track of [project], whose pan knob is on show at that height.
+     */
+    private fun ComposeUiTest.openMixer(project: Project) {
+        assertTrue(lanesHeight > 0.dp, "the lanes box was not measured")
+        val anchors = MixerAnchors.of(TimelineLayout.Compact, lanesHeight)
+        val sheet = MixerUi(open = true, height = MixerHeight.Full, form = StripForm.of(MixerHeight.Full, anchors.full.value), anchors = anchors)
+        screen.value = screen.value.copy(mixer = sheet).over(project)
         settle()
     }
 
@@ -341,6 +547,33 @@ class TimelineAutomationTest {
         settle()
     }
 
+    /**
+     * The list of the lane in row [row], opened from its header's button, and the rows tagged [path] pressed one after
+     * the other: a setting, or an effect and then one of its settings in the list that takes the first one's place.
+     */
+    private fun ComposeUiTest.chooseSetting(row: Int, vararg path: String) {
+        onNodeWithTag(AutomationTestTags.setting(row)).performClick()
+        settle()
+        for (entry in path) {
+            onNodeWithTag(entry).performClick()
+            settle()
+        }
+    }
+
+    /**
+     * The list has closed and the row tagged [row] has left with it. A menu leaves by its own short transition, which
+     * the clock this file holds still takes frame by frame.
+     */
+    private fun ComposeUiTest.assertTheListHasGone(row: String) {
+        var frames = 0
+        while (shows(row) && frames < MOST_FRAMES) {
+            mainClock.advanceTimeByFrame()
+            frames++
+        }
+        waitForIdle()
+        assertFalse(shows(row), "the list's row $row is still on show $frames frames after a setting was chosen")
+    }
+
     /** Where [beats] lies in the lanes as they are measured, from their left. */
     private fun xOf(beats: Double): Dp = (screen.value.viewport.xOf(Beats(beats)) / densityScale).dp
 
@@ -373,6 +606,51 @@ class TimelineAutomationTest {
     private fun ComposeUiTest.lanePixel(x: Dp, fromBottom: Dp): Color {
         val map = onNodeWithTag(TimelineTestTags.lane(0)).captureToImage().toPixelMap()
         return map[(x.value * densityScale).roundToInt().coerceIn(0, map.width - 1), (map.height - 1 - fromBottom.value * densityScale).roundToInt().coerceIn(0, map.height - 1)]
+    }
+
+    /**
+     * How much of a stretch of the first row's automation lane is drawn as a line, in the row of pixels at [travel] of
+     * the setting's travel: all of it for a curve's line, about half for the dashed line of a setting without a curve,
+     * next to none of it where no line lies. The stretch, from [from] to [to] in beats, lies past the clip that is
+     * drawn dimmed under the lane. A line is drawing alone, so it is read from the pixels: the curve's colour and the
+     * dashed line's are light, and the lane's ground, its grid and a curve's tint are dark.
+     */
+    private fun ComposeUiTest.lineShare(travel: Float, from: Double = LINE_FROM, to: Double = LINE_TO): Float {
+        val map = onNodeWithTag(AutomationTestTags.lane(0)).captureToImage().toPixelMap()
+        val inset = LANE_INSET.value * densityScale
+        val foot = map.height - inset
+        val y = (foot - travel * (foot - inset)).roundToInt().coerceIn(0, map.height - 1)
+        val left = (xOf(from).value * densityScale).roundToInt().coerceIn(0, map.width - 1)
+        val right = (xOf(to).value * densityScale).roundToInt().coerceIn(left, map.width - 1)
+        val light = (left..right).count { x ->
+            val seen = map[x, y]
+            (seen.red + seen.green + seen.blue) / 3f > LIGHT
+        }
+        return light.toFloat() / (right - left + 1)
+    }
+
+    /** Whether a point is drawn in the first row's automation lane where [beats] and [travel] meet: the middle of its disc, read as a line is. */
+    private fun ComposeUiTest.pointDrawn(beats: Double, travel: Float): Boolean = lineShare(travel, from = beats, to = beats) == 1f
+
+    /**
+     * Whether the arc of the first strip's pan knob is lit [travel] of the way from full left to full right: a probe on
+     * the arc's centre line, as `LiveControlTest` reads a knob. The arc is lit from the centre to the pointer, so at
+     * the centre no part of it is.
+     */
+    private fun ComposeUiTest.panLitAt(travel: Float): Boolean {
+        val map = onNodeWithTag(MixerTestTags.pan(0)).captureToImage().toPixelMap()
+        val radius = minOf(map.width, map.height) / 2f - KnobDefaults.ArcStroke.value * densityScale
+        val angle = (ARC_START + ARC_SWEEP * travel) * PI / 180.0
+        val x = (map.width / 2f + radius * cos(angle).toFloat()).roundToInt().coerceIn(0, map.width - 1)
+        val y = (map.height / 2f + radius * sin(angle).toFloat()).roundToInt().coerceIn(0, map.height - 1)
+        val seen = map[x, y]
+        return distance(seen, primary) < distance(seen, arcTrack)
+    }
+
+    /** The script's listener at [beats], and the frames in which the controls are drawn there. */
+    private fun ComposeUiTest.listenAt(beats: Double) {
+        heard = beats
+        repeat(2) { mainClock.advanceTimeByFrame() }
     }
 
     // --- The menu's entry (FR-007) -------------------------------------------------------------------------------------
@@ -1060,6 +1338,202 @@ class TimelineAutomationTest {
         }
     }
 
+    // --- Any setting of the row (FR-010 to FR-012, FR-038, FR-040, FR-062) ---------------------------------------------
+
+    /**
+     * Spec FR-011, FR-012, FR-014: the header's button opens the list, and the setting chosen there takes the lane. The
+     * volume's curve leaves the lane and stays the project's; the pan, which has no curve, is a dashed line at its
+     * present value; the button names the pan with that value; and the row is as tall as it was and stands where it
+     * stood.
+     */
+    @Test
+    fun aSettingChosenInTheListTakesTheLaneFromTheCurveThatWasShown() = runComposeUiTest {
+        setProject(mix)
+        val volumeRow = VolumeScale.travelOf(LOUD_DB)
+        val panRow = PanScale.travelOf(HALF_LEFT.toFloat())
+        onNodeWithTag(AutomationTestTags.lane(0)).assertContentDescriptionContains(AutomationCopy.lane("Drums", AutomationCopy.volume, points = 2, on = true, unused = false), substring = true)
+        assertTrue(lineShare(volumeRow) > WHOLE, "the volume's curve is no line between its two points: ${lineShare(volumeRow)} of its row is drawn")
+        assertTrue(pointDrawn(CURVE_TO, volumeRow), "the volume curve's second point is not drawn")
+        assertTrue(lineShare(panRow) < BARE, "a line lies where the pan's will lie: ${lineShare(panRow)} of its row is drawn")
+        val header = bounds(TimelineTestTags.header(0)).edges()
+        val lane = bounds(AutomationTestTags.lane(0)).edges()
+        onNodeWithTag(AutomationTestTags.listEntry(ROW_PAN)).assertDoesNotExist()
+
+        onNodeWithTag(AutomationTestTags.setting(0)).performClick()
+        settle()
+        onNodeWithTag(AutomationTestTags.listEntry(ROW_VOLUME)).assertExists()
+        onNodeWithTag(AutomationTestTags.listEffect(0)).assertExists()
+        onNodeWithTag(AutomationTestTags.listEntry(ROW_PAN)).performClick()
+        settle()
+
+        assertEquals(listOf("choose"), calls)
+        assertTheListHasGone(AutomationTestTags.listEntry(ROW_PAN))
+        onNodeWithTag(AutomationTestTags.setting(0)).assertContentDescriptionContains(AutomationCopy.settingButton(AutomationCopy.pan, PanScale.format(HALF_LEFT.toFloat())), substring = true)
+        onNodeWithTag(AutomationTestTags.lane(0)).assertContentDescriptionContains(AutomationCopy.lane("Drums", AutomationCopy.pan, points = 0, on = false, unused = false), substring = true)
+        onNodeWithText(AutomationCopy.emptyLane).assertExists()
+        val dashes = lineShare(panRow)
+        assertTrue(dashes > DASHED_LEAST && dashes < DASHED_MOST, "the pan's present value is no dashed line: $dashes of its row is drawn")
+        assertTrue(lineShare(volumeRow) < BARE, "the volume's curve is still drawn in the lane: ${lineShare(volumeRow)} of its row")
+        assertFalse(pointDrawn(CURVE_TO, volumeRow), "a point of the volume's curve is still drawn in the lane")
+        assertDp(OPEN_ROW, rowHeight(0), "the row with its lane")
+        assertEquals(header, bounds(TimelineTestTags.header(0)).edges(), "the row has moved")
+        assertEquals(lane, bounds(AutomationTestTags.lane(0)).edges(), "the lane has moved or changed its size")
+        assertSame(mix, document, "choosing what a lane shows changed the project")
+    }
+
+    /**
+     * Spec FR-012, FR-019: an effect's row in the list opens that effect's settings in the list's place, the knob
+     * chosen there takes the lane under its effect's name, and a tap on its line adds a point to that knob's curve and
+     * to no other setting's.
+     */
+    @Test
+    fun anEffectsKnobIsChosenThroughItsEffectsOwnListAndATapOnItsLineAddsItsPoint() = runComposeUiTest {
+        setProject(mix)
+
+        chooseSetting(0, AutomationTestTags.listEffect(0), AutomationTestTags.listEntry(ROW_REVERB_MIX))
+
+        assertEquals(listOf("choose"), calls)
+        assertTheListHasGone(AutomationTestTags.listEntry(ROW_REVERB_MIX))
+        onNodeWithTag(AutomationTestTags.setting(0)).assertContentDescriptionContains(REVERB_MIX, substring = true)
+        onNodeWithTag(AutomationTestTags.lane(0)).assertContentDescriptionContains(AutomationCopy.lane("Drums", REVERB_MIX, points = 0, on = false, unused = false), substring = true)
+        val shown = assertNotNull(screen.value.tracks[0].lane, "the drums' lane is closed")
+        assertEquals<AutomationTarget>(reverbMix, shown.target, "the lane shows another setting than the reverb's mix")
+
+        // On the dashed line of the mix's present value.
+        tapLane(0, TAP_BEAT, shown.scale.travelOf(shown.plain))
+
+        assertEquals(listOf<AutomationTarget>(reverbMix), addedTo, "the tap added a point to another setting, or to none")
+        val edited = assertNotNull(document)
+        val curve = assertNotNull(edited.automation(reverbMix), "the reverb's mix has no curve")
+        assertEquals(1, curve.points.size, "the mix's curve holds ${curve.points}")
+        assertTrue(abs(curve.points[0].beats.value - TAP_BEAT) < NEAR_BEATS, "the point stands at beat ${curve.points[0].beats.value}, the tap was at beat $TAP_BEAT")
+        assertEquals(mix.automation(drumsVolume), edited.automation(drumsVolume), "the volume's curve has changed")
+        assertNull(edited.automation(drumsPan), "the pan has a curve")
+        assertNull(edited.automation(reverbDecay), "the reverb's decay has a curve")
+        onNodeWithTag(AutomationTestTags.lane(0)).assertContentDescriptionContains(AutomationCopy.lane("Drums", REVERB_MIX, points = 1, on = true, unused = false), substring = true)
+        onNodeWithText(AutomationCopy.emptyLane).assertDoesNotExist()
+    }
+
+    /**
+     * Spec FR-040: while the project plays, the strip's pan knob stands where the pan's curve has it at the place the
+     * listener is, frame by frame: full left at the curve's start, at the centre half way, full right at its end. The
+     * strip's own value is composed once, for the start, so what turns the knob is the curve at the script's place.
+     */
+    @Test
+    fun aPanCurveFromFullLeftToFullRightTurnsTheStripsPanKnobAsTheProjectPlays() = runComposeUiTest {
+        val sweep = mix.withAutomation(drumsPan, curveOf(0.0 to -FULL, SWEEP_BEATS to FULL))
+        setProject(sweep, shown = state(drums, bass, playing = true), lane = false, transport = scripted, values = curveValues)
+        openMixer(sweep)
+        onNodeWithTag(MixerTestTags.pan(0)).assertIsDisplayed()
+
+        listenAt(0.0)
+        assertTrue(panLitAt(NEAR_LEFT) && panLitAt(LEFT_OF_CENTRE), "at the curve's start the knob does not stand full left")
+        assertFalse(panLitAt(RIGHT_OF_CENTRE) || panLitAt(NEAR_RIGHT), "at the curve's start the knob is lit toward the right")
+
+        listenAt(SWEEP_BEATS / 2)
+        assertFalse(panLitAt(NEAR_LEFT) || panLitAt(LEFT_OF_CENTRE), "half way along the curve the knob is still turned to the left")
+        assertFalse(panLitAt(RIGHT_OF_CENTRE) || panLitAt(NEAR_RIGHT), "half way along the curve the knob is turned to the right")
+
+        listenAt(SWEEP_BEATS)
+        assertTrue(panLitAt(RIGHT_OF_CENTRE) && panLitAt(NEAR_RIGHT), "at the curve's end the knob does not stand full right")
+        assertFalse(panLitAt(NEAR_LEFT) || panLitAt(LEFT_OF_CENTRE), "at the curve's end the knob is lit toward the left")
+        assertTrue(scripted.reads > 0, "the script of the listener's place was never read")
+    }
+
+    /**
+     * Spec FR-010: a request to show the reverb's Decay, as "Show automation" on that knob leaves it in the store, is
+     * acted on while the project plays: the lane opens on the reverb's Decay with its row brought into view, and
+     * playback runs on untouched. The way from a control's own menu, on the screen it stands on, to the Timeline is
+     * held where the app's screens are composed together (`ShowAutomationTest`); here the screen is given what the
+     * ViewModel makes of the request.
+     */
+    @Test
+    fun aRequestToShowTheReverbsDecayOpensTheLaneOnItWhilePlaybackRunsOn() = runComposeUiTest {
+        setProject(mix, shown = state(drums, bass, playing = true), lane = false)
+        onNodeWithTag(AutomationTestTags.lane(0)).assertDoesNotExist()
+        val before = telemetry.reads
+
+        store.update { it.copy(request = ShowRequest(reverbDecay)) }
+        showRequested()
+        settle()
+
+        assertEquals(listOf("revealed"), calls)
+        assertNull(store.states.value.request, "the request was left standing")
+        onNodeWithTag(AutomationTestTags.setting(0)).assertIsDisplayed().assertContentDescriptionContains(REVERB_DECAY, substring = true)
+        onNodeWithTag(AutomationTestTags.lane(0)).assertIsDisplayed().assertContentDescriptionContains(AutomationCopy.lane("Drums", REVERB_DECAY, points = 0, on = false, unused = false), substring = true)
+        assertDp(OPEN_ROW, rowHeight(0), "the row with its lane")
+        // Playback: the screen gave the transport no command, and the playhead was drawn on through the opening and is drawn on after it.
+        assertTrue(transportCalls.isEmpty(), "showing a setting touched the transport: $transportCalls")
+        val opened = telemetry.reads
+        val openedAt = telemetry.lastFrameNanos
+        assertTrue(opened > before, "the playhead was not drawn while the lane opened: $before, $opened")
+        mainClock.advanceTimeBy(200)
+        // A capture has the pending frame drawn; the time it was read with tells that the frames went on by themselves.
+        val _ = onNodeWithTag(TimelineTestTags.lane(1)).captureToImage()
+        assertTrue(telemetry.reads > opened, "the playhead is not drawn on after the lane has opened")
+        assertTrue(telemetry.lastFrameNanos > openedAt, "the playhead is drawn with an old frame's time: $openedAt, ${telemetry.lastFrameNanos}")
+    }
+
+    /**
+     * Spec FR-062: the setting a row's lane showed last is the one it opens on next, and that is each row's own. Closed
+     * on the pan and opened again from the track's menu, the drums' lane shows the pan; the bass's, opened for the
+     * first time, shows its volume; and the drums' is on the pan still after that.
+     */
+    @Test
+    fun aLaneOpensAgainOnTheSettingItShowedLastAndAnotherRowsOpensOnItsVolume() = runComposeUiTest {
+        setProject(mix)
+        chooseSetting(0, AutomationTestTags.listEntry(ROW_PAN))
+        onNodeWithTag(AutomationTestTags.close(0)).performClick()
+        settle()
+        onNodeWithTag(AutomationTestTags.lane(0)).assertDoesNotExist()
+
+        chooseAutomation(0)
+
+        onNodeWithTag(AutomationTestTags.setting(0)).assertContentDescriptionContains(AutomationCopy.pan, substring = true)
+        onNodeWithTag(AutomationTestTags.lane(0)).assertContentDescriptionContains("Drums, Pan automation", substring = true)
+
+        // The window takes one lane at a time (spec FR-005): the drums' closes for the bass's, which was never open.
+        chooseAutomation(1)
+
+        onNodeWithTag(AutomationTestTags.lane(0)).assertDoesNotExist()
+        onNodeWithTag(AutomationTestTags.setting(1)).assertContentDescriptionContains(AutomationCopy.volume, substring = true)
+        onNodeWithTag(AutomationTestTags.lane(1)).assertContentDescriptionContains("Bass, Volume automation", substring = true)
+
+        chooseAutomation(0)
+
+        onNodeWithTag(AutomationTestTags.lane(1)).assertDoesNotExist()
+        onNodeWithTag(AutomationTestTags.setting(0)).assertContentDescriptionContains(AutomationCopy.pan, substring = true)
+        onNodeWithTag(AutomationTestTags.lane(0)).assertContentDescriptionContains("Drums, Pan automation", substring = true)
+        assertEquals(listOf("choose", "close", "open", "open", "open"), calls)
+    }
+
+    /**
+     * Spec FR-038: while a take runs the header's button still opens the list and the setting chosen there is shown,
+     * as a lane still opens and closes; the lane stays locked on the setting it then shows, so a tap on its line adds
+     * nothing.
+     */
+    @Test
+    fun whileATakeRunsTheListStillOpensAndTheChosenSettingIsShown() = runComposeUiTest {
+        val take = state(drums.copy(armed = true), bass).copy(
+            takeRunning = true,
+            liveTake = LiveTakeUi(trackId = drumsId, clipName = "Take 1", startBeats = Beats(8.0), overview = null, framesCaptured = 96_000, sampleRate = 48_000),
+        )
+        setProject(mix, shown = take)
+        onNodeWithTag(AutomationTestTags.record(0)).assertIsNotEnabled()
+
+        chooseSetting(0, AutomationTestTags.listEntry(ROW_PAN))
+
+        assertEquals(listOf("choose"), calls)
+        assertTheListHasGone(AutomationTestTags.listEntry(ROW_PAN))
+        onNodeWithTag(AutomationTestTags.setting(0)).assertContentDescriptionContains(AutomationCopy.pan, substring = true)
+        onNodeWithTag(AutomationTestTags.lane(0)).assertContentDescriptionContains(AutomationCopy.lane("Drums", AutomationCopy.pan, points = 0, on = false, unused = false), substring = true)
+        // On the dashed line of the pan's present value, where a tap adds a point at any other time.
+        val shown = assertNotNull(screen.value.tracks[0].lane, "the drums' lane is closed")
+        tapLane(0, TAP_BEAT, shown.scale.travelOf(shown.plain))
+        assertTrue(addedTo.isEmpty(), "a point was added while a take runs: $addedTo")
+        onNodeWithTag(AutomationTestTags.record(0)).assertIsNotEnabled()
+    }
+
     private fun distance(a: Color, b: Color): Float = maxOf(abs(a.red - b.red), abs(a.green - b.green), abs(a.blue - b.blue))
 
     private fun DpRect.edges(): List<Dp> = listOf(left, top, right, bottom)
@@ -1115,5 +1589,59 @@ class TimelineAutomationTest {
 
         /** The dot's middle is the theme's primary to within this, in each channel. */
         const val DOT_TOLERANCE = 0.08f
+
+        /** The drums' pan in the open project, in percent: half left. */
+        const val HALF_LEFT = -50
+
+        /** The gain the drums' volume curve holds, seven tenths of the way up the fader's travel, and the beats of its two points. */
+        const val LOUD_DB = 0f
+        const val CURVE_FROM = 4.0
+        const val CURVE_TO = 14.0
+
+        /** The stretch of a lane that is read for a line: past the clip that lies under the lane, between the volume curve's two points and clear of their discs. */
+        const val LINE_FROM = 9.0
+        const val LINE_TO = 13.0
+
+        /** A line's pixels are lighter than this and what a lane draws around a line darker, as the mean of the three channels. */
+        const val LIGHT = 0.5f
+
+        /** A whole line covers its row, a dashed one about half of it, its dashes and its gaps being 4 dp each, and a row without a line has next to nothing. */
+        const val WHOLE = 0.9f
+        const val DASHED_LEAST = 0.3f
+        const val DASHED_MOST = 0.7f
+        const val BARE = 0.05f
+
+        /** The rows of a lane's list that the cases press, by their keys. */
+        const val ROW_VOLUME = "volume"
+        const val ROW_PAN = "pan"
+        const val ROW_REVERB_MIX = "effect.0.mix"
+
+        /** The reverb's two knobs as a lane's header names them, each with its effect. */
+        const val REVERB_MIX = "Reverb · Mix"
+        const val REVERB_DECAY = "Reverb · Decay"
+
+        /** Where a tap adds a point, and how far from it the point may stand after the rounding to whole pixels. */
+        const val TAP_BEAT = 12.0
+        const val NEAR_BEATS = 0.1
+
+        /** The pan's two ends in percent, and the beats over which the sweep goes from one to the other. */
+        const val FULL = 100f
+        const val SWEEP_BEATS = 16.0
+
+        /** The tempo of the script that a case moves by hand: 120 beats a minute. */
+        const val BEATS_PER_SECOND = 2.0
+
+        /** The knob's arc, as `Knob` draws it: from 135° over three quarters of a turn. */
+        const val ARC_START = 135f
+        const val ARC_SWEEP = 270f
+
+        /**
+         * Where the pan knob's arc is probed along its travel: near each end, and on each side of the centre, clear of
+         * the pointer and the arc's round end there and of the automation mark in the knob's top corner.
+         */
+        const val NEAR_LEFT = 0.06f
+        const val LEFT_OF_CENTRE = 0.43f
+        const val RIGHT_OF_CENTRE = 0.57f
+        const val NEAR_RIGHT = 0.94f
     }
 }

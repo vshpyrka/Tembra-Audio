@@ -53,8 +53,10 @@ class AutomationViewStore : ArmedSettings {
      * The view state for the open [project]. When [project] is not the one the store holds, another project has
      * opened: the store starts empty and holds that project from then on. What [project] no longer has (the lane of a
      * removed track, a selection whose points are gone, an armed setting of a removed effect) is dropped from the
-     * store here, so a track that comes back by an undo comes back with its lane closed. Where the window takes one
-     * lane at a time, at most the lane opened last is left ([takeOneLane]).
+     * store here, so a track that comes back by an undo comes back with its lane closed. So is the setting a row's
+     * lane showed once it names nothing (its effect left the rack): the lane is on the row's volume from this read on
+     * (spec FR-012), and an undo that brings the effect back with its curves leaves it there, for the setting to be
+     * chosen again. Where the window takes one lane at a time, at most the lane opened last is left ([takeOneLane]).
      *
      * [written] is what the pass that is being recorded has written so far, from a reader that follows the session's
      * state: a selection and a keys' point of such a setting are dropped too (`AutomationViewState.reconciled`).

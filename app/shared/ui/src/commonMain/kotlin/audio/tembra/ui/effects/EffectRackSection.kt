@@ -300,6 +300,7 @@ private fun RackCard(
                 owner = rack.owner,
                 viewportHeight = viewportHeight,
                 controls = controls,
+                rack = rack.target,
             )
         }
     }

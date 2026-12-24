@@ -2,8 +2,17 @@ package audio.tembra.ui.automation
 
 import audio.tembra.core.automation.AutomationTarget
 import audio.tembra.core.automation.withAutomation
+import audio.tembra.core.effects.EqBandType
+import audio.tembra.core.effects.EqSettings
 import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.project.Beats
+import audio.tembra.core.project.EditResult
+import audio.tembra.core.project.Project
+import audio.tembra.core.project.ProjectEdit
+import audio.tembra.core.project.ProjectEditor
+import audio.tembra.core.project.RemoveEffect
+import audio.tembra.core.project.SetEffectSettings
+import audio.tembra.core.project.effect
 import audio.tembra.ui.session.AutomationProjects
 import audio.tembra.ui.session.AutomationProjects.with
 import kotlinx.collections.immutable.persistentListOf
@@ -12,6 +21,7 @@ import kotlinx.collections.immutable.toPersistentList
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -22,7 +32,7 @@ import kotlin.test.assertTrue
  * §4.1; spec FR-062): the open lanes in the order they were opened, the setting each row showed last, a selection as a
  * run of points of one lane, the keys' point, what is armed and a request to show a curve; what the project no longer
  * has is dropped when the state is read, and another project starts empty. And the one lane a small window takes at a
- * time (T078; spec FR-005).
+ * time (T078; spec FR-005), and the lane whose setting names nothing any more (T091; spec FR-012).
  */
 class AutomationViewStoreTest {
 
@@ -148,6 +158,52 @@ class AutomationViewStoreTest {
         assertEquals(persistentSetOf(AutomationProjects.drumsPan), state.armed)
         assertEquals(AutomationProjects.drumsVolume, state.settingOf(drums), "the lane shows the row's volume again")
         assertEquals(persistentListOf<RackTarget>(drums), state.lanes, "the row is still there, so its lane stays open")
+    }
+
+    private fun Project.edited(edit: ProjectEdit): Project = assertIs<EditResult.Applied>(ProjectEditor.apply(this, edit)).project
+
+    /**
+     * Spec FR-012, FR-062 (T091): a row whose remembered setting names nothing any more is on its volume again, with
+     * its lane open or closed. The setting is forgotten when the store reads the project without it, so an undo that
+     * brings the effect back with its curves does not turn the lane back by itself: the setting is chosen again.
+     */
+    @Test
+    fun aLaneWhoseSettingStopsResolvingFallsBackToTheVolumeAndStaysThereWhenTheEffectComesBack() {
+        store.state(project)
+        // The drums' lane is open on the distortion's drive; the bass's is closed and was last on its delay's time.
+        store.update { it.opened(drums).showing(drums, AutomationProjects.drive).showing(bass, AutomationProjects.delayTime) }
+        assertEquals(AutomationProjects.drive, store.state(project).settingOf(drums))
+        assertEquals(AutomationProjects.delayTime, store.state(project).settingOf(bass))
+
+        val without = project.edited(RemoveEffect(drums, AutomationProjects.distortion)).edited(RemoveEffect(bass, AutomationProjects.delay))
+        val fallen = store.state(without)
+        assertEquals(AutomationProjects.drumsVolume, fallen.settingOf(drums))
+        assertEquals(AutomationProjects.bassVolume, fallen.settingOf(bass))
+        assertTrue(fallen.shown.isEmpty(), "nothing is remembered of a setting that is gone")
+        assertEquals(persistentListOf<RackTarget>(drums), fallen.lanes, "the open lane stays open, on the volume")
+        assertEquals(fallen, store.states.value, "the flow carries the state that was read")
+
+        // Both removals are undone: the project is the one it was.
+        val back = store.state(project)
+        assertSame(fallen, back, "nothing turns back by itself")
+        assertEquals(AutomationProjects.drumsVolume, back.settingOf(drums))
+
+        store.update { it.showing(drums, AutomationProjects.drive) }
+        assertEquals(AutomationProjects.drive, store.state(project).settingOf(drums), "chosen again, it is shown again")
+    }
+
+    /** Spec FR-050: a setting its effect is not using still names a setting, so the lane stays on it (and says why). */
+    @Test
+    fun aLaneStaysOnASettingItsEffectIsNotUsing() {
+        store.state(project)
+        store.update { it.opened(drums).showing(drums, AutomationProjects.bandGain).copy(selection = PointSelection(AutomationProjects.bandGain, 1)) }
+
+        val equaliser = assertIs<EqSettings>(assertNotNull(project.effect(drums, AutomationProjects.equaliser)).settings)
+        val cut = project.edited(SetEffectSettings(drums, AutomationProjects.equaliser, equaliser.withBand(1) { it.copy(type = EqBandType.LowCut) }))
+
+        val state = store.state(cut)
+        assertEquals(AutomationProjects.bandGain, state.settingOf(drums))
+        assertEquals(PointSelection(AutomationProjects.bandGain, 1), state.selection, "its points are kept and stay selected")
     }
 
     @Test
