@@ -22,6 +22,7 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.material3.adaptive.navigationsuite.rememberNavigationSuiteScaffoldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +37,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import audio.tembra.ui.designsystem.NavigationItemSpec
 import audio.tembra.ui.designsystem.StopAndLeaveDialog
+import audio.tembra.ui.pads.LocalDrumSequencerShown
 import audio.tembra.ui.designsystem.TembraNavigationBar
 import audio.tembra.ui.designsystem.TembraNavigationRail
 import audio.tembra.core.project.TrackId
@@ -77,10 +79,19 @@ fun NavigationShellContent(
     onInlineTrackSettingsTaken: () -> Unit = {},
     onOpenMasterEffects: () -> Unit = {},
 ) {
-    val items = remember { Destination.entries.map { NavigationItemSpec(it.id, it.label, it.icon) } }
+    // With the drum sequencer hidden (release builds, 2026-12-25) Pads is no destination: not in the bar or the rail, and
+    // no route (its digit, the Timeline's buttons, track settings) reaches it.
+    val drumSequencer = LocalDrumSequencerShown.current
+    val destinations = remember(drumSequencer) { Destination.entries.filter { it != Destination.Pads || drumSequencer } }
+    val items = remember(destinations) { destinations.map { NavigationItemSpec(it.id, it.label, it.icon) } }
     // Re-selecting the active item changes nothing (spec FR-008), so the callback is not even invoked.
     val select: (String) -> Unit = { id ->
-        if (id != state.selected.id) onSelect(Destination.entries.first { it.id == id })
+        if (id != state.selected.id) destinations.firstOrNull { it.id == id }?.let(onSelect)
+    }
+    val selectDestination: (Destination) -> Unit = { destination -> if (destination in destinations) onSelect(destination) }
+    // A saved back stack that stood on a hidden destination returns to Timeline.
+    LaunchedEffect(destinations, state.selected) {
+        if (state.selected !in destinations) onSelect(Destination.Timeline)
     }
     val bottomBar = layoutMode == LayoutMode.BottomBar
     var shortcutSheetOpen by rememberSaveable { mutableStateOf(false) }
@@ -111,7 +122,7 @@ fun NavigationShellContent(
                 .shellKeyHandling(shellShortcuts, textInput, LocalShortcutPlatform.current),
         ) {
             if (layoutMode == LayoutMode.EndRail) {
-                EndRailFrame(items = items, state = state, onSelect = select, onBack = onBack, onOpenTrackSettings = onOpenTrackSettings, onTrackSettingsInline = onTrackSettingsInline, onInlineTrackSettingsTaken = onInlineTrackSettingsTaken, onOpenMasterEffects = onOpenMasterEffects, onSelectDestination = onSelect, onShowShortcuts = showShortcuts)
+                EndRailFrame(items = items, state = state, onSelect = select, onBack = onBack, onOpenTrackSettings = onOpenTrackSettings, onTrackSettingsInline = onTrackSettingsInline, onInlineTrackSettingsTaken = onInlineTrackSettingsTaken, onOpenMasterEffects = onOpenMasterEffects, onSelectDestination = selectDestination, onShowShortcuts = showShortcuts)
                 return@Column
             }
             NavigationSuiteScaffoldLayout(
@@ -134,7 +145,7 @@ fun NavigationShellContent(
                 val contentInsets = WindowInsetsSides.Top + sides
                 val underRail = if (bottomBar) Modifier else Modifier.consumeWindowInsets(WindowInsets.systemGestures.only(WindowInsetsSides.Start))
                 Box(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(contentInsets)).then(underRail)) {
-                    TembraNavDisplay(backStack = state.backStack, layoutMode = layoutMode, onBack = onBack, modifier = Modifier.fillMaxSize(), onOpenTrackSettings = onOpenTrackSettings, inlineTrackSettings = state.inlineTrackSettings, onTrackSettingsInline = onTrackSettingsInline, onInlineTrackSettingsTaken = onInlineTrackSettingsTaken, onOpenMasterEffects = onOpenMasterEffects, onSelectDestination = onSelect, onShowShortcuts = showShortcuts)
+                    TembraNavDisplay(backStack = state.backStack, layoutMode = layoutMode, onBack = onBack, modifier = Modifier.fillMaxSize(), onOpenTrackSettings = onOpenTrackSettings, inlineTrackSettings = state.inlineTrackSettings, onTrackSettingsInline = onTrackSettingsInline, onInlineTrackSettingsTaken = onInlineTrackSettingsTaken, onOpenMasterEffects = onOpenMasterEffects, onSelectDestination = selectDestination, onShowShortcuts = showShortcuts)
                 }
             }
         }

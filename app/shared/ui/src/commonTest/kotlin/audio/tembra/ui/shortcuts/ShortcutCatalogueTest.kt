@@ -188,4 +188,26 @@ class ShortcutCatalogueTest {
         assertTrue(menu.all { (_, chord) -> chord.primary }, "a menu chord without Command")
         assertEquals(all.count { shortcut -> shortcut.chords.any { it.primary } }, menu.size)
     }
+
+    @Test
+    fun withTheDrumSequencerShownEveryEntryIsListed() {
+        assertEquals(all, ShortcutCatalogue.shown(drumSequencer = true))
+    }
+
+    /**
+     * The drum sequencer hidden (release builds, the owner's decision of 2026-12-25): no key leads into Pads and the
+     * sheet, the iPad's menu bar and Android's Meta+/ list nothing of it; the pattern clip keys that edit the Timeline
+     * (longer, shorter, duplicate) stay, and the digits keep their places.
+     */
+    @Test
+    fun withTheDrumSequencerHiddenNoEntryLeadsIntoIt() {
+        val shown = ShortcutCatalogue.shown(drumSequencer = false)
+        val padsOwn = all.filter { it.scope == ShortcutScope.Pads }.map { it.action }
+        assertTrue(padsOwn.isNotEmpty())
+        assertEquals((padsOwn + ShortcutAction.OpenPads + ShortcutAction.TimelineEditPattern).toSet(), (all - shown.toSet()).map { it.action }.toSet())
+        assertEquals(all.filter { it in shown }, shown, "the order is the catalogue's")
+        val digits = shown.filter { it.scope == ShortcutScope.Everywhere }.associate { it.action to it.chords.first() }
+        assertEquals(KeyChord(ChordKey.Character('5'), primary = true, shift = false), digits[ShortcutAction.OpenProjects])
+        assertEquals(KeyChord(ChordKey.Character('6'), primary = true, shift = false), digits[ShortcutAction.OpenProfile])
+    }
 }

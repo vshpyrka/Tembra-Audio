@@ -3,6 +3,7 @@ package audio.tembra.ui.shortcuts
 import androidx.compose.ui.input.key.Key
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 
 /**
  * The single source of every shortcut (feature 011, spec FR-017 to FR-023, FR-018a; contracts/keyboard-shortcuts.md):
@@ -119,6 +120,16 @@ object ShortcutCatalogue {
         entry(ShortcutScope.Projects, ShortcutAction.ProjectsFocusSearch, ShortcutCopy.focusSearch, char('f', primary = true)),
         entry(ShortcutScope.Projects, ShortcutAction.ProjectsNewProject, ShortcutCopy.newProject, char('n', primary = true)),
     )
+
+    /**
+     * The entries this build lists, in the catalogue's order: all of them, or, with the drum sequencer hidden (release
+     * builds, the owner's decision of 2026-12-25), all but those that lead into it: "Open Pads", "Edit pattern" and the
+     * Pads group. The pattern clip keys that edit the Timeline stay, and the digits keep their places.
+     */
+    fun shown(drumSequencer: Boolean): ImmutableList<Shortcut> =
+        if (drumSequencer) all else all.filterNot { it.scope == ShortcutScope.Pads || it.action in IntoTheSequencer }.toImmutableList()
+
+    private val IntoTheSequencer = setOf(ShortcutAction.OpenPads, ShortcutAction.TimelineEditPattern)
 
     /**
      * The action [input] stands for in [scope] (not Everywhere's), or null. Where a menu serves the primary chords

@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import audio.tembra.ui.designsystem.TembraTooltip
 import audio.tembra.ui.designsystem.drawFocusRing
+import audio.tembra.ui.pads.LocalDrumSequencerShown
 import audio.tembra.ui.theme.TembraIcon
 import audio.tembra.ui.theme.TembraIcons
 import audio.tembra.ui.theme.TembraTheme
@@ -33,7 +34,8 @@ import audio.tembra.ui.timeline.TimelineCopy
  * the track's colour, in the arm toggle's place and of its [size] (44 dp, 36 dp in the expanded header), since a drum
  * track is never armed. Over a `surfaceContainerHigh` disc on hover, inside the `primary` ring with the keyboard
  * focus; a button named "Open drum sequencer", which is also its hover and focus tooltip. Not [enabled] while a
- * count-in or a take runs (spec FR-013).
+ * count-in or a take runs (spec FR-013). With the drum sequencer hidden (release builds, 2026-12-25) only its place
+ * stays, so the header keeps its layout.
  */
 @Composable
 internal fun PadsButton(
@@ -45,6 +47,10 @@ internal fun PadsButton(
     interactionSource: MutableInteractionSource? = null,
     testTag: String? = null,
 ) {
+    if (!LocalDrumSequencerShown.current) {
+        Box(modifier.size(size))
+        return
+    }
     val colors = TembraTheme.colors
     val source = interactionSource ?: remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()

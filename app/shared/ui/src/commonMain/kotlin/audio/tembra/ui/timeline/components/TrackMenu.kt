@@ -6,6 +6,7 @@ import androidx.compose.ui.unit.DpOffset
 import audio.tembra.ui.designsystem.MenuItemSpec
 import audio.tembra.ui.designsystem.TembraMenu
 import audio.tembra.ui.effects.EffectsCopy
+import audio.tembra.ui.pads.LocalDrumSequencerShown
 import audio.tembra.ui.theme.TembraIcon
 import audio.tembra.ui.timeline.TimelineCopy
 
@@ -19,7 +20,7 @@ import audio.tembra.ui.timeline.TimelineCopy
  *
  * A [drum] track's menu (feature 014, spec FR-011) holds "Drum sequencer" and "Add pattern" in "Add audio…"'s place,
  * since a drum track takes no audio: rows `.pads` and `.addPattern`, both unavailable while a count-in or a take runs
- * ([canOpenPads]). The mixer's strip opens the same menu.
+ * ([canOpenPads]). The mixer's strip opens the same menu. With the drum sequencer hidden neither row is listed.
  */
 @Composable
 internal fun TrackMenu(
@@ -44,7 +45,10 @@ internal fun TrackMenu(
     canOpenPads: Boolean = true,
     anchor: @Composable () -> Unit,
 ) {
-    val own = if (drum) {
+    // With the drum sequencer hidden (release builds, 2026-12-25) a drum track's menu offers no way into it.
+    val own = if (drum && !LocalDrumSequencerShown.current) {
+        emptyList()
+    } else if (drum) {
         listOf(
             MenuItemSpec(MENU_PADS, TimelineCopy.drumSequencer, TembraIcon.GridView, enabled = canOpenPads),
             MenuItemSpec(MENU_ADD_PATTERN, TimelineCopy.addPattern, TembraIcon.Add, enabled = canOpenPads),

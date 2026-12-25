@@ -23,6 +23,7 @@ import audio.tembra.ui.designsystem.MenuItemSpec
 import audio.tembra.ui.designsystem.TembraMenu
 import audio.tembra.ui.mixer.MixerCopy
 import audio.tembra.ui.mixer.MixerTestTags
+import audio.tembra.ui.pads.LocalDrumSequencerShown
 import audio.tembra.ui.theme.TembraIcon
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.FullScreenItem
@@ -82,6 +83,9 @@ internal fun TimelineToolbar(
     val full = layout == TimelineLayout.Expanded || layout == TimelineLayout.Medium
     var overflowOpen by remember { mutableStateOf(false) }
     var addTrackOpen by remember { mutableStateOf(false) }
+    // With the drum sequencer hidden (release builds, 2026-12-25) "+ Track" adds an audio track at once, as before
+    // feature 014, and no overflow entry opens a pattern.
+    val drumSequencer = LocalDrumSequencerShown.current
     // Written by the compact tail's layout, read when the overflow menu composes on open (after a click, so the layout has settled); not snapshot state.
     val mixerPlacement = remember { MixerPlacement() }
     val snap = MenuItemSpec(SNAP, TimelineCopy.snapEntry(state.grid.label), TembraIcon.GridOn, enabled = state.loaded)
@@ -91,7 +95,7 @@ internal fun TimelineToolbar(
     }
     // A pattern clip has no "Follow tempo": while one is selected its place is "Edit pattern"'s, then "Duplicate"'s, so
     // touch reaches what the clip's own menu offers a secondary click (feature 014, spec FR-019).
-    val editPattern = if (state.selectedPatternClip != null) {
+    val editPattern = if (state.selectedPatternClip != null && drumSequencer) {
         MenuItemSpec(EDIT_PATTERN, TimelineCopy.editPattern, TembraIcon.GridView, enabled = state.canOpenPads)
     } else {
         null
@@ -138,7 +142,7 @@ internal fun TimelineToolbar(
             onDrumTrack = onAddDrumTrack,
             canAddDrumTrack = state.canOpenPads,
         ) {
-            TransportButton(icon = TembraIcon.Add, description = TimelineCopy.addTrack, onClick = { addTrackOpen = true }, enabled = state.canAddTrack, testTag = TimelineTestTags.ADD_TRACK)
+            TransportButton(icon = TembraIcon.Add, description = TimelineCopy.addTrack, onClick = { if (drumSequencer) addTrackOpen = true else onAddTrack() }, enabled = state.canAddTrack, testTag = TimelineTestTags.ADD_TRACK)
         }
         if (full) {
             TransportButton(icon = TembraIcon.AudioFile, description = TimelineCopy.addAudio, onClick = onAddAudio, enabled = state.canImport, testTag = TimelineTestTags.ADD_AUDIO)

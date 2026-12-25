@@ -1260,3 +1260,60 @@ with `--no-publish`: recorded under the card's `rounds/`, nothing pushed.
     paths. With the profile verified on the perf APK (row 232's note), T147 is done; the phone keeps the comparison's
     perf build (installed 2026-12-22 23:51), which serves as the app until the release build goes back on it.
   - The full round of T168 (about 7.5 hours) waits for the owner's word.
+- 2026-12-24/25, T168's round on the Pixel 6 Pro at the owner's word ("Yes please"; every journey, `--no-publish`),
+  on the same perf APK and benchmarks APK (Gradle row 234; `git diff a2f1d13d origin/main -- app` is empty, so main's
+  app code is the one built), run conditions applied before each start. The SD card first had room made on it at the
+  owner's word: the traces of the failed round `20261222T111252Z` and the `none/` state of the timed-out comparison
+  `20261222T093519Z` deleted, their records and logs kept.
+  - First start `20261224T144808Z_014-drum-sequencer` (16:48 by the Mac's clock) stopped at 21:29 with exit 1: the
+    card under `data/rounds` unmounted during Pads' second phase (`os.makedirs` raised FileNotFoundError on the
+    round's folder; the card reader showed its link off; the Mac had not slept). The nine classes it reached (startup,
+    tuner, metronome, timeline, recording, mixer, both effects phases, Pads' first phase) had all passed on their
+    first attempt. A stopped round records no journeys; its traces were deleted for room, its logs kept.
+  - Second start `20261224T223031Z_014-drum-sequencer` (00:30 to 06:52, after the owner reseated the card; the Mac had
+    restarted in between): succeeded, all twelve journeys with 20 iterations each, thermal 27.2, battery 100, network
+    none. One retry: the effects journey's first attempt failed when the phone's shared storage answered ENOTCONN
+    ("Transport endpoint is not connected") as the benchmark library wrote its shell script under
+    `/storage/emulated/0/Android/media/audio.tembra.perf/`; the second attempt passed. Badge `noisy`: the recording
+    journey's `memoryRssAnonLastKb` has a COV of 0.185 against the 0.15 allowance; its 20 values alternate between
+    about 86 and 147 MB with no climb (where the GC stands at the end of a pass, not a leak). With the badge the round
+    is not clean and does not join later gate baselines.
+  - Frames, medians of p50 / p90 / p99 in ms: tuner 5.7 / 8.3 / 16.7, metronome 5.4 / 8.5 / 11.4, timeline 8.7 /
+    12.3 / 21.3, recording 7.8 / 11.0 / 14.4, mixer 9.1 / 12.2 / 14.7, effects 7.6 / 10.7 / 14.6, effects-load 7.7 /
+    11.9 / 14.3, pads 7.8 / 10.4 / 14.4, pads-load 6.7 / 9.0 / 12.9, windowing 7.0 / 9.6 / 16.1, stress 8.5 / 11.3 /
+    14.3. Pads and pads-load agree with the Pads-only round of 12-22.
+  - The gate: 15 of 360 lines above their limit (137 within, 208 inactive), against the five baseline rounds of
+    11-13 to 12-02, all older than the journeys' and main's changes of 12-03 to 12-22:
+    - Timeline, 11 lines: journey +172 % (34.0 to 92.6 s), `engine.prime` count 2 to 78 and sum about 1.0 to
+      3,438 ms, `transport.play` count 1 to 2, `transport.seek` count 3 to 5, `timeline.playheadFrame` count +41 % and
+      sum +36 %, frames p99 14.6 to 21.3 ms. Main's `05bcf773` (12-04) added step 8e to the journey: the tempo to 160
+      BPM and back with 72 stepper taps, a skip to the start on each side, four bars played at 160. The extra primes
+      (76 for 72 taps and the play, about 44 ms each) fit main's tempo change while stopped, which seeks and re-primes
+      (the comparison of 12-21 above). The journey is not the one the baseline measured, as on the iPhone on 12-16.
+    - `transport.play`: per play about 3.5 ms in the timeline (two plays) and 5.9 ms in stress (one), against
+      2.7–3.6 ms. The slower Play is main's (the comparison of 12-21), smaller here than on the iPhone.
+    - Not attributed: `recording/timeline.takeFrame` sum 77 to 127 ms over the same 674 frames (012's rounds gave
+      107 and 111, 013's 76 and 77); `stress/timeline.mixerFrame` sum 137 ms against a baseline median of 105 (95–131
+      over the five); tuner journey 1.61 to 1.98 s and `tuner.frame` count 37 to 60, with the tuner journey unchanged
+      and the tuner screen changed on main (`e5b92858`, `5c139063`, 12-04/05: animated string cards and switches).
+    - `app.size_bytes` +22 %, as in the Pads-only round.
+  - Audio health: xruns, starvation and dropped meter frames are 0 in every journey but effects, which has 2 xruns
+    in one pass (the 12th), 4 starvations in each of the 5th and 6th, and `meter_frames_dropped` rising from 40 to
+    1,128 over passes 9 to 20 (the counter carries across passes; 013's round of 12-01 rose the same way from pass
+    17). 013's effects rounds had no xrun and no starvation. Whether these starvations are the pause-and-seek
+    starvation above is not checked.
+  - The phone afterwards: no touch held, no trace processor left, battery 100, 32.1 °C; the perf build stays on it.
+    On 12-25, at the owner's word ("Synchronize reports publish them"), this record and the Pads-only round
+    `20261222T195020Z` were published (perf-history `a35321e9..d980e55b`, after the six iPhone group rounds of
+    12-16), `tracepulse sync` and `report` ran, and the Pages report was deployed (`perf-report.yml`, green).
+    T168's rounds are done on both reference devices; it stays open for the tasks before it.
+- 2026-12-25, the drum sequencer hidden from release builds at the owner's word ("hide drum sequencer in the app from
+  the UI, I need more testing manually"; branch `014-hide-drum-sequencer`). Debug and measurement builds keep it, so
+  the UI tests, the perf journeys and the baseline profile go on through Pads; a release build (the Play track's)
+  shows five navigation items. `DrumSequencerInRelease` in `pads/DrumSequencerShown.kt` brings it back. Hidden, no
+  route reaches Pads: Ctrl/⌘+4, "+ Track" (adds an audio track at once), the drum header's button (its place
+  stays), the track and mixer strip menus, the pattern clip's menu, double tap, Enter and assistive action, the
+  overflow's "Edit pattern", the track settings' kit row (it still names the kit), the shortcut sheet, Android's
+  Meta+/ list and the iPad's menu bar. Drum tracks and pattern clips already in a project still play, move, change
+  length, duplicate and delete. At the owner's word the hidden build was not installed on any device; the phones
+  keep the builds they have.
