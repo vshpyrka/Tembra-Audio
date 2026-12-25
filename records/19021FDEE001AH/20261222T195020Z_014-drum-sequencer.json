@@ -1,0 +1,4100 @@
+{
+ "artifacts": [
+  {
+   "kind": "benchmark_json",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsJourney/audio.tembra.perf/audio.tembra.perf-benchmarkData.json"
+  },
+  {
+   "kind": "benchmark_json",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsLoadJourney/audio.tembra.perf/audio.tembra.perf-benchmarkData.json"
+  },
+  {
+   "kind": "trace",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsJourney/audio.tembra.perf/PadsJourneyBenchmark_padsJourney_iter000_2026-12-22-19-54-40.perfetto-trace"
+  },
+  {
+   "kind": "trace",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsJourney/audio.tembra.perf/PadsJourneyBenchmark_padsJourney_iter001_2026-12-22-19-57-27.perfetto-trace"
+  },
+  {
+   "kind": "trace",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsJourney/audio.tembra.perf/PadsJourneyBenchmark_padsJourney_iter002_2026-12-22-20-00-11.perfetto-trace"
+  },
+  {
+   "kind": "trace",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsJourney/audio.tembra.perf/PadsJourneyBenchmark_padsJourney_iter003_2026-12-22-20-02-51.perfetto-trace"
+  },
+  {
+   "kind": "trace",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsJourney/audio.tembra.perf/PadsJourneyBenchmark_padsJourney_iter004_2026-12-22-20-05-40.perfetto-trace"
+  },
+  {
+   "kind": "trace",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsJourney/audio.tembra.perf/PadsJourneyBenchmark_padsJourney_iter005_2026-12-22-20-08-20.perfetto-trace"
+  },
+  {
+   "kind": "trace",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsJourney/audio.tembra.perf/PadsJourneyBenchmark_padsJourney_iter006_2026-12-22-20-10-54.perfetto-trace"
+  },
+  {
+   "kind": "trace",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsJourney/audio.tembra.perf/PadsJourneyBenchmark_padsJourney_iter007_2026-12-22-20-13-34.perfetto-trace"
+  },
+  {
+   "kind": "trace",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsJourney/audio.tembra.perf/PadsJourneyBenchmark_padsJourney_iter008_2026-12-22-20-16-24.perfetto-trace"
+  },
+  {
+   "kind": "trace",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsJourney/audio.tembra.perf/PadsJourneyBenchmark_padsJourney_iter009_2026-12-22-20-19-16.perfetto-trace"
+  },
+  {
+   "kind": "trace",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsJourney/audio.tembra.perf/PadsJourneyBenchmark_padsJourney_iter010_2026-12-22-20-22-09.perfetto-trace"
+  },
+  {
+   "kind": "trace",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsJourney/audio.tembra.perf/PadsJourneyBenchmark_padsJourney_iter011_2026-12-22-20-25-07.perfetto-trace"
+  },
+  {
+   "kind": "trace",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsJourney/audio.tembra.perf/PadsJourneyBenchmark_padsJourney_iter012_2026-12-22-20-27-50.perfetto-trace"
+  },
+  {
+   "kind": "trace",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsJourney/audio.tembra.perf/PadsJourneyBenchmark_padsJourney_iter013_2026-12-22-20-30-42.perfetto-trace"
+  },
+  {
+   "kind": "trace",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsJourney/audio.tembra.perf/PadsJourneyBenchmark_padsJourney_iter014_2026-12-22-20-33-23.perfetto-trace"
+  },
+  {
+   "kind": "trace",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsJourney/audio.tembra.perf/PadsJourneyBenchmark_padsJourney_iter015_2026-12-22-20-35-56.perfetto-trace"
+  },
+  {
+   "kind": "trace",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsJourney/audio.tembra.perf/PadsJourneyBenchmark_padsJourney_iter016_2026-12-22-20-38-32.perfetto-trace"
+  },
+  {
+   "kind": "trace",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsJourney/audio.tembra.perf/PadsJourneyBenchmark_padsJourney_iter017_2026-12-22-20-40-59.perfetto-trace"
+  },
+  {
+   "kind": "trace",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsJourney/audio.tembra.perf/PadsJourneyBenchmark_padsJourney_iter018_2026-12-22-20-43-24.perfetto-trace"
+  },
+  {
+   "kind": "trace",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsJourney/audio.tembra.perf/PadsJourneyBenchmark_padsJourney_iter019_2026-12-22-20-46-08.perfetto-trace"
+  },
+  {
+   "kind": "trace",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsLoadJourney/audio.tembra.perf/PadsJourneyBenchmark_padsLoadJourney_iter000_2026-12-22-20-55-13.perfetto-trace"
+  },
+  {
+   "kind": "trace",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsLoadJourney/audio.tembra.perf/PadsJourneyBenchmark_padsLoadJourney_iter001_2026-12-22-20-56-17.perfetto-trace"
+  },
+  {
+   "kind": "trace",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsLoadJourney/audio.tembra.perf/PadsJourneyBenchmark_padsLoadJourney_iter002_2026-12-22-20-57-20.perfetto-trace"
+  },
+  {
+   "kind": "trace",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsLoadJourney/audio.tembra.perf/PadsJourneyBenchmark_padsLoadJourney_iter003_2026-12-22-20-58-23.perfetto-trace"
+  },
+  {
+   "kind": "trace",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsLoadJourney/audio.tembra.perf/PadsJourneyBenchmark_padsLoadJourney_iter004_2026-12-22-20-59-29.perfetto-trace"
+  },
+  {
+   "kind": "trace",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsLoadJourney/audio.tembra.perf/PadsJourneyBenchmark_padsLoadJourney_iter005_2026-12-22-21-00-31.perfetto-trace"
+  },
+  {
+   "kind": "trace",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsLoadJourney/audio.tembra.perf/PadsJourneyBenchmark_padsLoadJourney_iter006_2026-12-22-21-01-35.perfetto-trace"
+  },
+  {
+   "kind": "trace",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsLoadJourney/audio.tembra.perf/PadsJourneyBenchmark_padsLoadJourney_iter007_2026-12-22-21-02-39.perfetto-trace"
+  },
+  {
+   "kind": "trace",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsLoadJourney/audio.tembra.perf/PadsJourneyBenchmark_padsLoadJourney_iter008_2026-12-22-21-03-44.perfetto-trace"
+  },
+  {
+   "kind": "trace",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsLoadJourney/audio.tembra.perf/PadsJourneyBenchmark_padsLoadJourney_iter009_2026-12-22-21-04-47.perfetto-trace"
+  },
+  {
+   "kind": "trace",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsLoadJourney/audio.tembra.perf/PadsJourneyBenchmark_padsLoadJourney_iter010_2026-12-22-21-05-50.perfetto-trace"
+  },
+  {
+   "kind": "trace",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsLoadJourney/audio.tembra.perf/PadsJourneyBenchmark_padsLoadJourney_iter011_2026-12-22-21-06-53.perfetto-trace"
+  },
+  {
+   "kind": "trace",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsLoadJourney/audio.tembra.perf/PadsJourneyBenchmark_padsLoadJourney_iter012_2026-12-22-21-07-56.perfetto-trace"
+  },
+  {
+   "kind": "trace",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsLoadJourney/audio.tembra.perf/PadsJourneyBenchmark_padsLoadJourney_iter013_2026-12-22-21-09-00.perfetto-trace"
+  },
+  {
+   "kind": "trace",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsLoadJourney/audio.tembra.perf/PadsJourneyBenchmark_padsLoadJourney_iter014_2026-12-22-21-10-03.perfetto-trace"
+  },
+  {
+   "kind": "trace",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsLoadJourney/audio.tembra.perf/PadsJourneyBenchmark_padsLoadJourney_iter015_2026-12-22-21-11-09.perfetto-trace"
+  },
+  {
+   "kind": "trace",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsLoadJourney/audio.tembra.perf/PadsJourneyBenchmark_padsLoadJourney_iter016_2026-12-22-21-12-12.perfetto-trace"
+  },
+  {
+   "kind": "trace",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsLoadJourney/audio.tembra.perf/PadsJourneyBenchmark_padsLoadJourney_iter017_2026-12-22-21-13-15.perfetto-trace"
+  },
+  {
+   "kind": "trace",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsLoadJourney/audio.tembra.perf/PadsJourneyBenchmark_padsLoadJourney_iter018_2026-12-22-21-14-20.perfetto-trace"
+  },
+  {
+   "kind": "trace",
+   "path": "app/perf/data/rounds/20261222T195020Z_014-drum-sequencer/PadsJourneyBenchmark-padsLoadJourney/audio.tembra.perf/PadsJourneyBenchmark_padsLoadJourney_iter019_2026-12-22-21-15-25.perfetto-trace"
+  }
+ ],
+ "badges": [],
+ "build": {
+  "app_size_bytes": 32937561,
+  "branch": "014-drum-sequencer",
+  "commit": "a2f1d13d2fb990c061928cb33c21dc7fb249f7b8",
+  "dirty": false,
+  "type": "perf"
+ },
+ "checks": [
+  {
+   "limit": null,
+   "name": "java_home",
+   "passed": true,
+   "value": "~/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home"
+  },
+  {
+   "limit": null,
+   "name": "sdk_dir",
+   "passed": true,
+   "value": "~/Library/Android/sdk"
+  },
+  {
+   "limit": null,
+   "name": "adb_device",
+   "passed": true,
+   "value": null
+  },
+  {
+   "limit": {
+    "max_temp_c": 40.0,
+    "min_level": 50
+   },
+   "name": "battery",
+   "passed": true,
+   "value": {
+    "level": 100,
+    "temp_c": 30.5
+   }
+  },
+  {
+   "limit": 60.0,
+   "name": "refresh_rate",
+   "passed": true,
+   "value": 60.0
+  },
+  {
+   "limit": true,
+   "name": "airplane",
+   "passed": true,
+   "value": true
+  },
+  {
+   "limit": null,
+   "name": "brightness_manual",
+   "passed": true,
+   "value": null
+  },
+  {
+   "limit": 2097152,
+   "name": "storage",
+   "passed": true,
+   "value": 94012524
+  },
+  {
+   "limit": null,
+   "name": "awake",
+   "passed": true,
+   "value": null
+  },
+  {
+   "limit": null,
+   "name": "unlocked",
+   "passed": true,
+   "value": null
+  }
+ ],
+ "device": {
+  "device_id": "19021FDEE001AH",
+  "kind": "device",
+  "model": "Pixel 6 Pro",
+  "platform": "android",
+  "reference": true
+ },
+ "fingerprint": {
+  "battery_level": 100,
+  "battery_temp_c": 30.5,
+  "network_state": "none",
+  "os_build": "CP3A.261005.002.A2",
+  "os_version": "17",
+  "refresh_rate_hz": 60.0,
+  "sdk": 37
+ },
+ "finished_at": "2026-12-22T21:20:25Z",
+ "gate": [
+  {
+   "baseline_rounds": [
+    "20261113T155906Z_012-mixer",
+    "20261113T215601Z_012-mixer",
+    "20261113T220742Z_012-mixer",
+    "20261201T202152Z_013-track-effects",
+    "20261202T042612Z_013-track-effects"
+   ],
+   "limit_pct": 2.0,
+   "metric": "app.size_bytes",
+   "observed_pct": 22.45674222430405,
+   "state": "above_limit"
+  },
+  {
+   "limit_pct": 50,
+   "metric": "pads-load/audio.avg_us",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_abs": 0.0,
+   "metric": "pads-load/audio.broken_output",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 50,
+   "metric": "pads-load/audio.callbacks",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 50,
+   "metric": "pads-load/audio.clips_active",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 50,
+   "metric": "pads-load/audio.drum_voices",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_abs": 0.0,
+   "metric": "pads-load/audio.inexact_passages",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_abs": 1.0,
+   "metric": "pads-load/audio.input_overruns",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 50,
+   "metric": "pads-load/audio.last_callback_us",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_abs": 0.0,
+   "metric": "pads-load/audio.late_hits",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_abs": 1.0,
+   "metric": "pads-load/audio.master_clips",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 50,
+   "metric": "pads-load/audio.max_callback_us",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads-load/audio.meter_frames_dropped",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads-load/audio.monitor_delay_ms",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 50,
+   "metric": "pads-load/audio.over_budget",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_abs": 1.0,
+   "metric": "pads-load/audio.overload_notices",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_abs": 0.5,
+   "metric": "pads-load/audio.realtime",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 50,
+   "metric": "pads-load/audio.record_backlog",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_abs": 1.0,
+   "metric": "pads-load/audio.starvation",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads-load/audio.take_alignment_ms",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 50,
+   "metric": "pads-load/audio.xruns",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_abs": 2.0,
+   "metric": "pads-load/frames.overrun_p90_ms",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 25,
+   "metric": "pads-load/frames.p50_ms",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 25,
+   "metric": "pads-load/frames.p90_ms",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 25,
+   "metric": "pads-load/frames.p99_ms",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads-load/journey.duration_ms",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 15,
+   "metric": "pads-load/memory.end_kb",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 15.0,
+   "metric": "pads-load/memory.peak_kb",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads-load/section.engine.editToSound.count",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads-load/section.engine.editToSound.sum_ms",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads-load/section.pads.open.count",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads-load/section.pads.open.sum_ms",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads-load/section.pads.stepFrame.count",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads-load/section.pads.stepFrame.sum_ms",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads-load/section.pads.stepPaint.count",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads-load/section.pads.stepPaint.sum_ms",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads-load/section.timeline.projectOpen.count",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads-load/section.timeline.projectOpen.sum_ms",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads-load/section.timeline.projectSave.count",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads-load/section.timeline.projectSave.sum_ms",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads-load/section.transport.play.count",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads-load/section.transport.play.sum_ms",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 50,
+   "metric": "pads/audio.avg_us",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_abs": 0.0,
+   "metric": "pads/audio.broken_output",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 50,
+   "metric": "pads/audio.callbacks",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 50,
+   "metric": "pads/audio.clips_active",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 50,
+   "metric": "pads/audio.drum_voices",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_abs": 0.0,
+   "metric": "pads/audio.inexact_passages",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_abs": 1.0,
+   "metric": "pads/audio.input_overruns",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 50,
+   "metric": "pads/audio.last_callback_us",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_abs": 0.0,
+   "metric": "pads/audio.late_hits",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_abs": 1.0,
+   "metric": "pads/audio.master_clips",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 50,
+   "metric": "pads/audio.max_callback_us",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads/audio.meter_frames_dropped",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads/audio.monitor_delay_ms",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 50,
+   "metric": "pads/audio.over_budget",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_abs": 1.0,
+   "metric": "pads/audio.overload_notices",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_abs": 0.5,
+   "metric": "pads/audio.realtime",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 50,
+   "metric": "pads/audio.record_backlog",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_abs": 1.0,
+   "metric": "pads/audio.starvation",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads/audio.take_alignment_ms",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 50,
+   "metric": "pads/audio.xruns",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_abs": 2.0,
+   "metric": "pads/frames.overrun_p90_ms",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 25,
+   "metric": "pads/frames.p50_ms",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 25,
+   "metric": "pads/frames.p90_ms",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 25,
+   "metric": "pads/frames.p99_ms",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads/journey.duration_ms",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 15,
+   "metric": "pads/memory.end_kb",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 15.0,
+   "metric": "pads/memory.peak_kb",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads/section.engine.editToSound.count",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads/section.engine.editToSound.sum_ms",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads/section.engine.padToSound.count",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads/section.engine.padToSound.sum_ms",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads/section.pads.formChange.count",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads/section.pads.formChange.sum_ms",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads/section.pads.kitChange.count",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads/section.pads.kitChange.sum_ms",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads/section.pads.open.count",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads/section.pads.open.sum_ms",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads/section.pads.stepFrame.count",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads/section.pads.stepFrame.sum_ms",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads/section.pads.stepPaint.count",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads/section.pads.stepPaint.sum_ms",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads/section.pads.stepToggle.count",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads/section.pads.stepToggle.sum_ms",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads/section.timeline.patternClipDraw.count",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads/section.timeline.patternClipDraw.sum_ms",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads/section.timeline.playheadFrame.count",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads/section.timeline.playheadFrame.sum_ms",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads/section.timeline.projectSave.count",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads/section.timeline.projectSave.sum_ms",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads/section.transport.play.count",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  },
+  {
+   "limit_pct": 20,
+   "metric": "pads/section.transport.play.sum_ms",
+   "reason": "fewer than 5 clean rounds (0)",
+   "state": "inactive"
+  }
+ ],
+ "journeys": [
+  {
+   "iterations": 20,
+   "journey": "pads",
+   "metrics": {
+    "audio.avg_us": {
+     "samples": [
+      25.0,
+      24.0,
+      25.0,
+      25.0,
+      26.0,
+      24.0,
+      21.0,
+      22.0,
+      24.0,
+      22.0,
+      26.0,
+      25.0,
+      25.0,
+      25.0,
+      20.0,
+      23.0,
+      24.0,
+      25.0,
+      23.0,
+      27.0
+     ],
+     "source": "perfetto",
+     "summary": {
+      "cov": 0.07138579922407233,
+      "max": 27.0,
+      "mean": 24.05,
+      "median": 24.5,
+      "min": 20.0,
+      "p90": 26.0,
+      "p99": 26.81
+     },
+     "unit": "us"
+    },
+    "audio.broken_output": {
+     "samples": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "source": "perfetto",
+     "summary": {
+      "cov": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "p90": 0.0,
+      "p99": 0.0
+     },
+     "unit": "count"
+    },
+    "audio.callbacks": {
+     "samples": [
+      58824.0,
+      76984.0,
+      85687.0,
+      77953.0,
+      78789.0,
+      88080.0,
+      76857.0,
+      74268.0,
+      80559.0,
+      85460.0,
+      85958.0,
+      88270.0,
+      87354.0,
+      77720.0,
+      87616.0,
+      74156.0,
+      77333.0,
+      73526.0,
+      72658.0,
+      71922.0
+     ],
+     "source": "perfetto",
+     "summary": {
+      "cov": 0.09115486725002937,
+      "max": 88270.0,
+      "mean": 78998.7,
+      "median": 77836.5,
+      "min": 58824.0,
+      "p90": 87662.4,
+      "p99": 88233.9
+     },
+     "unit": "count"
+    },
+    "audio.clips_active": {
+     "samples": [
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0
+     ],
+     "source": "perfetto",
+     "summary": {
+      "cov": 0.0,
+      "max": 4.0,
+      "mean": 4.0,
+      "median": 4.0,
+      "min": 4.0,
+      "p90": 4.0,
+      "p99": 4.0
+     },
+     "unit": "count"
+    },
+    "audio.drum_voices": {
+     "samples": [
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0
+     ],
+     "source": "perfetto",
+     "summary": {
+      "cov": 0.0,
+      "max": 4.0,
+      "mean": 4.0,
+      "median": 4.0,
+      "min": 4.0,
+      "p90": 4.0,
+      "p99": 4.0
+     },
+     "unit": "count"
+    },
+    "audio.inexact_passages": {
+     "samples": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "source": "perfetto",
+     "summary": {
+      "cov": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "p90": 0.0,
+      "p99": 0.0
+     },
+     "unit": "count"
+    },
+    "audio.input_overruns": {
+     "samples": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "source": "perfetto",
+     "summary": {
+      "cov": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "p90": 0.0,
+      "p99": 0.0
+     },
+     "unit": "count"
+    },
+    "audio.last_callback_us": {
+     "samples": [
+      6.0,
+      7.0,
+      14.0,
+      14.0,
+      17.0,
+      35.0,
+      102.0,
+      16.0,
+      11.0,
+      7.0,
+      12.0,
+      20.0,
+      7.0,
+      10.0,
+      11.0,
+      35.0,
+      27.0,
+      11.0,
+      12.0,
+      9.0
+     ],
+     "source": "perfetto",
+     "summary": {
+      "cov": 1.0828775157497084,
+      "max": 102.0,
+      "mean": 19.15,
+      "median": 12.0,
+      "min": 6.0,
+      "p90": 35.0,
+      "p99": 89.26999999999991
+     },
+     "unit": "us"
+    },
+    "audio.late_hits": {
+     "samples": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "source": "perfetto",
+     "summary": {
+      "cov": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "p90": 0.0,
+      "p99": 0.0
+     },
+     "unit": "count"
+    },
+    "audio.master_clips": {
+     "samples": [
+      320.0,
+      322.0,
+      322.0,
+      304.0,
+      320.0,
+      320.0,
+      265.0,
+      300.0,
+      301.0,
+      322.0,
+      322.0,
+      307.0,
+      307.0,
+      320.0,
+      320.0,
+      268.0,
+      264.0,
+      267.0,
+      267.0,
+      303.0
+     ],
+     "source": "perfetto",
+     "summary": {
+      "cov": 0.07290688151692756,
+      "max": 322.0,
+      "mean": 302.05,
+      "median": 307.0,
+      "min": 264.0,
+      "p90": 322.0,
+      "p99": 322.0
+     },
+     "unit": "count"
+    },
+    "audio.max_callback_us": {
+     "samples": [
+      746.0,
+      293.0,
+      293.0,
+      284.0,
+      267.0,
+      281.0,
+      314.0,
+      314.0,
+      333.0,
+      314.0,
+      314.0,
+      382.0,
+      361.0,
+      361.0,
+      336.0,
+      443.0,
+      443.0,
+      394.0,
+      394.0,
+      320.0
+     ],
+     "source": "perfetto",
+     "summary": {
+      "cov": 0.28281853155873915,
+      "max": 746.0,
+      "mean": 359.35,
+      "median": 326.5,
+      "min": 267.0,
+      "p90": 443.0,
+      "p99": 688.4299999999996
+     },
+     "unit": "us"
+    },
+    "audio.meter_frames_dropped": {
+     "samples": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "source": "perfetto",
+     "summary": {
+      "cov": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "p90": 0.0,
+      "p99": 0.0
+     },
+     "unit": "count"
+    },
+    "audio.monitor_delay_ms": {
+     "samples": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "source": "perfetto",
+     "summary": {
+      "cov": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "p90": 0.0,
+      "p99": 0.0
+     },
+     "unit": "ms"
+    },
+    "audio.over_budget": {
+     "samples": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "source": "perfetto",
+     "summary": {
+      "cov": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "p90": 0.0,
+      "p99": 0.0
+     },
+     "unit": "count"
+    },
+    "audio.overload_notices": {
+     "samples": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "source": "perfetto",
+     "summary": {
+      "cov": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "p90": 0.0,
+      "p99": 0.0
+     },
+     "unit": "count"
+    },
+    "audio.realtime": {
+     "samples": [
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ],
+     "source": "perfetto",
+     "summary": {
+      "cov": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "p90": 1.0,
+      "p99": 1.0
+     },
+     "unit": "flag"
+    },
+    "audio.record_backlog": {
+     "samples": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "source": "perfetto",
+     "summary": {
+      "cov": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "p90": 0.0,
+      "p99": 0.0
+     },
+     "unit": "frames"
+    },
+    "audio.starvation": {
+     "samples": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "source": "perfetto",
+     "summary": {
+      "cov": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "p90": 0.0,
+      "p99": 0.0
+     },
+     "unit": "count"
+    },
+    "audio.take_alignment_ms": {
+     "samples": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "source": "perfetto",
+     "summary": {
+      "cov": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "p90": 0.0,
+      "p99": 0.0
+     },
+     "unit": "ms"
+    },
+    "audio.xruns": {
+     "samples": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "source": "perfetto",
+     "summary": {
+      "cov": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "p90": 0.0,
+      "p99": 0.0
+     },
+     "unit": "count"
+    },
+    "frames.overrun_p90_ms": {
+     "samples": [
+      -4.071128399999998,
+      -3.88116,
+      -4.1438749,
+      -3.9651606000000013,
+      10.208744200000003,
+      -3.8869182,
+      -4.578121200000002,
+      -3.9979718,
+      10.155220500000002,
+      -3.942467,
+      -4.013425000000002,
+      -3.590462600000001,
+      -3.8390251000000006,
+      -3.962814000000001,
+      -4.6774498,
+      -4.0577676999999985,
+      -4.022327399999998,
+      -4.300824399999999,
+      -4.3083406,
+      -3.864667
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": -1.6230326575688696,
+      "max": 10.208744200000003,
+      "mean": -2.6369970499999997,
+      "median": -3.9815662000000005,
+      "min": -4.6774498,
+      "p90": -2.215894289999981,
+      "p99": 10.198574697000003
+     },
+     "unit": "ms"
+    },
+    "frames.p50_ms": {
+     "samples": [
+      7.679037,
+      7.9830315,
+      7.683594,
+      7.89392,
+      8.723022,
+      7.89624,
+      7.261352,
+      7.750895,
+      8.9139815,
+      7.922159,
+      7.710897,
+      8.131104,
+      7.7510375,
+      7.794027,
+      7.03182,
+      7.779764999999999,
+      7.633159,
+      7.542236,
+      7.522786,
+      7.89388
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.052367392752255985,
+      "max": 8.9139815,
+      "mean": 7.824897174999999,
+      "median": 7.76540125,
+      "min": 7.03182,
+      "p90": 8.190295800000001,
+      "p99": 8.877699195
+     },
+     "unit": "ms"
+    },
+    "frames.p90_ms": {
+     "samples": [
+      10.399601,
+      10.6202395,
+      10.369564200000001,
+      10.509155,
+      24.425317800000002,
+      10.5475262,
+      9.921476599999998,
+      10.4586545,
+      24.547936900000003,
+      10.523234,
+      10.415103799999997,
+      10.9034664,
+      10.6094847,
+      10.4990232,
+      9.816821400000002,
+      10.480696300000002,
+      10.41294,
+      10.122298,
+      10.1654259,
+      10.5959065
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.35795416981129213,
+      "max": 24.547936900000003,
+      "mean": 11.817193595,
+      "median": 10.48985975,
+      "min": 9.816821400000002,
+      "p90": 12.255651540000018,
+      "p99": 24.524639271
+     },
+     "unit": "ms"
+    },
+    "frames.p99_ms": {
+     "samples": [
+      14.648553040000005,
+      14.40558875,
+      14.685629160000001,
+      14.451274920000001,
+      28.11319194,
+      14.759771759999998,
+      13.851012019999995,
+      14.457868979999999,
+      27.45254108,
+      14.363627000000001,
+      14.23804792,
+      23.885847440000003,
+      14.176729889999997,
+      14.447524039999983,
+      13.982345940000002,
+      14.223099049999998,
+      14.44422635999999,
+      14.428065760000013,
+      14.230712670000003,
+      14.25036440000005
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.27171974665546306,
+      "max": 28.11319194,
+      "mean": 16.174801106,
+      "median": 14.436146060000002,
+      "min": 13.851012019999995,
+      "p90": 24.242516804000008,
+      "p99": 27.987668276599997
+     },
+     "unit": "ms"
+    },
+    "journey.duration_ms": {
+     "samples": [
+      104992.327729,
+      117162.939877,
+      107185.703706,
+      110120.104383,
+      119612.613502,
+      102184.263071,
+      100659.114063,
+      110310.871432,
+      117296.826473,
+      116925.531592,
+      116387.979712,
+      115897.156917,
+      102602.166188,
+      116893.533749,
+      100806.76775,
+      104205.363088,
+      103934.093882,
+      101932.464405,
+      100644.638232,
+      118341.32509
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.06379239601451227,
+      "max": 119612.613502,
+      "mean": 109404.78924205,
+      "median": 108652.9040445,
+      "min": 100644.638232,
+      "p90": 117401.2763347,
+      "p99": 119371.06870372
+     },
+     "unit": "ms"
+    },
+    "memory.end_kb": {
+     "samples": [
+      116440.0,
+      128336.0,
+      101756.0,
+      109560.0,
+      119092.0,
+      109072.0,
+      106228.0,
+      139344.0,
+      115304.0,
+      130976.0,
+      101244.0,
+      134084.0,
+      131028.0,
+      128576.0,
+      110524.0,
+      131584.0,
+      115244.0,
+      137948.0,
+      116996.0,
+      104360.0
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.10105027732014135,
+      "max": 139344.0,
+      "mean": 119384.8,
+      "median": 116718.0,
+      "min": 101244.0,
+      "p90": 134470.4,
+      "p99": 139078.76
+     },
+     "unit": "kB"
+    },
+    "memory.peak_kb": {
+     "samples": [
+      166132.0,
+      174352.0,
+      162176.0,
+      161200.0,
+      167052.0,
+      162328.0,
+      152580.0,
+      167028.0,
+      168044.0,
+      160836.0,
+      172328.0,
+      169828.0,
+      175248.0,
+      165468.0,
+      154564.0,
+      172276.0,
+      162644.0,
+      162352.0,
+      160296.0,
+      170700.0
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.03618097885937983,
+      "max": 175248.0,
+      "mean": 165371.6,
+      "median": 165800.0,
+      "min": 152580.0,
+      "p90": 172530.4,
+      "p99": 175077.76
+     },
+     "unit": "kB"
+    },
+    "section.engine.editToSound.count": {
+     "samples": [
+      11.0,
+      11.0,
+      11.0,
+      11.0,
+      11.0,
+      11.0,
+      11.0,
+      11.0,
+      11.0,
+      11.0,
+      11.0,
+      11.0,
+      11.0,
+      11.0,
+      11.0,
+      11.0,
+      11.0,
+      11.0,
+      11.0,
+      11.0
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.0,
+      "max": 11.0,
+      "mean": 11.0,
+      "median": 11.0,
+      "min": 11.0,
+      "p90": 11.0,
+      "p99": 11.0
+     },
+     "unit": "count"
+    },
+    "section.engine.editToSound.sum_ms": {
+     "samples": [
+      21.252889,
+      23.396199,
+      22.857993,
+      19.024699,
+      20.00065,
+      20.453733,
+      16.877197,
+      19.329225,
+      18.046956,
+      22.447144,
+      21.668375,
+      21.36971,
+      18.955201,
+      17.618856,
+      18.239378,
+      21.679239,
+      19.654417,
+      19.781901,
+      21.882201,
+      18.640301
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.08931062553503341,
+      "max": 23.396199,
+      "mean": 20.1588132,
+      "median": 19.8912755,
+      "min": 16.877197,
+      "p90": 22.488228900000003,
+      "p99": 23.29393986
+     },
+     "unit": "ms"
+    },
+    "section.engine.padToSound.count": {
+     "samples": [
+      12.0,
+      12.0,
+      12.0,
+      11.0,
+      12.0,
+      11.0,
+      11.0,
+      11.0,
+      11.0,
+      11.0,
+      11.0,
+      11.0,
+      12.0,
+      11.0,
+      11.0,
+      11.0,
+      11.0,
+      11.0,
+      11.0,
+      12.0
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.04055376721199858,
+      "max": 12.0,
+      "mean": 11.3,
+      "median": 11.0,
+      "min": 11.0,
+      "p90": 12.0,
+      "p99": 12.0
+     },
+     "unit": "count"
+    },
+    "section.engine.padToSound.sum_ms": {
+     "samples": [
+      25.411376,
+      21.817261,
+      20.42977,
+      20.52299,
+      24.745891,
+      23.146608,
+      21.826416,
+      19.056517,
+      20.439004,
+      21.808836,
+      20.085775,
+      21.650635,
+      25.23938,
+      21.653402,
+      19.315227,
+      25.797281,
+      18.794474,
+      21.259401,
+      21.880166,
+      22.668783
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.09331426230150769,
+      "max": 25.797281,
+      "mean": 21.87745965,
+      "median": 21.731119,
+      "min": 18.794474,
+      "p90": 25.256579600000002,
+      "p99": 25.72395905
+     },
+     "unit": "ms"
+    },
+    "section.pads.formChange.count": {
+     "samples": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "p90": 0.0,
+      "p99": 0.0
+     },
+     "unit": "count"
+    },
+    "section.pads.formChange.sum_ms": {
+     "samples": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "p90": 0.0,
+      "p99": 0.0
+     },
+     "unit": "ms"
+    },
+    "section.pads.kitChange.count": {
+     "samples": [
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0,
+      4.0
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.0,
+      "max": 4.0,
+      "mean": 4.0,
+      "median": 4.0,
+      "min": 4.0,
+      "p90": 4.0,
+      "p99": 4.0
+     },
+     "unit": "count"
+    },
+    "section.pads.kitChange.sum_ms": {
+     "samples": [
+      6.703775,
+      6.903525,
+      8.721232,
+      6.638101,
+      6.931438,
+      5.548705,
+      7.807658,
+      6.811685,
+      5.62431,
+      6.744019,
+      6.280395,
+      8.306844,
+      7.923664,
+      5.439738,
+      6.499633,
+      7.090373,
+      7.845784,
+      5.584391,
+      7.796183,
+      6.968059
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.13308287920229409,
+      "max": 8.721232,
+      "mean": 6.9084756,
+      "median": 6.8576049999999995,
+      "min": 5.439738,
+      "p90": 7.961982,
+      "p99": 8.64249828
+     },
+     "unit": "ms"
+    },
+    "section.pads.open.count": {
+     "samples": [
+      5.0,
+      5.0,
+      5.0,
+      5.0,
+      5.0,
+      5.0,
+      5.0,
+      5.0,
+      5.0,
+      5.0,
+      5.0,
+      5.0,
+      5.0,
+      5.0,
+      5.0,
+      5.0,
+      5.0,
+      5.0,
+      5.0,
+      5.0
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.0,
+      "max": 5.0,
+      "mean": 5.0,
+      "median": 5.0,
+      "min": 5.0,
+      "p90": 5.0,
+      "p99": 5.0
+     },
+     "unit": "count"
+    },
+    "section.pads.open.sum_ms": {
+     "samples": [
+      1.982059,
+      2.336873,
+      1.604655,
+      1.683719,
+      2.085489,
+      2.723226,
+      1.628255,
+      1.776407,
+      1.864013,
+      1.675007,
+      1.824667,
+      1.99288,
+      1.782267,
+      1.651775,
+      1.48889,
+      1.713338,
+      1.64742,
+      1.649578,
+      1.927165,
+      1.706422
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.15222205975766645,
+      "max": 2.723226,
+      "mean": 1.8372052499999998,
+      "median": 1.7448725,
+      "min": 1.48889,
+      "p90": 2.1106274000000003,
+      "p99": 2.6498189299999995
+     },
+     "unit": "ms"
+    },
+    "section.pads.stepFrame.count": {
+     "samples": [
+      3861.0,
+      4202.0,
+      3842.0,
+      3783.0,
+      4204.0,
+      3755.0,
+      3712.0,
+      3807.0,
+      4182.0,
+      4225.0,
+      4172.0,
+      4141.0,
+      3702.0,
+      4199.0,
+      3738.0,
+      3835.0,
+      3781.0,
+      3799.0,
+      3684.0,
+      4126.0
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.05196953193879094,
+      "max": 4225.0,
+      "mean": 3937.5,
+      "median": 3838.5,
+      "min": 3684.0,
+      "p90": 4202.2,
+      "p99": 4221.01
+     },
+     "unit": "count"
+    },
+    "section.pads.stepFrame.sum_ms": {
+     "samples": [
+      138.969989,
+      90.282238,
+      74.201789,
+      108.042115,
+      89.444568,
+      76.079228,
+      125.40924,
+      137.888655,
+      83.479813,
+      86.492744,
+      148.202896,
+      85.286557,
+      75.446787,
+      148.447614,
+      127.201731,
+      83.495984,
+      78.741201,
+      76.091327,
+      101.825713,
+      115.171954
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.2505845769257418,
+      "max": 148.447614,
+      "mean": 102.51010715,
+      "median": 89.863403,
+      "min": 74.201789,
+      "p90": 139.89327970000002,
+      "p99": 148.40111758
+     },
+     "unit": "ms"
+    },
+    "section.pads.stepPaint.count": {
+     "samples": [
+      32.0,
+      32.0,
+      32.0,
+      32.0,
+      32.0,
+      32.0,
+      32.0,
+      32.0,
+      32.0,
+      32.0,
+      32.0,
+      32.0,
+      32.0,
+      32.0,
+      32.0,
+      32.0,
+      32.0,
+      32.0,
+      32.0,
+      32.0
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.0,
+      "max": 32.0,
+      "mean": 32.0,
+      "median": 32.0,
+      "min": 32.0,
+      "p90": 32.0,
+      "p99": 32.0
+     },
+     "unit": "count"
+    },
+    "section.pads.stepPaint.sum_ms": {
+     "samples": [
+      22.751838,
+      25.118489,
+      20.86788,
+      23.863976,
+      26.567302,
+      18.965412,
+      16.148764,
+      16.727822,
+      22.39282,
+      15.739339,
+      21.449426,
+      20.725138,
+      22.774864,
+      19.454874,
+      15.791544,
+      20.536297,
+      20.812743,
+      18.6438,
+      21.00838,
+      22.217975
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.1422666177492022,
+      "max": 26.567302,
+      "mean": 20.627934149999998,
+      "median": 20.8403115,
+      "min": 15.739339,
+      "p90": 23.989427300000003,
+      "p99": 26.29202753
+     },
+     "unit": "ms"
+    },
+    "section.pads.stepToggle.count": {
+     "samples": [
+      38.0,
+      38.0,
+      38.0,
+      38.0,
+      38.0,
+      38.0,
+      38.0,
+      38.0,
+      38.0,
+      38.0,
+      38.0,
+      38.0,
+      38.0,
+      38.0,
+      38.0,
+      38.0,
+      38.0,
+      38.0,
+      38.0,
+      38.0
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.0,
+      "max": 38.0,
+      "mean": 38.0,
+      "median": 38.0,
+      "min": 38.0,
+      "p90": 38.0,
+      "p99": 38.0
+     },
+     "unit": "count"
+    },
+    "section.pads.stepToggle.sum_ms": {
+     "samples": [
+      20.062582,
+      21.264364,
+      18.5258,
+      21.429605,
+      23.651373,
+      20.984089,
+      16.903481,
+      19.202027,
+      21.255577,
+      19.60217,
+      21.680093,
+      22.171834,
+      20.606894,
+      18.353755,
+      17.149782,
+      20.021037,
+      22.162518,
+      19.971476,
+      20.049198,
+      20.376956
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.08118895565575882,
+      "max": 23.651373,
+      "mean": 20.27123055,
+      "median": 20.219769,
+      "min": 16.903481,
+      "p90": 22.1634496,
+      "p99": 23.370260589999997
+     },
+     "unit": "ms"
+    },
+    "section.timeline.patternClipDraw.count": {
+     "samples": [
+      212.0,
+      277.0,
+      209.0,
+      279.0,
+      279.0,
+      214.0,
+      210.0,
+      286.0,
+      282.0,
+      279.0,
+      278.0,
+      279.0,
+      211.0,
+      271.0,
+      210.0,
+      213.0,
+      213.0,
+      213.0,
+      213.0,
+      279.0
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.13720580625752907,
+      "max": 286.0,
+      "mean": 245.35,
+      "median": 242.5,
+      "min": 209.0,
+      "p90": 279.3,
+      "p99": 285.24
+     },
+     "unit": "count"
+    },
+    "section.timeline.patternClipDraw.sum_ms": {
+     "samples": [
+      41.40279,
+      54.067758,
+      41.25342,
+      54.572541,
+      54.851283,
+      41.012211,
+      39.537022,
+      53.929637,
+      53.796178,
+      52.423178,
+      53.003219,
+      53.35164,
+      40.749632,
+      51.619184,
+      39.511993,
+      39.658539,
+      39.952805,
+      39.121711,
+      40.749258,
+      53.857303
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.14240384236050227,
+      "max": 54.851283,
+      "mean": 46.9210651,
+      "median": 46.510987,
+      "min": 39.121711,
+      "p90": 54.1182363,
+      "p99": 54.79832202
+     },
+     "unit": "ms"
+    },
+    "section.timeline.playheadFrame.count": {
+     "samples": [
+      1126.0,
+      1525.0,
+      1125.0,
+      1532.0,
+      1535.0,
+      1134.0,
+      1121.0,
+      1568.0,
+      1542.0,
+      1529.0,
+      1535.0,
+      1529.0,
+      1127.0,
+      1486.0,
+      1121.0,
+      1127.0,
+      1126.0,
+      1134.0,
+      1128.0,
+      1533.0
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.15251524064677927,
+      "max": 1568.0,
+      "mean": 1329.15,
+      "median": 1310.0,
+      "min": 1121.0,
+      "p90": 1535.7,
+      "p99": 1563.06
+     },
+     "unit": "count"
+    },
+    "section.timeline.playheadFrame.sum_ms": {
+     "samples": [
+      4.467911,
+      6.29698,
+      4.440586,
+      6.343068,
+      6.416357,
+      4.635993,
+      4.4814,
+      6.12778,
+      6.385817,
+      6.108704,
+      6.149045,
+      6.264568,
+      4.764949,
+      6.263526,
+      4.573798,
+      4.480832,
+      4.470416,
+      4.503092,
+      4.592815,
+      6.163904
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.1595966598754147,
+      "max": 6.416357,
+      "mean": 5.396577049999999,
+      "median": 5.4368265000000005,
+      "min": 4.440586,
+      "p90": 6.3473429,
+      "p99": 6.4105544
+     },
+     "unit": "ms"
+    },
+    "section.timeline.projectSave.count": {
+     "samples": [
+      24.0,
+      26.0,
+      25.0,
+      24.0,
+      26.0,
+      24.0,
+      24.0,
+      24.0,
+      26.0,
+      26.0,
+      26.0,
+      26.0,
+      24.0,
+      27.0,
+      24.0,
+      24.0,
+      24.0,
+      24.0,
+      24.0,
+      27.0
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.04476614810358453,
+      "max": 27.0,
+      "mean": 24.95,
+      "median": 24.0,
+      "min": 24.0,
+      "p90": 26.1,
+      "p99": 27.0
+     },
+     "unit": "count"
+    },
+    "section.timeline.projectSave.sum_ms": {
+     "samples": [
+      307.726603,
+      275.65344,
+      358.674194,
+      291.550578,
+      360.845906,
+      296.691853,
+      208.490518,
+      275.359536,
+      358.894327,
+      242.187745,
+      287.306399,
+      358.900065,
+      283.576249,
+      352.110474,
+      209.24296,
+      324.58765,
+      273.4856,
+      360.018552,
+      296.984171,
+      448.348751
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.18333959670777047,
+      "max": 448.348751,
+      "mean": 308.53177855,
+      "median": 296.838012,
+      "min": 208.490518,
+      "p90": 360.1012874,
+      "p99": 431.7232104499999
+     },
+     "unit": "ms"
+    },
+    "section.transport.play.count": {
+     "samples": [
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "p90": 1.0,
+      "p99": 1.0
+     },
+     "unit": "count"
+    },
+    "section.transport.play.sum_ms": {
+     "samples": [
+      6.013753,
+      7.402303,
+      5.524659,
+      7.142782,
+      6.607015,
+      4.199667,
+      6.517862,
+      5.102783,
+      11.139405,
+      4.382894,
+      5.868652,
+      3.897095,
+      3.888142,
+      4.304484,
+      2.391561,
+      4.223308,
+      8.053222,
+      7.518026,
+      5.062744,
+      6.472819
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.32763508984388323,
+      "max": 11.139405,
+      "mean": 5.7856588,
+      "median": 5.6966555,
+      "min": 2.391561,
+      "p90": 7.5715456,
+      "p99": 10.553030229999996
+     },
+     "unit": "ms"
+    }
+   }
+  },
+  {
+   "iterations": 20,
+   "journey": "pads-load",
+   "metrics": {
+    "audio.avg_us": {
+     "samples": [
+      206.0,
+      208.0,
+      205.0,
+      203.0,
+      211.0,
+      213.0,
+      206.0,
+      198.0,
+      211.0,
+      211.0,
+      203.0,
+      202.0,
+      212.0,
+      204.0,
+      214.0,
+      205.0,
+      202.0,
+      202.0,
+      200.0,
+      215.0
+     ],
+     "source": "perfetto",
+     "summary": {
+      "cov": 0.023593031571368904,
+      "max": 215.0,
+      "mean": 206.55,
+      "median": 205.5,
+      "min": 198.0,
+      "p90": 213.1,
+      "p99": 214.81
+     },
+     "unit": "us"
+    },
+    "audio.broken_output": {
+     "samples": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "source": "perfetto",
+     "summary": {
+      "cov": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "p90": 0.0,
+      "p99": 0.0
+     },
+     "unit": "count"
+    },
+    "audio.callbacks": {
+     "samples": [
+      19298.0,
+      19033.0,
+      18917.0,
+      19000.0,
+      19293.0,
+      18868.0,
+      18874.0,
+      19391.0,
+      19314.0,
+      19307.0,
+      18838.0,
+      18905.0,
+      19019.0,
+      18865.0,
+      19585.0,
+      18860.0,
+      18884.0,
+      18865.0,
+      19030.0,
+      19072.0
+     ],
+     "source": "perfetto",
+     "summary": {
+      "cov": 0.011379398010428789,
+      "max": 19585.0,
+      "mean": 19060.9,
+      "median": 19009.5,
+      "min": 18838.0,
+      "p90": 19321.7,
+      "p99": 19548.14
+     },
+     "unit": "count"
+    },
+    "audio.clips_active": {
+     "samples": [
+      8.0,
+      8.0,
+      8.0,
+      8.0,
+      8.0,
+      8.0,
+      8.0,
+      8.0,
+      8.0,
+      8.0,
+      8.0,
+      8.0,
+      8.0,
+      8.0,
+      8.0,
+      8.0,
+      8.0,
+      8.0,
+      8.0,
+      8.0
+     ],
+     "source": "perfetto",
+     "summary": {
+      "cov": 0.0,
+      "max": 8.0,
+      "mean": 8.0,
+      "median": 8.0,
+      "min": 8.0,
+      "p90": 8.0,
+      "p99": 8.0
+     },
+     "unit": "count"
+    },
+    "audio.drum_voices": {
+     "samples": [
+      64.0,
+      64.0,
+      64.0,
+      64.0,
+      64.0,
+      64.0,
+      64.0,
+      64.0,
+      64.0,
+      64.0,
+      64.0,
+      64.0,
+      64.0,
+      64.0,
+      64.0,
+      64.0,
+      64.0,
+      64.0,
+      64.0,
+      64.0
+     ],
+     "source": "perfetto",
+     "summary": {
+      "cov": 0.0,
+      "max": 64.0,
+      "mean": 64.0,
+      "median": 64.0,
+      "min": 64.0,
+      "p90": 64.0,
+      "p99": 64.0
+     },
+     "unit": "count"
+    },
+    "audio.inexact_passages": {
+     "samples": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "source": "perfetto",
+     "summary": {
+      "cov": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "p90": 0.0,
+      "p99": 0.0
+     },
+     "unit": "count"
+    },
+    "audio.input_overruns": {
+     "samples": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "source": "perfetto",
+     "summary": {
+      "cov": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "p90": 0.0,
+      "p99": 0.0
+     },
+     "unit": "count"
+    },
+    "audio.last_callback_us": {
+     "samples": [
+      9.0,
+      8.0,
+      20.0,
+      9.0,
+      16.0,
+      7.0,
+      7.0,
+      7.0,
+      21.0,
+      16.0,
+      4.0,
+      14.0,
+      6.0,
+      14.0,
+      14.0,
+      36.0,
+      13.0,
+      6.0,
+      14.0,
+      32.0
+     ],
+     "source": "perfetto",
+     "summary": {
+      "cov": 0.6042401842570845,
+      "max": 36.0,
+      "mean": 13.65,
+      "median": 13.5,
+      "min": 4.0,
+      "p90": 22.100000000000016,
+      "p99": 35.239999999999995
+     },
+     "unit": "us"
+    },
+    "audio.late_hits": {
+     "samples": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "source": "perfetto",
+     "summary": {
+      "cov": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "p90": 0.0,
+      "p99": 0.0
+     },
+     "unit": "count"
+    },
+    "audio.master_clips": {
+     "samples": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "source": "perfetto",
+     "summary": {
+      "cov": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "p90": 0.0,
+      "p99": 0.0
+     },
+     "unit": "count"
+    },
+    "audio.max_callback_us": {
+     "samples": [
+      1010.0,
+      982.0,
+      937.0,
+      1324.0,
+      1237.0,
+      1016.0,
+      1053.0,
+      948.0,
+      1371.0,
+      1026.0,
+      1062.0,
+      921.0,
+      1414.0,
+      940.0,
+      953.0,
+      939.0,
+      1013.0,
+      975.0,
+      965.0,
+      931.0
+     ],
+     "source": "perfetto",
+     "summary": {
+      "cov": 0.1436428621225447,
+      "max": 1414.0,
+      "mean": 1050.85,
+      "median": 996.0,
+      "min": 921.0,
+      "p90": 1328.7,
+      "p99": 1405.83
+     },
+     "unit": "us"
+    },
+    "audio.meter_frames_dropped": {
+     "samples": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "source": "perfetto",
+     "summary": {
+      "cov": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "p90": 0.0,
+      "p99": 0.0
+     },
+     "unit": "count"
+    },
+    "audio.monitor_delay_ms": {
+     "samples": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "source": "perfetto",
+     "summary": {
+      "cov": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "p90": 0.0,
+      "p99": 0.0
+     },
+     "unit": "ms"
+    },
+    "audio.over_budget": {
+     "samples": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "source": "perfetto",
+     "summary": {
+      "cov": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "p90": 0.0,
+      "p99": 0.0
+     },
+     "unit": "count"
+    },
+    "audio.overload_notices": {
+     "samples": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "source": "perfetto",
+     "summary": {
+      "cov": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "p90": 0.0,
+      "p99": 0.0
+     },
+     "unit": "count"
+    },
+    "audio.realtime": {
+     "samples": [
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ],
+     "source": "perfetto",
+     "summary": {
+      "cov": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "p90": 1.0,
+      "p99": 1.0
+     },
+     "unit": "flag"
+    },
+    "audio.record_backlog": {
+     "samples": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "source": "perfetto",
+     "summary": {
+      "cov": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "p90": 0.0,
+      "p99": 0.0
+     },
+     "unit": "frames"
+    },
+    "audio.starvation": {
+     "samples": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "source": "perfetto",
+     "summary": {
+      "cov": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "p90": 0.0,
+      "p99": 0.0
+     },
+     "unit": "count"
+    },
+    "audio.take_alignment_ms": {
+     "samples": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "source": "perfetto",
+     "summary": {
+      "cov": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "p90": 0.0,
+      "p99": 0.0
+     },
+     "unit": "ms"
+    },
+    "audio.xruns": {
+     "samples": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "source": "perfetto",
+     "summary": {
+      "cov": 0.0,
+      "max": 0.0,
+      "mean": 0.0,
+      "median": 0.0,
+      "min": 0.0,
+      "p90": 0.0,
+      "p99": 0.0
+     },
+     "unit": "count"
+    },
+    "frames.overrun_p90_ms": {
+     "samples": [
+      -5.561286,
+      -5.7433542,
+      -5.899061599999999,
+      -5.522160200000001,
+      -5.474243599999999,
+      -5.7173221000000005,
+      -5.492075,
+      -5.493202999999999,
+      -5.4817539,
+      -5.550639200000002,
+      -5.3201357,
+      -5.706019,
+      -5.8518588000000005,
+      -5.770176,
+      -5.8093145999999996,
+      -5.608053,
+      -5.4164962,
+      -5.659617400000001,
+      -5.684154,
+      -5.613545299999999
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": -0.026693886403430733,
+      "max": -5.3201357,
+      "mean": -5.61872344,
+      "median": -5.61079915,
+      "min": -5.899061599999999,
+      "p90": -5.46846886,
+      "p99": -5.338444195
+     },
+     "unit": "ms"
+    },
+    "frames.p50_ms": {
+     "samples": [
+      6.590372,
+      6.5956415,
+      6.519368,
+      6.8604330000000004,
+      6.979981,
+      6.482686,
+      6.743693,
+      6.6077885,
+      6.648865,
+      6.624593,
+      6.8586835,
+      6.657756,
+      6.596721,
+      6.669759,
+      6.503662,
+      6.446106,
+      7.006938,
+      6.698486,
+      6.485189,
+      6.5847575
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.023404243998223394,
+      "max": 7.006938,
+      "mean": 6.65807395,
+      "median": 6.6161907499999995,
+      "min": 6.446106,
+      "p90": 6.8723878,
+      "p99": 7.00181617
+     },
+     "unit": "ms"
+    },
+    "frames.p90_ms": {
+     "samples": [
+      8.916464,
+      8.7844161,
+      8.7085372,
+      9.0445473,
+      9.193343200000001,
+      8.7311443,
+      9.033326,
+      8.9425045,
+      8.992886799999999,
+      8.9449462,
+      9.0955365,
+      8.896199,
+      8.6316404,
+      8.837979799999998,
+      8.780655700000002,
+      9.0419516,
+      9.0374917,
+      8.7924884,
+      8.884033,
+      8.9573329
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.015776979546595345,
+      "max": 9.193343200000001,
+      "mean": 8.91237123,
+      "median": 8.92948425,
+      "min": 8.6316404,
+      "p90": 9.04964622,
+      "p99": 9.174759927
+     },
+     "unit": "ms"
+    },
+    "frames.p99_ms": {
+     "samples": [
+      12.666789,
+      13.022637329999975,
+      12.799219280000013,
+      13.046053249999996,
+      12.661224559999996,
+      12.70432293,
+      13.723958,
+      13.311308000000004,
+      12.974581449999997,
+      12.626543620000001,
+      12.935898420000001,
+      12.391723,
+      12.912695920000006,
+      12.523120980000028,
+      12.923385899999992,
+      12.926613759999995,
+      12.833192789999991,
+      12.416004480000003,
+      13.182332,
+      12.868459990000025
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.023511921125877053,
+      "max": 13.723958,
+      "mean": 12.872503233,
+      "median": 12.890577955000015,
+      "min": 12.391723,
+      "p90": 13.195229600000001,
+      "p99": 13.6455545
+     },
+     "unit": "ms"
+    },
+    "journey.duration_ms": {
+     "samples": [
+      36956.068092,
+      36893.684669,
+      36980.196185,
+      36922.823342,
+      36965.03554,
+      36426.811297,
+      36928.494647,
+      36448.850359,
+      36876.768247,
+      36937.261452,
+      36338.319638,
+      36765.445127,
+      36932.493508,
+      36163.502825,
+      36940.003232,
+      36918.302305,
+      36918.756447,
+      36826.312721,
+      36872.18056,
+      36791.393206
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.006376014872459075,
+      "max": 36980.196185,
+      "mean": 36790.13516995,
+      "median": 36905.993487,
+      "min": 36163.502825,
+      "p90": 36956.9648368,
+      "p99": 36977.31566245
+     },
+     "unit": "ms"
+    },
+    "memory.end_kb": {
+     "samples": [
+      113456.0,
+      108876.0,
+      88072.0,
+      108348.0,
+      108136.0,
+      104528.0,
+      110308.0,
+      103788.0,
+      113936.0,
+      108816.0,
+      107016.0,
+      103908.0,
+      104112.0,
+      97460.0,
+      107664.0,
+      109320.0,
+      88672.0,
+      94272.0,
+      110508.0,
+      107936.0
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.06829736673061307,
+      "max": 113936.0,
+      "mean": 104956.6,
+      "median": 107800.0,
+      "min": 88072.0,
+      "p90": 110802.8,
+      "p99": 113844.8
+     },
+     "unit": "kB"
+    },
+    "memory.peak_kb": {
+     "samples": [
+      139672.0,
+      134156.0,
+      131704.0,
+      131232.0,
+      143520.0,
+      129420.0,
+      126436.0,
+      130672.0,
+      126836.0,
+      128100.0,
+      130256.0,
+      127896.0,
+      131436.0,
+      132400.0,
+      132264.0,
+      129064.0,
+      135580.0,
+      142700.0,
+      130320.0,
+      128668.0
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.03582986495863423,
+      "max": 143520.0,
+      "mean": 132116.6,
+      "median": 130952.0,
+      "min": 126436.0,
+      "p90": 139974.80000000002,
+      "p99": 143364.2
+     },
+     "unit": "kB"
+    },
+    "section.engine.editToSound.count": {
+     "samples": [
+      96.0,
+      96.0,
+      96.0,
+      96.0,
+      96.0,
+      96.0,
+      96.0,
+      96.0,
+      96.0,
+      96.0,
+      96.0,
+      96.0,
+      96.0,
+      96.0,
+      96.0,
+      96.0,
+      96.0,
+      96.0,
+      96.0,
+      96.0
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.0,
+      "max": 96.0,
+      "mean": 96.0,
+      "median": 96.0,
+      "min": 96.0,
+      "p90": 96.0,
+      "p99": 96.0
+     },
+     "unit": "count"
+    },
+    "section.engine.editToSound.sum_ms": {
+     "samples": [
+      191.565921,
+      181.252523,
+      184.737673,
+      180.395269,
+      196.796674,
+      194.008787,
+      190.005892,
+      189.185555,
+      178.069582,
+      184.339274,
+      184.363529,
+      189.780516,
+      187.398188,
+      184.84912,
+      181.550978,
+      188.978314,
+      176.401694,
+      186.985517,
+      191.637855,
+      184.080778
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.027746622409683445,
+      "max": 196.796674,
+      "mean": 186.31918195,
+      "median": 185.9173185,
+      "min": 176.401694,
+      "p90": 191.8749482,
+      "p99": 196.26697547
+     },
+     "unit": "ms"
+    },
+    "section.pads.open.count": {
+     "samples": [
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.0,
+      "max": 2.0,
+      "mean": 2.0,
+      "median": 2.0,
+      "min": 2.0,
+      "p90": 2.0,
+      "p99": 2.0
+     },
+     "unit": "count"
+    },
+    "section.pads.open.sum_ms": {
+     "samples": [
+      0.483805,
+      0.44047,
+      0.435914,
+      0.472005,
+      0.405111,
+      0.394125,
+      0.594726,
+      0.645224,
+      0.608683,
+      0.522583,
+      0.499756,
+      0.492471,
+      0.516236,
+      0.599121,
+      0.484579,
+      0.561523,
+      0.498495,
+      0.417399,
+      0.429362,
+      0.639323
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.15000238632819957,
+      "max": 0.645224,
+      "mean": 0.50704555,
+      "median": 0.495483,
+      "min": 0.394125,
+      "p90": 0.611747,
+      "p99": 0.64410281
+     },
+     "unit": "ms"
+    },
+    "section.pads.stepFrame.count": {
+     "samples": [
+      1941.0,
+      1952.0,
+      1948.0,
+      1947.0,
+      1941.0,
+      1916.0,
+      1940.0,
+      1910.0,
+      1942.0,
+      1943.0,
+      1900.0,
+      1941.0,
+      1946.0,
+      1900.0,
+      1944.0,
+      1944.0,
+      1941.0,
+      1945.0,
+      1943.0,
+      1935.0
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.00795957105728921,
+      "max": 1952.0,
+      "mean": 1935.95,
+      "median": 1941.5,
+      "min": 1900.0,
+      "p90": 1947.1,
+      "p99": 1951.24
+     },
+     "unit": "count"
+    },
+    "section.pads.stepFrame.sum_ms": {
+     "samples": [
+      18.474198,
+      18.57409,
+      18.356829,
+      18.491819,
+      40.547688,
+      17.837388,
+      19.132169,
+      38.438906,
+      18.49483,
+      17.8484,
+      18.716893,
+      21.638075,
+      39.201503,
+      17.636285,
+      39.130811,
+      18.006153,
+      18.966751,
+      18.620635,
+      18.042043,
+      39.302296
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.37941452132232795,
+      "max": 40.547688,
+      "mean": 23.7728881,
+      "median": 18.597362500000003,
+      "min": 17.636285,
+      "p90": 39.2115823,
+      "p99": 40.31106352
+     },
+     "unit": "ms"
+    },
+    "section.pads.stepPaint.count": {
+     "samples": [
+      192.0,
+      192.0,
+      192.0,
+      192.0,
+      192.0,
+      192.0,
+      192.0,
+      192.0,
+      192.0,
+      192.0,
+      192.0,
+      192.0,
+      192.0,
+      192.0,
+      192.0,
+      192.0,
+      192.0,
+      192.0,
+      192.0,
+      192.0
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.0,
+      "max": 192.0,
+      "mean": 192.0,
+      "median": 192.0,
+      "min": 192.0,
+      "p90": 192.0,
+      "p99": 192.0
+     },
+     "unit": "count"
+    },
+    "section.pads.stepPaint.sum_ms": {
+     "samples": [
+      167.290612,
+      171.872154,
+      163.329102,
+      170.85908,
+      164.347659,
+      163.241648,
+      168.088423,
+      175.703047,
+      163.888189,
+      165.320061,
+      181.448489,
+      163.734861,
+      164.606891,
+      163.859016,
+      171.636033,
+      161.866406,
+      168.268554,
+      173.238976,
+      166.197032,
+      164.421745
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.029363290263528907,
+      "max": 181.448489,
+      "mean": 167.6608989,
+      "median": 165.75854650000002,
+      "min": 161.866406,
+      "p90": 173.4853831,
+      "p99": 180.35685501999998
+     },
+     "unit": "ms"
+    },
+    "section.timeline.projectOpen.count": {
+     "samples": [
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0,
+      2.0
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.0,
+      "max": 2.0,
+      "mean": 2.0,
+      "median": 2.0,
+      "min": 2.0,
+      "p90": 2.0,
+      "p99": 2.0
+     },
+     "unit": "count"
+    },
+    "section.timeline.projectOpen.sum_ms": {
+     "samples": [
+      0.793579,
+      0.811767,
+      0.836549,
+      0.969198,
+      0.812379,
+      1.11678,
+      1.019938,
+      0.895019,
+      0.936157,
+      0.839274,
+      0.839233,
+      1.346842,
+      0.968547,
+      0.760295,
+      1.108398,
+      0.953939,
+      0.920328,
+      1.259807,
+      0.954264,
+      0.751099
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.16586149185294827,
+      "max": 1.346842,
+      "mean": 0.9446695999999999,
+      "median": 0.9282425000000001,
+      "min": 0.751099,
+      "p90": 1.1310827000000003,
+      "p99": 1.33030535
+     },
+     "unit": "ms"
+    },
+    "section.timeline.projectSave.count": {
+     "samples": [
+      19.0,
+      19.0,
+      19.0,
+      19.0,
+      20.0,
+      19.0,
+      20.0,
+      19.0,
+      20.0,
+      19.0,
+      20.0,
+      20.0,
+      19.0,
+      20.0,
+      20.0,
+      19.0,
+      20.0,
+      20.0,
+      20.0,
+      20.0
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.02544724903085984,
+      "max": 20.0,
+      "mean": 19.55,
+      "median": 20.0,
+      "min": 19.0,
+      "p90": 20.0,
+      "p99": 20.0
+     },
+     "unit": "count"
+    },
+    "section.timeline.projectSave.sum_ms": {
+     "samples": [
+      500.326417,
+      417.835815,
+      485.406044,
+      453.118938,
+      566.145795,
+      388.025879,
+      502.142295,
+      475.951622,
+      439.599448,
+      423.508709,
+      358.257611,
+      423.834395,
+      475.784669,
+      443.007489,
+      493.736978,
+      470.992391,
+      503.836831,
+      449.251141,
+      539.055461,
+      433.21228
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.1045479523871585,
+      "max": 566.145795,
+      "mean": 462.1515104,
+      "median": 462.05566450000003,
+      "min": 358.257611,
+      "p90": 507.35869400000007,
+      "p99": 560.99863154
+     },
+     "unit": "ms"
+    },
+    "section.transport.play.count": {
+     "samples": [
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.0,
+      "max": 1.0,
+      "mean": 1.0,
+      "median": 1.0,
+      "min": 1.0,
+      "p90": 1.0,
+      "p99": 1.0
+     },
+     "unit": "count"
+    },
+    "section.transport.play.sum_ms": {
+     "samples": [
+      2.373128,
+      2.87854,
+      2.574504,
+      2.834676,
+      2.332479,
+      3.788615,
+      3.099284,
+      3.498942,
+      2.504516,
+      2.961915,
+      3.115804,
+      2.325195,
+      3.455811,
+      2.615845,
+      2.76298,
+      2.34139,
+      2.349528,
+      1.969279,
+      2.615276,
+      2.492351
+     ],
+     "source": "macrobenchmark",
+     "summary": {
+      "cov": 0.1647527744015305,
+      "max": 3.788615,
+      "mean": 2.7445029,
+      "median": 2.6155605,
+      "min": 1.969279,
+      "p90": 3.4601241000000003,
+      "p99": 3.7335771299999996
+     },
+     "unit": "ms"
+    }
+   }
+  },
+  {
+   "iterations": 1,
+   "journey": "startup",
+   "metrics": {
+    "app.size_bytes": {
+     "samples": [],
+     "source": "apk",
+     "summary": {
+      "cov": 0.0,
+      "max": 32937561.0,
+      "mean": 32937561.0,
+      "median": 32937561.0,
+      "min": 32937561.0,
+      "p90": 32937561.0,
+      "p99": 32937561.0
+     },
+     "unit": "bytes"
+    }
+   }
+  }
+ ],
+ "label": "014-drum-sequencer",
+ "machine": {
+  "hostname": "machine-9e6d924f",
+  "os": "Darwin 27.3.0",
+  "tool_version": "0.2.0"
+ },
+ "round_id": "20261222T195020Z_014-drum-sequencer",
+ "schema_version": 1,
+ "session": {
+  "index": 1,
+  "size": 1
+ },
+ "started_at": "2026-12-22T19:50:20Z",
+ "status": "succeeded"
+}
