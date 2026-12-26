@@ -29,7 +29,7 @@ class MixerWindowActivity : ComponentActivity() {
         })
         setContent {
             ProvideLaidOutWindowSize {
-                MixerWindow(graph, onProjectGone = ::finish, onClose = graph.androidWindowCapabilities::closeMixerWindowToTimeline)
+                MixerWindow(graph, drumSequencerShown = AndroidDrumSequencerShown, onProjectGone = ::finish, onClose = graph.androidWindowCapabilities::closeMixerWindowToTimeline)
             }
         }
     }

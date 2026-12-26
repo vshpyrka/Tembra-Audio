@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.window.Dialog
 import audio.tembra.ui.designsystem.ScrollbarAdapter
 import audio.tembra.ui.designsystem.tembraScrollbar
+import audio.tembra.ui.pads.LocalDrumSequencerShown
 import audio.tembra.ui.perf.PerfAnchors
 import audio.tembra.ui.theme.TembraIcon
 import audio.tembra.ui.theme.TembraShapes
@@ -54,7 +55,12 @@ fun ShortcutSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     val spacing = TembraTheme.spacing
     val colors = TembraTheme.colors
     val primary = LocalShortcutPlatform.current.primary
-    val groups = remember { ShortcutScope.entries.map { scope -> scope to ShortcutCatalogue.all.filter { it.scope == scope } } }
+    // With the drum sequencer hidden (release builds, 2026-12-25) the sheet lists nothing of it, so its group is gone.
+    val drumSequencer = LocalDrumSequencerShown.current
+    val groups = remember(drumSequencer) {
+        val shown = ShortcutCatalogue.shown(drumSequencer)
+        ShortcutScope.entries.map { scope -> scope to shown.filter { it.scope == scope } }.filter { (_, shortcuts) -> shortcuts.isNotEmpty() }
+    }
     val listState = rememberLazyListState()
     // Focus moves into the sheet, so Escape reaches it on every platform; the window behind keeps its focused control,
     // which has focus again once the sheet closes (contracts/keyboard-shortcuts.md rule 4).

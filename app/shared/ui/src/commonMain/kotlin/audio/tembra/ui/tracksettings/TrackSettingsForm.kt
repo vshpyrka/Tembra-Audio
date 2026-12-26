@@ -31,6 +31,7 @@ import audio.tembra.core.project.ProjectNames
 import audio.tembra.ui.designsystem.TembraTextField
 import audio.tembra.ui.effects.EffectRackSection
 import audio.tembra.ui.effects.RackLayout
+import audio.tembra.ui.pads.LocalDrumSequencerShown
 import audio.tembra.ui.session.EffectTelemetry
 import audio.tembra.ui.session.SpectrumTelemetry
 import audio.tembra.ui.theme.TembraIcon
@@ -124,25 +125,37 @@ internal fun TrackSettingsForm(
             Text(TrackSettingsCopy.pan, style = TembraTheme.typography.bodyLarge, color = colors.onSurface)
             PanSlider(pan = state.pan, onPan = callbacks.onPan, onSettled = callbacks.onPanSettled, modifier = Modifier.weight(1f), testTag = TrackSettingsTestTags.PAN)
         }
-        // A drum track's kit (feature 014, spec FR-011): the row names it and opens the sequencer, where it is chosen.
+        // A drum track's kit (feature 014, spec FR-011): the row names it and opens the sequencer, where it is chosen. With
+        // the drum sequencer hidden (release builds, 2026-12-25) it only names the kit.
+        val drumSequencer = LocalDrumSequencerShown.current
         state.kitName?.let { kit ->
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = spacing.touchTargetMin)
                     .testTag(TrackSettingsTestTags.KIT)
-                    .pointerHoverIcon(PointerIcon.Hand)
-                    .clickable(enabled = state.canOpenPads, role = Role.Button, onClickLabel = TimelineCopy.openDrumSequencer, onClick = callbacks.onOpenPads)
+                    .then(
+                        if (drumSequencer) {
+                            Modifier
+                                .pointerHoverIcon(PointerIcon.Hand)
+                                .clickable(enabled = state.canOpenPads, role = Role.Button, onClickLabel = TimelineCopy.openDrumSequencer, onClick = callbacks.onOpenPads)
+                        } else {
+                            Modifier
+                        },
+                    )
                     .semantics(mergeDescendants = true) {},
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(TimelineCopy.kit(kit), style = TembraTheme.typography.bodyLarge, color = if (state.canOpenPads) colors.onSurface else colors.onSurface.copy(alpha = DisabledAlpha))
-                Icon(
-                    imageVector = TembraIcons.vector(TembraIcon.GridView),
-                    contentDescription = null,
-                    tint = if (state.canOpenPads) colors.primary else colors.primary.copy(alpha = DisabledAlpha),
-                )
+                val active = state.canOpenPads || !drumSequencer
+                Text(TimelineCopy.kit(kit), style = TembraTheme.typography.bodyLarge, color = if (active) colors.onSurface else colors.onSurface.copy(alpha = DisabledAlpha))
+                if (drumSequencer) {
+                    Icon(
+                        imageVector = TembraIcons.vector(TembraIcon.GridView),
+                        contentDescription = null,
+                        tint = if (state.canOpenPads) colors.primary else colors.primary.copy(alpha = DisabledAlpha),
+                    )
+                }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm), verticalAlignment = Alignment.CenterVertically) {

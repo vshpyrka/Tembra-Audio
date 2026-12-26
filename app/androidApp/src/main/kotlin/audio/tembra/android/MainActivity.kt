@@ -83,7 +83,7 @@ class MainActivity : ComponentActivity() {
             // This activity rotates in place (configChanges), which leaves Compose's window size one rotation behind on some
             // devices (API 28 and 30 seen); the wrapper hands every adaptive layout the laid-out window instead.
             ProvideLaidOutWindowSize {
-                App(appGraph = appGraph, developerView = request, tunerTestSignal = testSignal, tunerNoiseGate = noiseGate, metronomeDebug = metronomeDebug, projectsSeed = projectsSeed, stressProject = stressProject, effectsLoadProject = effectsLoadProject, padsLoadProject = padsLoadProject)
+                App(appGraph = appGraph, drumSequencerShown = AndroidDrumSequencerShown, developerView = request, tunerTestSignal = testSignal, tunerNoiseGate = noiseGate, metronomeDebug = metronomeDebug, projectsSeed = projectsSeed, stressProject = stressProject, effectsLoadProject = effectsLoadProject, padsLoadProject = padsLoadProject)
             }
         }
     }
@@ -119,7 +119,7 @@ class MainActivity : ComponentActivity() {
     // Meta+/ lists the app's shortcuts, from the same catalogue as the in-app sheet (feature 011, spec FR-022).
     override fun onProvideKeyboardShortcuts(data: MutableList<KeyboardShortcutGroup>, menu: Menu?, deviceId: Int) {
         super.onProvideKeyboardShortcuts(data, menu, deviceId)
-        data.addAll(systemShortcutGroups())
+        data.addAll(systemShortcutGroups(AndroidDrumSequencerShown))
     }
 
     // The graph's hosts outlive this activity: each lets go of it here. Each detach names the activity, because a finishing

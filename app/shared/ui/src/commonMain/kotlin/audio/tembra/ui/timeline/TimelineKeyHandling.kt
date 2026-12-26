@@ -12,6 +12,7 @@ import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.platform.InspectorInfo
 import audio.tembra.core.project.Beats
+import audio.tembra.ui.pads.LocalDrumSequencerShown
 import audio.tembra.ui.shortcuts.KeyInput
 import audio.tembra.ui.shortcuts.LocalShortcutPlatform
 import audio.tembra.ui.shortcuts.ShortcutCatalogue
@@ -70,7 +71,8 @@ private class TimelineKeysNode(var state: () -> TimelineUiState, var callbacks: 
             }
         }
         val action = ShortcutCatalogue.match(KeyInput.of(event), ShortcutScope.Timeline, currentValueOf(LocalShortcutPlatform)) ?: return false
-        return ShortcutDispatcher.dispatch(action, ShortcutTargets(timeline = TimelineKeyTargets(state, { callbacks })))
+        val drumSequencer = currentValueOf(LocalDrumSequencerShown)
+        return ShortcutDispatcher.dispatch(action, ShortcutTargets(timeline = TimelineKeyTargets(state, { callbacks }, drumSequencer = { drumSequencer })))
     }
 
     override fun onPreKeyEvent(event: KeyEvent): Boolean = false
@@ -84,6 +86,7 @@ private class TimelineKeysNode(var state: () -> TimelineUiState, var callbacks: 
 internal class TimelineKeyTargets(
     private val state: () -> TimelineUiState,
     private val callbacks: () -> TimelineCallbacks,
+    private val drumSequencer: () -> Boolean = { true },
 ) : TimelineShortcuts {
     override fun playPause() = true.also { callbacks().onPlayPause() }
 
@@ -130,8 +133,10 @@ internal class TimelineKeyTargets(
     override fun trackEffects() = true.also { state().selection.trackIdOrNull?.let(callbacks().onTrackEffects) }
 
     // Feature 014 (FR-018, FR-020, FR-023): the selected pattern clip's keys. Without one, or while a count-in or a take
-    // runs (FR-013), each declines, so Enter still reaches a focused control's own key handling.
+    // runs (FR-013), each declines, so Enter still reaches a focused control's own key handling. With the drum sequencer
+    // hidden (release builds, 2026-12-25) Enter opens nothing and declines too.
     override fun editPattern(): Boolean {
+        if (!drumSequencer()) return false
         val clip = editablePatternClip() ?: return false
         callbacks().onOpenPattern(clip.id)
         return true

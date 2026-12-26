@@ -10,6 +10,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import audio.tembra.ui.di.AppGraph
+import audio.tembra.ui.pads.LocalDrumSequencerShown
 import audio.tembra.ui.perf.anchorRoot
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.TimelineCallbacks
@@ -22,11 +23,12 @@ import kotlinx.coroutines.delay
  * and the theme around [MixerWindowScreen], the way `App` roots the main window, with the perf anchor root so the
  * journeys and the adb drivers reach the window's controls by tag. Android's `MixerWindowActivity` sets this as its
  * content and finishes on [onProjectGone]. [onClose] is the header's back button and Escape: the host closes the window and
- * brings the timeline's forward (iOS has no mixer window).
+ * brings the timeline's forward (iOS has no mixer window). [drumSequencerShown] is the main window's: hidden, a drum
+ * strip's menu offers no way into the sequencer.
  */
 @Composable
-fun MixerWindow(appGraph: AppGraph, modifier: Modifier = Modifier, onProjectGone: () -> Unit = {}, onClose: () -> Unit = {}) {
-    CompositionLocalProvider(LocalMetroViewModelFactory provides appGraph.metroViewModelFactory) {
+fun MixerWindow(appGraph: AppGraph, drumSequencerShown: Boolean, modifier: Modifier = Modifier, onProjectGone: () -> Unit = {}, onClose: () -> Unit = {}) {
+    CompositionLocalProvider(LocalMetroViewModelFactory provides appGraph.metroViewModelFactory, LocalDrumSequencerShown provides drumSequencerShown) {
         TembraTheme {
             Box(Modifier.anchorRoot()) { MixerWindowScreen(onProjectGone = onProjectGone, onClose = onClose, modifier = modifier) }
         }

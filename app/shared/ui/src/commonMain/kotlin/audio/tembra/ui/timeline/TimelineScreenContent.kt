@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.project.Beats
 import audio.tembra.core.project.TempoMap
+import audio.tembra.ui.pads.LocalDrumSequencerShown
 import audio.tembra.ui.session.InputTelemetry
 import audio.tembra.ui.session.MixTelemetry
 import audio.tembra.ui.designsystem.FocusMemory
@@ -113,7 +114,8 @@ internal fun TimelineScreenContent(
     // The ⌘ chords' menu commands on iPad (feature 011, spec FR-018a) act on the state showing now.
     val currentState by rememberUpdatedState(state)
     val currentCallbacks by rememberUpdatedState(callbacks)
-    val menuTargets = remember { TimelineKeyTargets({ currentState }, { currentCallbacks }) }
+    val drumSequencer = LocalDrumSequencerShown.current
+    val menuTargets = remember(drumSequencer) { TimelineKeyTargets({ currentState }, { currentCallbacks }, drumSequencer = { drumSequencer }) }
     RegisterShortcuts(ShortcutTargets(timeline = menuTargets))
     val transportCallbacks = TransportCallbacks(
         onPlayPause = callbacks.onPlayPause,
