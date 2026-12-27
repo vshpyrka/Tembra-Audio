@@ -76,7 +76,12 @@ import kotlin.test.assertTrue
  * short for its words on one line the readout sets its value over its place, and in less it is left out; the buttons
  * keep their 44 dp and their places whatever the readout says.
  *
- * That a run of steps is one undo step is the controller's (`AutomationControllerTest`).
+ * With several points selected (spec FR-024, FR-028; T103) the bar counts them, Delete says how many it removes, and
+ * each press is reported once whatever their number: the command a press reaches acts on the whole selection.
+ *
+ * That a run of steps is one undo step is the controller's (`AutomationControllerTest`), and so is what the commands
+ * do to several points: that all of them take a step or none, that the whole curve taken by "Select all" is a decibel
+ * lower after two taps on "−" and stops together at the foot, and that Delete removes them as one undo step.
  */
 @OptIn(ExperimentalTestApi::class)
 class PointBarTest {
@@ -235,6 +240,46 @@ class PointBarTest {
         onNodeWithTag(AutomationTestTags.BAR_READOUT).assertTextEquals("4 points")
         onNodeWithTag(AutomationTestTags.BAR_DELETE).assertContentDescriptionEquals("Delete 4 points")
         assertTheBarsOrder()
+    }
+
+    // --- Several points (FR-024, FR-028) --------------------------------------------------------------------------------
+
+    /** The bar's buttons act on all the selected points: each press is one report, which the command it reaches applies to every one of them. */
+    @Test
+    fun withFourPointsSelectedEachButtonsPressIsReportedOnce() = runComposeUiTest {
+        readout = AutomationCopy.points(4)
+        setBar(count = 4)
+        onNodeWithTag(AutomationTestTags.BAR_READOUT).assertTextEquals("4 points")
+        for (tag in BUTTONS) onNodeWithTag(tag).assertIsEnabled().assertWidthIsAtLeast(TARGET).assertHeightIsAtLeast(TARGET)
+
+        for (tag in BUTTONS.take(4)) onNodeWithTag(tag).performClick()
+        assertEquals(listOf(-1, 1), steps)
+        assertEquals(listOf(-1, 1), nudges)
+        assertEquals(0, deletes, "a stepper removed")
+
+        onNodeWithTag(AutomationTestTags.BAR_DELETE).assertContentDescriptionEquals("Delete 4 points").performClick()
+        assertEquals(1, deletes, "Delete of four points is one removal, not four")
+        assertEquals(listOf(-1, 1), steps, "Delete also stepped")
+        assertEquals(listOf(-1, 1), nudges, "Delete also moved")
+    }
+
+    /**
+     * Quickstart §10: with a whole curve selected, two taps on "−" are two steps down, reported one each; the readout
+     * goes on counting the points, whose values it does not show, and no button moves or leaves.
+     */
+    @Test
+    fun twoTapsOnMinusAreTwoStepsDownAndTheReadoutStillCountsThePoints() = runComposeUiTest {
+        readout = AutomationCopy.points(4)
+        setBar(count = 4)
+        val places = BUTTONS.map { boundsOf(it) }
+
+        repeat(2) { onNodeWithTag(AutomationTestTags.BAR_LOWER).performClick() }
+
+        assertEquals(listOf(-1, -1), steps)
+        assertTrue(nudges.isEmpty() && deletes == 0, "a step also moved or removed: $nudges, $deletes")
+        onNodeWithTag(AutomationTestTags.BAR_READOUT).assertTextEquals("4 points")
+        onNodeWithTag(AutomationTestTags.BAR_DELETE).assertContentDescriptionEquals("Delete 4 points")
+        assertEquals(places, BUTTONS.map { boundsOf(it) }, "a button moved while the selection was stepped")
     }
 
     // --- Names and sizes (FR-011, FR-024; constitution, Principle IV) --------------------------------------------------

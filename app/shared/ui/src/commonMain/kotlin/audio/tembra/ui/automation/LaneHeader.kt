@@ -60,13 +60,13 @@ import audio.tembra.ui.transport.TransportButton
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-// The parts of a lane's header (feature 015, contracts/automation-ui.md §2 and §5; spec FR-011, FR-016, FR-031,
-// FR-042, FR-044): the setting button, the automation switch, "Record moves", the menu and Close. Each is stateless and
-// stands by itself, so the 48 dp strip (`LaneStrip`) and the header column (`LaneColumn`) arrange the same parts, each
-// its own way. Every part has a touch area of 44 dp and a hover state through its interaction source; those that show
-// no words carry a tooltip with their name, which is their name for a screen reader too. The line of a setting that is
-// not in use (spec FR-050) is the header's as well; the lane shows it at its own top, where it stands by the header in
-// both arrangements.
+// The parts of a lane's header (feature 015, contracts/automation-ui.md §2 and §5; spec FR-011, FR-016, FR-028,
+// FR-031, FR-042, FR-044): the setting button, the automation switch, "Record moves", the menu and Close. Each is
+// stateless and stands by itself, so the 48 dp strip (`LaneStrip`) and the header column (`LaneColumn`) arrange the
+// same parts, each its own way. Every part has a touch area of 44 dp and a hover state through its interaction source;
+// those that show no words carry a tooltip with their name, which is their name for a screen reader too. The line of
+// a setting that is not in use (spec FR-050) is the header's as well; the lane shows it at its own top, where it
+// stands by the header in both arrangements.
 
 /**
  * The lane's setting: its [name] ("Volume", "Distortion · Tone") and its [value] in the setting's own unit as [scale]
@@ -322,12 +322,14 @@ internal fun LaneRecord(
 }
 
 /**
- * The lane's menu (spec FR-044; contracts/automation-ui.md §5): the app's "…" button, named "More" by its tooltip and
- * for a screen reader, and the menu that hangs from it while [expanded], with its one entry, "Clear automation".
- * [onOpen] is a press on the button, [onDismiss] what closes the menu, a chosen entry included, and [onClear] the
- * entry chosen. The entry is listed whatever the lane shows, so that the menu reads the same on every lane, and is
- * available only where the lane [canClear]: a setting without a curve has nothing to clear, and no curve is cleared
- * while a count-in or a take runs (spec FR-038). The button opens the menu either way.
+ * The lane's menu (spec FR-028, FR-044; contracts/automation-ui.md §5): the app's "…" button, named "More" by its
+ * tooltip and for a screen reader, and the menu that hangs from it while [expanded], with its two entries, "Select
+ * all" above "Clear automation". [onOpen] is a press on the button, [onDismiss] what closes the menu, a chosen entry
+ * included, and [onSelectAll] and [onClear] the entry chosen. Both are listed whatever the lane shows, so that the
+ * menu reads the same on every lane, and each is available only where it has something to do. "Select all" where the
+ * lane [canSelectAll]: a setting without a curve has no point to select, and none is selected while a count-in or a
+ * take runs. "Clear automation" where the lane [canClear]: a setting without a curve has nothing to clear, and no
+ * curve is cleared while a count-in or a take runs (spec FR-038). The button opens the menu either way.
  *
  * `compose-component-design`: [modifier] goes to the root, which is the menu's own box. The box has the button's size
  * and the menu takes no room in it, so an arrangement measures and places this part as it would the button alone.
@@ -337,18 +339,30 @@ internal fun LaneMenu(
     expanded: Boolean,
     onOpen: () -> Unit,
     onDismiss: () -> Unit,
+    onSelectAll: () -> Unit,
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
+    canSelectAll: Boolean = true,
     canClear: Boolean = true,
     interactionSource: MutableInteractionSource? = null,
     testTag: String? = null,
 ) {
-    val items = remember(canClear) { listOf(MenuItemSpec(MENU_CLEAR, AutomationCopy.clearAutomation, enabled = canClear)) }
+    val items = remember(canSelectAll, canClear) {
+        listOf(
+            MenuItemSpec(MENU_SELECT_ALL, AutomationCopy.selectAll, enabled = canSelectAll),
+            MenuItemSpec(MENU_CLEAR, AutomationCopy.clearAutomation, enabled = canClear),
+        )
+    }
     TembraMenu(
         expanded = expanded,
         onDismiss = onDismiss,
         items = items,
-        onSelect = { entry -> if (entry == MENU_CLEAR) onClear() },
+        onSelect = { entry ->
+            when (entry) {
+                MENU_SELECT_ALL -> onSelectAll()
+                MENU_CLEAR -> onClear()
+            }
+        },
         modifier = modifier,
         rowTagPrefix = MENU_ROW_TAGS,
     ) {
@@ -410,7 +424,8 @@ internal fun unusedLineHeight(): Int = with(LocalDensity.current) { TembraTheme.
 /** How an unavailable control is drawn, as the app's other controls are. */
 private const val UNAVAILABLE_ALPHA = 0.38f
 
-/** The menu's one entry, and what its rows' tags begin with: `automation.lane.menu`, taken from the entries' own builder. */
+/** The menu's entries, and what its rows' tags begin with: `automation.lane.menu`, taken from the entries' builder. */
+private const val MENU_SELECT_ALL = "selectAll"
 private const val MENU_CLEAR = "clear"
 private val MENU_ROW_TAGS = AutomationTestTags.laneMenuEntry("").removeSuffix(".")
 

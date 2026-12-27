@@ -28,6 +28,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.onNodeWithTag
@@ -40,6 +42,7 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import audio.tembra.core.curve.Bend
 import audio.tembra.core.curve.Curve
 import audio.tembra.core.curve.CurveMorph
 import audio.tembra.core.curve.MutableCurve
@@ -79,7 +82,9 @@ import kotlin.test.assertTrue
  * nearest point to a touch within a finger's width and its straight pieces at a slider's tolerance; the five effect
  * shapes, each following a plain slider; and the curve between a sharp corner and a rounded one at a slider's progress,
  * equal to each shape at its end. Feature 015 adds a fourth (T068, contracts/curve-toolkit-additions.md §2): a stroke
- * and the points kept of it at a slider's tolerance.
+ * and the points kept of it at a slider's tolerance; and a fifth (contracts/curve-toolkit-additions.md §1; spec
+ * FR-027): a stretch between two points with its bend handle, which bows it both ways, and the two parts a tap cuts it
+ * into, laid over the whole.
  *
  * The free curve's numbers are read from the gallery's own state, which the test hands it; the pictures are read from
  * the plots' captures against opaque stand-ins for their tokens, as the effects' plots are tested: the curve's
@@ -91,6 +96,7 @@ class CurveGalleryTest {
 
     private val free = FreeCurveState()
     private val thinning = ThinningState()
+    private val bending = BendState()
     private val scroll = ScrollState(0)
     private var slopPx = 0f
 
@@ -115,7 +121,7 @@ class CurveGalleryTest {
         setContent {
             Themed {
                 Column(Modifier.width(WIDTH).verticalScroll(scroll).testTag(HOST)) {
-                    CurveGallery(freeCurve = free, thinning = thinning)
+                    CurveGallery(freeCurve = free, thinning = thinning, bend = bending)
                 }
             }
         }
@@ -309,6 +315,7 @@ class CurveGalleryTest {
             CurveGalleryCopy.shapesHeading,
             CurveGalleryCopy.glideHeading,
             CurveGalleryCopy.thinningHeading,
+            CurveGalleryCopy.bendHeading,
         )
         for (heading in headings) {
             onNodeWithText(heading).performScrollTo().assertIsDisplayed().assert(isHeading())
@@ -317,6 +324,7 @@ class CurveGalleryTest {
         for (type in EffectType.entries) onNodeWithTag(CurveGalleryTestTags.shape(type)).performScrollTo().assertIsDisplayed()
         onNodeWithTag(CurveGalleryTestTags.GLIDE_PLOT).performScrollTo().assertIsDisplayed()
         onNodeWithTag(CurveGalleryTestTags.THIN_PLOT).performScrollTo().assertIsDisplayed()
+        onNodeWithTag(CurveGalleryTestTags.BEND_PLOT).performScrollTo().assertIsDisplayed()
     }
 
     /** Spec US7 scenario 1: a dragged point takes the curve with it, under the finger, and every join stays smooth. */
@@ -785,6 +793,193 @@ class CurveGalleryTest {
         assertEquals(kept, keptNow())
     }
 
+    // --- Bend (feature 015) ----------------------------------------------------------------------------------------------
+
+    private fun ComposeUiTest.bendPlot(): SemanticsNodeInteraction = onNodeWithTag(CurveGalleryTestTags.BEND_PLOT)
+
+    private fun ComposeUiTest.bendHandle(): SemanticsNodeInteraction = onNodeWithTag(CurveGalleryTestTags.BEND_HANDLE)
+
+    private fun ComposeUiTest.bendNow(): Bend = runOnIdle { bending.bend }
+
+    /**
+     * Where a stretch of the shape [shape] stands at the share [p] of its length, in the bend plot's own pixels: the
+     * stretch runs from the lower left corner of the plot's unit square to its upper right one.
+     */
+    private fun bendPlaceOf(p: Float, shape: Bend): Offset = Offset(bending.transform.pixelX(p), bending.transform.pixelY(shape.at(p)))
+
+    /** How far the stretch's second point stands above its first on the screen, in pixels. */
+    private fun bendRise(): Float = bending.transform.bottom - bending.transform.top
+
+    /**
+     * A finger comes down on the middle of the bend handle and moves [upward] pixels up the plot, down it for a
+     * negative way: first as far as the touch slop, which the handle does not count, then the way itself.
+     */
+    private fun ComposeUiTest.dragBendHandle(upward: Float) {
+        val slop = if (upward < 0f) slopPx else -slopPx
+        bendHandle().performTouchInput {
+            down(center)
+            moveBy(Offset(0f, slop))
+            moveBy(Offset(0f, -upward))
+            up()
+        }
+        waitForIdle()
+    }
+
+    /** The bend handle is centred on the middle of the stretch's length, on the stretch as [shape] bends it. */
+    private fun ComposeUiTest.assertBendHandleOn(shape: Bend) {
+        val plot = bendPlot().getBoundsInRoot()
+        val box = bendHandle().getBoundsInRoot()
+        val place = bendPlaceOf(0.5f, shape)
+        val across = plot.left + with(density) { place.x.toDp() }
+        val down = plot.top + with(density) { place.y.toDp() }
+        assertTrue(abs(((box.left + box.right) / 2 - across).value) <= 1f, "the bend handle is not half way along the stretch, at $across: $box")
+        assertTrue(abs(((box.top + box.bottom) / 2 - down).value) <= 1f, "the bend handle is not on the stretch, at $down down: $box")
+    }
+
+    /**
+     * Feature 015 (contracts/curve-toolkit-additions.md §1; spec FR-027): the stretch is straight at first; its handle,
+     * half way along it, bows it up and down under the finger (`Bend.moulded`) and never past the most a bend gives, a
+     * quarter and three quarters of the stretch's height; a double tap makes it straight again, and so does Home; and
+     * the page does not scroll under the handle.
+     */
+    @Test
+    fun theBendHandleBowsTheStretchBothWaysAndADoubleTapMakesItStraight() = runComposeUiTest {
+        setGallery()
+        onNodeWithText(CurveGalleryCopy.bendHeading).performScrollTo().assertIsDisplayed().assert(isHeading())
+        bendPlot().performScrollTo().assertIsDisplayed().assertContentDescriptionEquals(CurveGalleryCopy.bendPlot)
+        waitForIdle()
+        val scrolled = scroll.value
+        assertEquals(Bend.Straight, bendNow(), "the stretch at first")
+        assertTrue(bendRise() > dp(100.dp), "the case's own ground: the stretch is ${bendRise()} pixels high")
+        assertBendHandleOn(Bend.Straight)
+        var image = picture(CurveGalleryTestTags.BEND_PLOT)
+        for (p in PARTS_OF_A_STRETCH) assertCurveAt(bendPlaceOf(p, Bend.Straight), image, "the straight stretch at $p of its length")
+
+        // Up by 20 dp: the handle goes with the finger, and the bend is the one whose handle stands there.
+        dragBendHandle(dp(20.dp))
+        val bowed = bendNow()
+        val height = 0.5f + dp(20.dp) / bendRise()
+        assertNear(height, bowed.handle, BEND_UNIT, "the handle's height after 20 dp upward")
+        assertEquals(Bend.Straight.x, bowed.x, "the handle moved the bend along the stretch")
+        assertNear(Bend.Straight.moulded(height).y, bowed.y, 2 * BEND_UNIT, "the bend that puts the handle there")
+        assertBendHandleOn(bowed)
+        bendHandle().assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, CurveGalleryCopy.percent(bowed.handle)))
+        // The picture: the stretch is drawn where the bend puts it, and has left where it ran straight.
+        image = picture(CurveGalleryTestTags.BEND_PLOT)
+        for (p in PARTS_OF_A_STRETCH) assertCurveAt(bendPlaceOf(p, bowed), image, "the bowed stretch at $p of its length")
+        assertTrue((bendPlaceOf(0.3f, Bend.Straight) - bendPlaceOf(0.3f, bowed)).getDistance() > dp(8.dp), "the case's own ground: the bowed stretch is too close to the straight one to tell them apart")
+        assertNoCurveAt(bendPlaceOf(0.3f, Bend.Straight), image, "where the stretch ran straight")
+        assertEquals(scrolled, scroll.value, "the page scrolled under a finger that held the bend handle")
+
+        // Down by more than the bend allows: the handle stops a quarter of the way up, the slowest start a bend gives.
+        dragBendHandle(-dp(80.dp))
+        assertEquals(0f, bendNow().y, "the bend at its lowest")
+        assertNear(0.25f, bendNow().handle, 0.001f, "the handle's height at the lowest bend")
+        assertBendHandleOn(bendNow())
+        // And up by more than it allows: three quarters of the way up.
+        dragBendHandle(dp(90.dp))
+        assertEquals(1f, bendNow().y, "the bend at its highest")
+        assertNear(0.75f, bendNow().handle, 0.001f, "the handle's height at the highest bend")
+        assertBendHandleOn(bendNow())
+        assertEquals(scrolled, scroll.value, "the page scrolled under a finger that held the bend handle")
+
+        // A double tap on the handle: straight again.
+        bendHandle().performTouchInput { doubleClick() }
+        waitForIdle()
+        assertEquals(Bend.Straight, bendNow(), "the stretch after a double tap on its handle")
+        assertTrue(runOnIdle { bending.cut }.isNaN(), "a double tap on the handle cut the stretch")
+        image = picture(CurveGalleryTestTags.BEND_PLOT)
+        for (p in PARTS_OF_A_STRETCH) assertCurveAt(bendPlaceOf(p, Bend.Straight), image, "the stretch made straight, at $p of its length")
+
+        // The keys: Up and Down step the handle, Page Up and Page Down page it, Home makes the stretch straight.
+        bendHandle().requestFocus()
+        bendHandle().assertIsFocused()
+        bendHandle().performKeyInput { pressKey(Key.DirectionUp) }
+        assertNear(0.5f + BendState.STEP, bendNow().handle, 0.001f, "one step upward")
+        bendHandle().performKeyInput { pressKey(Key.PageDown) }
+        assertNear(0.5f + BendState.STEP - BendState.PAGE, bendNow().handle, 0.001f, "a page downward")
+        bendHandle().performKeyInput { pressKey(Key.MoveHome) }
+        assertEquals(Bend.Straight, bendNow(), "the stretch after Home")
+        bendHandle().assertIsFocused()
+    }
+
+    /**
+     * Feature 015 (contracts/curve-toolkit-additions.md §1; spec FR-019, FR-027): a tap on the plot cuts the stretch
+     * where it is tapped (`Bend.split`), and the two parts, each a bend of its own, are drawn in two colours over the
+     * whole, which shows beside them: they lie on it at every place. The handle still bows the whole and the parts
+     * follow; a tap beside the stretch makes it whole again.
+     */
+    @Test
+    fun aTapCutsTheStretchIntoTwoPartsThatLieOnTheWhole() = runComposeUiTest {
+        setGallery()
+        bendPlot().performScrollTo()
+        waitForIdle()
+        val cutLine = onNodeWithTag(CurveGalleryTestTags.BEND_CUT)
+        cutLine.assertTextEquals(CurveGalleryCopy.bendWhole)
+        bendPlot().assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, CurveGalleryCopy.bendWhole))
+        assertTrue(runOnIdle { bending.cut }.isNaN(), "the stretch is cut before any tap")
+        dragBendHandle(dp(20.dp))
+        val bowed = bendNow()
+        // Whole, the stretch is one line in the curve's colour, with nothing under it.
+        var image = picture(CurveGalleryTestTags.BEND_PLOT)
+        for (p in PARTS_OF_A_STRETCH) {
+            assertCurveAt(bendPlaceOf(p, bowed), image, "the whole stretch at $p of its length")
+            assertTrue(image.most(bendPlaceOf(p, bowed), probe()) { it.reference() } < THIN_STROKE, "something lies under the whole stretch at $p of its length")
+        }
+
+        // A tap on the stretch, three tenths of the way along it.
+        bendPlot().performTouchInput { click(bendPlaceOf(0.3f, bowed)) }
+        waitForIdle()
+        val cut = runOnIdle { bending.cut }
+        assertNear(0.3f, cut, UNIT, "where the tap cut the stretch")
+        assertEquals(bowed, bendNow(), "the cut changed the stretch's bend")
+        val parts = bowed.split(cut)
+        assertEquals(parts.first, runOnIdle { bending.left }, "the bend of the part before the cut")
+        assertEquals(parts.second, runOnIdle { bending.right }, "the bend of the part after the cut")
+        assertTrue(parts.first != bowed && parts.second != bowed, "the case's own ground: a part has the whole's bend")
+        cutLine.assertTextEquals(CurveGalleryCopy.bendCut(cut))
+        assertEquals("Cut at 30 % of its length: both parts keep the shape.", CurveGalleryCopy.bendCut(0.3f))
+        bendPlot().assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, CurveGalleryCopy.bendCut(cut)))
+
+        // The picture: before the cut the first part in the curve's colour, after it the second in the pieces', both
+        // where the whole stretch runs, and the whole showing beside each of them.
+        image = picture(CurveGalleryTestTags.BEND_PLOT)
+        for (p in PARTS_OF_A_STRETCH) {
+            val place = bendPlaceOf(p, bowed)
+            if (p < cut) {
+                assertCurveAt(place, image, "the part before the cut, at $p of the stretch's length")
+                assertTrue(image.most(place, probe()) { it.piece() } < THIN_STROKE, "the part after the cut is drawn before it, at $p of the stretch's length")
+            } else {
+                assertTrue(image.most(place, probe()) { it.piece() } >= STROKE, "the part after the cut does not lie on the whole at $p of the stretch's length")
+                assertNoCurveAt(place, image, "the part before the cut, drawn after it at $p of the stretch's length")
+            }
+            assertTrue(image.most(place, probe()) { it.reference() } >= THIN_STROKE, "the whole stretch does not show beside its parts at $p of its length")
+        }
+
+        // The handle bows the whole, and the two parts follow it from the same cut.
+        dragBendHandle(-dp(30.dp))
+        val lower = bendNow()
+        assertTrue(bowed.handle - lower.handle > 0.15f, "the handle did not bow the cut stretch: ${bowed.handle} to ${lower.handle}")
+        assertEquals(cut, runOnIdle { bending.cut }, "the cut moved with the handle")
+        assertEquals(lower.split(cut).first, runOnIdle { bending.left }, "the bend of the part before the cut, after the handle moved")
+        assertEquals(lower.split(cut).second, runOnIdle { bending.right }, "the bend of the part after the cut, after the handle moved")
+        image = picture(CurveGalleryTestTags.BEND_PLOT)
+        assertCurveAt(bendPlaceOf(0.15f, lower), image, "the part before the cut, after the handle moved")
+        assertTrue(image.most(bendPlaceOf(0.7f, lower), probe()) { it.piece() } >= STROKE, "the part after the cut does not lie on the whole after the handle moved")
+
+        // A tap beside the stretch, in the room around its square: whole again.
+        bendPlot().performTouchInput { click(Offset(bending.transform.left / 2, bending.transform.pixelY(0.5f))) }
+        waitForIdle()
+        assertTrue(runOnIdle { bending.cut }.isNaN(), "a tap beside the stretch did not make it whole")
+        assertEquals(lower, bendNow(), "making the stretch whole changed its bend")
+        cutLine.assertTextEquals(CurveGalleryCopy.bendWhole)
+        image = picture(CurveGalleryTestTags.BEND_PLOT)
+        for (p in PARTS_OF_A_STRETCH) {
+            assertCurveAt(bendPlaceOf(p, lower), image, "the stretch made whole, at $p of its length")
+            assertTrue(image.most(bendPlaceOf(p, lower), probe()) { it.piece() } < THIN_STROKE, "a part is still drawn on the whole stretch at $p of its length")
+        }
+    }
+
     /** Constitution IV: every handle and every slider has a name and says its value. */
     @Test
     fun everyHandleAndEverySliderIsNamedAndSaysItsValue() = runComposeUiTest {
@@ -814,6 +1009,11 @@ class CurveGalleryTest {
                 .assertContentDescriptionEquals(words.first)
                 .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, words.second))
         }
+        // The bend handle is named, and says how far up its stretch it stands.
+        bendHandle()
+            .performScrollTo()
+            .assertContentDescriptionEquals(CurveGalleryCopy.bendHandle)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, CurveGalleryCopy.percent(0.5f)))
         // A slider's new value is said at once.
         setSlider(CurveGalleryTestTags.shapeSlider(EffectType.Compressor), -30f)
         onNodeWithTag(CurveGalleryTestTags.shapeSlider(EffectType.Compressor))
@@ -895,6 +1095,15 @@ class CurveGalleryTest {
 
         /** The moves of a finger from one place of a drawn stroke to the next. */
         const val STROKE_STEPS = 12
+
+        /**
+         * The shares of the bend plot's stretch a picture is read at: clear of its two points, of the handle half way
+         * along it, which is 44 dp across, and of the cut a test makes three tenths of the way along.
+         */
+        val PARTS_OF_A_STRETCH = listOf(0.15f, 0.22f, 0.38f, 0.7f, 0.8f)
+
+        /** How close two heights on the bend plot's stretch are when a drag of whole pixels put one on the other: the stretch is 144 dp high. */
+        const val BEND_UNIT = 0.02f
 
         val SPACING = TembraSpacing()
     }

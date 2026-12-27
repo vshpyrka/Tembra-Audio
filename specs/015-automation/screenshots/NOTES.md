@@ -402,6 +402,9 @@ the wrapper is given `./app/gradlew -p app …`.
 | 220 | 0007 | targeted | Do the automation, effects and track-settings screen tests pass on the Pixel Tablet (through the tunnel) with Phase 7 and its fixes? | `tools/gradlew-device.sh 127.0.0.1:7103 :shared:ui:connectedAndroidDeviceTest` with the three packages, `--continue --warning-mode all` (the run conditions first) | BUILD SUCCESSFUL in 16 m 38 s: 901 cases (the three packages' host cases run on the device too), no failure, none skipped; no warning; no touch left held |
 | 221 | 0008 | targeted | Do the automation, effects and track-settings screen tests pass on the OPPO CPH2239 (through the tunnel, Android 11) with Phase 7 and its fixes? | `tools/gradlew-device.sh 127.0.0.1:7104 :shared:ui:connectedAndroidDeviceTest` with the three packages, `--continue --warning-mode all` (the run conditions first; the brightness setting refused as always) | BUILD FAILED in 5 m 36 s, broken off: the tunnel dropped the phone for a moment and the run ended at 379 of 901 cases ("Test run failed to complete"). Of the 379, one failure of its own, `LaneHeaderTest.theShortArrangementLeadsWithTheTracksColourAndItsName` (the disc read as the strip's ground), and `SettingListTest.everyRowIsATouchTargetHigh` ended with status −1 as the link went; no warning. The test process left running on the phone was stopped by me; no touch left held |
 | 222 | 0009 | targeted | With the test strip placed at the window's start, do `LaneHeaderTest` and `SettingListTest` pass on the OPPO CPH2239 (360 dp window)? | the same task with the two classes | BUILD SUCCESSFUL in 2 m 59 s: 90 cases, no failure, none skipped; no warning; no touch left held, no test process left |
+| 223 | 0010 | targeted | Does Phase 8 (bends, neighbours, the marked stretch, Select all) compile in `:shared:ui` with its screen tests, and do the host tests pass? | `:shared:ui:testAndroidHostTest :shared:ui:compileAndroidDeviceTest --continue --warning-mode all` | BUILD SUCCESSFUL in 24 s at the first compile: 1 503 host cases, no failure, none skipped. Three warnings, all in `AutomationLaneGestureTest.kt` (lines 216, 222, 245): `PersistentList.set` and `removeAt` are deprecated for `replacingAt` and `removingAt`; replaced |
+| 224 | 0011 | broad | With Phase 8 in, do the host lane and the engine's C++ tests pass and does everything compile without a warning, the screen tests included? | `checkAndroidHost engineHostTest :shared:ui:compileAndroidDeviceTest --continue --warning-mode all` | BUILD SUCCESSFUL in 13 s: every module's host lane ran or was up to date, the screen tests compiled; no warning. `engineHostTest` was up to date (the phase changes nothing in the engine); row 225 makes it run |
+| 225 | 0012 | broad | With Phase 8 in, does the iOS lane pass on the iPhone 18 Pro simulator, and do the engine's C++ tests (the strip's sudden change among them) pass when made to run? | `./gradlew checkIos "-Ptembra.iosSimulator=iPhone 18 Pro" :shared:engine:engineHostTest --rerun --continue --warning-mode all` | BUILD SUCCESSFUL in 2 m 53 s: `:shared:ui` 3 204 cases, no failure, none skipped (the other three modules up to date from row 216: core 1 032, data 249, engine 176); the engine's C++ tests made to run, 680 of 680 passed (`automation_strip_test`'s three sudden-change cases among them). No compiler warning; only the known konan-cache linker lines (351) |
 
 ## Where the work stood when the session's usage limit was reached (2026-12-22, late)
 
@@ -1359,3 +1362,42 @@ once. The three packages run whole on the OPPO with Phase 8, whose code holds th
 | iPhone 14 (physical) | Not run yet | Its walks of quickstart §9 and §10 run together once Phase 8 builds |
 
 No emulator or simulator of mine was left running: the simulator of the walk was shut down after it.
+
+## Phase 8 (US6): shape the line (T102 to T108, 2026-12-27; rows 223 on)
+
+### How it was built
+
+Three helper agents of this session wrote the phase in a side worktree from one brief, tests first: the controller's
+commands and the lane's menu (`setBend`, `deletePoint`, `selectAll`, "Select all"), the gestures (a bend handle's drag
+and double tap, a point held at its neighbour's place, the double tap that removes a point, the marked stretch and a
+group's drag) and the drawing (the bend handles' rings, the band, the "Bend" page of the developer view
+`curve-gallery`). Each part was committed on the side branch as it was handed back; I read the seams between them,
+brought the whole into this worktree and ran it (rows 223 on). It compiled at the first try; three deprecated calls
+in a test file were the only warnings (row 223).
+
+### The walk of quickstart §10 on the iPhone 18 Pro simulator (T107, 2026-12-27)
+
+`ScreenshotMatrix/testAutomationWalkShape` (new; run with `TEST_RUNNER_TEMBRA_STATES=automationWalkShape`) drives the
+Debug app whole, with its engine, on the demo project. A point and a bend handle have no node of their own yet, so
+the walk goes by places in the lane and reads what happened from the lane's own words, the point bar and the project
+file the app saved after each step. One test, no failure, 147 s; the simulator was shut down after it. Captures under
+`phase8/iphone18pro-walk-10-*.png`.
+
+| Step | What was done | What the app showed and saved |
+|------|---------------|-------------------------------|
+| 10.0 | Two taps on the Drums' volume line, the first point dragged down, the second to the top | "Drums, Volume automation, 2 points, on": −26.0 dB at beat 16.75, +6.0 dB at beat 66.75 |
+| 10.1 | The bend handle between them dragged up, then down past the middle, then tapped twice | Up: the stretch stores the bend (0.5, 1.0); down: (0.5, 0.0); after the double tap no bend at all. The finger went past the stretch's own values both ways and the bend stayed at the end of its range: the line never left the two points' values |
+| 10.2 | The stretch bent up again and tapped a quarter of the way along | "3 points": the new point at beat 29.25 with −4.0 dB, on the bent line; its two stretches carry the bends (0.5, 0.57) and (0.5, 1.0), the parts of the whole |
+| 10.3 | The new point dragged past the last one | It stopped at the last point's place: two points at beat 66.75, the dragged one first (−7.1 dB), then +6.0 dB, drawn as an upright step. Played across it (the listening step: a sudden change without a click; not listened to, the sound is off). The drag undone |
+| 10.4 | A touch held 0.9 s on bare lane before the first point and dragged past the last | The three points marked, a band over their span, the bar reads "3 points" and its Delete is named "Delete 3 points". "−" twice: the first point from −26.0 to −27.0 dB. Delete: "no points". Undo: "3 points" |
+| 10.5 | The lane's menu, "Select all", "−" four times, then "−" held for ten seconds | "Delete 3 points". Four steps: every point 2 dB lower (−29.0, −7.0, +3.0 dB), the bends as they were. Held: the points at −59.5, −37.5 and −27.5 dB, each 30.5 dB lower, and one more "−" changes nothing |
+
+Two things the walk showed that the cases do not say in so many words:
+
+- **A group stops within a step of the foot, not on it.** A further half decibel would take the lowest point to
+  −60.04 dB; one point alone is cut short there and reaches the foot, but a group takes no part of a step
+  (`AutomationController.step`: a point the range's end cut short "has not taken the step the others took"), so the
+  whole stands still with its lowest point at −59.5 dB. The shape is kept exactly; FR-028's "when any of them reaches
+  the end of the range" is met to within one step. For the owner's eye.
+- **The first of the three stretches showed no bend handle** while the three points were marked: at the demo's zoom
+  it is about 36 pt long, under the 44 dp of FR-027; the second, longer one showed its ring.

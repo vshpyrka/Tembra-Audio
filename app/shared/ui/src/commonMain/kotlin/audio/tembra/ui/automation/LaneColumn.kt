@@ -17,18 +17,18 @@ import audio.tembra.ui.theme.TembraTheme
 
 /**
  * The header column's arrangement of a lane's header, under the track's header (feature 015,
- * contracts/automation-ui.md §1, §2; spec FR-011, FR-016, FR-031, FR-042, FR-044): the same parts as [LaneStrip] in
- * two rows, each a touch target high as the row's geometry has them (`RowGeometry.ROW_COLUMN_OPEN`), because the
- * column is narrower than the strip's one row of them: the setting button with the setting's name and its value, and
- * under it the automation switch, "Record moves", the menu and Close, whose four touch targets are 176 dp of the
- * column's 200 dp. As wide as its caller makes it; where the setting's name and value ask for more, the name is
- * shortened, its beginning and its end kept.
+ * contracts/automation-ui.md §1, §2; spec FR-011, FR-016, FR-028, FR-031, FR-042, FR-044): the same parts as
+ * [LaneStrip] in two rows, each a touch target high as the row's geometry has them (`RowGeometry.ROW_COLUMN_OPEN`),
+ * because the column is narrower than the strip's one row of them: the setting button with the setting's name and its
+ * value, and under it the automation switch, "Record moves", the menu and Close, whose four touch targets are 176 dp
+ * of the column's 200 dp. As wide as its caller makes it; where the setting's name and value ask for more, the name
+ * is shortened, its beginning and its end kept.
  *
  * What each part shows and reports is what it does in the strip; [row] is the row's place from 0, which the parts'
  * tags carry. The setting button opens the list of its row's settings as it does there ([SettingList]; spec FR-012),
  * also while a count-in or a take runs (spec FR-038); the list hangs from the button and takes no room in the column.
- * The menu hangs from its own button likewise, and whether either is open is the column's own. The point bar joins
- * the column with its own story.
+ * The menu hangs from its own button likewise, with "Select all" and "Clear automation" as the strip's has them, and
+ * whether either is open is the column's own. The point bar joins the column with its own story.
  */
 @Composable
 internal fun LaneColumn(
@@ -83,7 +83,9 @@ internal fun LaneColumn(
                 expanded = menuOpen,
                 onOpen = { menuOpen = true },
                 onDismiss = { menuOpen = false },
+                onSelectAll = { callbacks.onSelectAll(target) },
                 onClear = { callbacks.onClear(target) },
+                canSelectAll = lane.pointCount > 0 && !lane.locked && !lane.written,
                 canClear = lane.curve != null && !lane.locked,
                 testTag = AutomationTestTags.menu(row),
             )

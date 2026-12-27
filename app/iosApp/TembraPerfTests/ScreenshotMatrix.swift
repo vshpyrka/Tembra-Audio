@@ -1249,6 +1249,130 @@ final class ScreenshotMatrix: XCTestCase {
         sleep(1); walked("end", "undone, lane \(laneWords(0).isEmpty ? "closed or empty" : laneWords(0))"); shot("walk-end-undone")
     }
 
+    // --- Feature 015: the walk of quickstart §10 (T107) ------------------------------------------------------------------
+
+    /// The place in the lane of row 0 at [across] of its width and at the height [y].
+    private func lanePoint(_ across: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+        let frame = app.anchor(Anchors.automationLane(0)).frame
+        return app.screenPoint(frame.minX + frame.width * across, y)
+    }
+
+    /// A short press at [from] and a slow drag to [to]: a selected point's drag, or a bend handle's.
+    private func drag(_ from: XCUICoordinate, _ to: XCUICoordinate) {
+        from.press(forDuration: 0.15, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.3)
+        sleep(1)
+    }
+
+    /// The value the lane's setting button reads ("−12.0dB"): the curve's at the playhead.
+    private func settingValue() -> String {
+        app.anchor(Anchors.automationSetting(0)).label.components(separatedBy: ", ").dropFirst().first ?? "?"
+    }
+
+    /// Quickstart §10 on the demo project, the app whole with its engine: a rise bent both ways and made straight by a
+    /// double tap, a point added on the bent line, a point dragged onto its neighbour, a stretch marked by a held touch
+    /// and its three points lowered, deleted and brought back, and "Select all" with four steps down. A point and a
+    /// bend handle have no node of their own yet, so the walk goes by places in the lane; a capture after each step,
+    /// the lane's own words printed and the project's file kept for the notes. It runs only when `TEMBRA_STATES` names
+    /// `automationWalkShape`.
+    func testAutomationWalkShape() {
+        guard states?.contains("automationWalkShape") == true else { return }
+        #if !targetEnvironment(simulator)
+        UIScreen.main.brightness = 0
+        for _ in 0..<16 { XCUIDevice.shared.press(.volumeDown) }
+        #endif
+        openDemo()
+        tapIfPresent(Anchors.transportSkipStart, timeout: 2)
+        guard tapIfPresent(Anchors.timelineTrackMenuFirst), tapIfPresent(Anchors.timelineTrackMenuAutomation),
+              app.anchor(Anchors.automationLane(0)).waitForExistence(timeout: 5) else { walked("10.0", "no lane"); return }
+        sleep(1)
+        let frame = app.anchor(Anchors.automationLane(0)).frame
+        let line = lineY(0, travel: throwOf(level: settingValue()))
+        let low = lineY(0, travel: 0.35)
+        let top = lineY(0, travel: 1)
+        // Clear of the screen's leading edge, which is the system's to go back with.
+        let from: CGFloat = 0.2, to: CGFloat = 0.56
+        let away = lanePoint(0.9, frame.maxY - 6)
+
+        // A rise over four bars: a point on the line dragged down, a second on the flat line dragged to the top.
+        lanePoint(from, line).tap(); sleep(1)
+        drag(lanePoint(from, line), lanePoint(from, low))
+        lanePoint(to, low).tap(); sleep(1)
+        drag(lanePoint(to, low), lanePoint(to, frame.minY + 2))
+        walked("10.0", "rise: \(laneWords(0)), at the start \(settingValue())"); shot("walk-10-0-rise")
+
+        // §10.1 The bend handle beside the selected point: up, down, and a double tap makes the stretch straight.
+        let mid = (from + to) / 2
+        let handle = (low + top) / 2
+        drag(lanePoint(mid, handle), lanePoint(mid, handle - 36))
+        shot("walk-10-1-bowed-up"); sleep(3); keepProjectFile("walk-10-1-bowed-up.json")
+        drag(lanePoint(mid, handle - 36), lanePoint(mid, handle + 36))
+        shot("walk-10-1-bowed-down"); sleep(3); keepProjectFile("walk-10-1-bowed-down.json")
+        lanePoint(mid, handle + 36).doubleTap(); sleep(1)
+        walked("10.1", "after the two bends and the double tap: \(laneWords(0))")
+        shot("walk-10-1-straight"); sleep(3); keepProjectFile("walk-10-1-straight.json")
+
+        // §10.2 A tap on the bent line: the new point lands on the curve, a quarter of the way along the stretch.
+        drag(lanePoint(mid, handle), lanePoint(mid, handle - 30))
+        let quarter = from + (to - from) * 0.25
+        let onTheBend = low + (top - low) * 0.25 - 10
+        lanePoint(quarter, onTheBend).tap(); sleep(1)
+        walked("10.2", "a tap on the bent line: \(laneWords(0))")
+        shot("walk-10-2-point-on-the-bend"); sleep(3); keepProjectFile("walk-10-2-point-on-the-bend.json")
+
+        // §10.3 The new point dragged past its neighbour: the two share the place (the listening step: a sudden change
+        // without a click).
+        drag(lanePoint(quarter, onTheBend), lanePoint(to + 0.08, onTheBend))
+        walked("10.3", "dragged onto its neighbour: \(laneWords(0))")
+        shot("walk-10-3-shared-place"); sleep(3); keepProjectFile("walk-10-3-shared-place.json")
+        tapIfPresent(Anchors.transportPlay); sleep(6)
+        app.pauseIfPlaying(); sleep(1)
+        tapIfPresent(Anchors.transportSkipStart, timeout: 2); sleep(1)
+        walked("10.3", "played across it: \(laneWords(0))")
+        tapIfPresent(Anchors.timelineUndo); sleep(1)
+        away.tap(); sleep(1)
+        walked("10.3", "the drag undone: \(laneWords(0))")
+
+        // §10.4 A finger held on bare lane and dragged over the three points: they are marked and move as one.
+        let bar = app.anchor(Anchors.automationBarDelete)
+        lanePoint(from - 0.08, top + 8).press(forDuration: 0.9, thenDragTo: lanePoint(to + 0.08, top + 8), withVelocity: .slow, thenHoldForDuration: 0.3)
+        sleep(1)
+        let marked = bar.exists ? bar.label : "no point bar"
+        shot("walk-10-4-marked")
+        let before = settingValue()
+        for _ in 0..<2 { tapIfPresent(Anchors.automationBarLower, timeout: 2); usleep(300_000) }
+        sleep(1)
+        walked("10.4", "marked: \(marked); the first point \(before), two steps down \(settingValue())"); shot("walk-10-4-lowered")
+        tapIfPresent(Anchors.automationBarDelete, timeout: 2); sleep(1)
+        let deleted = laneWords(0)
+        shot("walk-10-4-deleted")
+        tapIfPresent(Anchors.timelineUndo); sleep(1)
+        walked("10.4", "deleted: \(deleted); undone: \(laneWords(0))"); shot("walk-10-4-undone")
+        away.tap(); sleep(1)
+
+        // §10.5 "Select all", then four steps down: the whole curve keeps its shape.
+        if tapIfPresent(Anchors.automationMenu(0)), tapIfPresent(Anchors.automationLaneMenuEntry("selectAll")) {
+            sleep(1)
+            let all = bar.exists ? bar.label : "no point bar"
+            let start = settingValue()
+            for _ in 0..<4 { tapIfPresent(Anchors.automationBarLower, timeout: 2); usleep(300_000) }
+            sleep(1)
+            walked("10.5", "Select all: \(all); the first point \(start), four steps down \(settingValue())")
+            shot("walk-10-5-all-lowered"); sleep(3); keepProjectFile("walk-10-5-all-lowered.json")
+            // "−" held until nothing steps any more: the lowest point stands at the foot and the whole curve with it.
+            app.anchor(Anchors.automationBarLower).press(forDuration: 10)
+            sleep(1)
+            let foot = settingValue()
+            tapIfPresent(Anchors.automationBarLower, timeout: 2); sleep(1)
+            walked("10.5", "\"−\" held for ten seconds: the first point \(foot); one more step: \(settingValue())")
+            shot("walk-10-5-at-the-foot"); sleep(3); keepProjectFile("walk-10-5-at-the-foot.json")
+        } else { walked("10.5", "no Select all in the lane's menu") }
+
+        // The demo as it was: every edit undone.
+        away.tap(); sleep(1)
+        undoAll()
+        sleep(1); walked("end", "undone, lane \(laneWords(0).isEmpty ? "closed or empty" : laneWords(0))"); shot("walk-end-undone")
+    }
+
     /// The curve toolkit's gallery (contracts/curve-toolkit.md §C, tag `devtools.curveGallery`): a developer view, so a
     /// Debug build only; a build that does not show it is skipped.
     func testCurveGallery() {

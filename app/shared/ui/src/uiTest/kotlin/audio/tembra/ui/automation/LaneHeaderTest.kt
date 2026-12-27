@@ -105,10 +105,11 @@ import kotlin.test.assertTrue
  * row; and the list, which hangs from the button, moves no part of the header. The list's own rows are
  * `SettingListTest`'s.
  *
- * The menu (spec FR-038, FR-044; contracts/automation-ui.md §5) hangs from its button between "Record moves" and
- * Close, in the strip and in the header column: its one entry, "Clear automation", is reported with the lane's
- * setting, and is listed and unavailable while the setting has no curve and while a take runs. The open menu moves no
- * part of the header and leaves the list of settings closed.
+ * The menu (spec FR-028, FR-038, FR-044; contracts/automation-ui.md §5) hangs from its button between "Record moves"
+ * and Close, in the strip and in the header column: "Select all" above "Clear automation", each reported with the
+ * lane's setting and each listed whatever the lane shows. "Clear automation" is unavailable while the setting has no
+ * curve and while a take runs; "Select all" without points, while a take runs and while a pass holds the lane's
+ * curve (T103). The open menu moves no part of the header and leaves the list of settings closed.
  */
 @OptIn(ExperimentalTestApi::class)
 class LaneHeaderTest {
@@ -121,9 +122,11 @@ class LaneHeaderTest {
     private var deletions = 0
     private val chosen = mutableListOf<Pair<RackTarget, AutomationTarget>>()
     private val cleared = mutableListOf<AutomationTarget>()
+    private val selectedAll = mutableListOf<AutomationTarget>()
     private val callbacks = AutomationCallbacks.None.copy(
         onSetOn = { target, on -> turned += target to on },
         onClear = { cleared += it },
+        onSelectAll = { selectedAll += it },
         onCloseLane = { closed += it },
         onChooseSetting = { owner, target -> chosen += owner to target },
         onArm = { target, armed -> armings += target to armed },
@@ -142,6 +145,12 @@ class LaneHeaderTest {
     private val track = TrackId("t1")
     private val volume = AutomationTarget.TrackVolume(track)
     private val fade = AutomationCurve(on = true, points = persistentListOf(AutomationPoint(Beats(0.0), 0f), AutomationPoint(Beats(8.0), -12f)))
+
+    /** A ride of four points, for the cases that select a whole curve. */
+    private val ride = AutomationCurve(
+        on = true,
+        points = persistentListOf(AutomationPoint(Beats(0.0), -6f), AutomationPoint(Beats(2.0), -12f), AutomationPoint(Beats(4.0), -9f), AutomationPoint(Beats(8.0), -20f)),
+    )
     private val pan = AutomationTarget.TrackPan(track)
     private val reverbMix = AutomationTarget.EffectKnob(RackTarget.Track(track), EffectId("e1"), SettingKey.of(ReverbSettings.Mix))
 
@@ -901,6 +910,133 @@ class LaneHeaderTest {
         assertTrue(cleared.isEmpty(), "a curve was cleared while a take runs: $cleared")
     }
 
+    // --- "Select all" (FR-028, FR-038; contracts/automation-ui.md §5) ----------------------------------------------------
+
+    @Test
+    fun theMenuOffersSelectAllAboveClearAutomationAndReportsItWithTheLanesSetting() = runComposeUiTest {
+        setStrip(volumeLane())
+        assertEquals("automation.lane.menu.selectAll", SELECT_ALL, "the entry's tag, as the contract spells it")
+        onNodeWithTag(SELECT_ALL).assertDoesNotExist()
+        openTheMenu()
+        onNodeWithTag(SELECT_ALL).assertTextEquals(AutomationCopy.selectAll).assertIsEnabled().assertHeightIsAtLeast(TARGET)
+        val selectAll = boundsOf(SELECT_ALL)
+        val clear = boundsOf(CLEAR)
+        assertTrue(selectAll.bottom <= clear.top + EDGE, "\"Select all\" (${selectAll.bottom}) does not stand above \"Clear automation\" (${clear.top})")
+        assertTrue(selectedAll.isEmpty(), "opening the menu selected a curve: $selectedAll")
+
+        onNodeWithTag(SELECT_ALL).performClick()
+        waitForIdle()
+        assertEquals(listOf<AutomationTarget>(volume), selectedAll)
+        onNodeWithTag(SELECT_ALL).assertDoesNotExist()
+        assertTrue(
+            cleared.isEmpty() && turned.isEmpty() && armings.isEmpty() && closed.isEmpty() && chosen.isEmpty(),
+            "\"Select all\" reported as another control: $cleared, $turned, $armings, $closed, $chosen",
+        )
+    }
+
+    /** A setting without a curve has no point to select: the entry stays listed, reads as unavailable and reports nothing. */
+    @Test
+    fun withoutPointsSelectAllIsUnavailable() = runComposeUiTest {
+        setStrip(volumeLane(curve = null))
+        onNodeWithTag(AutomationTestTags.menu(ROW)).assertIsEnabled()
+        openTheMenu()
+        onNodeWithTag(SELECT_ALL).assertTextEquals(AutomationCopy.selectAll).assertIsNotEnabled().performClick()
+        waitForIdle()
+        assertTrue(selectedAll.isEmpty(), "a setting without points had them selected: $selectedAll")
+    }
+
+    /** Spec FR-038: while a count-in or a take runs no point is selected; the menu opens all the same and says so. */
+    @Test
+    fun whileATakeRunsSelectAllIsUnavailable() = runComposeUiTest {
+        setStrip(volumeLane().copy(locked = true))
+        onNodeWithTag(AutomationTestTags.menu(ROW)).assertIsEnabled()
+        openTheMenu()
+        onNodeWithTag(SELECT_ALL).assertTextEquals(AutomationCopy.selectAll).assertIsNotEnabled().performClick()
+        waitForIdle()
+        assertTrue(selectedAll.isEmpty(), "a curve was selected while a take runs: $selectedAll")
+    }
+
+    /** The line of a setting a pass has written is the pass's until it ends: its points are not selected meanwhile, by the menu as by a tap. */
+    @Test
+    fun whileAPassHoldsTheLanesCurveSelectAllIsUnavailable() = runComposeUiTest {
+        setStrip(volumeLane().copy(written = true))
+        openTheMenu()
+        onNodeWithTag(SELECT_ALL).assertTextEquals(AutomationCopy.selectAll).assertIsNotEnabled().performClick()
+        waitForIdle()
+        assertTrue(selectedAll.isEmpty(), "the points of a pass's working curve were selected: $selectedAll")
+    }
+
+    @Test
+    fun inTheHeaderColumnTheMenuOffersSelectAllToo() = runComposeUiTest {
+        setColumn(volumeLane())
+        onNodeWithTag(SELECT_ALL).assertDoesNotExist()
+        openTheMenu()
+        onNodeWithTag(SELECT_ALL).assertTextEquals(AutomationCopy.selectAll).assertIsEnabled()
+        val selectAll = boundsOf(SELECT_ALL)
+        val clear = boundsOf(CLEAR)
+        assertTrue(selectAll.bottom <= clear.top + EDGE, "\"Select all\" (${selectAll.bottom}) does not stand above \"Clear automation\" (${clear.top})")
+        onNodeWithTag(SELECT_ALL).performClick()
+        waitForIdle()
+        assertEquals(listOf<AutomationTarget>(volume), selectedAll)
+        onNodeWithTag(SELECT_ALL).assertDoesNotExist()
+        assertTrue(cleared.isEmpty(), "\"Select all\" cleared a curve: $cleared")
+    }
+
+    @Test
+    fun inTheHeaderColumnSelectAllIsUnavailableWithoutPoints() = runComposeUiTest {
+        setColumn(volumeLane(curve = null))
+        openTheMenu()
+        onNodeWithTag(SELECT_ALL).assertIsNotEnabled().performClick()
+        waitForIdle()
+        assertTrue(selectedAll.isEmpty(), "a setting without points had them selected: $selectedAll")
+    }
+
+    @Test
+    fun inTheHeaderColumnATakeLeavesSelectAllUnavailable() = runComposeUiTest {
+        setColumn(volumeLane().copy(locked = true))
+        openTheMenu()
+        onNodeWithTag(SELECT_ALL).assertIsNotEnabled().performClick()
+        waitForIdle()
+        assertTrue(selectedAll.isEmpty(), "a curve was selected while a take runs: $selectedAll")
+    }
+
+    /**
+     * Quickstart §10: "Select all" chosen, the lane's selection is its whole curve, and the point bar stands in the
+     * place of the controls, the menu's button among them, and counts every point: its buttons then report for all.
+     */
+    @Test
+    fun afterSelectAllThePointBarCountsEveryPointOfTheCurve() = runComposeUiTest {
+        var lane by mutableStateOf(volumeLane(curve = ride))
+        // What the screen does with the command: the lane it shows next has its whole curve selected.
+        val wired = callbacks.copy(onSelectAll = { target -> lane = lane.copy(selection = PointSelection(target, first = 0, count = lane.pointCount)) })
+        setContent {
+            TembraTheme {
+                Box(Modifier.requiredWidth(PHONE).background(TembraTheme.colors.surface)) {
+                    LaneStrip(lane = lane, row = ROW, live = null, callbacks = wired, modifier = Modifier.fillMaxWidth())
+                }
+            }
+        }
+        onNodeWithTag(AutomationTestTags.BAR_READOUT).assertDoesNotExist()
+        openTheMenu()
+        onNodeWithTag(SELECT_ALL).assertIsEnabled().performClick()
+        waitForIdle()
+
+        onNodeWithTag(AutomationTestTags.BAR_READOUT).assertTextEquals("4 points")
+        onNodeWithTag(AutomationTestTags.BAR_DELETE).assertContentDescriptionEquals("Delete 4 points")
+        for (tag in BAR) onNodeWithTag(tag).assertIsEnabled()
+        // The menu left with the controls it stands among, and its list with it.
+        onNodeWithTag(AutomationTestTags.menu(ROW)).assertDoesNotExist()
+        onNodeWithTag(SELECT_ALL).assertDoesNotExist()
+        onNodeWithTag(CLEAR).assertDoesNotExist()
+
+        // Two taps on "−" are two steps down for the whole selection, and Delete one removal.
+        repeat(2) { onNodeWithTag(AutomationTestTags.BAR_LOWER).performClick() }
+        onNodeWithTag(AutomationTestTags.BAR_DELETE).performClick()
+        assertEquals(listOf(-1, -1), steps)
+        assertEquals(1, deletions)
+        assertTrue(nudges.isEmpty() && cleared.isEmpty(), "the bar of a whole curve reported more: $nudges, $cleared")
+    }
+
     // --- The point bar in the strip (FR-024; contracts/automation-ui.md §5) ----------------------------------------------
 
     @Test
@@ -1360,7 +1496,7 @@ class LaneHeaderTest {
     @Test
     fun theMenuButtonHasAHoverStateAndATooltipWithItsName() = runComposeUiTest {
         val source = MutableInteractionSource()
-        setPart { LaneMenu(expanded = false, onOpen = {}, onDismiss = {}, onClear = {}, interactionSource = source, testTag = PART) }
+        setPart { LaneMenu(expanded = false, onOpen = {}, onDismiss = {}, onSelectAll = {}, onClear = {}, interactionSource = source, testTag = PART) }
         onNodeWithText(AutomationCopy.more).assertDoesNotExist()
         // Above the glyph's three dots, inside the round target.
         val plain = colourIn(PART, 22.dp, 6.dp)
@@ -1547,7 +1683,8 @@ class LaneHeaderTest {
         val LIST_PAN = AutomationTestTags.listEntry("pan")
         val LIST_ROWS = listOf(LIST_VOLUME, LIST_PAN, AutomationTestTags.listEffect(0))
 
-        /** The one entry of the lane's menu. */
+        /** The entries of the lane's menu, from its top. */
+        val SELECT_ALL = AutomationTestTags.laneMenuEntry("selectAll")
         val CLEAR = AutomationTestTags.laneMenuEntry("clear")
 
         /** The narrowest phone among the targets, a tablet's window upright, and a phone on its side, where the short arrangement is in use. */

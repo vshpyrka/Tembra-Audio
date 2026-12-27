@@ -35,20 +35,22 @@ import kotlin.math.min
 
 /**
  * The 48 dp arrangement of a lane's header between the track's strip and the lane (feature 015,
- * contracts/automation-ui.md §2 and §5; spec FR-011, FR-016, FR-024, FR-031, FR-042, FR-044, FR-053): from the leading
- * edge the setting button with the setting's name and its value, the automation switch, "Record moves", the menu and
- * Close, each a part of `LaneHeader.kt`. While points of the lane's curve are selected the point bar ([PointBar])
- * stands in the place of the switch, "Record moves", the menu and Close, and the setting button stays; while a
- * count-in or a take runs the four stand there whatever is selected, since the switch and Close keep working then
- * (spec FR-038) and the bar could change nothing. The header column, which is narrower than any window, has an
+ * contracts/automation-ui.md §2 and §5; spec FR-011, FR-016, FR-024, FR-028, FR-031, FR-042, FR-044, FR-053): from
+ * the leading edge the setting button with the setting's name and its value, the automation switch, "Record moves",
+ * the menu and Close, each a part of `LaneHeader.kt`. While points of the lane's curve are selected the point bar
+ * ([PointBar]) stands in the place of the switch, "Record moves", the menu and Close, and the setting button stays;
+ * while a count-in or a take runs the four stand there whatever is selected, since the switch and Close keep working
+ * then (spec FR-038) and the bar could change nothing. The header column, which is narrower than any window, has an
  * arrangement of its own ([LaneColumn]).
  *
  * The setting button shows [lane]'s value at the session's place through composition and, while the project is
  * [playing] and [live] is given, the source's value drawn at each frame. The switch is unavailable while the setting
  * has no curve and otherwise asks for the other state; "Record moves" arms the setting or disarms it, and is
- * unavailable while a count-in or a take runs; the menu ("More") offers "Clear automation", which removes the
- * setting's curve and is unavailable while the setting has none and while a count-in or a take runs; Close hides the
- * lane of its row. [row] is the row's place from 0, which the parts' tags carry.
+ * unavailable while a count-in or a take runs; the menu ("More") offers "Select all", which selects every point of
+ * the setting's curve (spec FR-028) and is unavailable while the curve has no point, while a count-in or a take runs
+ * and while the pass that is being recorded holds the curve, and "Clear automation", which removes the setting's
+ * curve and is unavailable while the setting has none and while a count-in or a take runs; Close hides the lane of
+ * its row. [row] is the row's place from 0, which the parts' tags carry.
  *
  * The bar's readout is one selected point's value and its place in [signature], or the number of several; the bar
  * steps, moves and removes what is selected through [callbacks]. A selection the curve does not have counts as none,
@@ -117,6 +119,9 @@ internal fun LaneStrip(
     val switchable = lane.curve != null
     val armed = lane.armed
     val locked = lane.locked
+    // "Select all" selects where a tap on the lane would: no point during a take, and none of the working curve of the
+    // pass that is being recorded.
+    val selectable = lane.pointCount > 0 && !locked && !lane.written
     val settings = lane.settings
     var listOpen by remember { mutableStateOf(false) }
 
@@ -200,7 +205,9 @@ internal fun LaneStrip(
                 expanded = menuOpen,
                 onOpen = { menuOpen = true },
                 onDismiss = { menuOpen = false },
+                onSelectAll = { callbacks.onSelectAll(target) },
                 onClear = { callbacks.onClear(target) },
+                canSelectAll = selectable,
                 canClear = switchable && !locked,
                 testTag = AutomationTestTags.menu(row),
             )

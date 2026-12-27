@@ -134,7 +134,10 @@ internal fun AutomationLane(
             .semantics { contentDescription = name }
             .traceFirstDraw(PerfSection.AUTOMATION_LANE_OPEN)
             // The travel is placed when the lane is measured, before the readout is placed, and again when it is drawn.
-            .onSizeChanged { frame.measure(it.width.toFloat(), it.height.toFloat(), style.inset, style.reach) }
+            .onSizeChanged {
+                frame.measure(it.width.toFloat(), it.height.toFloat(), style.inset, style.reach)
+                frame.bendMin = style.bendMin
+            }
             .laneGestures(frame, currentLane, currentViewport, currentCallbacks, currentOnScrollBy, currentHaptics, style.reach, edge)
             .drawBehind {
                 val samples = writing?.count(tick.longValue) ?: 0
@@ -202,10 +205,14 @@ private fun DrawScope.drawLane(
     mark: State<Float>,
 ) {
     frame.measure(size.width, size.height, style.inset, style.reach)
+    frame.bendMin = style.bendMin
     frame.write(lane.curve, lane.plain, lane.scale, viewport)
+    frame.writeBends(lane.curve, lane.scale, selection)
     drawLaneReference(frame, style, labels)
+    drawLaneBand(frame, style, lane.curve, selection)
     drawLaneLine(frame, canvas, style, lane.look())
     drawLaneWriting(frame, canvas, style)
+    drawLaneBends(frame, style)
     if (selection != null) drawLaneSelection(frame, style, selection, mark.value)
 }
 

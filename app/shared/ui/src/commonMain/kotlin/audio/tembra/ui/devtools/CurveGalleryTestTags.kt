@@ -28,4 +28,9 @@ internal object CurveGalleryTestTags {
     const val THIN_PLOT = "$ROOT.thin"
     const val THIN_KEPT = "$ROOT.thin.kept"
     const val THIN_TOLERANCE = "$ROOT.thin.tolerance"
+
+    /** The bend's plot (feature 015), its handle and the line that says whether the stretch is whole or where it is cut. */
+    const val BEND_PLOT = "$ROOT.bend"
+    const val BEND_HANDLE = "$ROOT.bend.handle"
+    const val BEND_CUT = "$ROOT.bend.cut"
 }

@@ -33,9 +33,11 @@ import audio.tembra.core.automation.AutomationPoint
 import audio.tembra.core.automation.AutomationTarget
 import audio.tembra.core.automation.EffectSettingScale
 import audio.tembra.core.automation.PanScale
+import audio.tembra.core.automation.PointPlacement
 import audio.tembra.core.automation.SettingKey
 import audio.tembra.core.automation.SettingScale
 import audio.tembra.core.automation.VolumeScale
+import audio.tembra.core.curve.Bend
 import audio.tembra.core.effects.EffectId
 import audio.tembra.core.effects.EffectSettings
 import audio.tembra.core.effects.EffectType
@@ -52,6 +54,7 @@ import audio.tembra.ui.timeline.components.EDGE_SCROLL_PX
 import audio.tembra.ui.timeline.components.viewportGestures
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.random.Random
 import kotlin.test.Test
@@ -71,7 +74,8 @@ import kotlinx.coroutines.delay
  * The lane is stateless, so the test is the plain UI's: a 320 by 168 dp lane on a track's volume, laid inside a box
  * that carries the timeline's own `viewportGestures`, as a row does, so that "left to the timeline" is seen as that
  * box scrolling. The callbacks are recorded and answered as the controller answers them (a selection is shown, a move
- * puts the points where they are wanted). The view rests at the start with a lead-in of 24 dp and 20 dp to a beat:
+ * puts the points where they are wanted, as far as their neighbours let them go, a bend is kept with its stretch, a
+ * removed point goes). The view rests at the start with a lead-in of 24 dp and 20 dp to a beat:
  * beat `b` stands 24 + 20·b dp from the lane's leading edge; the fader's throw puts 0 dB at 55.2 dp from the lane's
  * top, −12 dB at 84 dp, the top (+6 dB) at 12 dp and silence at 156 dp. Every drag's first move is longer than the
  * touch slop of either platform (8 dp on Android, 18 dp on iOS), so that each move of a drag is one report.
@@ -84,11 +88,22 @@ import kotlinx.coroutines.delay
  * stand in a stand-in of the track list, a `scrollable` whose fling coasts for a while, so that a touch can come down
  * on a list that still moves. A case that depends on the long-press time or on the list's coasting stops the test's
  * clock once its content is set and advances it itself.
+ *
+ * The line's shape (User Story 6; spec FR-025 to FR-028, FR-030; T102): the bend handle beside a selected point answers
+ * a drag, which moulds its stretch at every move and closes one step, and a double tap, which makes the stretch
+ * straight; a double tap on a selected point removes it; a touch held still away from every point and every bend
+ * handle and then dragged sideways marks a stretch, whose points the release selects, and one that lifts where it was
+ * held does nothing; several selected points move as one. The handles' places are worked out here as the lane is to
+ * place them: the middle of a stretch in time, on the curve. What holds a dragged point at its neighbour's place is
+ * the controller's `PointPlacement`, so the test's answer to a move places the points by that rule, as the controller
+ * does, and the cases state what the lane asks for.
  */
 @OptIn(ExperimentalTestApi::class)
 class AutomationLaneGestureTest {
 
     private data class Move(val target: AutomationTarget, val first: Int, val points: List<AutomationPoint>)
+
+    private data class BendSet(val target: AutomationTarget, val index: Int, val bend: Bend?)
 
     private val track = TrackId("t1")
     private val volume = AutomationTarget.TrackVolume(track)
@@ -99,6 +114,19 @@ class AutomationLaneGestureTest {
     /** Two points half a beat apart, 10 dp: closer together than a finger. */
     private val close = curveOf(8.0 to -12f, 8.5 to -12f)
 
+    /**
+     * A tenth of the fader's throw at beat 4 (104 dp across the lane, 141.6 dp from its top) rising to nine tenths at
+     * beat 10 (224 dp, 26.4 dp): one stretch, 120 dp long and 115.2 dp high, with its bend handle at beat 7.
+     */
+    private val climb = curveOf(4.0 to VolumeScale.valueAt(0.1f), 10.0 to VolumeScale.valueAt(0.9f))
+
+    /**
+     * Five points in the lane's upper half, at beats 2, 5, 7, 9 and 13 (64, 124, 164, 204 and 284 dp across the lane),
+     * −12 dB (84 dp from the lane's top) and −6 dB (69.6 dp) in turn: the lane's foot is further from all of it than a
+     * touch reaches.
+     */
+    private val ridge = curveOf(2.0 to -12f, 5.0 to -6f, 7.0 to -12f, 9.0 to -6f, 13.0 to -12f)
+
     private val lane = mutableStateOf(volumeLane(fade))
 
     /** Whether the row's lane is open; a closed row carries the timeline's own gestures alone. */
@@ -108,12 +136,15 @@ class AutomationLaneGestureTest {
     private var pixelDensity: Density = Density(1f)
     private var viewport = viewportAt(1.0)
 
-    /** The platform's long-press time, as the content reads it. */
+    /** The platform's long-press time and its double-tap time, as the content reads them. */
     private var longPress = 0L
+    private var doubleTap = 0L
 
     private val added = mutableListOf<Pair<AutomationTarget, Beats>>()
     private val selected = mutableListOf<Triple<AutomationTarget, Int, Int>>()
     private val moves = mutableListOf<Move>()
+    private val bends = mutableListOf<BendSet>()
+    private val deleted = mutableListOf<Pair<AutomationTarget, Int>>()
     private var cleared = 0
     private var settled = 0
 
@@ -122,7 +153,7 @@ class AutomationLaneGestureTest {
     private val timelineScrolls = mutableListOf<Double>()
     private val zooms = mutableListOf<Pair<Double, Double>>()
 
-    /** The haptics the lane asked for, and the moves, the ticks and the settles in the order they came. */
+    /** The haptics the lane asked for, and the moves, the bends, the ticks and the settles in the order they came. */
     private val ticks = mutableListOf<HapticFeedbackType>()
     private val order = mutableListOf<String>()
     private val haptics = object : HapticFeedback {
@@ -171,13 +202,47 @@ class AutomationLaneGestureTest {
             moves += Move(target, first, points)
             order += "move"
             val curve = checkNotNull(lane.value.curve)
-            lane.value = lane.value.copy(curve = curve.copy(points = curve.points.toMutableList().also { all -> points.forEachIndexed { index, point -> all[first + index] = point } }.toPersistentList()))
+            val held = placed(curve.points, first, points)
+            lane.value = lane.value.copy(curve = curve.copy(points = curve.points.toMutableList().also { all -> held.forEachIndexed { index, point -> all[first + index] = point } }.toPersistentList()))
         },
         onSettle = {
             settled++
             order += "settle"
         },
+        onSetBend = { target, index, bend ->
+            bends += BendSet(target, index, bend)
+            order += "bend"
+            val curve = checkNotNull(lane.value.curve)
+            lane.value = lane.value.copy(curve = curve.copy(points = curve.points.replacingAt(index, curve.points[index].copy(bend = stored(bend)))))
+        },
+        onDeletePoint = { target, index ->
+            deleted += target to index
+            // A point that goes takes the selection with it, as the view state drops one whose curve has another number of points.
+            val curve = checkNotNull(lane.value.curve)
+            lane.value = lane.value.copy(curve = curve.copy(points = curve.points.removingAt(index)), selection = null)
+        },
     )
+
+    /**
+     * The run from [first] of [all] where the controller puts it when it is wanted at [wanted], with Snap off (spec
+     * FR-026): held between the neighbours that are not in the run by `PointPlacement`, the core's one rule, as one run
+     * that keeps its length. A point that is dragged past its neighbour stops at the neighbour's place.
+     */
+    private fun placed(all: List<AutomationPoint>, first: Int, wanted: List<AutomationPoint>): List<AutomationPoint> {
+        val (earlier, later) = PointPlacement.neighbours(all, first, first + wanted.size - 1)
+        val span = wanted.last().beats.value - wanted.first().beats.value
+        val room = later?.let { PointPlacement.Neighbour(Beats(it.beats.value - span), it.full) }
+        val start = PointPlacement.place(wanted.first().beats, earlier, room, grid = null, gap = Beats.Zero)
+        val shift = start.value - wanted.first().beats.value
+        return wanted.mapIndexed { index, point -> point.copy(beats = if (index == 0) start else Beats(point.beats.value + shift)) }
+    }
+
+    /** [bend] as a point keeps it: none for the straight line. */
+    private fun stored(bend: Bend?): Bend? = bend?.takeUnless { it == Bend.Straight }
+
+    /** [curve] with the stretch after its point at [index] bent as [bend]. */
+    private fun bent(curve: AutomationCurve, index: Int, bend: Bend): AutomationCurve =
+        curve.copy(points = curve.points.replacingAt(index, curve.points[index].copy(bend = bend)))
 
     private fun curveOf(vararg points: Pair<Double, Float>): AutomationCurve =
         AutomationCurve(on = true, points = points.map { (beats, value) -> AutomationPoint(Beats(beats), value) }.toPersistentList())
@@ -247,6 +312,7 @@ class AutomationLaneGestureTest {
                     pixelDensity = density
                     viewport = view
                     longPress = LocalViewConfiguration.current.longPressTimeoutMillis
+                    doubleTap = LocalViewConfiguration.current.doubleTapTimeoutMillis
                     val row = Modifier.size(WIDTH, HEIGHT).testTag(ROW_TAG)
                     Box(
                         (if (inList) row.scrollable(list, Orientation.Vertical, flingBehavior = coast) else row)
@@ -340,6 +406,8 @@ class AutomationLaneGestureTest {
     private fun assertNothingChanged(what: String) {
         assertEquals(emptyList(), added, "$what added a point")
         assertEquals(emptyList(), moves, "$what moved a point")
+        assertEquals(emptyList(), bends, "$what bent a stretch")
+        assertEquals(emptyList(), deleted, "$what removed a point")
         assertEquals(0, settled, "$what closed a step")
     }
 
@@ -488,7 +556,9 @@ class AutomationLaneGestureTest {
         setLane(volumeLane(fade, selection = 1))
         val starts = listOf(
             "an unselected point" to Offset(xOf(4.0), rowOf(-12f)),
-            "the line" to Offset(xOf(7.0), (rowOf(-12f) + rowOf(0f)) / 2),
+            // A quarter of the way up the fade, at beat 5.5: 30 dp along the lane from the first point and from the
+            // bend handle that stands at the fade's middle beside the selected point, which answers a drag itself.
+            "the line" to Offset(xOf(5.5), rowOf(-12f) + (rowOf(0f) - rowOf(-12f)) / 4),
             "the empty lane" to Offset(xOf(7.0), laneHeight() - px(8.dp)),
         )
         for ((what, from) in starts) {
@@ -603,13 +673,16 @@ class AutomationLaneGestureTest {
 
     /**
      * Contracts/automation-ui.md §4, "two fingers are left to the timeline" (spec SC-002): two fingers that come down and
-     * lift again without moving are no tap, whichever of them lifts first, on the line, on a point and on the empty lane.
+     * lift again without moving are no tap, whichever of them lifts first, on the line, on a bend handle, on a point and
+     * on the empty lane.
      */
     @Test
     fun twoFingersDownAndUpWithoutMovingAreNoTap() = runComposeUiTest {
         setLane(volumeLane(fade, selection = 1))
         val places = listOf(
-            "the line" to Offset(xOf(7.0), (rowOf(-12f) + rowOf(0f)) / 2),
+            // A quarter of the way up the fade, clear of the first point and of the bend handle at the fade's middle.
+            "the line" to Offset(xOf(5.5), rowOf(-12f) + (rowOf(0f) - rowOf(-12f)) / 4),
+            "the bend handle" to Offset(xOf(7.0), (rowOf(-12f) + rowOf(0f)) / 2),
             "an unselected point" to Offset(xOf(4.0), rowOf(-12f)),
             "the selected point" to Offset(xOf(10.0), rowOf(0f)),
             "the empty lane" to Offset(xOf(7.0), laneHeight() - px(8.dp)),
@@ -919,6 +992,551 @@ class AutomationLaneGestureTest {
         assertEquals(1, settled)
     }
 
+    // ---- The line's shape: bends, neighbours, removal, the marked stretch (spec FR-025 to FR-028) ----
+
+    /** The row of the lane's pixels at [travel] of the control's throw, and the travel at a row: the throw lies 12 dp inside the lane's top and foot. */
+    private fun ComposeUiTest.rowAt(travel: Float): Float {
+        val foot = laneHeight() - px(INSET)
+        return foot - travel * (foot - px(INSET))
+    }
+
+    private fun ComposeUiTest.travelAt(row: Float): Float {
+        val foot = laneHeight() - px(INSET)
+        return (foot - row) / (foot - px(INSET))
+    }
+
+    /**
+     * Where the bend handle of the stretch after the point at [index] of the lane on show stands (spec FR-027): at the
+     * middle of the stretch in time, on the curve, at the height the stretch's bend gives it there.
+     */
+    private fun ComposeUiTest.handleOf(index: Int): Offset {
+        val shown = lane.value
+        val points = checkNotNull(shown.curve).points
+        val from = shown.scale.travelOf(points[index].value)
+        val to = shown.scale.travelOf(points[index + 1].value)
+        val bend = points[index].bend ?: Bend.Straight
+        return Offset((xOf(points[index].beats.value) + xOf(points[index + 1].beats.value)) / 2, rowAt(from + (to - from) * bend.handle))
+    }
+
+    /**
+     * The bend of the stretch after the point at [index] of the volume curve [curve] with its handle brought to the
+     * lane's row [row]: the height is counted from the stretch's first value to its second and held between them.
+     */
+    private fun ComposeUiTest.mouldedTo(curve: AutomationCurve, index: Int, row: Float): Bend {
+        val from = VolumeScale.travelOf(curve.points[index].value)
+        val to = VolumeScale.travelOf(curve.points[index + 1].value)
+        return (curve.points[index].bend ?: Bend.Straight).moulded(((travelAt(row) - from) / (to - from)).coerceIn(0f, 1f))
+    }
+
+    /**
+     * [set] gives the stretch after the point at [index] of [curve], the curve as it was at the touch, the bend whose
+     * handle stands at the height of [finger], to within a pixel of the finger's row, and leaves the bend where it was
+     * along the stretch.
+     */
+    private fun ComposeUiTest.assertMoulded(finger: Offset, curve: AutomationCurve, index: Int, set: BendSet, what: String) {
+        assertEquals(volume, set.target, what)
+        assertEquals(index, set.index, "$what: the stretch that is bent")
+        val bend = checkNotNull(set.bend) { "$what set no bend" }
+        val above = mouldedTo(curve, index, finger.y - A_PIXEL.toFloat())
+        val under = mouldedTo(curve, index, finger.y + A_PIXEL.toFloat())
+        assertEquals(above.x, bend.x, "$what moved the bend along its stretch")
+        assertTrue(bend.y in min(above.y, under.y)..max(above.y, under.y), "$what: the bend is ${bend.y}, and the finger's row asks for one between ${above.y} and ${under.y}")
+    }
+
+    /** Two taps at [at] in one injection, the second's finger coming down [gap] milliseconds after the first's has lifted. */
+    private fun ComposeUiTest.tapTwice(at: Offset, gap: Long) {
+        onNodeWithTag(TAG).performTouchInput {
+            click(at)
+            advanceEventTime(gap)
+            click(at)
+        }
+        waitForIdle()
+    }
+
+    /** A tap at [at] whose finger comes down [after] milliseconds after the event before it. */
+    private fun ComposeUiTest.tapAfter(after: Long, at: Offset) {
+        onNodeWithTag(TAG).performTouchInput {
+            advanceEventTime(after)
+            click(at)
+        }
+        waitForIdle()
+    }
+
+    /**
+     * [moved] is the run [original] moved as one (spec FR-028): every point as far along the lane and as far up it as
+     * the first, to within half a pixel, and with the bend of the stretch that follows it.
+     */
+    private fun ComposeUiTest.assertMovedAsOne(original: List<AutomationPoint>, moved: List<AutomationPoint>, what: String) {
+        assertEquals(original.size, moved.size, "$what: the points of the run")
+        val along = xOf(moved[0].beats.value) - xOf(original[0].beats.value)
+        val up = rowOf(moved[0].value) - rowOf(original[0].value)
+        for (index in original.indices) {
+            val wentAlong = xOf(moved[index].beats.value) - xOf(original[index].beats.value)
+            val wentUp = rowOf(moved[index].value) - rowOf(original[index].value)
+            assertTrue(abs(wentAlong - along) <= HALF_A_PIXEL, "$what: point $index went $wentAlong pixels along the lane, the run's first $along")
+            assertTrue(abs(wentUp - up) <= HALF_A_PIXEL, "$what: point $index went $wentUp pixels down the lane, the run's first $up")
+            assertEquals(original[index].bend, moved[index].bend, "$what: the bend of the stretch after point $index")
+        }
+    }
+
+    /**
+     * Spec FR-027, FR-030 (contracts/automation-ui.md §4, "a bend handle"): a drag that starts within reach of the bend
+     * handle beside the selected point is the lane's. Every move sets the stretch's bend, moulded so that the handle
+     * stands at the finger's height between the stretch's two values, and no further than a bend lets it where the
+     * finger goes beyond them; along the lane the finger changes nothing; the release closes one step; and the
+     * timeline under the lane does not scroll.
+     */
+    @Test
+    fun aDragFromABendHandleMouldsTheStretchOnEveryMoveAndSettlesOnce() = runComposeUiTest {
+        setLane(volumeLane(climb, selection = 1))
+        // Down 6 dp beside the handle and 4 dp under it; then up, right and above the stretch's higher value, left and
+        // under its lower one, and back between the two.
+        val from = handleOf(0) + Offset(px(6.dp), px(4.dp))
+        val through = listOf(
+            from + Offset(0f, -px(24.dp)),
+            from + Offset(px(30.dp), -px(70.dp)),
+            from + Offset(-px(40.dp), px(60.dp)),
+            from + Offset(px(10.dp), px(10.dp)),
+        )
+        drag(from, through)
+
+        assertEquals(through.size, bends.size, "one bend for every move")
+        for ((index, set) in bends.withIndex()) assertMoulded(through[index], climb, 0, set, "move $index")
+        assertEquals(1f, bends[1].bend?.y, "a finger above the stretch's higher value bends the stretch as far up as a bend goes")
+        assertEquals(0f, bends[2].bend?.y, "a finger under the stretch's lower value bends the stretch as far down as a bend goes")
+        assertEquals(List(through.size) { "bend" } + "settle", order, "the bends, then the step closes")
+        assertEquals(1, settled, "the release closes the step once")
+        assertEquals(emptyList(), timelineScrolls, "the timeline scrolled under a drag the lane owns")
+        assertEquals(emptyList(), edgeScrolls, "a bend handle's drag scrolled the view")
+        assertEquals(emptyList(), added)
+        assertEquals(emptyList(), selected)
+        assertEquals(emptyList(), moves, "a bend handle's drag moved a point")
+        assertEquals(emptyList(), deleted)
+        assertEquals(0, cleared)
+        // Nothing but the bend has changed: the points stand where they stood, and the selected one is still selected.
+        assertEquals(climb.points.map { it.beats to it.value }, lane.value.curve?.points?.map { it.beats to it.value })
+        assertEquals(PointSelection(volume, 1), lane.value.selection)
+    }
+
+    /**
+     * Spec FR-027: each handle beside the selected point moulds its own stretch, from the bend that stretch has. A bent
+     * stretch keeps its bend's place along it; on a falling stretch the height is counted from the first value down to
+     * the second, so the same handle follows the finger there too; and a handle's drag scrolls nothing, also where the
+     * finger reaches the lane's edge.
+     */
+    @Test
+    fun aBendHandleMouldsItsOwnStretchFromTheBendItHasAndScrollsNothing() = runComposeUiTest {
+        // Two tenths of the throw at beat 2, nine tenths at beat 8 and three tenths at beat 14: a rise that is bent
+        // already and a straight fall, with the point between them selected, so that both show their handles.
+        val peak = bent(curveOf(2.0 to VolumeScale.valueAt(0.2f), 8.0 to VolumeScale.valueAt(0.9f), 14.0 to VolumeScale.valueAt(0.3f)), 0, Bend(0.3f, 0.7f))
+        setLane(volumeLane(peak, selection = 1))
+        val rising = handleOf(0)
+        val up = listOf(rising + Offset(px(24.dp), px(10.dp)), rising + Offset(0f, px(30.dp)))
+        drag(rising, up)
+        assertEquals(up.size, bends.size, "one bend for every move of the rise's handle")
+        for ((index, set) in bends.withIndex()) assertMoulded(up[index], peak, 0, set, "move $index of the rise's handle")
+        assertTrue(bends.all { it.bend?.x == 0.3f }, "the rise's bend was not moulded from the bend it had: $bends")
+        assertEquals(1, settled)
+
+        // The fall's handle, to the right and up, then to 6 dp from the lane's trailing edge.
+        val shown = checkNotNull(lane.value.curve)
+        bends.clear()
+        val falling = handleOf(1)
+        val down = listOf(falling + Offset(px(24.dp), -px(6.dp)), Offset(laneWidth() - px(6.dp), falling.y + px(8.dp)))
+        drag(falling, down)
+        assertEquals(down.size, bends.size, "one bend for every move of the fall's handle")
+        for ((index, set) in bends.withIndex()) assertMoulded(down[index], shown, 1, set, "move $index of the fall's handle")
+        assertEquals(2, settled, "each drag closes its own step")
+        assertEquals(emptyList(), edgeScrolls, "a bend handle's drag by the lane's edge scrolled the view")
+        assertEquals(emptyList(), timelineScrolls, "the timeline scrolled under a bend handle's drag")
+        assertEquals(emptyList(), moves, "a bend handle's drag moved a point")
+        assertEquals(emptyList(), selected)
+        assertEquals(0, cleared)
+    }
+
+    /**
+     * Spec FR-027, FR-030 (contracts/automation-ui.md §4, "double tap: straight"): a second tap on a bend handle within
+     * the double-tap time of the first makes the stretch straight: the bend is set to none and the step closes, as a
+     * bend made straight is a step of its own. One tap on a handle changes nothing: it adds no point, though the handle
+     * stands on the line, and the selection the handle stands by stays. Two taps further apart than the double-tap time
+     * are two such taps, and the later of them is the first of the double tap that follows.
+     */
+    @Test
+    fun aDoubleTapOnABendHandleMakesTheStretchStraight() = runComposeUiTest {
+        setLane(volumeLane(bent(climb, 0, Bend(0.5f, 0.9f)), selection = 1))
+        mainClock.autoAdvance = false
+        val handle = handleOf(0)
+        tap(handle.x, handle.y)
+        assertNothingChanged("one tap on a bend handle")
+        assertEquals(emptyList(), selected, "one tap on a bend handle selected")
+        assertEquals(0, cleared, "one tap on a bend handle cleared the selection")
+
+        tapAfter(doubleTap + TAP_SLACK_MS, handle)
+        assertNothingChanged("a second tap on a bend handle after the double-tap time")
+        assertEquals(0, cleared, "a second tap on a bend handle after the double-tap time cleared the selection")
+
+        tapAfter(TAP_GAP_MS, handle)
+        assertEquals(listOf(BendSet(volume, 0, null)), bends, "a double tap on a bend handle")
+        assertEquals(listOf("bend", "settle"), order, "the stretch is made straight, then the step closes")
+        assertEquals(1, settled)
+        assertEquals(emptyList(), added, "a double tap on a bend handle added a point")
+        assertEquals(emptyList(), selected)
+        assertEquals(emptyList(), moves)
+        assertEquals(emptyList(), deleted)
+        assertEquals(0, cleared)
+        assertEquals(PointSelection(volume, 1), lane.value.selection)
+        assertEquals(climb, lane.value.curve, "the stretch is straight again")
+    }
+
+    /**
+     * Contracts/automation-ui.md §4 (what a touch finds): a point is found before a bend handle, both within 22 dp, so
+     * a tap in reach of both selects the point, and a double tap there is the point's.
+     */
+    @Test
+    fun aPointIsFoundBeforeTheBendHandleBesideIt() = runComposeUiTest {
+        // Two points 50 dp apart, the second selected: the handle stands 25 dp along the lane from each.
+        setLane(volumeLane(curveOf(6.0 to -12f, 8.5 to 0f), selection = 1))
+        mainClock.autoAdvance = false
+        // 12 dp along the lane from the handle towards the second point, and 7 dp up: about 14 dp from the handle and 15 dp from the point.
+        val between = handleOf(0) + Offset(px(12.dp), -px(7.dp))
+        tapTwice(between, TAP_GAP_MS)
+        assertEquals(listOf(Triple<AutomationTarget, Int, Int>(volume, 1, 1)), selected, "a tap within reach of a point and of a bend handle takes the point")
+        assertEquals(listOf<Pair<AutomationTarget, Int>>(volume to 1), deleted, "a double tap within reach of a point and of a bend handle is the point's")
+        assertEquals(emptyList(), bends, "a double tap within reach of a point set a bend")
+        assertEquals(emptyList(), added)
+        assertEquals(0, cleared)
+    }
+
+    /**
+     * Spec FR-026 (contracts/automation-ui.md §4, "placed by `PointPlacement`"): a selected point that is dragged
+     * sideways past its neighbour is asked for under the finger at every move, also beyond the neighbour, as the one
+     * point it is and from the curve as it was at the touch. It is the controller that holds it at the neighbour's
+     * place, by the core's one rule, which the test's answer to a move follows: so the two share the place and keep
+     * their order while the finger is beyond, and the point is under the finger again as soon as the finger is back.
+     */
+    @Test
+    fun aSelectedPointDraggedPastItsNeighbourIsAskedForUnderTheFingerAndStopsAtTheNeighboursPlace() = runComposeUiTest {
+        val three = curveOf(4.0 to -12f, 8.0 to -6f, 12.0 to -3f)
+        setLane(volumeLane(three, selection = 1))
+        val from = Offset(xOf(8.0), rowOf(-6f))
+        // Towards the later neighbour at beat 12, and half a beat past it.
+        val past = listOf(Offset(xOf(9.5), from.y), Offset(xOf(12.5), from.y))
+        onNodeWithTag(TAG).performTouchInput {
+            down(from)
+            for (place in past) moveTo(place)
+        }
+        waitForIdle()
+        var points = checkNotNull(lane.value.curve).points
+        assertEquals(Beats(12.0), points[1].beats, "the dragged point stops at its neighbour's place")
+        assertTrue(abs(rowOf(points[1].value) - from.y) <= A_PIXEL, "the dragged point keeps its own value at the place the two share: ${points[1].value} dB")
+        assertEquals(three.points[2], points[2], "the neighbour is as it was, and the later of the two")
+
+        // Further past, then back between the two neighbours.
+        val back = listOf(Offset(xOf(13.0), from.y), Offset(xOf(10.0), from.y))
+        onNodeWithTag(TAG).performTouchInput { for (place in back) moveTo(place) }
+        waitForIdle()
+        points = checkNotNull(lane.value.curve).points
+        assertBeats(10.0, points[1].beats, "the point is under the finger again when the finger comes back")
+
+        // And past the earlier neighbour at beat 4.
+        val before = listOf(Offset(xOf(3.0), from.y))
+        dragOnAndLift(before)
+        points = checkNotNull(lane.value.curve).points
+        assertEquals(Beats(4.0), points[1].beats, "past the earlier neighbour the point stops at that one's place")
+        assertEquals(three.points[0], points[0], "the earlier neighbour is as it was, and the earlier of the two")
+        assertEquals(three.points[2], points[2])
+
+        val through = past + back + before
+        assertEquals(through.size, moves.size, "one report for every move")
+        for ((index, move) in moves.withIndex()) {
+            assertEquals(volume, move.target)
+            assertEquals(1, move.first, "move $index: the dragged point keeps its place in the curve's order")
+            assertEquals(1, move.points.size)
+            assertUnder(through[index], move.points[0], "move $index asks for the point under the finger")
+        }
+        assertEquals(1, settled, "the release closes the step once")
+        assertEquals(emptyList(), edgeScrolls)
+        assertEquals(emptyList(), timelineScrolls, "the timeline scrolled under a drag the lane owns")
+    }
+
+    /**
+     * Spec FR-025 (contracts/automation-ui.md §4, "a selected point, double tap"): a second tap on a selected point
+     * within the double-tap time of the first removes the point. The first tap is answered at once, as every tap is:
+     * it selects the point.
+     */
+    @Test
+    fun aDoubleTapOnASelectedPointRemovesIt() = runComposeUiTest {
+        setLane(volumeLane(fade, selection = 1))
+        mainClock.autoAdvance = false
+        tapTwice(Offset(xOf(10.0) + px(4.dp), rowOf(0f)), TAP_GAP_MS)
+        assertEquals(listOf(Triple<AutomationTarget, Int, Int>(volume, 1, 1)), selected, "the first tap selects, as a tap does")
+        assertEquals(listOf<Pair<AutomationTarget, Int>>(volume to 1), deleted, "the second tap removes the point")
+        assertEquals(emptyList(), added)
+        assertEquals(emptyList(), moves)
+        assertEquals(emptyList(), bends)
+        assertEquals(0, cleared)
+        assertEquals(0, settled, "a removal is a step of its own: the lane closes none for it")
+        assertEquals(fade.points.take(1), lane.value.curve?.points?.toList(), "the first point is left")
+    }
+
+    /**
+     * Spec FR-025 (contracts/automation-ui.md §4): a double tap is two taps on the same point within the double-tap
+     * time. Two taps on a point further apart than that are two taps, and so are two taps on two points. The point need
+     * not have been selected before: the first tap selects it and the second finds it selected.
+     */
+    @Test
+    fun onlyTwoTapsOnTheSamePointWithinTheDoubleTapTimeRemoveIt() = runComposeUiTest {
+        setLane(volumeLane(fade, selection = 1))
+        mainClock.autoAdvance = false
+        val first = Offset(xOf(4.0), rowOf(-12f))
+        val second = Offset(xOf(10.0), rowOf(0f))
+        tapTwice(second, doubleTap + TAP_SLACK_MS)
+        assertEquals(List(2) { Triple<AutomationTarget, Int, Int>(volume, 1, 1) }, selected, "two taps on a point further apart than the double-tap time")
+        assertEquals(emptyList(), deleted, "two taps on a point further apart than the double-tap time removed it")
+
+        // A tap on the second point and at once one on the first, which was not selected.
+        selected.clear()
+        tapAfter(doubleTap + TAP_SLACK_MS, second)
+        tapAfter(TAP_GAP_MS, first)
+        assertEquals(listOf(Triple<AutomationTarget, Int, Int>(volume, 1, 1), Triple<AutomationTarget, Int, Int>(volume, 0, 1)), selected, "two taps on two points")
+        assertEquals(emptyList(), deleted, "two taps on two points removed one")
+
+        // The first point is selected now; the tap that follows the one that selected it removes it.
+        compose()
+        tapAfter(TAP_GAP_MS, first)
+        assertEquals(listOf<Pair<AutomationTarget, Int>>(volume to 0), deleted, "a second tap on the point the first tap selected")
+        assertEquals(2, selected.size, "the tap that removed the point selected it again")
+        assertEquals(emptyList(), added)
+        assertEquals(emptyList(), moves)
+        assertEquals(0, cleared)
+    }
+
+    /** Contracts/automation-ui.md §4: anywhere but on a selected point and on a bend handle a double tap stays two taps. */
+    @Test
+    fun aDoubleTapOnTheLineOrOnTheBareLaneStaysTwoTaps() = runComposeUiTest {
+        setLane()
+        mainClock.autoAdvance = false
+        // On the line where it lies flat before its first point, and at the lane's foot.
+        tapTwice(Offset(xOf(1.0), rowOf(-12f)), TAP_GAP_MS)
+        assertEquals(2, added.size, "two taps on the line add twice")
+        tapTwice(Offset(xOf(7.0), laneHeight() - px(8.dp)), TAP_GAP_MS)
+        assertEquals(2, cleared, "two taps on the bare lane clear twice")
+        assertEquals(emptyList(), deleted)
+        assertEquals(emptyList(), bends)
+        assertEquals(emptyList(), selected)
+        assertEquals(0, settled)
+    }
+
+    /**
+     * Spec FR-028 (contracts/automation-ui.md §4, "held still, then a drag sideways"): a touch held still for the
+     * long-press time away from every point, on the bare lane or on the line, and then dragged sideways marks a stretch
+     * of the lane: nothing is selected while it is marked, the release selects the run of points whose places lie
+     * between the place the touch was held at and the place it lifts at, whichever is the earlier, and the timeline
+     * does not scroll under it. A stretch without a point selects nothing and leaves what was selected.
+     */
+    @Test
+    fun aTouchHeldStillAwayFromEveryPointThenDraggedSidewaysMarksAStretchAndSelectsThePointsInIt() = runComposeUiTest {
+        setLane(volumeLane(ridge))
+        mainClock.autoAdvance = false
+        val foot = laneHeight() - px(8.dp)
+        // Held on the bare lane at beat 4, between the first point and the second.
+        val held = Offset(xOf(4.0), foot)
+        onNodeWithTag(TAG).performTouchInput { down(held) }
+        mainClock.advanceTimeBy(longPress / 2)
+        mainClock.advanceTimeBy(longPress / 2 + HOLD_SLACK_MS)
+        waitForIdle()
+        assertNothingChanged("the hold itself")
+        assertEquals(emptyList(), selected, "the hold itself selected")
+        assertEquals(0, cleared, "the hold itself cleared the selection")
+
+        // Along the lane to beat 8, a little up on the way: over the points at beats 5 and 7.
+        onNodeWithTag(TAG).performTouchInput {
+            moveTo(held + Offset(px(30.dp), 0f))
+            moveTo(Offset(xOf(8.0), foot - px(10.dp)))
+        }
+        waitForIdle()
+        assertEquals(emptyList(), selected, "a stretch that is still being marked selected")
+        // And on to beat 9.5, past the point at beat 9, where the finger lifts.
+        dragOnAndLift(listOf(Offset(xOf(9.5), foot)))
+        assertEquals(listOf(Triple<AutomationTarget, Int, Int>(volume, 1, 3)), selected, "the release selects every point in the stretch")
+        assertEquals(PointSelection(volume, 1, 3), lane.value.selection)
+        assertNothingChanged("a marked stretch")
+        assertEquals(0, cleared, "a marked stretch cleared the selection")
+        assertEquals(emptyList(), timelineScrolls, "the timeline scrolled under a stretch that was being marked")
+        assertEquals(emptyList(), edgeScrolls, "a stretch marked in the open lane scrolled the view")
+
+        // From the line, half way between the points at beats 9 and 13, and to the left as far as beat 6.3: the points at beats 9 and 7.
+        show(volumeLane(ridge))
+        selected.clear()
+        val onTheLine = Offset(xOf(11.0), (rowOf(-6f) + rowOf(-12f)) / 2)
+        hold(onTheLine)
+        dragOnAndLift(listOf(onTheLine + Offset(-px(30.dp), 0f), Offset(xOf(6.3), onTheLine.y + px(20.dp))))
+        assertEquals(listOf(Triple<AutomationTarget, Int, Int>(volume, 2, 2)), selected, "a stretch marked from the line and to the left")
+        assertNothingChanged("a stretch marked from the line")
+        assertEquals(0, cleared)
+
+        // Between the points at beats 9 and 13 there is none: nothing is selected, and the two stay selected.
+        selected.clear()
+        val between = Offset(xOf(10.0), foot)
+        hold(between)
+        dragOnAndLift(listOf(between + Offset(px(30.dp), 0f), Offset(xOf(12.0), foot)))
+        assertEquals(emptyList(), selected, "a stretch without a point selected")
+        assertEquals(0, cleared, "a stretch without a point cleared the selection")
+        assertEquals(PointSelection(volume, 2, 2), lane.value.selection)
+        assertEquals(emptyList(), timelineScrolls, "the timeline scrolled under a stretch that was being marked")
+    }
+
+    /**
+     * Spec FR-028, "except to follow the finger past an edge": within 24 dp of the lane's leading or trailing edge each
+     * move of the finger that marks a stretch scrolls the timeline on, as a dragged point's does, and the timeline's
+     * own drag never runs.
+     */
+    @Test
+    fun aStretchThatIsMarkedScrollsTheTimelineOnlyByTheLanesEdges() = runComposeUiTest {
+        setLane(volumeLane(ridge))
+        mainClock.autoAdvance = false
+        val foot = laneHeight() - px(8.dp)
+        val width = laneWidth()
+        // From beat 8: a move in the open lane, then two within 24 dp of the trailing edge.
+        val held = Offset(xOf(8.0), foot)
+        hold(held)
+        dragOnAndLift(listOf(held + Offset(px(40.dp), 0f), Offset(width - px(20.dp), foot), Offset(width - px(6.dp), foot)))
+        assertEquals(listOf(EDGE_SCROLL_PX, EDGE_SCROLL_PX), edgeScrolls, "each move by the trailing edge scrolls on")
+        assertEquals(listOf(Triple<AutomationTarget, Int, Int>(volume, 3, 2)), selected, "the points from beat 8 to the finger by the trailing edge")
+
+        // From beat 4 back to 18 dp from the leading edge, which is before the project's start.
+        edgeScrolls.clear()
+        selected.clear()
+        val back = Offset(xOf(4.0), foot)
+        hold(back)
+        dragOnAndLift(listOf(back + Offset(-px(30.dp), 0f), Offset(px(18.dp), foot)))
+        assertEquals(listOf(-EDGE_SCROLL_PX), edgeScrolls, "a move by the leading edge scrolls back")
+        assertEquals(listOf(Triple<AutomationTarget, Int, Int>(volume, 0, 1)), selected, "the point between the leading edge and beat 4")
+        assertEquals(emptyList(), timelineScrolls, "the timeline's own drag ran under a stretch that was being marked")
+        assertNothingChanged("two marked stretches")
+    }
+
+    /**
+     * Spec FR-028, "a held touch that lifts without moving does nothing": a touch held still away from every point
+     * that lifts where it was held, or after a tremble shorter than the touch slop, selects nothing, clears no
+     * selection and adds no point, on the bare lane and on the line alike. Lifted before the long-press time the same
+     * touches are the taps they were.
+     */
+    @Test
+    fun aHeldTouchAwayFromEveryPointThatLiftsWithoutMovingDoesNothing() = runComposeUiTest {
+        setLane(volumeLane(ridge, selection = 1))
+        mainClock.autoAdvance = false
+        // The line where it lies flat before its first point: 30 dp from that point and further from the bend handles beside the selected one.
+        val bare = Offset(xOf(10.0), laneHeight() - px(8.dp))
+        val onTheLine = Offset(xOf(0.5), rowOf(-12f))
+        for ((what, at) in listOf("the bare lane" to bare, "the line" to onTheLine)) {
+            hold(at)
+            dragOnAndLift(emptyList())
+            assertNothingChanged("a touch held on $what and lifted")
+            assertEquals(emptyList(), selected, "a touch held on $what and lifted selected")
+            assertEquals(0, cleared, "a touch held on $what and lifted cleared the selection")
+
+            // The finger trembles by 2 dp before it lifts.
+            hold(at)
+            dragOnAndLift(listOf(at + Offset(px(2.dp), -px(2.dp))))
+            assertNothingChanged("a touch held on $what that trembled and lifted")
+            assertEquals(emptyList(), selected, "a touch held on $what that trembled and lifted selected")
+            assertEquals(0, cleared, "a touch held on $what that trembled and lifted cleared the selection")
+        }
+        assertEquals(PointSelection(volume, 1), lane.value.selection)
+        assertEquals(emptyList(), timelineScrolls, "the timeline scrolled under a held touch")
+
+        tap(onTheLine.x, onTheLine.y)
+        assertEquals(1, added.size, "a tap on the line still adds")
+        tap(bare.x, bare.y)
+        assertEquals(1, cleared, "a tap on the bare lane still clears the selection")
+    }
+
+    /**
+     * Spec FR-021, FR-028: a touch away from every point that moves past the touch slop before the long-press time is
+     * the timeline's drag as it always was, however long the finger then stays down and whatever points it passes.
+     */
+    @Test
+    fun aTouchAwayFromEveryPointThatMovesBeforeTheLongPressTimeIsTheTimelines() = runComposeUiTest {
+        setLane(volumeLane(ridge))
+        mainClock.autoAdvance = false
+        val at = Offset(xOf(10.0), laneHeight() - px(8.dp))
+        onNodeWithTag(TAG).performTouchInput { down(at) }
+        mainClock.advanceTimeBy(longPress / 2)
+        onNodeWithTag(TAG).performTouchInput {
+            moveTo(at + Offset(-px(30.dp), 0f))
+            moveTo(at + Offset(-px(45.dp), 0f))
+        }
+        mainClock.advanceTimeBy(longPress + HOLD_SLACK_MS)
+        // On to beat 4, under the points at beats 9, 7 and 5.
+        dragOnAndLift(listOf(Offset(xOf(4.0), at.y)))
+        assertTrue(timelineScrolls.sum() > 0.0, "a drag on the bare lane did not scroll the timeline: $timelineScrolls")
+        assertNothingChanged("a drag that began before the long-press time")
+        assertEquals(emptyList(), selected, "a drag that began before the long-press time selected")
+        assertEquals(0, cleared)
+        assertEquals(emptyList(), edgeScrolls)
+    }
+
+    /**
+     * Spec FR-028 (contracts/automation-ui.md §4, "a selection moves as one and keeps its shape"): a drag that starts
+     * on one of several selected points moves them all. Every move asks for the whole run: the touched point under the
+     * finger, the others as far from it as they were, along the lane and up it, each with the bend of its stretch; up
+     * and down the run stops as a whole when one of its points reaches an end of the range. Holding the run between
+     * the neighbours that are not selected is the controller's, which places what the lane asks for.
+     */
+    @Test
+    fun aDragFromOneOfSeveralSelectedPointsMovesThemAllAndKeepsTheirShape() = runComposeUiTest {
+        val shaped = bent(ridge, 1, Bend(0.4f, 0.8f))
+        setLane(volumeLane(shaped).copy(selection = PointSelection(volume, 1, 3)))
+        val run = shaped.points.subList(1, 4).toList()
+        // By the middle one of the three, at beat 7 and −12 dB: up, then right and further up, then left and down.
+        val from = Offset(xOf(7.0), rowOf(-12f))
+        val through = listOf(from + Offset(0f, -px(24.dp)), from + Offset(px(20.dp), -px(30.dp)), from + Offset(-px(16.dp), px(10.dp)))
+        drag(from, through)
+        assertEquals(through.size, moves.size, "one report for every move")
+        for ((index, move) in moves.withIndex()) {
+            assertEquals(volume, move.target)
+            assertEquals(1, move.first, "move $index: the run that is selected")
+            assertEquals(3, move.points.size, "move $index: every selected point")
+            assertUnder(through[index], move.points[1], "move $index puts the touched point under the finger")
+            assertMovedAsOne(run, move.points, "move $index")
+        }
+        assertEquals(1, settled, "the release closes the step once")
+        assertEquals(emptyList(), ticks, "a run of points ticked")
+        assertEquals(emptyList(), selected)
+        assertEquals(0, cleared)
+        assertEquals(emptyList(), timelineScrolls, "the timeline scrolled under a drag the lane owns")
+
+        // From where that left them: up to 4 dp inside the lane's top, then down to 4 dp inside its foot.
+        val then = checkNotNull(lane.value.curve).points.subList(1, 4).toList()
+        forgetReports()
+        val grip = Offset(xOf(then[1].beats.value), rowOf(then[1].value))
+        drag(grip, listOf(Offset(grip.x, px(40.dp)), Offset(grip.x, px(4.dp)), Offset(grip.x, laneHeight() - px(4.dp))))
+        assertEquals(3, moves.size)
+        for ((index, move) in moves.withIndex()) assertMovedAsOne(then, move.points, "move $index of the drag to the range's ends")
+        // The two higher points stop at the highest value, 12 dp inside the lane's top, and the touched one as far under them as it was.
+        val top = moves[1].points
+        assertTrue(
+            abs(rowOf(top[0].value) - px(INSET)) <= HALF_A_PIXEL && abs(rowOf(top[2].value) - px(INSET)) <= HALF_A_PIXEL,
+            "the run's higher points are not at the top of the range: ${top[0].value} dB and ${top[2].value} dB",
+        )
+        // The touched point is the lowest: it stops at the foot of the range, silence, and the others as far above it as they were.
+        assertEquals(VolumeScale.range.start, moves[2].points[1].value, "the run's lowest point at the foot of the range")
+        assertEquals(1, settled)
+        assertEquals(emptyList(), ticks, "a run of points ticked")
+    }
+
+    /** Spec FR-028: a tap on one point of a selection selects that point alone. */
+    @Test
+    fun aTapOnOnePointOfASelectionSelectsThatPointAlone() = runComposeUiTest {
+        setLane(volumeLane(ridge).copy(selection = PointSelection(volume, 1, 3)))
+        tap(xOf(7.0), rowOf(-12f))
+        assertEquals(listOf(Triple<AutomationTarget, Int, Int>(volume, 2, 1)), selected, "a tap on the middle one of three selected points")
+        assertEquals(PointSelection(volume, 2), lane.value.selection)
+        assertNothingChanged("a tap on one of several selected points")
+        assertEquals(0, cleared)
+    }
+
     // ---- Scrolls, flings and pinches over the lane (spec FR-021, SC-002) ----
 
     /**
@@ -932,7 +1550,9 @@ class AutomationLaneGestureTest {
         setLane(volumeLane(fade, selection = 1), inList = true)
         mainClock.autoAdvance = false
         val bare = Offset(xOf(7.0), laneHeight() - px(8.dp))
-        val onTheLine = Offset(xOf(7.0), (rowOf(-12f) + rowOf(0f)) / 2)
+        // A quarter of the way up the fade, at beat 5.5: further than a touch reaches from the first point and from the
+        // bend handle at the fade's middle, on which a tap adds nothing.
+        val onTheLine = Offset(xOf(5.5), rowOf(-12f) + (rowOf(0f) - rowOf(-12f)) / 4)
         val places = listOf("the line" to onTheLine, "an unselected point" to Offset(xOf(4.0), rowOf(-12f)), "the bare lane" to bare)
         for ((index, place) in places.withIndex()) {
             val (what, at) = place
@@ -1086,8 +1706,8 @@ class AutomationLaneGestureTest {
             // The rest after the batch's last gesture, which no later event of the injection brings.
             mainClock.advanceTimeBy(REST_MS)
             assertTrue(
-                added.isEmpty() && selected.isEmpty() && moves.isEmpty() && cleared == 0 && settled == 0 && ticks.isEmpty(),
-                "seed $SEED, gestures $from to ${end - 1} $where: added ${added.size}, selected ${selected.size}, moved ${moves.size}, cleared $cleared, settled $settled, ticked ${ticks.size}",
+                added.isEmpty() && selected.isEmpty() && moves.isEmpty() && bends.isEmpty() && deleted.isEmpty() && cleared == 0 && settled == 0 && ticks.isEmpty(),
+                "seed $SEED, gestures $from to ${end - 1} $where: added ${added.size}, selected ${selected.size}, moved ${moves.size}, bent ${bends.size}, removed ${deleted.size}, cleared $cleared, settled $settled, ticked ${ticks.size}",
             )
         }
     }
@@ -1169,6 +1789,13 @@ class AutomationLaneGestureTest {
 
         /** What a held touch stays down beyond the long-press time. */
         const val HOLD_SLACK_MS = 100L
+
+        /** From one tap's lift to the next tap of a double tap, and what two taps that are no double tap lie apart beyond the double-tap time. */
+        const val TAP_GAP_MS = 60L
+        const val TAP_SLACK_MS = 100L
+
+        /** What the points of a run may differ by in how far they moved: a value goes through its unit and back. */
+        const val HALF_A_PIXEL = 0.5f
 
         /** The seed of the scripted gestures, their number, and how many go into one injection. */
         const val SEED = 15_002

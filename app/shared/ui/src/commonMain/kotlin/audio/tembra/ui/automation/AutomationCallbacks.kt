@@ -41,10 +41,12 @@ data class AutomationCallbacks(
     val onStep: (direction: Int) -> Unit,
     /** The selected points one grid step earlier (-1) or later (1). */
     val onNudge: (direction: Int) -> Unit,
-    /** The bend of the stretch after the point at [index]. */
-    val onSetBend: (target: AutomationTarget, index: Int, bend: Bend) -> Unit,
+    /** The bend of the stretch after the point at [index]; no bend makes the stretch straight. */
+    val onSetBend: (target: AutomationTarget, index: Int, bend: Bend?) -> Unit,
     val onDeleteSelection: () -> Unit,
+    /** The point at [index] removed: a double tap on a selected point. */
     val onDeletePoint: (target: AutomationTarget, index: Int) -> Unit,
+    /** "Select all" of the lane's menu: every point of the curve, as one run. */
     val onSelectAll: (target: AutomationTarget) -> Unit,
     /** The lane's switch and a control menu's "Turn automation on" and "off". */
     val onSetOn: (target: AutomationTarget, on: Boolean) -> Unit,

@@ -7,6 +7,7 @@ import audio.tembra.core.automation.PointPlacement
 import audio.tembra.core.automation.SettingScale
 import audio.tembra.core.automation.automation
 import audio.tembra.core.automation.scale
+import audio.tembra.core.curve.Bend
 import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.project.AddAutomationPoint
 import audio.tembra.core.project.Beats
@@ -16,6 +17,7 @@ import audio.tembra.core.project.MoveAutomationPoints
 import audio.tembra.core.project.Project
 import audio.tembra.core.project.ProjectId
 import audio.tembra.core.project.RemoveAutomationPoints
+import audio.tembra.core.project.SetAutomationBend
 import audio.tembra.core.project.SetAutomationOn
 import audio.tembra.core.timeline.Snap
 import audio.tembra.engine.perf.PerfSection
@@ -87,7 +89,10 @@ class AutomationController(
         onSettle = ::settle,
         onStep = ::step,
         onNudge = ::nudge,
+        onSetBend = ::setBend,
         onDeleteSelection = ::deleteSelection,
+        onDeletePoint = ::deletePoint,
+        onSelectAll = ::selectAll,
         onSetOn = ::setOn,
         onClear = ::clear,
         onShow = ::show,
@@ -175,6 +180,16 @@ class AutomationController(
         store.update { it.copy(selection = PointSelection(target, first, count, of = points)) }
     }
 
+    /**
+     * "Select all" of the lane's menu (spec FR-028): every point of [target]'s curve as one run, which a drag and the
+     * point bar then move, step and remove together. Nothing for a setting without a curve, which has no point, and
+     * nothing where [select] selects nothing: while a count-in or a take runs, and for a setting the pass has written.
+     */
+    fun selectAll(target: AutomationTarget) {
+        val points = project()?.automation(target)?.points?.size ?: return
+        select(target, 0, points)
+    }
+
     fun clearSelection() = store.update { it.copy(selection = null) }
 
     /**
@@ -200,6 +215,29 @@ class AutomationController(
         // the wait cannot end in the middle of it.
         if (stepRun != null) settle()
         PerfTrace.section(PerfSection.AUTOMATION_POINT_DRAG) { place(project, target, first, points, curve, scale) }
+    }
+
+    /**
+     * The bend of the stretch of [target]'s curve after the point at [index] (spec FR-027): one move of a bend
+     * handle's drag, or with no [bend] the double tap that makes the stretch straight again. A point stores no bend
+     * for a straight stretch, whether it is asked for as none or as [Bend.Straight], which a drag across the straight
+     * line gives. Refused for a place that has no stretch to bend: the curve's last point, which none follows, and a
+     * stretch between two points of one value, which is flat whatever its bend and shows no handle.
+     *
+     * One edit, which the engine hears as one curve. The moves of a drag up to [settle] are one undo step. A bend made
+     * straight is a step of its own (spec FR-030): no release follows a double tap, so the step is closed here, before
+     * the edit and after it, and neither the drag before nor the drag after it is undone with it. A bend the stretch
+     * has already is no edit and closes nothing, so that a drag in the air elsewhere stays one step.
+     */
+    fun setBend(target: AutomationTarget, index: Int, bend: Bend?) {
+        if (locked() || written(target)) return
+        val points = project()?.automation(target)?.points ?: return
+        if (index < 0 || index >= points.lastIndex || points[index].value == points[index + 1].value) return
+        val stored = bend?.takeUnless { it == Bend.Straight }
+        if (points[index].bend == stored) return
+        if (bend == null) settle()
+        session.edit(SetAutomationBend(target, index, stored))
+        if (bend == null) settle()
     }
 
     /**
@@ -268,6 +306,26 @@ class AutomationController(
         settle()
         if (session.edit(RemoveAutomationPoints(selection.target, selection.first, selection.count, session.audiblePosition())) != null) return
         store.update { it.copy(selection = null) }
+    }
+
+    /**
+     * Removes the point at [index] of [target]'s curve at once (spec FR-025): what a double tap on a selected point
+     * asks for, as one edit and one undo step, the way [deleteSelection] removes a run. The line then runs straight
+     * across the gap: the stretch the point leaves has no bend (spec FR-027), and the other stretches keep theirs.
+     * With a curve's only point the curve goes, and the setting keeps the value it had at the playhead's place. What
+     * is selected on the curve goes with the point, since its places name other points now; a selection in another
+     * lane stays. Nothing for a point the curve does not have, and refused where the bar's Delete is: while a
+     * count-in or a take runs, and for a setting the pass has written.
+     */
+    fun deletePoint(target: AutomationTarget, index: Int) {
+        val project = project() ?: return
+        if (locked() || written(target)) return
+        val points = project.automation(target)?.points ?: return
+        if (index !in points.indices) return
+        val selected = store.state(project).selection?.target == target
+        settle()
+        if (session.edit(RemoveAutomationPoints(target, index, 1, session.audiblePosition())) != null) return
+        if (selected) store.update { it.copy(selection = null) }
     }
 
     /**

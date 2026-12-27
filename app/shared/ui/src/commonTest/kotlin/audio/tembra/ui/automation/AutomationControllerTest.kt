@@ -8,6 +8,7 @@ import audio.tembra.core.automation.automation
 import audio.tembra.core.automation.plain
 import audio.tembra.core.automation.scale
 import audio.tembra.core.automation.withAutomation
+import audio.tembra.core.curve.Bend
 import audio.tembra.core.effects.EffectId
 import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.project.Beats
@@ -50,7 +51,9 @@ import kotlinx.coroutines.test.runTest
  * the same way, and the half second that closes a run of steps on the test dispatcher's virtual time. The list's choice
  * (T089; §6, spec FR-012, FR-038, FR-062) is read from the store alone: it is no edit. "Clear automation" and the two
  * notices a hand leaves (T094; §11, spec FR-041, FR-044) are read from the project and from the messages the
- * controller hands its screen, whose actions are sent back to it as the screen sends them.
+ * controller hands its screen, whose actions are sent back to it as the screen sends them. What shapes the line (T103;
+ * §4, §5, spec FR-025, FR-027, FR-028, FR-030) is read from the curve's points and their bends: a stretch's bend, the
+ * double tap's removal, "Select all" and a selection moved, stepped and removed as one.
  *
  * The mix of [AutomationProjects.automated]: the drums are track 0, their volume runs from a quarter of the fader's
  * travel at beat 0 to three quarters at beat 8, their pan from the centre at beat 0 to the right at beat 4.
@@ -73,6 +76,9 @@ class AutomationControllerTest {
         fun project(): Project = checkNotNull(t.session.state.value.project)
         fun curve(target: AutomationTarget): AutomationCurve? = project().automation(target)
         fun places(target: AutomationTarget): List<Double> = curve(target)?.points.orEmpty().map { it.beats.value }
+
+        /** The bend of each stretch of [target]'s curve, by the point it follows: null for a straight one, and for the last point. */
+        fun bends(target: AutomationTarget): List<Bend?> = curve(target)?.points.orEmpty().map { it.bend }
 
         /** The run of [count] points of [target]'s curve from [first] as the controller selects it: on the curve as it is now. */
         fun selected(target: AutomationTarget, first: Int, count: Int = 1) = PointSelection(target, first, count, of = checkNotNull(curve(target)).points.size)
@@ -1065,6 +1071,389 @@ class AutomationControllerTest {
         assertEquals(bed.selected(volume, first = 1), store.state(bed.project()).selection)
     }
 
+    // --- Shaping the line (T103; contracts/automation-ui.md §4, §5, §11; spec FR-025, FR-027, FR-028, FR-030) -----------
+
+    @Test
+    fun aBendIsSetOnItsStretchAsOneEditAndAStraightStretchStoresNone() = test(threePoints()) { bed ->
+        bed.controller.openLane(drums)
+        val from = bed.t.mark()
+        bed.controller.setBend(volume, 0, BOWED)
+        runCurrent()
+        assertEquals(listOf(BOWED, null, null), bed.bends(volume), "the stretch after the first point, and no other")
+        assertEquals(listOf("setAutomation(0,volume,0,0,n=3)"), bed.automationCalls(from), "one edit")
+        assertEquals(listOf(0.0, 4.0, 8.0), bed.places(volume), "no point has moved")
+        bed.controller.settle()
+
+        // The straight line is no bend: a point stores none for it, whether it is asked for as the bend it is or as none.
+        bed.controller.setBend(volume, 0, Bend.Straight)
+        assertEquals(listOf<Bend?>(null, null, null), bed.bends(volume))
+        bed.controller.settle()
+        bed.controller.setBend(volume, 1, SAGGED)
+        assertEquals(listOf(null, SAGGED, null), bed.bends(volume))
+        bed.controller.setBend(volume, 1, null)
+        assertEquals(listOf<Bend?>(null, null, null), bed.bends(volume))
+    }
+
+    /** Spec FR-030: one completed drag of a bend handle, from touch to release, is one step of the history. */
+    @Test
+    fun theMovesOfABendHandlesDragAreOneUndoStepAndTheNextDragIsAStepOfItsOwn() = test(threePoints()) { bed ->
+        bed.controller.openLane(drums)
+        for (y in listOf(0.6f, 0.7f, 0.8f)) bed.controller.setBend(volume, 0, Bend(0.5f, y))
+        bed.controller.setBend(volume, 0, BOWED)
+        bed.controller.settle()
+        assertEquals(listOf(BOWED, null, null), bed.bends(volume))
+
+        // The same handle taken again: each move joins the one before it, and the release closed the first drag.
+        for (y in listOf(0.7f, 0.4f)) bed.controller.setBend(volume, 0, Bend(0.5f, y))
+        bed.controller.setBend(volume, 0, SAGGED)
+        bed.controller.settle()
+        assertEquals(listOf(SAGGED, null, null), bed.bends(volume))
+
+        bed.t.session.undo()
+        assertEquals(listOf(BOWED, null, null), bed.bends(volume), "the second drag alone")
+        bed.t.session.undo()
+        assertEquals(listOf<Bend?>(null, null, null), bed.bends(volume), "the first drag, whole")
+    }
+
+    /** A bend joins the bend before it on the same stretch only: another stretch's is a step of its own, also before any release. */
+    @Test
+    fun aBendOfAnotherStretchIsAStepOfItsOwn() = test(threePoints()) { bed ->
+        bed.controller.openLane(drums)
+        bed.controller.setBend(volume, 0, BOWED)
+        bed.controller.setBend(volume, 1, SAGGED)
+        bed.controller.settle()
+        assertEquals(listOf(BOWED, SAGGED, null), bed.bends(volume))
+
+        bed.t.session.undo()
+        assertEquals(listOf(BOWED, null, null), bed.bends(volume))
+        bed.t.session.undo()
+        assertEquals(listOf<Bend?>(null, null, null), bed.bends(volume))
+    }
+
+    /**
+     * Spec FR-030: a bend made straight is a step of its own. A double tap is followed by no release, so the command
+     * closes the step itself: the drag before it and the drag after it are each undone alone.
+     */
+    @Test
+    fun aBendMadeStraightIsAStepOfItsOwn() = test(bowed()) { bed ->
+        bed.controller.openLane(drums)
+        assertEquals(listOf(BOWED, BOWED, null), bed.bends(volume), "the fixture")
+        bed.controller.setBend(volume, 0, SAGGED)
+        bed.controller.settle()
+
+        // The double tap, and the handle taken again at once.
+        val from = bed.t.mark()
+        bed.controller.setBend(volume, 0, null)
+        runCurrent()
+        assertEquals(listOf(null, BOWED, null), bed.bends(volume))
+        assertEquals(listOf("setAutomation(0,volume,0,0,n=3)"), bed.automationCalls(from), "one edit")
+        bed.controller.setBend(volume, 0, Bend(0.5f, 0.6f))
+        bed.controller.setBend(volume, 0, Bend(0.5f, 0.7f))
+        bed.controller.settle()
+
+        bed.t.session.undo()
+        assertEquals(listOf(null, BOWED, null), bed.bends(volume), "the drag after the double tap alone")
+        bed.t.session.undo()
+        assertEquals(listOf(SAGGED, BOWED, null), bed.bends(volume), "the straightening alone")
+        bed.t.session.undo()
+        assertEquals(listOf(BOWED, BOWED, null), bed.bends(volume), "the drag before it")
+
+        // Nor does it join a run of bends that nothing has closed yet.
+        bed.controller.setBend(volume, 1, SAGGED)
+        bed.controller.setBend(volume, 1, null)
+        bed.t.session.undo()
+        assertEquals(listOf(BOWED, SAGGED, null), bed.bends(volume))
+    }
+
+    @Test
+    fun aBendIsNotSetWhereTheCurveHasNoStretchOrTheStretchNoHeight() = test(threePoints().with(volume, 0.0 to 0.25f, 4.0 to 0.5f, 6.0 to 0.5f, 8.0 to 0.75f)) { bed ->
+        bed.controller.openLane(drums)
+        val before = bed.project()
+        val from = bed.t.mark()
+
+        // No stretch follows the curve's last point, and none lies before its first or past its end.
+        bed.controller.setBend(volume, 3, BOWED)
+        bed.controller.setBend(volume, -1, BOWED)
+        bed.controller.setBend(volume, 4, BOWED)
+        // A stretch between two points of one value is flat whatever its bend (spec FR-027): it has none to set.
+        bed.controller.setBend(volume, 1, BOWED)
+        // A setting without a curve, and one that names nothing.
+        bed.controller.setBend(AutomationTarget.TrackPan(AutomationProjects.keys), 0, BOWED)
+        bed.controller.setBend(AutomationTarget.EffectKnob(drums, EffectId("gone"), SettingKey("mix")), 0, BOWED)
+        runCurrent()
+
+        assertSame(before, bed.project())
+        assertTrue(bed.automationCalls(from).isEmpty())
+        assertTrue(reported.isEmpty())
+    }
+
+    /** A bend the stretch has already is no edit and closes no step, a double tap on a straight stretch too: a drag in the air elsewhere stays whole. */
+    @Test
+    fun aBendThatChangesNothingDoesNotCutADragElsewhereInTwo() = test(threePoints()) { bed ->
+        val keys = AutomationProjects.keys
+        val gain = bed.project().tracks.first { it.id == keys }.gainDb
+        bed.controller.openLane(drums)
+
+        // A fader on another track under another finger: its drag is in the air.
+        assertNull(bed.t.session.edit(SetGain(keys, GainDb(-3f))))
+        val from = bed.t.mark()
+        bed.controller.setBend(volume, 0, null)
+        bed.controller.setBend(volume, 0, Bend.Straight)
+        runCurrent()
+        assertTrue(bed.automationCalls(from).isEmpty())
+
+        assertNull(bed.t.session.edit(SetGain(keys, GainDb(-6f))))
+        bed.t.session.closeEditGroup()
+        bed.t.session.undo()
+        assertEquals(gain, bed.project().tracks.first { it.id == keys }.gainDb, "the fader's drag was cut in two")
+    }
+
+    /** Spec FR-028: "Select all" takes every point of the curve, as the one run a selection is. */
+    @Test
+    fun selectAllSelectsEveryPointOfTheCurveAsOneRun() = test(threePoints()) { bed ->
+        bed.controller.openLane(drums)
+        val before = bed.project()
+        bed.controller.selectAll(volume)
+        assertEquals(PointSelection(volume, first = 0, count = 3, of = 3), store.state(bed.project()).selection)
+        assertSame(before, bed.project(), "selecting is no edit")
+
+        // A selection made before gives way to the whole curve.
+        bed.controller.select(volume, 1, 1)
+        bed.controller.selectAll(volume)
+        assertEquals(bed.selected(volume, 0, 3), store.state(bed.project()).selection)
+
+        // A setting without a curve has no point to select, and neither has one that names nothing: what is selected stays.
+        bed.controller.selectAll(AutomationTarget.TrackPan(AutomationProjects.keys))
+        bed.controller.selectAll(AutomationTarget.EffectKnob(drums, EffectId("gone"), SettingKey("mix")))
+        assertEquals(bed.selected(volume, 0, 3), store.state(bed.project()).selection)
+    }
+
+    /**
+     * Spec FR-024, FR-028 (quickstart §10): after "Select all" two taps on "−" lower a ride by a decibel, every point by
+     * the same amount, so the shape is kept; and the curve stops as a whole where its lowest point is at the foot.
+     */
+    @Test
+    fun afterSelectAllTwoStepsDownLeaveEveryPointOfAVolumeCurveADecibelLowerAndTheCurveStopsAsAWholeAtTheFoot() = test(ride()) { bed ->
+        bed.controller.openLane(drums)
+        bed.controller.selectAll(volume)
+        val start = checkNotNull(bed.curve(volume)).points
+
+        val from = bed.t.mark()
+        bed.controller.step(-1)
+        bed.controller.step(-1)
+        runCurrent()
+        val lowered = checkNotNull(bed.curve(volume)).points
+        for (index in start.indices) assertEquals(start[index].value - 1f, lowered[index].value, VALUE, "point $index")
+        assertEquals(start.map { it.beats }, lowered.map { it.beats }, "no point has moved in place")
+        assertEquals(start.map { it.bend }, lowered.map { it.bend }, "the stretches keep their bends")
+        assertEquals(2, bed.automationCalls(from).size, "each tap is one edit of the whole curve")
+        assertEquals(bed.selected(volume, 0, start.size), store.state(bed.project()).selection, "and the curve stays selected")
+
+        // The lowest point is at −60 dB now, the fader's last figure: a step further would silence it alone, so none goes.
+        assertEquals(FOOT, lowered[2].value, VALUE, "the fixture")
+        val foot = bed.project()
+        bed.controller.step(-1)
+        assertSame(foot, bed.project(), "the curve went on without its lowest point")
+        bed.controller.settle()
+
+        bed.t.session.undo()
+        assertEquals(start, checkNotNull(bed.curve(volume)).points, "the two taps are one step")
+    }
+
+    /** Spec FR-024: with several points selected the bar's buttons act on all of them, and Delete removes them as one step. */
+    @Test
+    fun theBarsCommandsActOnEveryOneOfFourSelectedPoints() = test(sixPoints()) { bed ->
+        bed.controller.openLane(drums)
+        bed.controller.select(volume, 1, 4)
+        val start = checkNotNull(bed.curve(volume)).points
+        grid = PointGrid(snap = GridSize.Quarter, fourDp = Beats(0.05))
+
+        bed.controller.step(1)
+        bed.controller.settle()
+        val raised = checkNotNull(bed.curve(volume)).points
+        for (index in 1..4) assertEquals(start[index].value + HALF_A_DECIBEL, raised[index].value, VALUE, "point $index")
+        assertEquals(listOf(start[0], start[5]), listOf(raised[0], raised[5]), "the points that are not selected stay")
+
+        bed.controller.nudge(1)
+        bed.controller.settle()
+        assertEquals(listOf(0.0, 3.0, 4.0, 5.0, 6.0, 10.0), bed.places(volume), "the four a grid step later")
+
+        val from = bed.t.mark()
+        bed.controller.deleteSelection()
+        runCurrent()
+        assertEquals(listOf(0.0, 10.0), bed.places(volume))
+        assertEquals(1, bed.automationCalls(from).size, "one edit")
+        assertNull(store.state(bed.project()).selection)
+        bed.t.session.undo()
+        assertEquals(listOf(0.0, 3.0, 4.0, 5.0, 6.0, 10.0), bed.places(volume), "one step brings the four back")
+    }
+
+    /**
+     * Spec FR-027, FR-028: a selection moves as one. Its points keep their order, and every stretch keeps its bend:
+     * those inside the run and the two at its ends.
+     */
+    @Test
+    fun aGroupsMoveKeepsThePointsOrderAndTheBendsOfTheirStretches() = test(bentFive()) { bed ->
+        val points = checkNotNull(bed.curve(volume)).points
+        val bends = bed.bends(volume)
+        assertEquals(listOf(BOWED, SAGGED, BOWED, SAGGED, null), bends, "the fixture")
+
+        // The second to the fourth point, as the lane moves them: half a beat later and a tenth of the travel up.
+        bed.move(volume, 1, bed.dragged(volume, points, 1, 3, by = 0.5, lift = 0.1f))
+        assertEquals(listOf(0.0, 2.5, 4.5, 6.5, 8.0), bed.places(volume))
+        assertEquals(bends, bed.bends(volume), "a stretch lost or changed its bend")
+
+        // Far past the neighbour after it the run stops as a whole, its last point at that neighbour's place: none passes another.
+        bed.move(volume, 1, bed.dragged(volume, points, 1, 3, by = 5.0, lift = 0.1f))
+        assertEquals(listOf(0.0, 4.0, 6.0, 8.0, 8.0), bed.places(volume))
+        assertEquals(bends, bed.bends(volume))
+        bed.controller.settle()
+        bed.t.session.undo()
+        assertEquals(points, checkNotNull(bed.curve(volume)).points, "the whole drag is one step")
+
+        // The whole curve, taken by "Select all", moves as one too.
+        bed.controller.selectAll(volume)
+        bed.controller.movePoints(volume, 0, bed.dragged(volume, points, 0, 4, by = 1.5, lift = 0f))
+        bed.controller.settle()
+        assertEquals(listOf(1.5, 3.5, 5.5, 7.5, 9.5), bed.places(volume))
+        assertEquals(bends, bed.bends(volume))
+    }
+
+    /** Spec FR-025, FR-027: a double tap removes the one point; the line runs straight across the gap, and the other stretches keep their bends. */
+    @Test
+    fun deletePointRemovesThatPointAsOneEditAndDropsTheBendOfTheStretchItLeaves() = test(bentFive()) { bed ->
+        bed.controller.openLane(drums)
+        bed.controller.select(volume, 2, 1)
+        val from = bed.t.mark()
+
+        bed.controller.deletePoint(volume, 2)
+        runCurrent()
+
+        assertEquals(listOf(0.0, 2.0, 6.0, 8.0), bed.places(volume))
+        assertEquals(listOf(BOWED, null, SAGGED, null), bed.bends(volume), "the stretch across the gap is straight, the others as they were")
+        assertEquals(1, bed.automationCalls(from).size, "one edit")
+        assertNull(store.state(bed.project()).selection, "the point that was selected is gone")
+
+        bed.t.session.undo()
+        assertEquals(listOf(0.0, 2.0, 4.0, 6.0, 8.0), bed.places(volume), "one step")
+        assertEquals(listOf(BOWED, SAGGED, BOWED, SAGGED, null), bed.bends(volume), "and its undo brings the bends back")
+    }
+
+    /** The curve's first point has no stretch before it, and its last none after it: the stretches that remain are as they were. */
+    @Test
+    fun removingTheCurvesFirstOrLastPointLeavesTheOtherStretchesTheirBends() = test(bentFive()) { bed ->
+        bed.controller.openLane(drums)
+        bed.controller.deletePoint(volume, 0)
+        assertEquals(listOf(2.0, 4.0, 6.0, 8.0), bed.places(volume))
+        assertEquals(listOf(SAGGED, BOWED, SAGGED, null), bed.bends(volume))
+        bed.t.session.undo()
+
+        // The point before the last is the last now, and has no stretch to bend.
+        bed.controller.deletePoint(volume, 4)
+        assertEquals(listOf(0.0, 2.0, 4.0, 6.0), bed.places(volume))
+        assertEquals(listOf(BOWED, SAGGED, BOWED, null), bed.bends(volume))
+    }
+
+    @Test
+    fun deletePointRemovesNothingTheCurveDoesNotHaveAndLeavesAnotherLanesSelection() = test(threePoints()) { bed ->
+        bed.controller.openLane(drums)
+        bed.controller.openLane(AutomationProjects.bassRack)
+        bed.controller.select(AutomationProjects.bassVolume, 0, 1)
+        val before = bed.project()
+
+        bed.controller.deletePoint(volume, 3)
+        bed.controller.deletePoint(volume, -1)
+        bed.controller.deletePoint(AutomationTarget.TrackPan(AutomationProjects.keys), 0)
+        bed.controller.deletePoint(AutomationTarget.EffectKnob(drums, EffectId("gone"), SettingKey("mix")), 0)
+        assertSame(before, bed.project())
+
+        // The command names its point: one that is not selected is removed all the same, and what is selected in another row's lane stays.
+        bed.controller.deletePoint(volume, 1)
+        assertEquals(listOf(0.0, 8.0), bed.places(volume))
+        assertEquals(bed.selected(AutomationProjects.bassVolume, 0), store.state(bed.project()).selection)
+    }
+
+    /** Spec FR-025: the double tap that removes a curve's only point removes the curve, and the setting keeps the value the curve had. */
+    @Test
+    fun deletePointOfACurvesOnlyPointRemovesTheCurveAndKeepsItsValue() = test(AutomationProjects.automated().with(pan, 0.0 to 0.75f)) { bed ->
+        bed.controller.openLane(drums)
+        store.update { it.showing(drums, pan) }
+        bed.controller.select(pan, 0, 1)
+        val stored = bed.project().tracks[0].pan
+
+        bed.controller.deletePoint(pan, 0)
+        runCurrent()
+
+        assertNull(bed.curve(pan))
+        assertEquals(Pan(50), bed.project().tracks[0].pan, "the one point's value, half way to the right")
+        assertEquals(AutomationMark.None, AutomationUiMapper.mark(bed.project(), pan), "its controls lose their mark")
+        assertNull(store.state(bed.project()).selection)
+
+        bed.t.session.undo()
+        assertEquals(listOf(0.0), bed.places(pan), "one step: the curve is back")
+        assertEquals(stored, bed.project().tracks[0].pan, "and the pan is the stored one again")
+    }
+
+    /** Spec FR-027: the bend belongs to its stretch and is dropped when one of the stretch's points is removed. */
+    @Test
+    fun aGroupsDeleteDropsTheBendOfTheStretchTheRemovedPointsLeave() = test(bentFive()) { bed ->
+        bed.controller.openLane(drums)
+        bed.controller.select(volume, 1, 2)
+        bed.controller.deleteSelection()
+        assertEquals(listOf(0.0, 6.0, 8.0), bed.places(volume))
+        assertEquals(listOf(null, SAGGED, null), bed.bends(volume), "the line runs straight across the gap, and the stretch after it keeps its bend")
+        bed.t.session.undo()
+        assertEquals(listOf(BOWED, SAGGED, BOWED, SAGGED, null), bed.bends(volume))
+
+        // A run that ends with the curve's last point: the point before it is the last now, and has no stretch to bend.
+        bed.controller.select(volume, 3, 2)
+        bed.controller.deleteSelection()
+        assertEquals(listOf(0.0, 2.0, 4.0), bed.places(volume))
+        assertEquals(listOf(BOWED, SAGGED, null), bed.bends(volume))
+    }
+
+    /** Contracts/document-and-session.md §9: while a count-in or a take runs no stretch is bent, no point is removed and none is selected. */
+    @Test
+    fun whileATakeRunsTheLineIsNotShaped() = test(bowed()) { bed ->
+        bed.controller.openLane(drums)
+        bed.startTake(this)
+        val before = bed.project()
+
+        bed.controller.setBend(volume, 0, SAGGED)
+        bed.controller.setBend(volume, 0, null)
+        bed.controller.deletePoint(volume, 1)
+        bed.controller.selectAll(volume)
+
+        assertSame(before, bed.project())
+        assertNull(store.state(bed.project()).selection, "the curve was selected during a take")
+    }
+
+    /** The line of a setting a pass has written is the pass's until it ends (data-model.md §4.2): it is not bent, trimmed or selected meanwhile. */
+    @Test
+    fun whileAPassHoldsASettingsCurveItsLineIsNotShaped() = test(bowed()) { bed ->
+        bed.controller.openLane(drums)
+        bed.controller.arm(volume, true)
+        bed.at(1.0)
+        bed.t.session.play()
+        runCurrent()
+        bed.t.session.grip(volume)
+        assertNull(bed.t.session.edit(SetGain(AutomationProjects.drums, GainDb(-12f))))
+        bed.at(2.0)
+        bed.t.session.release(volume)
+        runCurrent()
+        assertTrue(volume in bed.t.session.state.value.passCurves, "the pass holds the setting's working curve")
+        val before = bed.project()
+
+        bed.controller.setBend(volume, 0, SAGGED)
+        bed.controller.setBend(volume, 0, null)
+        bed.controller.deletePoint(volume, 1)
+        bed.controller.selectAll(volume)
+        runCurrent()
+
+        assertSame(before, bed.project(), "the document is as it was")
+        assertNull(store.state(bed.project()).selection)
+    }
+
     // --- The switch --------------------------------------------------------------------------------------------------
 
     @Test
@@ -1656,6 +2045,26 @@ class AutomationControllerTest {
         assertEquals(AutomationProjects.bandGain, store.state(bed.project()).settingOf(drums))
     }
 
+    /** Contracts/automation-ui.md §11: the bend, the double tap's removal and "Select all" are among the callbacks the lane and its header are given. */
+    @Test
+    fun theCallbacksThatShapeTheLineReachTheCommands() = test(threePoints()) { bed ->
+        val callbacks = bed.controller.callbacks
+        callbacks.onOpenLane(drums)
+
+        callbacks.onSetBend(volume, 0, BOWED)
+        callbacks.onSettle()
+        assertEquals(listOf(BOWED, null, null), bed.bends(volume))
+        callbacks.onSetBend(volume, 0, null)
+        assertEquals(listOf<Bend?>(null, null, null), bed.bends(volume))
+
+        callbacks.onSelectAll(volume)
+        assertEquals(bed.selected(volume, 0, 3), store.state(bed.project()).selection)
+
+        callbacks.onDeletePoint(volume, 1)
+        assertEquals(listOf(0.0, 8.0), bed.places(volume))
+        assertNull(store.state(bed.project()).selection)
+    }
+
     /** Arms the keys' track and presses Record: a count-in runs, which is a running take to every screen. */
     private fun Bed.startTake(test: TestScope) {
         t.session.arm(AutomationProjects.keys)
@@ -1713,8 +2122,43 @@ class AutomationControllerTest {
 
     private fun point(beats: Double, value: Float) = AutomationPoint(Beats(beats), value)
 
+    /**
+     * The run of [points], a curve of [target], from [first] to [last] as the lane's drag wants it: [by] beats later and
+     * [lift] of the travel higher, each point with the bend it has.
+     */
+    private fun Bed.dragged(target: AutomationTarget, points: List<AutomationPoint>, first: Int, last: Int, by: Double, lift: Float): List<AutomationPoint> {
+        val scale = checkNotNull(project().scale(target))
+        return (first..last).map { index ->
+            val point = points[index]
+            point.copy(beats = Beats(point.beats.value + by), value = if (lift == 0f) point.value else scale.valueAt(scale.travelOf(point.value) + lift))
+        }
+    }
+
     /** [AutomationProjects.automated] with a third point on the drums' volume, half way up at beat 4. */
     private fun threePoints(): Project = AutomationProjects.automated().with(volume, 0.0 to 0.25f, 4.0 to 0.5f, 8.0 to 0.75f)
+
+    /** [threePoints] with both stretches bent as [BOWED]. */
+    private fun bowed(): Project = AutomationProjects.automated().with(volume, 0.0 to 0.25f, 4.0 to 0.5f, 8.0 to 0.75f, bend = BOWED)
+
+    /** Five points on the drums' volume, a rise and a fall two beats apart, each of the four stretches with a bend: [BOWED], [SAGGED] and again. */
+    private fun bentFive(): Project {
+        val straight = AutomationProjects.automated().with(volume, 0.0 to 0.25f, 2.0 to 0.5f, 4.0 to 0.75f, 6.0 to 0.5f, 8.0 to 0.25f)
+        val curve = checkNotNull(straight.automation(volume))
+        val bends = listOf(BOWED, SAGGED, BOWED, SAGGED, null)
+        return straight.withAutomation(volume, curve.copy(points = curve.points.mapIndexed { index, point -> point.copy(bend = bends[index]) }.toPersistentList()))
+    }
+
+    /** A ride of the drums' volume in decibels: its third point a decibel above the fader's last figure, its second stretch bent. */
+    private fun ride(): Project = AutomationProjects.automated().withAutomation(
+        volume,
+        AutomationCurve(on = true, points = persistentListOf(point(0.0, -6f), AutomationPoint(Beats(2.0), -12f, BOWED), point(4.0, FOOT + 1f), point(8.0, -20f))),
+    )
+
+    /** Six points on the drums' volume in decibels, the four in the middle a beat apart. */
+    private fun sixPoints(): Project = AutomationProjects.automated().withAutomation(
+        volume,
+        AutomationCurve(on = true, points = persistentListOf(point(0.0, -20f), point(2.0, -10f), point(3.0, -12f), point(4.0, -6f), point(5.0, -9f), point(10.0, -20f))),
+    )
 
     private companion object {
         /** One tick of the recording mirror, after which the session's state carries the count-in. */
@@ -1733,5 +2177,12 @@ class AutomationControllerTest {
 
         /** How near a value counts as the value expected, in the setting's unit. */
         const val VALUE = 1e-4f
+
+        /** The foot of a volume's range that still sounds: the fader's last figure, in dB. A step below it is silence. */
+        const val FOOT = -60f
+
+        /** A stretch that leaves its first point fast and comes to its second slowly, and one that does the reverse. */
+        val BOWED = Bend(0.5f, 0.9f)
+        val SAGGED = Bend(0.5f, 0.2f)
     }
 }

@@ -6,15 +6,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertContentDescriptionEquals
@@ -77,11 +81,17 @@ import kotlinx.collections.immutable.toPersistentList
  * setting its effect is not using (spec FR-050; T087) is drawn as one that is switched off, and the lane says why in
  * one line at its top, beside the scale's top label, which takes no touch.
  *
+ * Shaping the line (spec FR-027, FR-028): beside a selected point a bend handle, a ring smaller than the point's
+ * own handle, stands at the curve's middle of each stretch that is at least 44 dp long between points of different
+ * values, and of no other; a bent stretch passes through the curve's own values, bowed either way; a band lies under
+ * the line over the span of several selected points, and over the stretch a held touch is marking for as long as it
+ * marks, which it follows without a composition.
+ *
  * The lane is 320 by 168 dp on black, and every token it draws with is replaced by a pure colour, so that a pixel
  * tells which layer covers it and how much of it: the row's colour is green (its tint the same green at the faint grid
  * tint's 12 %), `onSurfaceVariant` (a line that is not played, the labels, the help line) blue, `outlineVariant` (the
- * default's line) red, `outline` (the guide line) yellow, the handle's rim cyan and the record colour magenta; the
- * handle's glow is taken away.
+ * default's line) red, `outline` (the guide line) yellow, the handle's rim cyan (a bend handle's ring too, and the
+ * band the same cyan at the faint grid tint's 12 %) and the record colour magenta; the handle's glow is taken away.
  * A line's place is the middle of what its stroke covers in a column of pixels, less the tint beside it.
  *
  * The view rests at the start with a lead-in of 24 dp at 20 dp to a beat (beat `b` stands 24 + 20·b dp across the
@@ -99,6 +109,23 @@ class AutomationLaneDrawTest {
 
     /** −40 dB at beat 4, −24 dB at beat 8, a bent rise to −6 dB at beat 12: under the default's line all the way. */
     private val rise = curveOf(AutomationPoint(Beats(4.0), -40f), AutomationPoint(Beats(8.0), -24f, Bend(0.35f, 0.65f)), AutomationPoint(Beats(12.0), -6f))
+
+    /**
+     * Six points whose five stretches are each of a kind (spec FR-027): from −40 dB at beat 2 a rise of three beats,
+     * bowed as far as a bend goes, to −12 dB at beat 5; three level beats to beat 8; a fall of a beat and a half to
+     * −40 dB at beat 9.5; and two straight stretches of two beats and a half, up to −12 dB at beat 12 and down to
+     * −40 dB at beat 14.5. At rest a beat is 20 dp, so the third stretch, 30 dp long, is the only one shorter than
+     * 44 dp. The fader's throw puts −12 dB at 84 dp from the lane's top and −40 dB at 127.2 dp, so the readout of a
+     * selected point at −12 dB, which stands above its point, covers no bend handle.
+     */
+    private val shaped = curveOf(
+        AutomationPoint(Beats(2.0), -40f, Bend(0.5f, 1f)),
+        AutomationPoint(Beats(5.0), -12f),
+        AutomationPoint(Beats(8.0), -12f),
+        AutomationPoint(Beats(9.5), -40f),
+        AutomationPoint(Beats(12.0), -12f),
+        AutomationPoint(Beats(14.5), -40f),
+    )
 
     private val shown = mutableStateOf(volumeLane(rise))
     private val view = mutableStateOf(REST)
@@ -170,35 +197,43 @@ class AutomationLaneDrawTest {
         return if (view.scrollBeats == null) port.scrollToStart() else port.scrollTo(Beats(view.scrollBeats))
     }
 
+    /** The theme with the stand-ins for the lane's tokens, and a motion that is over at once. */
+    @Composable
+    private fun Themed(content: @Composable () -> Unit) {
+        TembraTheme {
+            MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(onSurface = Color.White, onSurfaceVariant = IDLE, outlineVariant = REFERENCE, outline = GUIDE)) {
+                CompositionLocalProvider(
+                    LocalDawColors provides LaneColors,
+                    LocalTembraMotion provides TembraMotion(standardEasing = LinearEasing, reduceMotion = true),
+                ) {
+                    content()
+                }
+            }
+        }
+    }
+
     private fun ComposeUiTest.setLane(lane: LaneUi = shown.value, at: View = REST, row: Int = ROW) {
         shown.value = lane
         view.value = at
         setContent {
-            TembraTheme {
-                MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(onSurface = Color.White, onSurfaceVariant = IDLE, outlineVariant = REFERENCE, outline = GUIDE)) {
-                    CompositionLocalProvider(
-                        LocalDawColors provides LaneColors,
-                        LocalTembraMotion provides TembraMotion(standardEasing = LinearEasing, reduceMotion = true),
-                    ) {
-                        val density = LocalDensity.current
-                        val zoom = view.value
-                        val port = remember(density, zoom) { viewportAt(density.density.toDouble(), zoom) }
-                        pixelDensity = density
-                        viewport = port
-                        Box(Modifier.size(laneWidth.value, HEIGHT).background(GROUND)) {
-                            AutomationLane(
-                                lane = shown.value,
-                                row = row,
-                                viewport = port,
-                                grid = GridSize.Off,
-                                signature = TimeSignature.Default,
-                                live = null,
-                                writing = stretch,
-                                callbacks = callbacks,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        }
-                    }
+            Themed {
+                val density = LocalDensity.current
+                val zoom = view.value
+                val port = remember(density, zoom) { viewportAt(density.density.toDouble(), zoom) }
+                pixelDensity = density
+                viewport = port
+                Box(Modifier.size(laneWidth.value, HEIGHT).background(GROUND)) {
+                    AutomationLane(
+                        lane = shown.value,
+                        row = row,
+                        viewport = port,
+                        grid = GridSize.Off,
+                        signature = TimeSignature.Default,
+                        live = null,
+                        writing = stretch,
+                        callbacks = callbacks,
+                        modifier = Modifier.fillMaxSize(),
+                    )
                 }
             }
         }
@@ -861,6 +896,397 @@ class AutomationLaneDrawTest {
         assertTrue(readout.top < pointY, "the case's own ground: the point's row at $pointY lies under the lane's top")
     }
 
+    // ---- Shaping the line (spec FR-027, FR-028) ----
+
+    /** [shaped] with the [count] points from the one at [first] selected; no point when [first] is null. */
+    private fun shapedLane(first: Int?, count: Int = 1): LaneUi = volumeLane(shaped).copy(selection = first?.let { PointSelection(volume, it, count) })
+
+    /**
+     * Where the bend handle of the stretch after the point at [index] of [curve] stands in the picture (spec FR-027):
+     * the middle of the stretch across the lane, and the height its bend gives the middle, a share of the way from
+     * the one point's travel to the other's.
+     */
+    private fun PixelMap.bendPlace(curve: AutomationCurve, index: Int, scale: SettingScale = VolumeScale): Offset {
+        val from = curve.points[index]
+        val to = curve.points[index + 1]
+        val low = scale.travelOf(from.value)
+        val travel = low + (scale.travelOf(to.value) - low) * (from.bend ?: Bend.Straight).handle
+        return Offset((xOf(from.beats.value) + xOf(to.beats.value)) / 2, rowOf(travel))
+    }
+
+    /**
+     * The middle of what a rim's colour covers in the row of pixels through [centre] and in the column through it,
+     * [BEND_WINDOW] to each side: a ring's own middle, wherever in its pixel [centre] falls. Null where the colour
+     * covers less than a pixel of either.
+     */
+    private fun PixelMap.rimCentre(centre: Offset): Offset? {
+        val reach = px(BEND_WINDOW).roundToInt()
+        val column = centre.x.toInt().coerceIn(0, width - 1)
+        val row = centre.y.toInt().coerceIn(0, height - 1)
+        var covered = 0f
+        var moment = 0f
+        for (x in (column - reach).coerceAtLeast(0)..(column + reach).coerceAtMost(width - 1)) {
+            val part = this[x, row].rim()
+            covered += part
+            moment += part * (x + 0.5f)
+        }
+        if (covered < 1f) return null
+        val across = moment / covered
+        covered = 0f
+        moment = 0f
+        for (y in (row - reach).coerceAtLeast(0)..(row + reach).coerceAtMost(height - 1)) {
+            val part = this[column, y].rim()
+            covered += part
+            moment += part * (y + 0.5f)
+        }
+        return if (covered < 1f) null else Offset(across, moment / covered)
+    }
+
+    /**
+     * A bend handle stands on [centre]: a ring in the handle's colour, with its rim to each side of the place and above
+     * and under it, nothing of it in its middle, where the line shows, and nothing as far out as the rim of a selected
+     * point's handle; and the ring's own middle is [centre], to the tolerance of a line.
+     */
+    private fun PixelMap.assertBendHandleAt(centre: Offset, what: String) {
+        val out = px(BEND_RIM)
+        for (direction in listOf(-1f, 1f)) {
+            assertTrue(at(centre.x + direction * out, centre.y).rim() >= STROKE, "$what: no rim $BEND_RIM beside (${centre.x}, ${centre.y})")
+            assertTrue(at(centre.x, centre.y + direction * out).rim() >= STROKE, "$what: no rim $BEND_RIM above or under (${centre.x}, ${centre.y})")
+            assertTrue(most(centre.x + direction * px(10.5.dp), centre.y, reach = 0) { it.rim() } < BARE, "$what: the bend handle is as wide as a selected point's handle")
+        }
+        assertTrue(at(centre.x, centre.y).rim() < BARE, "$what: the bend handle is filled, it is no ring")
+        val drawn = assertNotNull(rimCentre(centre), "$what: no ring around (${centre.x}, ${centre.y})")
+        assertTrue(
+            abs(drawn.x - centre.x) <= LINE_TOLERANCE && abs(drawn.y - centre.y) <= LINE_TOLERANCE,
+            "$what: the ring stands at (${drawn.x}, ${drawn.y}), the curve's middle of the stretch is (${centre.x}, ${centre.y})",
+        )
+    }
+
+    /** No bend handle stands on [centre]: nothing of a rim down the column of pixels through it, as far as a ring would reach. */
+    private fun PixelMap.assertNoBendHandleAt(centre: Offset, what: String) {
+        val found = mostIn(centre.x, centre.y - px(BEND_WINDOW), centre.x, centre.y + px(BEND_WINDOW)) { it.rim() }
+        assertTrue(found < THIN, "$what: a bend handle is drawn at (${centre.x}, ${centre.y}): $found of the rim's colour")
+    }
+
+    /**
+     * The picture shows a bend handle on each of [shaped]'s stretches named in [handles], a stretch by the place on
+     * the curve of the point it begins at, and on none of its other stretches.
+     */
+    private fun PixelMap.assertBendHandles(handles: Set<Int>, what: String) {
+        for (index in 0 until shaped.points.lastIndex) {
+            val place = bendPlace(shaped, index)
+            // A stretch whose middle is out of view has nothing to show and nothing to read.
+            if (place.x < 0f || place.x >= width) continue
+            if (index in handles) assertBendHandleAt(place, "$what, the stretch after point $index") else assertNoBendHandleAt(place, "$what, the stretch after point $index")
+        }
+    }
+
+    /**
+     * Spec FR-027: beside a selected point a bend handle stands at the curve's middle of each stretch that is at least
+     * 44 dp long at the present zoom and joins two points of different values, and of no other stretch: not of a level
+     * one, not of a short one, and not of one that no selected point ends.
+     */
+    @Test
+    fun aBendHandleStandsAtTheCurvesMiddleOfEachLongStretchBesideASelectedPointAndOfNoOther() = runComposeUiTest {
+        setLane(shapedLane(first = null))
+        picture().assertBendHandles(emptySet(), "with no point selected")
+
+        // The second point: the bowed rise before it has a handle, on the curve and not on the chord; the level stretch after it has none.
+        show(shapedLane(first = 1))
+        var image = picture()
+        image.assertBendHandles(setOf(0), "with the second point selected")
+        val bowed = image.bendPlace(shaped, 0)
+        val chord = image.rowOf((VolumeScale.travelOf(-40f) + VolumeScale.travelOf(-12f)) / 2)
+        assertTrue(chord - bowed.y > px(8.dp), "the case's own ground: the bowed stretch's middle lies ${chord - bowed.y} pixels above its chord's")
+        // The line runs through the ring's middle, which is open.
+        assertTrue(image.most(bowed.x, bowed.y) { it.row() } >= STROKE, "the line does not show through the bend handle's middle")
+
+        // The third point: a level stretch before it and a stretch of 30 dp after it.
+        show(shapedLane(first = 2))
+        picture().assertBendHandles(emptySet(), "with the third point selected")
+
+        // The fifth point: a straight stretch of 50 dp to each side, each with its handle half way along and half way up.
+        show(shapedLane(first = 4))
+        image = picture()
+        image.assertBendHandles(setOf(3, 4), "with the fifth point selected")
+        assertTrue(abs(image.bendPlace(shaped, 3).y - image.rowOf(0.35f)) < 0.01f, "the case's own ground: half way from −40 dB to −12 dB is not 35 % of the fader's throw")
+
+        // Several points: the stretches that end at them and the stretches between them.
+        show(shapedLane(first = 1, count = 3))
+        picture().assertBendHandles(setOf(0, 3), "with the second, third and fourth points selected")
+
+        // Closer, the stretch of a beat and a half is 72 dp long and has its handle.
+        show(shapedLane(first = 2), SCROLLED)
+        picture().assertBendHandles(setOf(2), "at 48 dp to a beat, with the third point selected")
+        // A stretch that reaches out of view keeps its handle where its middle is in view, also when its selected point is not.
+        show(shapedLane(first = 4))
+        assertTrue(xOf(12.0) > px(WIDTH), "the case's own ground: the fifth point is in view")
+        picture().assertBendHandles(setOf(3), "at 48 dp to a beat, with the fifth point selected out of view")
+
+        // Further away, the rise of three beats is 36 dp long and has none.
+        show(shapedLane(first = 1), View(dpPerBeat = 12.0))
+        picture().assertBendHandles(emptySet(), "at 12 dp to a beat, with the second point selected")
+    }
+
+    /**
+     * Spec FR-027, FR-015: a bent stretch is the toolkit's one segment (`MutableCurve.bendTo`), and the line drawn
+     * passes through the curve's own value at every sampled place, bowed above its chord and under it, rising and
+     * falling, at any zoom and where the lane's edge cuts the stretch.
+     */
+    @Test
+    fun aBentStretchPassesThroughTheCurvesValuesBowedEitherWay() = runComposeUiTest {
+        // A rise that starts fast, a fall that starts fast and a rise that starts slowly, four beats each.
+        val bowed = curveOf(
+            AutomationPoint(Beats(2.0), -40f, Bend(0.5f, 1f)),
+            AutomationPoint(Beats(6.0), -12f, Bend(0.5f, 1f)),
+            AutomationPoint(Beats(10.0), -40f, Bend(0.6f, 0.2f)),
+            AutomationPoint(Beats(14.0), -6f),
+        )
+        val lane = volumeLane(bowed)
+        setLane(lane)
+        val rest = picture()
+        rest.assertLineThroughValues(lane, "bowed, at rest at the start")
+        // Half way along each stretch the line lies where the bend puts it, clear of the straight line between the two points.
+        for ((index, above) in listOf(0 to true, 1 to false, 2 to false)) {
+            val from = bowed.points[index]
+            val to = bowed.points[index + 1]
+            val column = ((xOf(from.beats.value) + xOf(to.beats.value)) / 2).toInt()
+            val expected = rest.rowOf(bowed.valueAt(viewport.beatsAt(column + 0.5), VolumeScale), VolumeScale)
+            val chord = rest.rowOf((VolumeScale.travelOf(from.value) + VolumeScale.travelOf(to.value)) / 2)
+            assertTrue(if (above) chord - expected > px(8.dp) else expected - chord > px(8.dp), "the case's own ground: stretch $index is at row $expected half way along, its chord at $chord")
+            val stroke = assertNotNull(rest.strokeAt(column, expected) { it.row() }, "no line half way along stretch $index, expected at row $expected")
+            assertTrue(abs(stroke.first - expected) <= LINE_TOLERANCE, "half way along stretch $index the line is at row ${stroke.first}, its value at $expected")
+            assertNull(rest.strokeAt(column, chord) { it.row() }, "stretch $index is drawn straight: a line lies on its chord")
+        }
+        // A bent stretch stays between its two points' values: no line above the highest of them or under the lowest.
+        val top = rest.rowOf(-6f, VolumeScale)
+        val foot = rest.rowOf(-40f, VolumeScale)
+        assertTrue(rest.mostIn(px(CLEAR_OF_LABELS), 0f, rest.width.toFloat(), top - px(6.dp)) { it.row() } < BARE, "the line rises above its highest point")
+        assertTrue(rest.mostIn(px(CLEAR_OF_LABELS), foot + px(6.dp), rest.width.toFloat(), foot + px(10.dp)) { it.row() } < STROKE, "the line falls under its lowest point")
+
+        // Closer, and scrolled so that the first bent stretch enters the lane in its middle and the third leaves it in its middle.
+        show(lane, SCROLLED)
+        assertTrue(xOf(2.0) < 0f && xOf(6.0) > 0f && xOf(10.0) < px(WIDTH) && xOf(14.0) > px(WIDTH), "the case's own ground: the lane's edges do not cut two stretches")
+        val scrolled = picture()
+        scrolled.assertLineThroughValues(lane, "bowed, scrolled to beat 5 at 48 dp to a beat")
+        val entering = scrolled.rowOf(bowed.valueAt(viewport.beatsAt(1.5), VolumeScale), VolumeScale)
+        assertNotNull(scrolled.strokeAt(1, entering) { it.row() }, "the bent stretch does not reach the lane's leading edge")
+        val leaving = scrolled.rowOf(bowed.valueAt(viewport.beatsAt(scrolled.width - 1.5), VolumeScale), VolumeScale)
+        assertNotNull(scrolled.strokeAt(scrolled.width - 2, leaving) { it.row() }, "the bent stretch does not reach the lane's trailing edge")
+    }
+
+    /**
+     * The band lies from [left] to [right] across the picture, from its top to its foot, and nowhere beside that: read
+     * [BAND_ROW] inside the top and the foot, where no point and no handle stands, as a tint in the handle's colour.
+     */
+    private fun PixelMap.assertBandOver(left: Float, right: Float, what: String) {
+        val inside = px(2.dp)
+        for (y in listOf(px(BAND_ROW), height - px(BAND_ROW))) {
+            for (x in listOf(left + inside, (left + right) / 2, right - inside)) {
+                val share = at(x, y).rim()
+                assertTrue(share > TINT_LEAST && share < TINT_MOST, "$what: the band has $share of its colour at ($x, $y)")
+            }
+            if (left - inside >= 0f) assertTrue(at(left - inside, y).rim() < BARE, "$what: the band begins before $left, in row $y")
+            if (right + inside < width) assertTrue(at(right + inside, y).rim() < BARE, "$what: the band runs on beyond $right, in row $y")
+        }
+    }
+
+    /** No band lies anywhere across the picture. */
+    private fun PixelMap.assertNoBand(what: String) {
+        for (y in listOf(px(BAND_ROW), height - px(BAND_ROW))) {
+            assertTrue(mostIn(0f, y, width.toFloat(), y) { it.rim() } < BARE, "$what: a band is drawn, in row $y")
+        }
+    }
+
+    /**
+     * Spec FR-028: with several points selected a band lies over their span, from the first of them to the last and
+     * from the lane's top to its foot, under the line; one selected point has none.
+     */
+    @Test
+    fun aBandLiesOverTheSpanOfTheSelectedPointsUnderTheLine() = runComposeUiTest {
+        setLane(shapedLane(first = null))
+        picture().assertNoBand("with no point selected")
+        show(shapedLane(first = 4))
+        picture().assertNoBand("with one point selected")
+
+        // The second, third and fourth points: from beat 5 to beat 9.5.
+        show(shapedLane(first = 1, count = 3))
+        onNodeWithTag(READOUT).assertDoesNotExist()
+        val image = picture()
+        image.assertBandOver(xOf(5.0), xOf(9.5), "over the second, third and fourth points")
+        // Under the line: where the line is level, between the second point and the third, its pixels are the row's
+        // colour alone, with nothing of the band over them.
+        val level = image.rowOf(-12f, VolumeScale)
+        var line = GROUND
+        for (row in (level - px(2.dp)).toInt()..(level + px(2.dp)).toInt()) {
+            val pixel = image[xOf(6.5).toInt(), row]
+            if (pixel.green > line.green) line = pixel
+        }
+        assertTrue(line.green > 0.95f, "the case's own ground: no pixel of the level line is the row's colour: $line")
+        assertTrue(line.blue < BARE && line.red < BARE, "the band is drawn over the line: $line")
+        // Every selected point is a handle, and none has a guide line of its own.
+        for ((beats, value) in listOf(5.0 to -12f, 8.0 to -12f, 9.5 to -40f)) {
+            assertTrue(image.at(xOf(beats) + px(10.5.dp), image.rowOf(value, VolumeScale)).rim() >= STROKE, "the selected point at beat $beats is not drawn as a handle")
+            assertTrue(image.most(xOf(beats), px(BAND_ROW), reach = 1) { it.guide() } < THIN, "a guide line is drawn for one of several selected points, at beat $beats")
+        }
+
+        // The whole curve, closer: both ends of the span are out of view, and the band crosses the lane.
+        show(shapedLane(first = 0, count = shaped.points.size), SCROLLED)
+        assertTrue(xOf(2.0) < 0f && xOf(14.5) > px(WIDTH), "the case's own ground: the first or the last point is in view")
+        picture().let { it.assertBandOver(0f, it.width.toFloat(), "over the whole curve, its ends out of view") }
+        // Scrolled on, the band ends where the view shows the last point.
+        show(shown.value, View(dpPerBeat = 48.0, scrollBeats = 9.0))
+        assertTrue(xOf(14.5) < px(WIDTH) - px(8.dp), "the case's own ground: the last point is out of view")
+        picture().assertBandOver(0f, xOf(14.5), "over the whole curve, its last point in view")
+    }
+
+    /**
+     * A bare draw node of a lane's size on the lane's ground that draws the band of [frame] alone, as the lane's draw
+     * node does: for the curve and the selection of the lane on show, in the view of now. [composed] is told of each
+     * of its compositions.
+     */
+    private fun ComposeUiTest.setBand(frame: LaneFrame, composed: () -> Unit) {
+        setContent {
+            Themed {
+                val density = LocalDensity.current
+                val zoom = view.value
+                val port = remember(density, zoom) { viewportAt(density.density.toDouble(), zoom) }
+                pixelDensity = density
+                viewport = port
+                val lane = shown.value
+                val style = rememberLaneStyle(lane.colorIndex)
+                SideEffect(composed)
+                Box(
+                    Modifier
+                        .size(WIDTH, HEIGHT)
+                        .background(GROUND)
+                        .testTag(BAND)
+                        .drawBehind {
+                            frame.measure(size.width, size.height, style.inset, style.reach)
+                            frame.write(lane.curve, lane.plain, lane.scale, port)
+                            drawLaneBand(frame, style, lane.curve, lane.selection)
+                        },
+                )
+            }
+        }
+        waitForIdle()
+    }
+
+    /**
+     * Spec FR-028: while a held touch marks a stretch ([LaneFrame.marking]) the band lies over that stretch, whichever
+     * way the finger went from the place it was held at, in place of the band of what was selected before; it follows
+     * the finger in the draw phase alone; it is kept in beats, so it stays on the music when the view moves; and when
+     * the marking ends the band is the selection's again.
+     */
+    @Test
+    fun whileAStretchIsMarkedTheBandLiesOverItAndFollowsItsEndsWithoutAComposition() = runComposeUiTest {
+        val frame = LaneFrame()
+        val marking = frame.marking
+        var composed = 0
+        // The fourth and the fifth point are selected: beat 9.5 to beat 12.
+        shown.value = shapedLane(first = 3, count = 2)
+        setBand(frame) { composed++ }
+        assertTrue(!marking.active && marking.from.isNaN() && marking.to.isNaN(), "a stretch is marked before any touch: ${marking.from} to ${marking.to}")
+        picture(BAND).assertBandOver(xOf(9.5), xOf(12.0), "with nothing marked, over the two selected points")
+
+        // The touch is held at beat 6: a stretch without a length, and the selection's band has gone.
+        runOnUiThread { marking.begin(6.0) }
+        waitForIdle()
+        assertTrue(marking.active, "a stretch that has begun is not being marked")
+        assertEquals(6.0, marking.from)
+        assertEquals(6.0, marking.to)
+        picture(BAND).assertNoBand("with a stretch held and not yet drawn out")
+
+        val before = composed
+        runOnUiThread { marking.moveTo(10.0) }
+        waitForIdle()
+        assertEquals(6.0, marking.from, "the place the touch was held at moved with the finger")
+        assertEquals(10.0, marking.to)
+        picture(BAND).assertBandOver(xOf(6.0), xOf(10.0), "marked from beat 6 on to beat 10")
+        // Back past the place it was held at: the band lies between the two ends, whichever is the earlier.
+        runOnUiThread { marking.moveTo(3.0) }
+        waitForIdle()
+        picture(BAND).assertBandOver(xOf(3.0), xOf(6.0), "marked from beat 6 back to beat 3")
+        assertEquals(before, composed, "the band followed the finger through a composition")
+
+        // The view moves under the finger: the stretch stays on its beats, and what of it is out of view is cut off.
+        show(shown.value, SCROLLED)
+        assertTrue(xOf(3.0) < 0f && xOf(6.0) > px(8.dp), "the case's own ground: beat 3 is in view, or beat 6 is not")
+        picture(BAND).assertBandOver(0f, xOf(6.0), "scrolled to beat 5 at 48 dp to a beat")
+        show(shown.value, REST)
+
+        // The gesture ends: nothing is marked, and the band is the selection's again.
+        runOnUiThread { marking.end() }
+        waitForIdle()
+        assertTrue(!marking.active && marking.from.isNaN() && marking.to.isNaN(), "the marking has not ended: ${marking.from} to ${marking.to}")
+        picture(BAND).assertBandOver(xOf(9.5), xOf(12.0), "after the marking, over the two selected points")
+        // A move that belongs to no marking marks nothing.
+        runOnUiThread { marking.moveTo(4.0) }
+        waitForIdle()
+        assertTrue(!marking.active, "a move without a held touch began a marking")
+        picture(BAND).assertBandOver(xOf(9.5), xOf(12.0), "after a move without a held touch")
+    }
+
+    /**
+     * Contracts/automation-ui.md §3, §4: the bend handles the lane's handler measures a touch against are the ones
+     * drawn, held by the lane's frame in the order of their stretches: each by the place on the curve of the point its
+     * stretch begins at, which is the place a bend is set at, and by its centre in the lane's pixels. The frame is the
+     * lane's at a density of 1: 320 by 168 pixels, 12 of inset, a touch's reach of 22 and 44 for the shortest stretch.
+     */
+    @Test
+    fun theFrameHoldsTheBendHandlesOfTheSelectionByTheirStretches() {
+        val frame = LaneFrame()
+        frame.measure(WIDTH.value, HEIGHT.value, INSET.value, REACH.value)
+        frame.bendMin = BEND_MIN.value
+        val rest = viewportAt(1.0, REST)
+
+        fun stretches(selection: PointSelection?, port: TimelineViewport = rest): List<Int> {
+            frame.write(shaped, -12f, VolumeScale, port)
+            frame.writeBends(shaped, VolumeScale, selection)
+            return List(frame.bendCount) { frame.bendStretch(it) }
+        }
+
+        assertEquals(emptyList(), stretches(null), "with no point selected")
+        assertEquals(listOf(0), stretches(PointSelection(volume, 0)), "with the first point selected")
+        assertEquals(listOf(0), stretches(PointSelection(volume, 1)), "with the second point selected")
+        assertEquals(emptyList(), stretches(PointSelection(volume, 2)), "with the third point selected")
+        assertEquals(listOf(3), stretches(PointSelection(volume, 3)), "with the fourth point selected")
+        assertEquals(listOf(3, 4), stretches(PointSelection(volume, 4)), "with the fifth point selected")
+        assertEquals(listOf(4), stretches(PointSelection(volume, 5)), "with the last point selected")
+        assertEquals(listOf(0, 3), stretches(PointSelection(volume, first = 1, count = 3)), "with three points selected")
+        assertEquals(listOf(0, 3, 4), stretches(PointSelection(volume, first = 0, count = shaped.points.size)), "with the whole curve selected")
+
+        // Each handle's centre: half way along its stretch, and as far up it as the stretch's bend puts its middle.
+        for (handle in 0 until frame.bendCount) {
+            val from = shaped.points[frame.bendStretch(handle)]
+            val to = shaped.points[frame.bendStretch(handle) + 1]
+            val low = VolumeScale.travelOf(from.value)
+            val travel = low + (VolumeScale.travelOf(to.value) - low) * (from.bend ?: Bend.Straight).handle
+            val x = ((rest.xOf(from.beats) + rest.xOf(to.beats)) / 2).toFloat()
+            assertTrue(abs(frame.bendX(handle) - x) <= 0.01f, "handle $handle stands at ${frame.bendX(handle)} across the lane, the middle of its stretch is $x")
+            assertTrue(abs(frame.bendY(handle) - frame.rowOf(travel)) <= 0.05f, "handle $handle stands at row ${frame.bendY(handle)}, the curve's row at its stretch's middle is ${frame.rowOf(travel)}")
+        }
+        // The bowed rise's handle stands three quarters of the way up it, the most a bend gives; a straight stretch's half way.
+        assertTrue(abs(frame.plot.unitY(frame.bendY(0)) - 0.425f) <= 0.001f, "the bowed rise's handle is at ${frame.plot.unitY(frame.bendY(0))} of the travel")
+        assertTrue(abs(frame.plot.unitY(frame.bendY(1)) - 0.35f) <= 0.001f, "a straight stretch's handle is at ${frame.plot.unitY(frame.bendY(1))} of the travel")
+
+        // A stretch must be as long as the least length the lane sets: the rise of three beats is 60 pixels.
+        frame.bendMin = 61f
+        assertEquals(emptyList(), stretches(PointSelection(volume, 1)), "with the least length a pixel over the stretch's")
+        frame.bendMin = 60f
+        assertEquals(listOf(0), stretches(PointSelection(volume, 1)), "with the least length the stretch's own")
+        frame.bendMin = BEND_MIN.value
+
+        // Closer and scrolled to beat 5: only the handles whose middle is in view, and the short stretch is long now.
+        val scrolled = viewportAt(1.0, SCROLLED)
+        assertEquals(listOf(2, 3), stretches(PointSelection(volume, first = 0, count = shaped.points.size), scrolled), "with the whole curve selected, scrolled to beat 5 at 48 pixels to a beat")
+
+        // A setting without a curve has none.
+        frame.write(null, -12f, VolumeScale, rest)
+        frame.writeBends(null, VolumeScale, PointSelection(volume, 0))
+        assertEquals(0, frame.bendCount, "the bend handles of a setting without a curve")
+    }
+
     // ---- A stretch that is being written (spec FR-035) ----
 
     /**
@@ -1030,6 +1456,9 @@ class AutomationLaneDrawTest {
         val TAG = AutomationTestTags.lane(ROW)
         val READOUT = "$TAG.readout"
 
+        /** The bare draw node that shows a band alone. */
+        const val BAND = "band"
+
         /** A finger's width on the lane: the touch target's 44 dp. */
         val FINGER = 44.dp
 
@@ -1092,5 +1521,18 @@ class AutomationLaneDrawTest {
 
         /** How near a touch counts as on the line or on a point (`spacing.automationReach`). */
         val REACH = 22.dp
+
+        /** The shortest stretch that shows a bend handle (`spacing.automationBendMin`). */
+        val BEND_MIN = 44.dp
+
+        /**
+         * A bend handle is a ring 8 dp around (`spacing.automationPoint`) with the handle's rim of 3 dp: its rim's
+         * middle lies 6.5 dp from its centre, and all of it within 10 dp, short of a selected point's rim at 10.5 dp.
+         */
+        val BEND_RIM = 6.5.dp
+        val BEND_WINDOW = 10.dp
+
+        /** How far inside the lane's top and its foot a band is read: outside the scale's labels, which stand 4 dp in, and far from every point. */
+        val BAND_ROW = 3.dp
     }
 }

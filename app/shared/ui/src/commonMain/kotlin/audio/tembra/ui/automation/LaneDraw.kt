@@ -1,8 +1,13 @@
 package audio.tembra.ui.automation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.PaintingStyle
@@ -38,10 +43,11 @@ import kotlin.math.min
 import kotlin.math.round
 
 /*
- * How a lane is drawn (feature 015, contracts/automation-ui.md §3; spec FR-013 to FR-015, FR-023; research R22). The
- * geometry is a plain holder ([LaneFrame]) that the curve toolkit fills: the part of the line in view is written into a
- * reused `MutableCurve` in the lane's pixels and drawn through `CurvePath`, a selected point is the toolkit's handle.
- * Every function of the draw phase allocates nothing.
+ * How a lane is drawn (feature 015, contracts/automation-ui.md §3; spec FR-013 to FR-015, FR-023, FR-027, FR-028;
+ * research R22). The geometry is a plain holder ([LaneFrame]) that the curve toolkit fills: the part of the line in
+ * view is written into a reused `MutableCurve` in the lane's pixels and drawn through `CurvePath`, a selected point is
+ * the toolkit's handle and a bend handle the same handle as a ring, which stands where the toolkit cuts its stretch in
+ * the middle. Every function of the draw phase allocates nothing.
  */
 
 /**
@@ -50,6 +56,10 @@ import kotlin.math.round
  * the points in view. Remembered by the lane, [measure]d when the lane is laid out and written ([write]) when its line,
  * the view or its size has changed: by the lane's draw block, and by its pointer handler at a touch, which measures
  * against the same curve. A plain holder for the main thread; nothing here allocates once its storage has grown.
+ *
+ * Beside the line it holds what shapes it (spec FR-027, FR-028): the bend handles of the selected points' stretches
+ * ([writeBends]), which the lane draws and its handler measures a touch against, and the stretch a held touch is
+ * marking ([marking]), the one part of it that is snapshot state.
  *
  * [curve] and [area] are kept in the lane's own pixels with `x` from the lane's left edge and `y` UP from its foot, as
  * a plot's `y` grows upwards, so that a distance measured on them is a distance on the screen; [pixels] writes such a
@@ -107,6 +117,32 @@ internal class LaneFrame {
 
     /** The row of the default's line on the screen. */
     var defaultRow: Float = 0f
+        private set
+
+    /** The least length, in pixels, of a stretch that shows a bend handle: `TembraSpacing.automationBendMin`. Set by the lane beside [measure]. */
+    var bendMin: Float = 0f
+
+    /** How many bend handles are on show, as [writeBends] found them. */
+    var bendCount: Int = 0
+        private set
+
+    /** The stretch of each bend handle on show, as the place on the curve of the point it begins at. */
+    private var bendStretches = IntArray(0)
+
+    /** The centres of the bend handles on show on the screen, `x` then `y` for each. */
+    private var bendPlaces = FloatArray(0)
+
+    /** One stretch as it lies in the lane and the part of it before its middle: scratch of [writeBends], kept as [curve] is. */
+    private val bent = MutableCurve(1)
+    private val half = MutableCurve(1)
+
+    /** The stretch a held touch is marking (spec FR-028): written by the lane's handler, read where the band is drawn. */
+    val marking = LaneMarking()
+
+    /** Where the band begins and ends on the screen, as [writeBand] found it; [bandTo] is not right of [bandFrom] while there is none. */
+    var bandFrom: Float = 0f
+        private set
+    var bandTo: Float = 0f
         private set
 
     private var written = false
@@ -261,6 +297,91 @@ internal class LaneFrame {
         whole.slice(0f, width, curve)
     }
 
+    /**
+     * Finds the bend handles of [selection] in the frame as [write] left it (spec FR-027): one on every stretch with a
+     * selected point at either end that lies in view, is at least [bendMin] long and joins two points of different
+     * values. Called after [write], by the lane before it draws and by the gesture handler at a touch. Allocates nothing
+     * once its arrays have grown.
+     *
+     * A handle stands at the middle of its stretch in time, on the curve: the stretch is written as [write] writes it,
+     * straight or with its bend, and the toolkit cuts it there. A stretch lies in view when its handle's centre does,
+     * a touch's reach beyond the lane's edges included, as a point does; so only the stretches that reach into the
+     * view are looked at, however long the curve and the selection are.
+     */
+    fun writeBends(line: AutomationCurve?, scale: SettingScale, selection: PointSelection?) {
+        bendCount = 0
+        val viewport = lastViewport
+        val points = line?.points
+        if (selection == null || viewport == null || points == null || points.size < 2) return
+        // From the stretch that ends at the first selected point to the one that begins at the last, and of those the
+        // ones between the point before the view and the last point in it.
+        val first = max(max(selection.first, firstPoint) - 1, 0)
+        val last = min(min(selection.last, firstPoint + pointCount - 1), points.lastIndex - 1)
+        for (index in first..last) {
+            val start = points[index]
+            val end = points[index + 1]
+            // A level stretch has no height to bend.
+            if (start.value == end.value) continue
+            val startX = viewport.xOf(start.beats).toFloat()
+            val endX = viewport.xOf(end.beats).toFloat()
+            if (endX <= startX || endX - startX < bendMin) continue
+            val middle = (startX + endX) / 2f
+            if (middle < -margin || middle > width + margin) continue
+            val bend = start.bend
+            val endHeight = flipped(rowOf(scale.travelOf(end.value)))
+            bent.moveTo(startX, flipped(rowOf(scale.travelOf(start.value))))
+            if (bend == null) bent.lineTo(endX, endHeight) else bent.bendTo(endX, endHeight, bend)
+            bent.slice(startX, middle, half)
+            holdBend(index, middle, flipped(half.y(half.pointCount - 1)))
+        }
+    }
+
+    /** The curve's index of the point the stretch of the handle at [handle] begins at: the `index` of `onSetBend`. */
+    fun bendStretch(handle: Int): Int = bendStretches[handle]
+
+    /** The handle's centre in the lane's pixels: the middle of the stretch in time, the curve's row there. */
+    fun bendX(handle: Int): Float = bendPlaces[handle * 2]
+
+    fun bendY(handle: Int): Float = bendPlaces[handle * 2 + 1]
+
+    /** One more bend handle, on the stretch that begins at the point [stretch] of the curve and centred on ([x], [row]); its room grows by doubling. */
+    private fun holdBend(stretch: Int, x: Float, row: Float) {
+        val at = bendCount
+        if (at >= bendStretches.size) {
+            val room = max(BEND_ROOM, bendStretches.size * 2)
+            bendStretches = bendStretches.copyOf(room)
+            bendPlaces = bendPlaces.copyOf(room * 2)
+        }
+        bendStretches[at] = stretch
+        bendPlaces[at * 2] = x
+        bendPlaces[at * 2 + 1] = row
+        bendCount = at + 1
+    }
+
+    /**
+     * Finds where the band lies across the lane in the view [write] last wrote for (spec FR-028): over the stretch
+     * [marking] holds while a touch is marking one, whichever of its two ends is the earlier; else from the first to
+     * the last selected point of [line], where [selection] is a run of more than one point. [bandFrom] and [bandTo]
+     * are places on the screen and may lie beyond the lane's edges. It reads [marking], so the draw that calls it is
+     * drawn again when a marking begins, moves or ends.
+     */
+    fun writeBand(line: AutomationCurve?, selection: PointSelection?) {
+        bandFrom = 0f
+        bandTo = 0f
+        val viewport = lastViewport ?: return
+        if (marking.active) {
+            val from = marking.from
+            val to = marking.to
+            bandFrom = viewport.xOf(Beats(min(from, to))).toFloat()
+            bandTo = viewport.xOf(Beats(max(from, to))).toFloat()
+            return
+        }
+        val points = line?.points ?: return
+        if (selection == null || selection.count < 2 || selection.first < 0 || selection.last >= points.size) return
+        bandFrom = viewport.xOf(points[selection.first].beats).toFloat()
+        bandTo = viewport.xOf(points[selection.last].beats).toFloat()
+    }
+
     /** [curve] closed along the level [base]: down from its end, back under it and up to its start. */
     private fun writeArea(base: Float) {
         area.set(curve)
@@ -314,6 +435,44 @@ internal class LaneFrame {
 
         /** How far apart, in pixels, two samples of a stretch that is being written stand at the least as they are drawn. */
         const val STRETCH_STEP = 0.5f
+
+        /** The bend handles there is room for at first: the two beside one selected point, and as many again. */
+        const val BEND_ROOM = 4
+    }
+}
+
+/**
+ * The stretch a held touch is marking (spec FR-028), by its two ends in beats, so that it stays on the music while the
+ * timeline scrolls under the finger. Snapshot state: the lane's draw reads it and is drawn again when it moves.
+ */
+@Stable
+internal class LaneMarking {
+    /** Where the touch was held, in beats; not a number while nothing is marked. */
+    var from: Double by mutableDoubleStateOf(Double.NaN)
+        private set
+
+    /** Where the finger is now, in beats. */
+    var to: Double by mutableDoubleStateOf(Double.NaN)
+        private set
+
+    val active: Boolean get() = !from.isNaN()
+
+    /** A touch was held at [beats]: a stretch without a length yet. */
+    fun begin(beats: Double) {
+        from = beats
+        to = beats
+    }
+
+    /** The finger is at [beats] now; nothing while no stretch is being marked. */
+    fun moveTo(beats: Double) {
+        if (active) to = beats
+    }
+
+    /** The gesture has ended, however it ended: nothing is marked. */
+    fun end() {
+        if (!active) return
+        from = Double.NaN
+        to = Double.NaN
     }
 }
 
@@ -324,7 +483,9 @@ internal class LaneFrame {
  * colour, the tint at the faint grid tint's opacity as a plot's area does; a line that is not played (no curve,
  * automation off, a setting not in use) is `onSurfaceVariant`; the default's line is `outlineVariant`, a readout's
  * guide line `outline`, as a plot's markers are; a selected point is the toolkit's handle in the handle's own colours;
- * the stretch a pass is writing is the record colour, as everything that records is.
+ * the stretch a pass is writing is the record colour, as everything that records is. A bend handle is that handle as a
+ * ring a point's size (`automationPoint`) around, with the handle's own rim; the band is the handle's colour at the
+ * tint's opacity.
  */
 internal class LaneStyle(
     val curve: Color,
@@ -346,6 +507,12 @@ internal class LaneStyle(
     val discs: Paint,
     val idleDiscs: Paint,
     val handle: CurveHandleStyle,
+    /** A bend handle (spec FR-027): smaller than a point's handle, and the same size at rest and held. */
+    val bend: CurveHandleStyle,
+    /** The band over the selected points' span and over a stretch that is being marked (spec FR-028). */
+    val band: Color,
+    /** The shortest stretch that shows a bend handle. */
+    val bendMin: Float,
     /** The room above the highest and under the lowest value. */
     val inset: Float,
     /** How near a touch counts as on a point or on the line. */
@@ -370,6 +537,16 @@ internal fun rememberLaneStyle(colorIndex: Int): LaneStyle {
             val stroke = PlotDefaults.CurveStroke.toPx()
             val lineWidth = max(1f, round(spacing.seam.toPx()))
             val dash = PlotDefaults.Dash.toPx()
+            val handle = curveHandleStyle(
+                node = daw.lavenderPrimary,
+                centre = colors.onSurface,
+                glow = daw.clipGlow,
+                glowReach = daw.clipGlowBlur,
+                ring = colors.primary,
+                ringWidth = spacing.focusRingWidth,
+                box = spacing.touchTargetMin.toPx(),
+            )
+            val point = spacing.automationPoint.toPx()
             LaneStyle(
                 curve = curve,
                 idle = colors.onSurfaceVariant,
@@ -382,17 +559,23 @@ internal fun rememberLaneStyle(colorIndex: Int): LaneStyle {
                 dashedStroke = Stroke(stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash))),
                 dotted = PathEffect.dashPathEffect(floatArrayOf(lineWidth, dash)),
                 lineWidth = lineWidth,
-                discs = discPaint(curve, spacing.automationPoint.toPx()),
-                idleDiscs = discPaint(colors.onSurfaceVariant, spacing.automationPoint.toPx()),
-                handle = curveHandleStyle(
-                    node = daw.lavenderPrimary,
-                    centre = colors.onSurface,
+                discs = discPaint(curve, point),
+                idleDiscs = discPaint(colors.onSurfaceVariant, point),
+                handle = handle,
+                bend = CurveHandleStyle(
+                    node = handle.node,
+                    centre = handle.centre,
+                    ring = handle.ring,
+                    rest = point,
+                    grown = point,
+                    rim = handle.rim,
+                    box = handle.box,
+                    ringWidth = handle.ringWidth,
                     glow = daw.clipGlow,
-                    glowReach = daw.clipGlowBlur,
-                    ring = colors.primary,
-                    ringWidth = spacing.focusRingWidth,
-                    box = spacing.touchTargetMin.toPx(),
+                    glowReach = daw.clipGlowBlur.toPx(),
                 ),
+                band = daw.lavenderPrimary.copy(alpha = daw.gridOverlayFaint.alpha),
+                bendMin = spacing.automationBendMin.toPx(),
                 inset = spacing.automationLaneInset.toPx(),
                 reach = spacing.automationReach.toPx(),
                 labelGap = spacing.xs.toPx(),
@@ -476,6 +659,21 @@ internal fun DrawScope.drawLaneReference(frame: LaneFrame, style: LaneStyle, lab
 }
 
 /**
+ * The band (contracts/automation-ui.md §3; spec FR-028), over the reference and under the line: one rectangle from the
+ * lane's top to its foot over the stretch a held touch is marking, for as long as it marks, else over the span of the
+ * selected points of [line] when more than one is selected. It is the handle's colour at the opacity of a plot's tint,
+ * cut off at the lane's edges, and nothing while there is neither. The marking is read here, in the draw phase
+ * ([LaneFrame.writeBand]): a band that follows the finger draws the lane again and composes nothing.
+ */
+internal fun DrawScope.drawLaneBand(frame: LaneFrame, style: LaneStyle, line: AutomationCurve?, selection: PointSelection?) {
+    frame.writeBand(line, selection)
+    val left = max(frame.bandFrom, 0f)
+    val right = min(frame.bandTo, size.width)
+    if (right <= left) return
+    drawRect(style.band, topLeft = Offset(left, 0f), size = Size(right - left, size.height))
+}
+
+/**
  * The line (contracts/automation-ui.md §3; spec FR-014): for a setting without a curve its level, dashed; for a curve
  * that is played the tint and the line in the row's colour; for one that is kept and not played the line in grey and
  * no tint; then the points in view as discs, in one call. Cut off at the lane's edges.
@@ -525,6 +723,20 @@ internal fun DrawScope.drawLaneWriting(frame: LaneFrame, canvas: PlotCanvas, sty
     clipRect {
         frame.stretch.writeTo(canvas.second, frame.pixels)
         drawPath(canvas.second, style.record, style = style.curveStroke)
+    }
+}
+
+/**
+ * The bend handles (contracts/automation-ui.md §3; spec FR-027), over the line and under the selected points: at each
+ * place [LaneFrame.writeBends] found, the toolkit's handle as a ring alone, smaller than a point's handle, through
+ * whose middle the line shows. Cut off at the lane's edges; nothing while no stretch shows one.
+ */
+internal fun DrawScope.drawLaneBends(frame: LaneFrame, style: LaneStyle) {
+    if (frame.bendCount == 0) return
+    clipRect {
+        for (handle in 0 until frame.bendCount) {
+            drawCurveHandle(Offset(frame.bendX(handle), frame.bendY(handle)), style.bend, amount = 0f, focused = false, on = false)
+        }
     }
 }
 

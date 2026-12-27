@@ -18,9 +18,15 @@ internal object CurveGalleryDefaults {
     /** The thinning's plot (feature 015). */
     val ThinningPlotHeight: Dp = 200.dp
 
+    /** The bend's plot (feature 015). */
+    val BendPlotHeight: Dp = 200.dp
+
     /** The curve, and the thinner lines beside it: the straight pieces, the bounding box, the handles' arms, the mark. */
     val CurveStroke: Dp = 2.dp
     val ThinStroke: Dp = 1.dp
+
+    /** A whole stretch under the two parts it is cut into: wide enough to show on both sides of them. */
+    val WholeStroke: Dp = 6.dp
 
     /** The dashes of the bounding box and of the glide's two end shapes, and the gaps between them. */
     val Dash: Dp = 4.dp

@@ -21,6 +21,10 @@ internal object CurveGalleryCopy {
     const val thinningHint = "Drag across the plot to draw a stroke. The beads are the points kept of it: no dropped point lies further than the tolerance from the line between them."
     const val thinningPlot = "A stroke and the points kept of it"
     const val thinningTolerance = "Thinning tolerance"
+    const val bendHeading = "Bend"
+    const val bendHint = "Drag the handle up or down to bend the stretch between its two points; a double tap on it makes the stretch straight. Tap the plot to cut the stretch there, and beside the dashed box to make it whole again."
+    const val bendPlot = "A stretch between two points, with its bend handle"
+    const val bendHandle = "Bend handle"
 
     const val tolerance = "Tolerance"
     const val progress = "Progress"
@@ -30,6 +34,12 @@ internal object CurveGalleryCopy {
     /** What the line under the free curve reads before any touch, and after one farther than a finger's width from the curve. */
     const val touchHint = "Touch near the curve to mark its nearest point."
     const val nothingNear = "No point of the curve within 22 dp of the touch."
+
+    /** What the line under the bend's plot reads while the stretch is whole. */
+    const val bendWhole = "Tap the stretch to cut it in two."
+
+    /** What it reads once a tap has cut the stretch: "Cut at 30 % of its length: both parts keep the shape." */
+    fun bendCut(share: Float): String = "Cut at ${percent(share)} of its length: both parts keep the shape."
 
     /** What it reads after a touch within a finger's width: "Nearest point 12.4 dp from the touch." */
     fun nearest(distanceDp: Float): String = "Nearest point ${dp(distanceDp)} from the touch."
