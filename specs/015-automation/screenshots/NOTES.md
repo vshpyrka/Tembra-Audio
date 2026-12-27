@@ -399,6 +399,9 @@ the wrapper is given `./app/gradlew -p app …`.
 | 217 | 0004 | targeted | Before the fix found by the walk: do the two new cases for a hand-over message that should go when its setting follows its curve again fail? | `:shared:ui:testAndroidHostTest --tests "audio.tembra.ui.automation.AutomationControllerTest" --warning-mode all` | BUILD FAILED, as it should: `aHandOversMessageGoesWhenAnUndoGivesItsSettingTheCurveBack` and `aHandOversMessageGoesWhenTheLanesSwitchTurnsItsSettingOn`, nothing else |
 | 218 | 0005 | targeted | With the hand-over message passing when its settings follow their curves again: do the UI module's host tests pass without a warning? | `:shared:ui:testAndroidHostTest --warning-mode all` | BUILD SUCCESSFUL in 28 s: 1 485 cases, no failure, none skipped; no warning |
 | 219 | 0006 | targeted | Does the debug app with that fix install on the Pixel 6 Pro? | `tools/gradlew-device.sh 19021FDEE001AH :androidApp:installDebug --warning-mode all` | BUILD SUCCESSFUL in 5 s; no warning |
+| 220 | 0007 | targeted | Do the automation, effects and track-settings screen tests pass on the Pixel Tablet (through the tunnel) with Phase 7 and its fixes? | `tools/gradlew-device.sh 127.0.0.1:7103 :shared:ui:connectedAndroidDeviceTest` with the three packages, `--continue --warning-mode all` (the run conditions first) | BUILD SUCCESSFUL in 16 m 38 s: 901 cases (the three packages' host cases run on the device too), no failure, none skipped; no warning; no touch left held |
+| 221 | 0008 | targeted | Do the automation, effects and track-settings screen tests pass on the OPPO CPH2239 (through the tunnel, Android 11) with Phase 7 and its fixes? | `tools/gradlew-device.sh 127.0.0.1:7104 :shared:ui:connectedAndroidDeviceTest` with the three packages, `--continue --warning-mode all` (the run conditions first; the brightness setting refused as always) | BUILD FAILED in 5 m 36 s, broken off: the tunnel dropped the phone for a moment and the run ended at 379 of 901 cases ("Test run failed to complete"). Of the 379, one failure of its own, `LaneHeaderTest.theShortArrangementLeadsWithTheTracksColourAndItsName` (the disc read as the strip's ground), and `SettingListTest.everyRowIsATouchTargetHigh` ended with status −1 as the link went; no warning. The test process left running on the phone was stopped by me; no touch left held |
+| 222 | 0009 | targeted | With the test strip placed at the window's start, do `LaneHeaderTest` and `SettingListTest` pass on the OPPO CPH2239 (360 dp window)? | the same task with the two classes | BUILD SUCCESSFUL in 2 m 59 s: 90 cases, no failure, none skipped; no warning; no touch left held, no test process left |
 
 ## Where the work stood when the session's usage limit was reached (2026-12-22, late)
 
@@ -1326,3 +1329,33 @@ Debug build has no developer control that writes the engine's health, so no heal
 | 9.6 | "Clear automation": "no points", "Undo" on offer; after "Undo": "2 points, off" |
 | End | Every edit undone: the lane "Drums, Volume automation, no points" |
 
+### Found on the OPPO (rows 221 and 222)
+
+`LaneHeaderTest.theShortArrangementLeadsWithTheTracksColourAndItsName` read the strip's ground where the track's disc
+should be. It is the case's own ground, not the strip: since this phase's "More" button the short arrangement shows
+the track's name from 404 dp on, the case holds its strip at that width whatever the device's, and the OPPO's window
+is 360 dp wide. A strip held in the middle of a narrower window is cut by 22 dp at both ends, and the disc, 17 dp
+from the strip's start, was not drawn at all. `setStripIn` now places the strip at the window's start
+(`wrapContentWidth(Alignment.Start, unbounded = true)` before the required width), so what leads it is drawn on any
+device; the cases that only measure (a tablet's and a sideways phone's width) are as they were. The lane header
+itself is unchanged.
+
+The run of row 221 ended at 379 of 901 cases when the tunnel dropped the phone for a moment; the phone was back at
+once. The three packages run whole on the OPPO with Phase 8, whose code holds this phase's.
+
+### Targets of Phase 7 at its close (T100)
+
+| Target | What ran | Result |
+|--------|----------|--------|
+| JVM host | `checkAndroidHost` (row 212); `:shared:ui` again with the walk's fix (row 218) | Green: ui 1 485 cases with the fix |
+| Engine host (C++) | Not run | The phase changed nothing in the engine or its bridge |
+| iPhone 18 Pro simulator | `checkIos` (row 216, before the walk's fix); the walk of quickstart §9 through the app whole, on the build with the fix | Green: core 1 032, data 249, engine 176, ui 3 153; the walk's six steps as specified. The lane with the fix runs with Phase 8 |
+| Pixel 6 Pro (USB, Android 17) | `checkAndroidDevice` (row 213), the app's tests (row 214), quickstart §9 by hand (rows 215 and 219) | Green but for feature 014's two base failures |
+| Pixel Tablet (through the tunnel, Android 17) | The automation, effects and track-settings packages (row 220) | Green: 901 cases |
+| OPPO CPH2239 (through the tunnel, Android 11) | The three packages, broken off by the tunnel at 379 of 901 (row 221); the two classes of its one finding again (row 222) | One failure of a case's own ground, repaired (above); the rest of the three packages runs with Phase 8 |
+| Pixel 7 Pro (through the tunnel), `Tembra_Desktop_API37` and `Tembra_Desktop_API34` emulators, iPad Pro 13-inch (M5), iPhone Duo and iPad mini (A17 Pro) simulators | Not run on Phase 7's code alone | They run once with Phase 8, whose code holds this phase's, and are named there |
+| `Pixel_9_Pro_Fold` emulator | Not run | The owner's own instance of it has been running since 2026-12-26 with the app in front; I did not start it, so I neither use nor stop it, and a second cannot start beside it. It waits for the owner's word |
+| Redmi Note 5 (through the tunnel) | Not run | Offline in the tunnel |
+| iPhone 14 (physical) | Not run yet | Its walks of quickstart §9 and §10 run together once Phase 8 builds |
+
+No emulator or simulator of mine was left running: the simulator of the walk was shut down after it.

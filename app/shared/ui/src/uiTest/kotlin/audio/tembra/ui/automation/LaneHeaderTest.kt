@@ -8,12 +8,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -202,7 +204,9 @@ class LaneHeaderTest {
 
     /**
      * The strip as its row makes it, as wide as a window of [width] whatever the device's own, at [fontScale] times the
-     * usual font size; with the readout's rooms, for the cases whose ground they are.
+     * usual font size; with the readout's rooms, for the cases whose ground they are. It begins at the window's own
+     * start, so what leads it (the track's disc, which three cases probe by its colour) is drawn on a device whose
+     * window is narrower than [width], where a strip held in the middle would be cut at both ends.
      */
     private fun ComposeUiTest.setStripIn(
         width: Dp,
@@ -218,7 +222,7 @@ class LaneHeaderTest {
                     pixelDensity = LocalDensity.current
                     trackColours = TembraTheme.daw.trackTints
                     readoutRoom = rememberReadoutRoom(lane.scale)
-                    Box(Modifier.requiredWidth(width).background(TembraTheme.colors.surface).testTag(STRIP)) {
+                    Box(Modifier.wrapContentWidth(Alignment.Start, unbounded = true).requiredWidth(width).background(TembraTheme.colors.surface).testTag(STRIP)) {
                         LaneStrip(
                             lane = lane,
                             row = ROW,
