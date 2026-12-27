@@ -1,6 +1,7 @@
 package audio.tembra.ui.shortcuts
 
 import androidx.compose.ui.input.key.Key
+import audio.tembra.ui.profile.ProfileShown
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
@@ -122,12 +123,15 @@ object ShortcutCatalogue {
     )
 
     /**
-     * The entries this build lists, in the catalogue's order: all of them, or, with the drum sequencer hidden (release
-     * builds, the owner's decision of 2026-12-25), all but those that lead into it: "Open Pads", "Edit pattern" and the
-     * Pads group. The pattern clip keys that edit the Timeline stay, and the digits keep their places.
+     * The entries this build lists, in the catalogue's order: all but those that lead into a hidden destination. With the
+     * drum sequencer hidden (release builds, the owner's decision of 2026-12-25) those are "Open Pads", "Edit pattern" and
+     * the Pads group; the pattern clip keys that edit the Timeline stay. With Profile hidden ([ProfileShown]) it is "Open
+     * Profile". The digits keep their places.
      */
-    fun shown(drumSequencer: Boolean): ImmutableList<Shortcut> =
-        if (drumSequencer) all else all.filterNot { it.scope == ShortcutScope.Pads || it.action in IntoTheSequencer }.toImmutableList()
+    fun shown(drumSequencer: Boolean): ImmutableList<Shortcut> = all.filter { shortcut ->
+        (drumSequencer || (shortcut.scope != ShortcutScope.Pads && shortcut.action !in IntoTheSequencer)) &&
+            (ProfileShown || shortcut.action != ShortcutAction.OpenProfile)
+    }.toImmutableList()
 
     private val IntoTheSequencer = setOf(ShortcutAction.OpenPads, ShortcutAction.TimelineEditPattern)
 

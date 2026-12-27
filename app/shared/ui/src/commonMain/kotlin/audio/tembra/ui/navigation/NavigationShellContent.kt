@@ -80,9 +80,10 @@ fun NavigationShellContent(
     onOpenMasterEffects: () -> Unit = {},
 ) {
     // With the drum sequencer hidden (release builds, 2026-12-25) Pads is no destination: not in the bar or the rail, and
-    // no route (its digit, the Timeline's buttons, track settings) reaches it.
+    // no route (its digit, the Timeline's buttons, track settings) reaches it. Profile is hidden the same way in every
+    // build while it is a placeholder (2026-12-27).
     val drumSequencer = LocalDrumSequencerShown.current
-    val destinations = remember(drumSequencer) { Destination.entries.filter { it != Destination.Pads || drumSequencer } }
+    val destinations = remember(drumSequencer) { Destination.shown(drumSequencer) }
     val items = remember(destinations) { destinations.map { NavigationItemSpec(it.id, it.label, it.icon) } }
     // Re-selecting the active item changes nothing (spec FR-008), so the callback is not even invoked.
     val select: (String) -> Unit = { id ->

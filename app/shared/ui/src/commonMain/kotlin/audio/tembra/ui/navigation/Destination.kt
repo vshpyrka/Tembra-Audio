@@ -1,5 +1,6 @@
 package audio.tembra.ui.navigation
 
+import audio.tembra.ui.profile.ProfileShown
 import audio.tembra.ui.theme.TembraIcon
 
 /**
@@ -31,4 +32,13 @@ enum class Destination(
      * a destination (v1.3.6). Between two destinations that host it the transport stays attached and playback goes on.
      */
     val hostsTransport: Boolean get() = this == Timeline || this == Pads
+
+    companion object {
+        /**
+         * The destinations the navigation offers, in display order: Pads only with the [drumSequencer] (hidden from
+         * release builds since 2026-12-25), Profile only when [ProfileShown] says so (hidden since 2026-12-27).
+         */
+        fun shown(drumSequencer: Boolean): List<Destination> =
+            entries.filter { (it != Pads || drumSequencer) && (it != Profile || ProfileShown) }
+    }
 }

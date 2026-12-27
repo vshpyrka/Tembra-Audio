@@ -121,7 +121,7 @@ class NavigationShellTest {
         onNodeWithTag("chrome.bottomBar").assertExists()
         onNodeWithTag("chrome.rail").assertDoesNotExist()
         onNodeWithTag("chrome.supportingPane").assertDoesNotExist()
-        for (destination in Destination.entries) {
+        for (destination in Destination.shown(drumSequencer = true)) {
             onNodeWithTag("nav.item.${destination.id}").assertExists()
         }
         onNodeWithTag("screen.timeline").assertIsDisplayed()
@@ -196,7 +196,7 @@ class NavigationShellTest {
         onNodeWithTag("chrome.rail").assertExists()
         onNodeWithTag("chrome.bottomBar").assertDoesNotExist()
         onNodeWithTag("chrome.supportingPane").assertDoesNotExist()
-        for (destination in Destination.entries) {
+        for (destination in Destination.shown(drumSequencer = true)) {
             onNodeWithTag("nav.item.${destination.id}").assertExists()
         }
         onNodeWithTag("screen.timeline").assertIsDisplayed()
@@ -228,12 +228,33 @@ class NavigationShellTest {
     fun railWithPanelShowsNoPaneOnAnyDestination() = runComposeUiTest {
         var state by mutableStateOf(ShellUiState())
         withShellLocals { NavigationShellContent(state, LayoutMode.RailWithPanel, onSelect = {}, onBack = {}) }
-        for (destination in listOf(Destination.Timeline, Destination.Projects, Destination.Profile)) {
+        for (destination in listOf(Destination.Timeline, Destination.Projects)) {
             state = ShellUiState(destination)
             waitForIdle()
             onNodeWithTag("screen.${destination.id}").assertIsDisplayed()
             onNodeWithTag("chrome.supportingPane").assertDoesNotExist()
         }
+    }
+
+    /**
+     * Profile is hidden in every build while it is a placeholder (the owner's decision of 2026-12-27): no layout has its
+     * item, and a saved back stack that stood on it returns to Timeline.
+     */
+    @Test
+    fun profileIsInNoLayoutAndASavedSelectionOfItReturnsToTimeline() = runComposeUiTest {
+        var layoutMode by mutableStateOf(LayoutMode.BottomBar)
+        var state by mutableStateOf(ShellUiState())
+        withShellLocals { NavigationShellContent(state, layoutMode, onSelect = { state = ShellUiState(it) }, onBack = {}) }
+        for (mode in LayoutMode.entries) {
+            layoutMode = mode
+            waitForIdle()
+            onNodeWithTag("nav.item.profile").assertDoesNotExist()
+        }
+        state = ShellUiState(Destination.Profile)
+        waitForIdle()
+        assertEquals(Destination.Timeline, state.selected)
+        onNodeWithTag("screen.timeline").assertIsDisplayed()
+        onNodeWithTag("screen.profile").assertDoesNotExist()
     }
 
     /** The start destination is the arranger itself (feature 009): its toolbar and transport bar, no placeholder sentence. */
@@ -256,7 +277,7 @@ class NavigationShellTest {
             layoutMode = mode
             waitForIdle()
             onAllNodes(hasAnyAncestor(hasTestTag(chrome)) and textNodes, useUnmergedTree = true).assertCountEquals(0)
-            for (destination in Destination.entries) {
+            for (destination in Destination.shown(drumSequencer = true)) {
                 onNodeWithTag("nav.item.${destination.id}").assertContentDescriptionEquals(destination.label)
             }
         }
@@ -526,7 +547,7 @@ class NavigationShellTest {
         for (mode in listOf(LayoutMode.BottomBar, LayoutMode.Rail)) {
             layoutMode = mode
             waitForIdle()
-            for (destination in Destination.entries) {
+            for (destination in Destination.shown(drumSequencer = true)) {
                 onNodeWithTag("nav.item.${destination.id}").assertWidthIsAtLeast(44.dp).assertHeightIsAtLeast(44.dp)
             }
         }
