@@ -71,9 +71,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Pads in the shell (feature 014, T046; spec FR-001, FR-004; contracts/pads-ui.md §1): the fourth of six icon-only
- * items in the bar and in the rail, named "Pads"; between the Timeline and Pads a playing project is neither stopped
- * nor questioned, and towards a screen without the transport bar it is questioned; Back on Pads shows the Timeline as
+ * Pads in the shell (feature 014, T046; spec FR-001, FR-004; contracts/pads-ui.md §1): the fourth of five icon-only
+ * items in the bar and in the rail (Profile is hidden since 2026-12-27), named "Pads"; between the Timeline and Pads a
+ * playing project is neither stopped nor questioned, and towards a screen without the transport bar it is questioned; Back on Pads shows the Timeline as
  * it was left, its scroll and zoom included.
  */
 @OptIn(ExperimentalTestApi::class)
@@ -83,7 +83,7 @@ class ShellPadsTest {
         override val viewModelStore: ViewModelStore = ViewModelStore()
     }
 
-    private val order = listOf("timeline", "tuner", "metronome", "pads", "projects", "profile")
+    private val order = listOf("timeline", "tuner", "metronome", "pads", "projects")
     private val factory by lazy { TestViewModelFactory() }
 
     private fun ComposeUiTest.withShellLocals(content: @Composable () -> Unit) {
@@ -120,15 +120,15 @@ class ShellPadsTest {
     }
 
     @Test
-    fun sixIconOnlyItemsStandInTheNavigationsOrderInTheBarAndInTheRail() = runComposeUiTest {
+    fun fiveIconOnlyItemsStandInTheNavigationsOrderInTheBarAndInTheRail() = runComposeUiTest {
         var layoutMode by mutableStateOf(LayoutMode.BottomBar)
         withShellLocals { NavigationShellContent(ShellUiState(), layoutMode, onSelect = {}, onBack = {}) }
-        assertEquals(order, Destination.entries.map { it.id })
+        assertEquals(order, Destination.shown(drumSequencer = true).map { it.id })
         val textNodes = SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)
         for ((mode, chrome) in listOf(LayoutMode.BottomBar to "chrome.bottomBar", LayoutMode.Rail to "chrome.rail")) {
             layoutMode = mode
             waitForIdle()
-            onAllNodes(hasAnyAncestor(hasTestTag(chrome)) and hasTestTagPrefix("nav.item.")).assertCountEquals(6)
+            onAllNodes(hasAnyAncestor(hasTestTag(chrome)) and hasTestTagPrefix("nav.item.")).assertCountEquals(5)
             onAllNodes(hasAnyAncestor(hasTestTag(chrome)) and textNodes, useUnmergedTree = true).assertCountEquals(0)
             val bounds = order.map { onNodeWithTag("nav.item.$it").getUnclippedBoundsInRoot() }
             val along = bounds.map { if (mode == LayoutMode.BottomBar) it.left else it.top }
@@ -264,7 +264,7 @@ class ShellPadsTest {
         val shell = ShellViewModel(FakePlaybackGuard(), FakeSessionActivity(), NoOpenedFiles, FakeProjectFromAudio(), FakeWindowCapabilities())
         setShell(shell)
         waitUntil(timeoutMillis = 10_000) { factory.project != null }
-        val digits = listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six)
+        val digits = listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five)
         // Pads from the Timeline, Projects from Pads, Pads from Projects, then back to the Timeline.
         val walk = listOf(4, 5, 4, 1)
         for (number in walk) {

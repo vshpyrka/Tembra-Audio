@@ -53,6 +53,14 @@ class DestinationTest {
         assertEquals(expected, Destination.entries.associateWith { it.placeholderMessage })
     }
 
+    /** Profile is hidden in every build while it is a placeholder (the owner's decision of 2026-12-27). */
+    @Test
+    fun theNavigationOffersNoProfileAndPadsOnlyWithTheDrumSequencer() {
+        val withoutPads = listOf(Destination.Timeline, Destination.Tuner, Destination.Metronome, Destination.Projects)
+        assertEquals(withoutPads, Destination.shown(drumSequencer = false))
+        assertEquals(withoutPads.toMutableList().apply { add(3, Destination.Pads) }, Destination.shown(drumSequencer = true))
+    }
+
     /** Feature 014 (spec FR-001, FR-003): Pads is the fourth item, with the grid glyph, and carries the transport bar as the Timeline does. */
     @Test
     fun padsIsTheFourthDestinationAndHostsTheTransportWithTheTimeline() {

@@ -189,9 +189,10 @@ class ShortcutCatalogueTest {
         assertEquals(all.count { shortcut -> shortcut.chords.any { it.primary } }, menu.size)
     }
 
+    /** Profile is hidden in every build (the owner's decision of 2026-12-27), so nothing lists its chord. */
     @Test
-    fun withTheDrumSequencerShownEveryEntryIsListed() {
-        assertEquals(all, ShortcutCatalogue.shown(drumSequencer = true))
+    fun withTheDrumSequencerShownEveryEntryButOpenProfileIsListed() {
+        assertEquals(all.filter { it.action != ShortcutAction.OpenProfile }, ShortcutCatalogue.shown(drumSequencer = true))
     }
 
     /**
@@ -204,10 +205,9 @@ class ShortcutCatalogueTest {
         val shown = ShortcutCatalogue.shown(drumSequencer = false)
         val padsOwn = all.filter { it.scope == ShortcutScope.Pads }.map { it.action }
         assertTrue(padsOwn.isNotEmpty())
-        assertEquals((padsOwn + ShortcutAction.OpenPads + ShortcutAction.TimelineEditPattern).toSet(), (all - shown.toSet()).map { it.action }.toSet())
+        assertEquals((padsOwn + ShortcutAction.OpenPads + ShortcutAction.TimelineEditPattern + ShortcutAction.OpenProfile).toSet(), (all - shown.toSet()).map { it.action }.toSet())
         assertEquals(all.filter { it in shown }, shown, "the order is the catalogue's")
         val digits = shown.filter { it.scope == ShortcutScope.Everywhere }.associate { it.action to it.chords.first() }
         assertEquals(KeyChord(ChordKey.Character('5'), primary = true, shift = false), digits[ShortcutAction.OpenProjects])
-        assertEquals(KeyChord(ChordKey.Character('6'), primary = true, shift = false), digits[ShortcutAction.OpenProfile])
     }
 }

@@ -42,8 +42,8 @@ import kotlin.test.assertTrue
 
 /**
  * The shortcut sheet (feature 011, spec FR-022; contracts/keyboard-shortcuts.md "The shortcut sheet"): every catalogue
- * entry, grouped by scope in navigation order (Everywhere first); opened from Profile's "Keyboard shortcuts" row; open
- * across a window change (its state is saveable in the shell); it takes focus and Escape closes it; a wheel scroll over
+ * entry the build shows, grouped by scope in navigation order (Everywhere first); opened from Profile's "Keyboard
+ * shortcuts" row; open across a window change (its state is saveable in the shell); it takes focus and Escape closes it; a wheel scroll over
  * the list shows its scrollbar.
  */
 @OptIn(ExperimentalTestApi::class)
@@ -61,10 +61,12 @@ class ShortcutSheetTest {
                 assertTrue(onNodeWithTag(previous).getUnclippedBoundsInRoot().top < top, "$scope is above the group before it")
             }
         }
-        for (shortcut in ShortcutCatalogue.all) {
+        for (shortcut in ShortcutCatalogue.shown(drumSequencer = true)) {
             onNodeWithTag(SHORTCUT_LIST_TAG).performScrollToNode(hasText(shortcut.label))
             onNodeWithText(shortcut.label).assertExists()
         }
+        // Profile is hidden in every build (the owner's decision of 2026-12-27).
+        assertFails("Open Profile is listed") { onNodeWithTag(SHORTCUT_LIST_TAG).performScrollToNode(hasText(ShortcutCopy.openProfile)) }
     }
 
     /** The drum sequencer hidden (release builds, the owner's decision of 2026-12-25): no Pads group, no "Open Pads", no "Edit pattern". */

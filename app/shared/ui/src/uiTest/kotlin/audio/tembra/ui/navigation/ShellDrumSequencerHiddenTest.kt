@@ -55,9 +55,9 @@ import kotlin.test.assertEquals
 
 /**
  * The drum sequencer hidden (release builds, the owner's decision of 2026-12-25, while it is tested by hand): the shell
- * shows five items without Pads in the bar and in the rail, the primary modifier with 4 opens nothing while 5 and 6
- * keep Projects and Profile, and a drum track already in the project keeps its pattern clip on the Timeline with no
- * button into the sequencer. [ShellPadsTest] holds the shell with the sequencer shown.
+ * shows four items without Pads in the bar and in the rail (Profile is hidden in every build since 2026-12-27), the
+ * primary modifier with 4 or 6 opens nothing while 5 keeps Projects, and a drum track already in the project keeps its pattern
+ * clip on the Timeline with no button into the sequencer. [ShellPadsTest] holds the shell with the sequencer shown.
  */
 @OptIn(ExperimentalTestApi::class)
 class ShellDrumSequencerHiddenTest {
@@ -66,7 +66,7 @@ class ShellDrumSequencerHiddenTest {
         override val viewModelStore: ViewModelStore = ViewModelStore()
     }
 
-    private val order = listOf("timeline", "tuner", "metronome", "projects", "profile")
+    private val order = listOf("timeline", "tuner", "metronome", "projects")
     private val factory by lazy { TestViewModelFactory() }
 
     /** [content] with the sequencer hidden, the factory's ViewModels, no motion and Ctrl as the primary modifier. */
@@ -106,25 +106,25 @@ class ShellDrumSequencerHiddenTest {
     private fun shell() = ShellViewModel(FakePlaybackGuard(), FakeSessionActivity(), NoOpenedFiles, FakeProjectFromAudio(), FakeWindowCapabilities())
 
     @Test
-    fun fiveItemsWithoutPadsStandInTheNavigationsOrderInTheBarAndInTheRail() = runComposeUiTest {
+    fun fourItemsWithoutPadsStandInTheNavigationsOrderInTheBarAndInTheRail() = runComposeUiTest {
         var layoutMode by mutableStateOf(LayoutMode.BottomBar)
         withSequencerHidden { NavigationShellContent(ShellUiState(), layoutMode, onSelect = {}, onBack = {}) }
         for ((mode, chrome) in listOf(LayoutMode.BottomBar to "chrome.bottomBar", LayoutMode.Rail to "chrome.rail")) {
             layoutMode = mode
             waitForIdle()
-            onAllNodes(hasAnyAncestor(hasTestTag(chrome)) and hasTestTagPrefix("nav.item.")).assertCountEquals(5)
+            onAllNodes(hasAnyAncestor(hasTestTag(chrome)) and hasTestTagPrefix("nav.item.")).assertCountEquals(4)
             onNodeWithTag(PerfAnchors.NAV_PADS).assertDoesNotExist()
             val along = order.map { id -> onNodeWithTag("nav.item.$id").getUnclippedBoundsInRoot().let { if (mode == LayoutMode.BottomBar) it.left else it.top } }
             assertEquals(along.sorted(), along, "$mode: the items are not in the navigation's order")
         }
     }
 
-    /** Pads' digit opens nothing; the others keep their places, so the chords are the same when Pads comes back. */
+    /** Pads' and Profile's digits open nothing; the others keep their places, so the chords are the same when they come back. */
     @Test
-    fun thePrimaryModifierWithFourOpensNothingAndTheOtherDigitsKeepTheirPlaces() = runComposeUiTest {
+    fun thePrimaryModifierWithFourOrSixOpensNothingAndTheOtherDigitsKeepTheirPlaces() = runComposeUiTest {
         val shell = shell()
         setShell(shell)
-        val steps = listOf(Key.Four to Destination.Timeline, Key.Five to Destination.Projects, Key.Four to Destination.Projects, Key.Six to Destination.Profile)
+        val steps = listOf(Key.Four to Destination.Timeline, Key.Five to Destination.Projects, Key.Four to Destination.Projects, Key.Six to Destination.Projects)
         for ((digit, expected) in steps) {
             onRoot().performKeyInput {
                 keyDown(Key.CtrlLeft)
