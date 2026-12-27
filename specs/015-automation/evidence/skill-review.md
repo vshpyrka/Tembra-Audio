@@ -785,3 +785,15 @@ The rows are those of `screenshots/NOTES.md`.
   `automationNoticeShown`: 21 cases, finding 5's fails for its reason.
 - Run 0210, `:shared:core` and `:shared:ui` on the host with findings 1 to 4 fixed: `:shared:ui` 1 482 cases, no
   failure, no warning. Run 0212, `checkAndroidHost` with all five: `:shared:ui` 1 483 cases, no failure, no warning.
+- Run 0213, `checkAndroidDevice` on the Pixel 6 Pro with all five: `:shared:ui` 3 148 cases, the two that fail are
+  feature 014's at the base and nothing else; `EqPlotTest`'s two new cases of finding 1 are among the green. Row 214,
+  the app module's own device tests there: 59 cases, no failure. Row 216, `checkIos` on the iPhone 18 Pro
+  simulator: `:shared:ui` 3 153 cases, no failure.
+- **Finding 1 was then seen by hand** on the Pixel 6 Pro (quickstart §9's walk, `screenshots/NOTES.md`): with a
+  curve on band 2's gain and the project playing, the node dragged to the side went from 400 Hz to 844 Hz, the gain
+  stayed on its curve at +9.7 dB and no notice came.
+- **The same walk found the showing half of finding 5**: after an undo had given the fader its curve back, the
+  notice that was already on show still said "Automation off" for the rest of its ten seconds. The message is now
+  taken down when every setting it names follows its curve again or has lost it (`AutomationController.handedBack`,
+  the contract's §7). Row 217: the two new cases of `AutomationControllerTest` fail without it; row 218: the UI
+  module's host tests with it, 1 485 cases, no failure, no warning.

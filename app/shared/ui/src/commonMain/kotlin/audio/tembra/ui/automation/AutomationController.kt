@@ -425,13 +425,13 @@ class AutomationController(
      * [notice] as this controller's screen is handed it: its words, its action and, for an offer that can pass, the
      * wait for that. "Undo" of a cleared curve is such an offer (spec FR-044): it is good while the removal is the
      * latest step of the project it was made in, and the removal is remembered with that project for [undoClear].
-     * "Turn on" stays good whatever is edited meanwhile and is over only when another project is open, where the
-     * settings it names are not this project's ([leaving]). "Show" stays good.
+     * "Turn on" stays good whatever is edited meanwhile, for as long as there is something to turn on ([handedBack]).
+     * "Show" stays good.
      */
     private fun message(notice: AutomationNotice): AutomationMessage {
         val passed = when (notice) {
             is AutomationNotice.Cleared -> passing(Offer(notice, project()?.id).also { offered = it })
-            is AutomationNotice.HandedOver -> leaving(project()?.id)
+            is AutomationNotice.HandedOver -> handedBack(notice, project()?.id)
             is AutomationNotice.Recorded, is AutomationNotice.CurveFull -> null
         }
         return AutomationMessage(notice, AutomationCopy.notice(notice, project()), AutomationCopy.action(notice), passed)
@@ -440,8 +440,14 @@ class AutomationController(
     /** Returns when [offer] has passed: another step is the latest, an edit, an undo or a redo from any screen, or another project is open. */
     private fun passing(offer: Offer): suspend () -> Unit = { session.state.first { !stands(it, offer) } }
 
-    /** Returns when the project [id] is no longer the open one: the end of an offer that names its settings. */
-    private fun leaving(id: ProjectId?): suspend () -> Unit = { session.state.first { it.project?.id != id } }
+    /**
+     * Returns when "Automation off" is no longer so and "Turn on" has nothing left to turn on: every setting [notice]
+     * names follows its curve again or has lost it (an undo, the lane's switch, "Clear automation", from any screen),
+     * or the project [id] is no longer the open one, where the settings it names are not this project's.
+     */
+    private fun handedBack(notice: AutomationNotice.HandedOver, id: ProjectId?): suspend () -> Unit = {
+        session.state.first { state -> state.project?.id != id || notice.targets.none { state.project?.automation(it)?.on == false } }
+    }
 
     /** The same count in the same project: no step since the removal of [offer]. Another project starts its count again. */
     private fun stands(state: SessionState, offer: Offer): Boolean = state.historyStep == offer.notice.step && state.project?.id == offer.project

@@ -1400,6 +1400,44 @@ class AutomationControllerTest {
         assertTrue(passed(), "another project is open")
     }
 
+    /** "Automation off" is on show only while it is so: an undo that gives the setting its curve back takes the message down. */
+    @Test
+    fun aHandOversMessageGoesWhenAnUndoGivesItsSettingTheCurveBack() = test { bed ->
+        val seen = messages(bed.controller)
+        assertNull(bed.t.session.edit(SetGain(AutomationProjects.drums, GainDb(-12f))))
+        bed.t.session.closeEditGroup()
+        runCurrent()
+        val message = seen.single()
+        val handed = assertIs<AutomationNotice.HandedOver>(message.notice)
+        assertTrue(bed.controller.noticeShown(handed))
+        val passed = passing(message)
+        assertFalse(passed(), "the volume's curve is off: there is something to turn on")
+
+        bed.t.session.undo()
+        runCurrent()
+
+        assertEquals(true, bed.curve(volume)?.on)
+        assertTrue(passed(), "\"Automation off\" stayed on show over a curve that is on again")
+    }
+
+    /** The lane's switch does what "Turn on" does, so the message has nothing left to offer after it. */
+    @Test
+    fun aHandOversMessageGoesWhenTheLanesSwitchTurnsItsSettingOn() = test { bed ->
+        val seen = messages(bed.controller)
+        assertNull(bed.t.session.edit(SetGain(AutomationProjects.drums, GainDb(-12f))))
+        bed.t.session.closeEditGroup()
+        runCurrent()
+        val message = seen.single()
+        assertTrue(bed.controller.noticeShown(message.notice))
+        val passed = passing(message)
+
+        bed.controller.setOn(volume, true)
+        runCurrent()
+
+        assertEquals(true, bed.curve(volume)?.on)
+        assertTrue(passed(), "\"Turn on\" was still offered for a setting that is on")
+    }
+
     /** The message of a recorded pass has no wait: "Show" stays good. */
     @Test
     fun aRecordedPassesMessageHasNoOfferThatPasses() = test { bed ->

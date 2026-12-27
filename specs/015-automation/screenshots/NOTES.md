@@ -392,6 +392,13 @@ the wrapper is given `./app/gradlew -p app …`.
 | 210 | 0210 | targeted | With the review's fixes 1 to 4 (the plot names what a handle's gesture moved, an armed knob's report is the pass's, plain range ends in the slider's layer, the recorder's stretch and the percent scale): do the core and UI host tests pass without a warning? | `:shared:core:testAndroidHostTest :shared:ui:testAndroidHostTest --warning-mode all` | BUILD SUCCESSFUL: `:shared:ui` 1 482 cases, no failure, none skipped; `:shared:core` up to date (1 032, run 0197); no warning |
 | 211 | 0211 | targeted | With the old `automationNoticeShown`: does the new case for a hand-over whose settings all follow their curves again fail? | `:shared:ui:testAndroidHostTest --tests "audio.tembra.ui.session.AutomationNoticeTest" --warning-mode all` | BUILD FAILED, as it should: 21 cases, 1 failure, `aHandOverWhoseSettingsAllFollowTheirCurvesAgainIsTakenDownUnshown` ("Automation off" would be said of a setting whose automation is on). The fixed file was put back from a copy |
 | 212 | 0212 | broad | Does the whole host lane pass without a warning with Phase 7 and the review's five fixes? | `checkAndroidHost --warning-mode all` | BUILD SUCCESSFUL: `:shared:ui` 1 483 cases, no failure, none skipped; the other modules' host tasks ran or were up to date; no warning |
+| 213 | 0213 | broad | Does `checkAndroidDevice` pass in full on the Pixel 6 Pro with Phase 7 and the review's five fixes? | `tools/gradlew-device.sh 19021FDEE001AH checkAndroidDevice --warning-mode all` (run conditions first) | BUILD FAILED on feature 014's two cases that fail at the base (`ShellPadsTest.backOnPadsShows…`, `PadsSizeMatrixTest.everyStepPad…`, with the messages of "Two of feature 014's tests fail on the Pixel 6 Pro" above) and nothing else: `:shared:core` 1 032, `:shared:data` 249, `:shared:engine` 176, `:shared:ui` 3 148 with those 2 failures and 8 skipped, `EqPlotTest`'s two new cases among the green; no touch left held. The session stopped at its usage limit while this ran and the Mac was restarted before it came back: the wrapper's summary went with its ledger, so the run's length and its warning count are not on record (the result files end at 14:41 on 2026-12-24, about fifty minutes after the start) |
+| 214 | 0001 of a new workflow (`668a…`; the first one's ledger did not outlive the restart, rows from here on count its logs from 0001) | targeted | Do the app module's own device tests pass on the Pixel 6 Pro with Phase 7 and its review fixes? | `tools/gradlew-device.sh 19021FDEE001AH :androidApp:connectedDebugAndroidTest --warning-mode all` (run conditions applied again, 2026-12-27) | BUILD SUCCESSFUL in 1 m 30 s: 59 cases, 15 skipped as before, no failure; no warning; no touch left held. The run took the place of a measurement build that a performance round of feature 014 (another session's, 2026-12-25) had left on the phone, and removed the app at its end |
+| 215 | 0002 | targeted | Does the debug app of Phase 7 install on the Pixel 6 Pro for the walk of quickstart §9? | `tools/gradlew-device.sh 19021FDEE001AH :androidApp:installDebug --warning-mode all` | BUILD SUCCESSFUL in 5 s; no warning |
+| 216 | 0003 | broad | Does the iOS lane pass on the iPhone 18 Pro simulator with Phase 7 and the review's five fixes? | `./gradlew checkIos "-Ptembra.iosSimulator=iPhone 18 Pro" --warning-mode all` | BUILD SUCCESSFUL in 3 m 10 s: `:shared:core` 1 032, `:shared:data` 249, `:shared:engine` 176, `:shared:ui` 3 153, no failure, none skipped. No compiler warning; the test binaries were linked anew and the linker's debug-map step wrote its 1 339 lines "could not open …/.konan/…/klib/cache/…", the lines every fresh link of a test binary on this Mac has written (they name Kotlin's own cache, not this code) |
+| 217 | 0004 | targeted | Before the fix found by the walk: do the two new cases for a hand-over message that should go when its setting follows its curve again fail? | `:shared:ui:testAndroidHostTest --tests "audio.tembra.ui.automation.AutomationControllerTest" --warning-mode all` | BUILD FAILED, as it should: `aHandOversMessageGoesWhenAnUndoGivesItsSettingTheCurveBack` and `aHandOversMessageGoesWhenTheLanesSwitchTurnsItsSettingOn`, nothing else |
+| 218 | 0005 | targeted | With the hand-over message passing when its settings follow their curves again: do the UI module's host tests pass without a warning? | `:shared:ui:testAndroidHostTest --warning-mode all` | BUILD SUCCESSFUL in 28 s: 1 485 cases, no failure, none skipped; no warning |
+| 219 | 0006 | targeted | Does the debug app with that fix install on the Pixel 6 Pro? | `tools/gradlew-device.sh 19021FDEE001AH :androidApp:installDebug --warning-mode all` | BUILD SUCCESSFUL in 5 s; no warning |
 
 ## Where the work stood when the session's usage limit was reached (2026-12-22, late)
 
@@ -1150,3 +1157,172 @@ from the Mac. Both walks `TEST EXECUTE SUCCEEDED` at the first try, 2 m 19 s and
 
 Each emulator and simulator started for this phase was shut down after its run. The app's own device tests leave the
 Pixel 6 Pro without the app; the walks install it again.
+
+## Phase 7 (US5): the hand still wins (T094 to T101, 2026-12-24; rows 192 on)
+
+### How it was built
+
+Four helper agents of this session wrote the phase in a side worktree from one brief, tests first: the session's
+notices and the controller's "Clear automation", the hands' calls (rules 6 and 7 of
+`contracts/document-and-session.md` §5), the two menus, and the glide to the curve. I read their work against the
+tasks and the contract, closed four gaps in it there (below), brought the whole into this worktree, ran it (rows 192
+on) and committed it. A read-only agent then reviewed it with the phase's skills; its findings, what was done about
+each and the lanes run on the fixes are in `evidence/skill-review.md`. The side worktree and its branch are removed.
+
+The four gaps closed before the merge:
+
+- **A knob returned to the value its setting already holds** was no edit, so a double tap on a knob whose stored
+  value is the default while its curve shows another did nothing, against rule 7. The knob now reports it
+  (`RackCallbacks.onReturn(id, key)`), and the rack answers with an edit that names the key only where the setting
+  follows a curve that shows another value.
+- **A plot's handle returned to its defaults** had the same hole; `PlotState.home` now names the settings it moved
+  from where they were seen (`RackCallbacks.onHome(id, settings, moved)`).
+- **The track settings' gain slider compared a tenth of a decibel with the unrounded value on show**, so a touch
+  that changed nothing could count as a change (rule 6). Both sides go through one `sliderGain` now.
+- **"Turn on" stayed on offer after another project was opened.** Its message now carries when it is over
+  (`AutomationMessage.passed`), and the notice is taken down then.
+
+### A defect of an earlier phase that this phase's first run found
+
+`AutomationTelemetryAllocationTest.readingALiveValueAllocatesNothing` failed at the first host run (row 192) and
+again alone (row 193), though nothing of Phase 7 is on the path it measures. What it showed is real and older:
+**a knob's travel was read through `ClosedFloatingPointRange<Float>`, whose two ends come boxed**, so every frame of
+a knob that follows a curve allocated two to four small objects (about 50 bytes a knob and frame; 126 bytes a call
+for the four kinds of setting together, row 201). The host JVM's optimising compiler removes such a box when it has
+compiled the path in time, which it had on every run before this one; Android's runtime does not remove it. Rows 194
+to 201 are the way there.
+
+- The conversions now work on plain numbers: `SettingLaw.travelOf` and `valueAt` take the two ends as floats,
+  `EffectSetting` keeps them, and `PanScale` and `MasterVolumeScale` hold a value against their own two figures.
+  The forms that take a range stay for the callers that convert once.
+- **The shared UI module's host tests run with `-XX:-DoEscapeAnalysis -XX:-EliminateAllocations
+  -XX:-EliminateAutoBox`** (`app/shared/ui/build.gradle.kts`), so that the four `*AllocationTest` classes count what
+  the code itself allocates. Without the fix and with the flags the test fails every time (row 201); with both, the
+  four classes pass (row 202), feature 013's plots and curves among them.
+- The test reads all four kinds of scale now (a track's volume and pan, the master volume, an effect's knob); before
+  it read two.
+
+### Decisions taken while building, for the owner to know
+
+- **"Automation cleared" is a notice of the session**, like "Automation off" and the full curve's, and not the
+  screen's own message as research R29 first had it: whichever screen is in front shows it once. Its "Undo" is good
+  only while the removal is the latest step of its project; after any other step the notice is taken down. R29's "As
+  built" paragraph, the contract's §7 and the data model say so.
+- **"Turn on" is not refused when the history has moved on** (FR-041 as clarified): it switches on those of the
+  notice's settings that still have a curve that is off, as one step, and is over when another project is open.
+- **A hand-over is said for a hand's edit only.** A written move, an undo and a redo say nothing.
+- **The lane header has a new button, "More"**, between "Record moves" and Close, with the one entry "Clear
+  automation" (Phase 8 adds "Select all"). It is a new part for the owner's eye. **At 360 dp wide the short
+  arrangement no longer has room for the track's name**: the disc stays, the name is left out, every control keeps
+  its 44 dp. From 404 dp the name is back.
+- **A control's menu gains "Turn automation off" or "Turn automation on" and "Clear automation"** when its setting
+  has a curve, after "Record moves".
+- **The glide is a `ValueGlide`, not the toolkit's `CurveGlide`** that T099 names: `CurveGlide` moves a whole curve's
+  picture between two shapes, and here one value goes to a target that itself moves while the project plays. It
+  glides the difference to the target over the standard duration, so it joins a moving curve without a jump; it sets
+  out only when the automation goes on while the control is on show, is there on the next frame under reduce motion,
+  and a hand ends it where the handle stands.
+- **The pan slider's readout says the curve's value at once** while its handle glides.
+- **The master's fader and slider do not glide yet, and the master's effects screen shows no automation notice**:
+  both come with Phase 9 (T112).
+- **A touch that changes nothing switches nothing off** (rule 6) on the Timeline's header, the mixer and the track
+  settings: the value is compared with the one on show. While a setting is armed and the project plays, every move
+  counts, since a pass writes it.
+- **A preset and "Reset to default" switch off only the automation of the settings whose value on show they
+  change** (rule 7), and carry and change no curve (FR-061).
+
+### Found by the Pixel's first run: a slider's handle flashed at the curve's value before its glide
+
+Three glide cases of `LiveControlTest` failed on the Pixel 6 Pro (row 203): when a setting's automation went on, the
+handle of the track settings' gain or pan slider showed the curve's value for one frame and only then set out from
+where it had stood. The fader and the knob were not affected. The slider moves its handle in a layer, and Compose
+runs a layer's block before the composition's effects, so the handle was asked before the glide had been told to
+start, and kept that answer for the frame (rows 204 and 207 are the two runs with temporary logging that showed
+it). Three changes cured it together (rows 205, 206, 208): the gliding source says when a composition has written to
+it and the slider asks again in the same frame; the glide takes the place it starts from in composition; and the
+glide keeps the place of the frame before for a source that is asked twice in a frame. Two cases were added for a
+slider and a fader that already draw from their source when automation goes on; the slider's was seen to fail first.
+
+### What the review found, and what was done (T101)
+
+The review's record is `evidence/skill-review.md`, "Phase 7". In short:
+
+- **While the project played, a sideways drag of an equaliser's node switched the gain's automation off** and said
+  "Automation off" of a setting the hand had not moved. The plot now names the settings its gesture moved
+  (`RackCallbacks.onHandle(id, settings, moved)`, a new callback beside `onAdjust`, which stays the knobs'), at rest
+  and playing alike.
+- **An armed knob's return to the value its setting already holds was lost on a first pass** (Home or a double tap
+  on a knob whose stored value is its default, or a ride back to an end stop): the recorder never saw it. Every
+  report of a knob that a pass writes is now a sample.
+- **At rest, a handle moved onto the value its setting already holds left the curve on.** It hands the setting over
+  now, in a step that changes no stored value.
+- **A slider that follows a curve read boxed numbers at every frame.** Plain numbers now, measured by a new case of
+  `AutomationAllocationTest`; the percent fader scale and the recorder's stretch were given plain ends as well.
+- **On the Timeline a notice can wait up to ten seconds behind another message.** A late "Automation off" for a
+  setting whose automation is on again is now taken down unshown (the session answers that it has nothing left to
+  say; contract §7 holds the sentence). The Timeline's queue itself is left as feature 010 made it.
+
+For the owner to know: a handle's drag still stores the value on show of its other setting (a node dragged to the
+side stores the gain its curve showed, under the curve that stays on); and the two JVM-flag and callback changes
+above touch a build file and the rack's callback holder.
+
+### The walk by hand of quickstart §9 on the Pixel 6 Pro (T100; rows 215 and 219, 2026-12-27)
+
+The debug app on the Pixel 6 Pro (USB, Android 17) under the run conditions, driven through adb by the nodes' test
+tags, on the demo project. The music stream is silent under the run conditions: **the steps' "listen" was not
+listened to.** Captures in `phase7/` (`pixel6pro-01` to `-14`).
+
+| Step | What was seen |
+|------|---------------|
+| 1 | The Drums' volume given a curve from 0 dB at bar 3 down to −40.1 dB at bar 15. Playing from bar 7 with the mixer open, the fader followed it (−13.1 dB at 14.3 s, its dot beside it; capture 01). The fader dragged down by hand: it stayed where the finger left it (−31.6 dB, and still there two seconds on; captures 02 and 03), the notice read "Automation off: Volume, Drums" with "Turn on", the dot became a ring, the curve went grey and the lane's switch off, and the project played on |
+| 2 | "Turn on" tapped while playing: the switch on, the curve in the track's colour, the dot again, the fader at the curve's value (−22.2 dB at 18.6 s; capture 04), the notice gone. The glide is shorter than the time between two captures; `LiveControlTest` holds it |
+| 3 | At rest the fader moved again: −9.5 dB, off, the notice (capture 05). One Undo: −38.0 dB, the curve's value at the playhead, the switch on and the dot back, together (capture 06, in which the notice still stands: "Found by the walk" below; capture 07 is the same step on the fixed build, the notice gone with the undo) |
+| 4 | Playing, the lane's switch off (capture 08: grey curve, ring, the header holding −6.8 dB) and on again (capture 09). No notice either way, the project played on, and the log has no crash and no underrun line |
+| 5 | A Distortion on the Drums, its Mix given a curve of one point at 100 %. The preset "Tape Glue", whose Mix is 100 %: no notice, the plot's words "Tape, drive 20 %, mix 100 %", Mix's automation still on (capture 10). The preset "Warm Tube", whose Mix is 80 %: "Automation off: Mix, Drums" with "Turn on" and a ring beside the Mix knob at 80 % (capture 11); the lane then reads "Drums, Distortion · Mix automation, 1 point, off", so the curve is kept |
+| 6 | "Clear automation" in the lane's menu: "no points" at once, the header "Distortion · Mix 80 %" and the dashed line at 80 %, "Automation cleared" with "Undo" (capture 12). "Undo": "1 point, off" again and the notice gone (capture 13) |
+| The review's finding 1, by hand | A Parametric EQ on the Drums, band 2's Gain given a curve at +9.7 dB over a stored 0 dB. Playing with the card open, band 2's node was dragged to the side: the plot's words went from "band 2 bell 400 Hz 9.7 dB" to "844 Hz 9.7 dB", no notice came, the Gain knob kept its dot (capture 14), and the lane read "1 point, on" afterwards |
+
+Not done by hand: Home on an armed knob during a first pass (the review's finding 2). A double tap cannot be timed
+through adb; `RackControllerTest`'s case, seen to fail before the fix (row 209), holds it.
+
+The phone asked whether Tembra Audio may send notifications at the first Play after each start of the app, which
+row 214's run had removed and row 215 installed afresh. The question was left unanswered with Back both times; the
+project plays behind it.
+
+The edits were undone at the end as far as the app's history went. The volume curve was older than that history
+(the app was installed again for the fix in between, row 219), so it was cleared through the lane's menu, which
+leaves the Drums' volume where the curve had it at the playhead. That project is the walk's own install's. No touch
+was left held.
+
+### Found by the walk
+
+**"Automation off" stayed on show after an undo had made it untrue** (capture 06): the fader was back on its curve
+and the lane's switch on, and the notice still said "Automation off: Volume, Drums" and offered "Turn on" for the
+rest of its ten seconds. The review's fifth finding was the same untruth for a notice that waits; this is the one
+that is already on show. The message is now taken down when every setting it names follows its curve again or has
+lost it, by an undo, the lane's switch or "Clear automation" from any screen, as it is when another project opens
+(`AutomationController.handedBack`; `contracts/document-and-session.md` §7 says so). Two cases of
+`AutomationControllerTest` were seen to fail first (row 217) and pass with it (row 218), and the Pixel shows it
+(capture 07). "Turn on" still stays good whatever else is edited meanwhile (FR-041).
+
+### The walk of quickstart §9 on the iPhone 18 Pro simulator (T100, 2026-12-27)
+
+`ScreenshotMatrix.testAutomationWalkHandOver` (new; it runs only when `TEMBRA_STATES` names `automationWalkHandOver`)
+on the Debug build with the fix above, the app whole with its engine on the demo project, by
+`xcodebuild test -only-testing:TembraPerfTests/ScreenshotMatrix/testAutomationWalkHandOver`: one test, no failure,
+179 s. A simulator has no loudspeaker to listen to here: **the "listen" of step 4 was not listened to**, and the
+Debug build has no developer control that writes the engine's health, so no health file was kept around the switch
+(the measurement build has that control; Phase 11's journey measures this). Six of its fifteen captures are in
+`phase7/` (`iphone18pro-walk-9-…`).
+
+| Step | The walk's own words (the fader's value and state as a screen reader hears them, then the lane's) |
+|------|------|
+| 9.0 | A volume curve drawn on the Drums from the foot up to the top: "Drums, Volume automation, 2 points, on" |
+| 9.1 | At rest the fader reads "−∞, automated". Playing, dragged by hand: "−40.0dB, automation off", the same two seconds on, "Turn on" on offer, the lane "2 points, off" (`iphone18pro-walk-9-1-by-hand.png`) |
+| 9.2 | "Turn on": 120 ms later the fader reads "−21.9dB, automated", a second on "−6.1dB, automated" (the curve rises there), the lane "2 points, on" |
+| 9.3 | At rest, before "+1.4dB, automated"; moved by hand "−14.8dB, automation off" and the lane off; after one Undo "+1.4dB, automated" and the lane on, and no notice left on show (`iphone18pro-walk-9-3-undone.png`) |
+| 9.4 | Playing from the start, the lane's switch off: the lane "2 points, off", the fader "−∞, automation off" (the curve's value at that place, which the setting keeps); on again: "2 points, on", "−11.4dB, automated". No notice either way |
+| 9.5 | A Distortion's Mix given a curve from 100 % down to the foot ("2 points, on"). "Tape Glue": Mix 100 %, no "Turn on" on offer, the lane still on. "Warm Tube": Mix 80 %, "Turn on" on offer, the lane "2 points, off" |
+| 9.6 | "Clear automation": "no points", "Undo" on offer; after "Undo": "2 points, off" |
+| End | Every edit undone: the lane "Drums, Volume automation, no points" |
+

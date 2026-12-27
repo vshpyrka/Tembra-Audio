@@ -1127,6 +1127,128 @@ final class ScreenshotMatrix: XCTestCase {
         sleep(1); walked("end", "undone, lane \(laneWords(0).isEmpty ? "closed or empty" : laneWords(0))"); shot("walk-8-end-undone")
     }
 
+    // --- Feature 015: the walk of quickstart §9 (T100) -------------------------------------------------------------------
+
+    /// Chooses the preset at [preset] of the card at [card] from the card's menu: 0 is "Default".
+    @discardableResult
+    private func choosePreset(_ card: Int, _ preset: Int) -> Bool {
+        guard bringIntoView(Anchors.effectsCardMenu(card)), tapIfPresent(Anchors.effectsCardMenu(card)),
+              tapIfPresent(Anchors.effectsCardMenuEntry(card, "presets")), tapIfPresent(Anchors.effectsCardPreset(card, preset)) else { return false }
+        sleep(1)
+        return true
+    }
+
+    /// Quickstart §9 on the demo project, the app whole with its engine: a fader moved by hand over its curve and the
+    /// notice's "Turn on", a move undone, the lane's switch while the project plays, two presets on an effect whose
+    /// Mix has a curve, and "Clear automation" with its "Undo". A capture after each step and the lane's own words
+    /// printed for the notes. It runs only when `TEMBRA_STATES` names `automationWalkHandOver`.
+    func testAutomationWalkHandOver() {
+        guard states?.contains("automationWalkHandOver") == true else { return }
+        #if !targetEnvironment(simulator)
+        UIScreen.main.brightness = 0
+        for _ in 0..<16 { XCUIDevice.shared.press(.volumeDown) }
+        #endif
+        openDemo()
+        tapIfPresent(Anchors.transportSkipStart, timeout: 2)
+
+        // A volume curve on the first track: from the foot up to the top, as §5 draws it.
+        guard tapIfPresent(Anchors.timelineTrackMenuFirst), tapIfPresent(Anchors.timelineTrackMenuAutomation),
+              app.anchor(Anchors.automationLane(0)).waitForExistence(timeout: 5) else { walked("9.0", "no lane"); return }
+        sleep(1)
+        let level = app.anchor(Anchors.automationSetting(0)).label.components(separatedBy: ", ").dropFirst().first ?? ""
+        drawRise(travel: throwOf(level: level), from: 0.14, to: 0.3, fall: true)
+        walked("9.0", "curve: \(laneWords(0))"); shot("walk-9-0-curve")
+
+        // §9.1 Playing, the fader moved by hand: it stays, the notice offers "Turn on", the lane says that it is off.
+        guard openMixer() else { walked("9.1", "the mixer did not open"); return }
+        let fader = app.anchor(Anchors.mixerFader(0))
+        sleep(1)
+        let stopped = fader.value as? String ?? "?"
+        let rail = fader.frame
+        let middle = app.screenPoint(rail.midX, rail.midY)
+        tapIfPresent(Anchors.transportPlay); sleep(2)
+        middle.press(forDuration: 0.1, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -30)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        let left = fader.value as? String ?? "?"
+        let turnOn = app.anchor(Anchors.automationNoticeTurnOn)
+        let noticed = turnOn.waitForExistence(timeout: 3)
+        sleep(2)
+        walked("9.1", "stopped \(stopped), left at \(left), two seconds on \(fader.value as? String ?? "?"), Turn on offered \(noticed), \(laneWords(0))")
+        shot("walk-9-1-by-hand")
+
+        // §9.2 "Turn on": the fader glides to the curve, which stands at its top by now.
+        if noticed {
+            turnOn.tap(); usleep(120_000)
+            let onTheWay = fader.value as? String ?? "?"
+            shot("walk-9-2-gliding"); sleep(1)
+            walked("9.2", "just after Turn on \(onTheWay), a second on \(fader.value as? String ?? "?"), \(laneWords(0))"); shot("walk-9-2-turned-on")
+        }
+        app.pauseIfPlaying(); sleep(1)
+
+        // §9.3 The fader moved again, and one Undo: the value and the switch come back together.
+        let before = fader.value as? String ?? "?"
+        middle.press(forDuration: 0.1, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: 40)), withVelocity: .slow, thenHoldForDuration: 0.2)
+        sleep(1)
+        let moved = "\(fader.value as? String ?? "?"), \(laneWords(0))"
+        shot("walk-9-3-moved")
+        tapIfPresent(Anchors.timelineUndo); sleep(1)
+        walked("9.3", "before \(before); moved \(moved); after one Undo \(fader.value as? String ?? "?"), \(laneWords(0))"); shot("walk-9-3-undone")
+
+        // §9.4 The lane's switch off and on while the project plays (the listening step: no click either way; the
+        // engine's health is kept before and after for the notes).
+        tapIfPresent(Anchors.transportSkipStart, timeout: 2)
+        tapIfPresent(Anchors.transportPlay); sleep(2)
+        keepEngineHealth("walk-9-4-health-before.json")
+        tapIfPresent(Anchors.automationSwitch(0)); sleep(1)
+        let off = "\(laneWords(0)), fader \(fader.value as? String ?? "?")"
+        shot("walk-9-4-off")
+        tapIfPresent(Anchors.automationSwitch(0)); sleep(1)
+        keepEngineHealth("walk-9-4-health-after.json")
+        walked("9.4", "off: \(off); on again: \(laneWords(0)), fader \(fader.value as? String ?? "?")"); shot("walk-9-4-on")
+        app.pauseIfPlaying(); sleep(1)
+
+        // §9.5 A Distortion whose Mix has a curve, from its 100 % down to the foot. "Tape Glue" asks for the Mix that is
+        // on show at the start, and Mix keeps its automation; "Warm Tube" asks for 80 %, and Mix is handed over.
+        if app.anchor(Anchors.mixerSheet).exists { tapIfPresent(Anchors.timelineMixer); sleep(1) }
+        tapIfPresent(Anchors.transportSkipStart, timeout: 2)
+        if openTrackEffects(), addEffect("distortion", place: 0) {
+            closeTrackEffects()
+            if chooseSetting("effect.0.mix", effect: 0) {
+                let frame = app.anchor(Anchors.automationLane(0)).frame
+                let top = lineY(0, travel: 1)
+                let first = app.screenPoint(frame.minX + frame.width * 0.14, top)
+                let second = app.screenPoint(frame.minX + frame.width * 0.3, top)
+                first.tap(); sleep(1); second.tap(); sleep(1)
+                second.press(forDuration: 0.15, thenDragTo: app.screenPoint(frame.minX + frame.width * 0.3, frame.maxY - 2), withVelocity: .slow, thenHoldForDuration: 0.3)
+                sleep(1)
+                // A tap away from the line, which lies at the foot from the second point on, lets the selection go.
+                app.screenPoint(frame.minX + frame.width * 0.9, frame.minY + 6).tap(); sleep(1)
+                walked("9.5", "mix: \(laneWords(0))"); shot("walk-9-5-mix")
+                for (preset, name) in [(2, "Tape Glue"), (1, "Warm Tube")] {
+                    guard openTrackEffects(), choosePreset(0, preset) else { walked("9.5", "\(name) was not chosen"); continue }
+                    let handedOver = app.anchor(Anchors.automationNoticeTurnOn).waitForExistence(timeout: 2)
+                    let mix = knob(0, "mix")?.value as? String ?? "?"
+                    shot("walk-9-5-\(name.lowercased().replacingOccurrences(of: " ", with: "-"))")
+                    closeTrackEffects(); sleep(1)
+                    walked("9.5", "\(name): Mix \(mix), Turn on offered \(handedOver), \(laneWords(0))")
+                }
+                shot("walk-9-5-lane")
+            } else { walked("9.5", "the Distortion's Mix was not chosen") }
+        } else { walked("9.5", "no Distortion was added") }
+
+        // §9.6 "Clear automation" in the lane's menu: the curve is gone, and "Undo" brings it back.
+        if tapIfPresent(Anchors.automationMenu(0)), tapIfPresent(Anchors.automationLaneMenuEntry("clear")) {
+            let undo = app.anchor(Anchors.automationNoticeUndo)
+            let offered = undo.waitForExistence(timeout: 3)
+            sleep(1); walked("9.6", "cleared: \(laneWords(0)), Undo offered \(offered)"); shot("walk-9-6-cleared")
+            if offered { undo.tap(); sleep(1); walked("9.6", "after Undo: \(laneWords(0))"); shot("walk-9-6-undone") }
+        } else { walked("9.6", "no Clear automation in the lane's menu") }
+
+        // The demo as it was: every edit undone.
+        if !app.anchor(Anchors.timelineUndo).exists { closeTrackEffects() }
+        undoAll()
+        sleep(1); walked("end", "undone, lane \(laneWords(0).isEmpty ? "closed or empty" : laneWords(0))"); shot("walk-end-undone")
+    }
+
     /// The curve toolkit's gallery (contracts/curve-toolkit.md §C, tag `devtools.curveGallery`): a developer view, so a
     /// Debug build only; a build that does not show it is skipped.
     func testCurveGallery() {
