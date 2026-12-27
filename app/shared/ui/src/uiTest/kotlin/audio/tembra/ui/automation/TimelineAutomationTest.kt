@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertContentDescriptionContains
@@ -35,6 +36,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.unit.Dp
@@ -44,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import audio.tembra.core.automation.AutomationCurve
 import audio.tembra.core.automation.AutomationPoint
 import audio.tembra.core.automation.AutomationTarget
+import audio.tembra.core.automation.MasterVolumeScale
 import audio.tembra.core.automation.PanScale
 import audio.tembra.core.automation.SettingKey
 import audio.tembra.core.automation.VolumeScale
@@ -101,6 +104,7 @@ import audio.tembra.ui.timeline.TimelineScreenContent
 import audio.tembra.ui.timeline.TimelineTestTags
 import audio.tembra.ui.timeline.TimelineUiState
 import audio.tembra.ui.timeline.TrackUi
+import audio.tembra.ui.timeline.components.MASTER_ROW_TAG
 import audio.tembra.ui.timeline.components.TrackList
 import audio.tembra.ui.timeline.components.dropZoneAt
 import audio.tembra.ui.timeline.showTimelineMessage
@@ -149,6 +153,12 @@ import kotlinx.coroutines.CompletableDeferred
  * hand-over with "Turn on" and that of a cleared curve with "Undo", each under its own tag and reported with its own
  * notice, the second taken down when its offer has passed; and while a take runs the lane's switch and a control's
  * "Turn automation off" still answer and "Clear automation" does not.
+ *
+ * And of the Master row (§2, §9; spec FR-005, FR-006, FR-009, FR-057): the overflow's entry in every window and in a
+ * project without tracks, the row it opens after the last track, titled "Master" and with nothing of a track, in the
+ * three arrangements; the entry's words while the row is open and afterwards; the row brought into view; its growth
+ * from no height and its way back; that it is no track for a clip's drag, a dropped file or the selection; and that
+ * a small window counts it as a lane. The entry's command does to the store what the controller's `showMaster` does.
  */
 @OptIn(ExperimentalTestApi::class)
 class TimelineAutomationTest {
@@ -183,6 +193,9 @@ class TimelineAutomationTest {
 
     /** The transport's commands the screen gave: playback is left alone while there is none (spec FR-010). */
     private val transportCalls = mutableListOf<String>()
+
+    /** The tracks a tap on a header selected, by their ids: the Master row's title selects none (spec FR-006). */
+    private val selected = mutableListOf<String>()
 
     /** The lanes box's height as the screen measured it, which the mixer sheet's heights come from. */
     private var lanesHeight = 0.dp
@@ -235,6 +248,8 @@ class TimelineAutomationTest {
 
     private val callbacks = TimelineCallbacks.None.copy(
         onViewportMeasured = { width, density, leadIn -> screen.value = screen.value.copy(viewport = screen.value.viewport.remeasured(width, density, leadIn)) },
+        // Counted apart from the rest, as the transport's commands are.
+        onSelectTrack = { selected += it.value },
         onSelectClip = { _, clip -> calls += "select(${clip.value})" },
         onClipDragStart = { moves += "lift(${it.value})" },
         onClipDrag = { id, _, tracks -> moves += "drag(${id.value},$tracks)" },
@@ -280,6 +295,11 @@ class TimelineAutomationTest {
             calls += "close"
             setLane(owner, open = false)
         },
+        // The overflow's entry: the master's lane opens, or closes when it is open, as the controller's `showMaster` has it.
+        onShowMaster = {
+            calls += "master"
+            setLane(RackTarget.Master, open = RackTarget.Master !in store.states.value.lanes)
+        },
         onChooseSetting = { owner, target ->
             calls += "choose"
             store.update { it.showing(owner, target) }
@@ -302,7 +322,8 @@ class TimelineAutomationTest {
 
     /**
      * The rows with the lanes the store holds, as the ViewModel maps them: from the open project where a case has one
-     * ([over]); among rows that are made by hand an open lane keeps what it shows, and a new one is on the volume.
+     * ([over]); among rows that are made by hand an open lane keeps what it shows, and a new one is on the volume, the
+     * Master row's on the master volume.
      */
     private fun showLanes() {
         val project = document
@@ -313,14 +334,16 @@ class TimelineAutomationTest {
         val open = store.states.value.lanes
         screen.value = screen.value.copy(
             tracks = screen.value.tracks.map { track -> track.copy(lane = if (RackTarget.Track(track.id) in open) track.lane ?: laneOf(track) else null) }.toPersistentList(),
+            masterLane = if (RackTarget.Master in open) screen.value.masterLane ?: masterLane() else null,
         )
     }
 
     /**
      * This state with its rows and the mixer's strips as the ViewModel maps them from [project] and the store
      * (`AutomationUiMapper`, `StripUi.forProject`): each open lane on the setting the store has it show, with the list
-     * of its row's settings; the values on show; and the number of a row's curves. A take that runs locks the lanes
-     * (spec FR-038). The clips and the rest of the screen stay as they stand.
+     * of its row's settings; the values on show; and the number of a row's curves. The Master row's lane and the number
+     * of the master's curves are mapped as a track's are. A take that runs locks the lanes (spec FR-038). The clips and
+     * the rest of the screen stay as they stand.
      */
     private fun TimelineUiState.over(project: Project): TimelineUiState {
         val view = store.state(project)
@@ -338,6 +361,8 @@ class TimelineAutomationTest {
                 )
             }.toPersistentList(),
             mixer = mixer.copy(strips = StripUi.forProject(project, armedTrack = null, automation = view, position = positionBeats)),
+            masterLane = AutomationUiMapper.lane(project, view, RackTarget.Master, positionBeats, locked = takeRunning),
+            masterAutomationCount = AutomationUiMapper.count(project, RackTarget.Master),
         )
     }
 
@@ -381,6 +406,18 @@ class TimelineAutomationTest {
         plain = 0f,
         on = false,
         colorIndex = track.colorIndex,
+    )
+
+    /** The Master row's lane on the master volume, which has no curve yet and stands at feature 009's default. */
+    private fun masterLane() = LaneUi(
+        owner = RackTarget.Master,
+        target = AutomationTarget.MasterVolume,
+        title = AutomationCopy.masterVolume,
+        ownerName = MASTER,
+        curve = null,
+        scale = MasterVolumeScale,
+        plain = MasterVolumeScale.default,
+        on = false,
     )
 
     /** Other tracks in the screen as it stands, its measured view kept. */
@@ -501,6 +538,20 @@ class TimelineAutomationTest {
     }
 
     /**
+     * The mixer sheet at its half height over the lanes' foot, as "Show automation" leaves it (spec FR-010), in a
+     * window where the lanes above it have the room of a row with its lane open.
+     */
+    private fun ComposeUiTest.openMixerAtHalfHeight() {
+        assertTrue(lanesHeight > 0.dp, "the lanes box was not measured")
+        val anchors = MixerAnchors.of(TimelineLayout.Compact, lanesHeight)
+        assertTrue(lanesHeight - anchors.half >= OPEN_ROW, "the window has no room for an open row above the sheet: ${lanesHeight - anchors.half}")
+        screen.value = screen.value.copy(
+            mixer = MixerUi(open = true, height = MixerHeight.Half, form = StripForm.of(MixerHeight.Half, anchors.half.value), anchors = anchors),
+        )
+        settle()
+    }
+
+    /**
      * The screen in a window of [size], arranged as `TimelineScreen` arranges it there: the layout from the window's
      * width and height, and the arrangement of a row with a lane from that layout and the height. Where the device's
      * screen is smaller than the window (a phone's upright screen under a window that lies sideways) the host lowers the
@@ -574,6 +625,42 @@ class TimelineAutomationTest {
         settle()
     }
 
+    /** The toolbar's overflow, opened from its button. */
+    private fun ComposeUiTest.openOverflow() {
+        onNodeWithTag(TimelineTestTags.OVERFLOW_BUTTON).performClick()
+        settle()
+    }
+
+    /**
+     * The entry for the master's lane, chosen in the open overflow by its action, as the toolbar's own test chooses a
+     * row: a short window's menu scrolls, and the row need not lie in what it shows. The menu has left before the case
+     * goes on, so that the entry read next is the next menu's.
+     */
+    private fun ComposeUiTest.chooseOverflowEntry() {
+        onNodeWithTag(AutomationTestTags.OVERFLOW_MASTER).performSemanticsAction(SemanticsActions.OnClick)
+        settle()
+        assertTheListHasGone(AutomationTestTags.OVERFLOW_MASTER)
+    }
+
+    /** "Master automation" or "Hide master automation", chosen as a user chooses it: in the toolbar's overflow. */
+    private fun ComposeUiTest.chooseMasterAutomation() {
+        openOverflow()
+        chooseOverflowEntry()
+    }
+
+    /** The Master row's title: the one text "Master" in the row, in its header or, held sideways, at the head of the lane's strip. */
+    private fun ComposeUiTest.masterTitle() = onNode(hasText(MASTER) and hasAnyAncestor(hasTestTag(MASTER_ROW_TAG)), useUnmergedTree = true)
+
+    /** The Master row's height as the list has laid it out: what the row has grown to, whatever its content measures. */
+    private fun ComposeUiTest.masterRowHeight(): Dp = bounds(MASTER_ROW_TAG).let { it.bottom - it.top }
+
+    /** That the Master row lies whole inside the list, where the window shows it. */
+    private fun ComposeUiTest.assertTheMasterRowIsInView() {
+        val row = bounds(MASTER_ROW_TAG)
+        val list = bounds(TimelineTestTags.TRACK_LIST)
+        assertTrue(row.top >= list.top - EDGE && row.bottom <= list.bottom + EDGE, "the Master row ($row) is not whole in the list ($list)")
+    }
+
     /**
      * The list of the lane in row [row], opened from its header's button, and the rows tagged [path] pressed one after
      * the other: a setting, or an effect and then one of its settings in the list that takes the first one's place.
@@ -630,6 +717,16 @@ class TimelineAutomationTest {
      */
     private fun ComposeUiTest.tapLane(row: Int, beats: Double, travel: Float) {
         onNodeWithTag(AutomationTestTags.lane(row)).performTouchInput {
+            val inset = LANE_INSET.value * densityScale
+            val foot = height - inset
+            click(Offset(xOf(beats).value * densityScale, foot - travel * (foot - inset)))
+        }
+        settle()
+    }
+
+    /** A tap in the Master row's lane, where [beats] lies and [travel] of the way up the setting's travel, as [tapLane] taps a track's. */
+    private fun ComposeUiTest.tapMasterLane(beats: Double, travel: Float) {
+        onNodeWithTag(AutomationTestTags.LANE_MASTER).performTouchInput {
             val inset = LANE_INSET.value * densityScale
             val foot = height - inset
             click(Offset(xOf(beats).value * densityScale, foot - travel * (foot - inset)))
@@ -1010,6 +1107,8 @@ class TimelineAutomationTest {
         onNodeWithTag(TimelineTestTags.header(8)).assertIsDisplayed()
         onNodeWithTag(AutomationTestTags.record(8)).assertIsDisplayed()
         onNodeWithTag(AutomationTestTags.lane(8)).assertIsDisplayed()
+        // The last row grows at the list's foot after it was asked for: the list has followed it, and all of it is in view.
+        assertTrue(bottom(AutomationTestTags.lane(8)) <= bottom(TimelineTestTags.TRACK_LIST) + EDGE, "the row's lane (to ${bottom(AutomationTestTags.lane(8))}) runs below the list (${bottom(TimelineTestTags.TRACK_LIST)})")
 
         // A row that is in view whole is left where it is.
         val top = top(TimelineTestTags.header(8))
@@ -1017,6 +1116,70 @@ class TimelineAutomationTest {
         settle()
         assertEquals(listOf("revealed", "revealed"), calls)
         assertDp(top, top(TimelineTestTags.header(8)), "the row that was in view")
+    }
+
+    /**
+     * Spec FR-010: "Show automation" from the mixer leaves its sheet at half height over the list's foot. The row to
+     * show is brought into view above the sheet, the last track's too: the list's foot makes room for what the sheet
+     * lies over.
+     */
+    @Test
+    fun withTheMixerAtHalfHeightTheLastTracksRowToShowIsBroughtClearOfTheSheet() = runComposeUiTest {
+        val many = (1..5).map { drums.copy(id = TrackId("m$it"), name = "Track $it") }
+        setScreen(state(*many.toTypedArray()))
+        openMixerAtHalfHeight()
+
+        val last = many.last()
+        screen.value = screen.value.copy(
+            tracks = screen.value.tracks.map { if (it.id == last.id) it.copy(lane = laneOf(it)) else it }.toPersistentList(),
+            revealRow = RackTarget.Track(last.id),
+        )
+        settle()
+
+        assertEquals(listOf("revealed"), calls)
+        val sheet = top(MixerTestTags.HANDLE)
+        assertTrue(top(TimelineTestTags.header(4)) >= top(TimelineTestTags.TRACK_LIST) - EDGE, "the row's header lies above the list")
+        assertTrue(bottom(AutomationTestTags.lane(4)) <= sheet + EDGE, "the mixer's sheet (from $sheet) lies over the row's lane (to ${bottom(AutomationTestTags.lane(4))})")
+    }
+
+    /**
+     * The list is the finger's while a finger holds it: a row asked for then is not scrolled to against the finger,
+     * and the request is answered all the same, so that the row can be asked for again when the finger has gone.
+     */
+    @Test
+    fun aFingerOnTheListKeepsItFromTheRowToShowAndTheRequestIsAnswered() = runComposeUiTest {
+        val many = (1..9).map { drums.copy(id = TrackId("m$it"), name = "Track $it") }
+        setScreen(state(*many.toTypedArray()))
+        val before = top(TimelineTestTags.header(1))
+
+        // A drag that holds the list: past the slop, and not lifted.
+        onNodeWithTag(TimelineTestTags.header(1)).performTouchInput {
+            down(center)
+            moveBy(Offset(0f, -(viewConfiguration.touchSlop + 1f)))
+            moveBy(Offset(0f, -20f * densityScale))
+        }
+        mainClock.advanceTimeByFrame()
+        waitForIdle()
+        val held = top(TimelineTestTags.header(1))
+        assertTrue(held < before - EDGE, "the finger has not moved the list (from $before to $held)")
+
+        val last = many.last()
+        screen.value = screen.value.copy(
+            tracks = screen.value.tracks.map { if (it.id == last.id) it.copy(lane = laneOf(it)) else it }.toPersistentList(),
+            revealRow = RackTarget.Track(last.id),
+        )
+        settle()
+
+        assertEquals(listOf("revealed"), calls.filterNot { it.startsWith("select") }, "the request was not answered once: $calls")
+        assertDp(held, top(TimelineTestTags.header(1)), "the list under the finger")
+
+        // The finger gone, the row asked for again is brought into view.
+        onNodeWithTag(TimelineTestTags.header(1)).performTouchInput { up() }
+        settle()
+        screen.value = screen.value.copy(revealRow = RackTarget.Track(last.id))
+        settle()
+        assertEquals(listOf("revealed", "revealed"), calls.filterNot { it.startsWith("select") })
+        onNodeWithTag(AutomationTestTags.lane(8)).assertIsDisplayed()
     }
 
     // --- The transition (FR-057) -----------------------------------------------------------------------------------------
@@ -1720,6 +1883,472 @@ class TimelineAutomationTest {
         assertEquals(listOf<Pair<AutomationTarget, Boolean>>(drumsVolume to false), switched)
     }
 
+    // --- The Master row (FR-005, FR-006, FR-009, FR-057) -----------------------------------------------------------------
+
+    /**
+     * Spec FR-009: the toolbar's overflow offers "Master automation" under its tag in every window, a phone's, the same
+     * phone's held sideways, a tablet's and one with the header column; choosing it there opens the Master row, and
+     * the entry then reads "Hide master automation" and closes it.
+     */
+    @Test
+    fun theOverflowOffersMasterAutomationInEveryWindowAndItOpensAndClosesTheMasterRow() = runComposeUiTest {
+        setWindow(state(drums, bass), PHONE)
+
+        val windows = listOf(PHONE, SIDEWAYS, ROOMY, DESK)
+        for (size in windows) {
+            window.value = size
+            settle()
+
+            openOverflow()
+            onNodeWithTag(AutomationTestTags.OVERFLOW_MASTER).assertTextEquals(AutomationCopy.masterAutomation).assertIsEnabled()
+            chooseOverflowEntry()
+            assertTrue(shows(AutomationTestTags.LANE_MASTER), "in a window of $size the entry opened no Master row")
+            assertTheMasterRowIsInView()
+
+            openOverflow()
+            onNodeWithTag(AutomationTestTags.OVERFLOW_MASTER).assertTextEquals(AutomationCopy.hideMasterAutomation)
+            chooseOverflowEntry()
+            assertFalse(shows(MASTER_ROW_TAG), "in a window of $size the entry left the Master row open")
+        }
+
+        assertEquals(List(windows.size * 2) { "master" }, calls)
+    }
+
+    /**
+     * Spec FR-009 and the story's sixth scenario: a project without tracks offers the entry all the same. The Master
+     * row then stands at the list's top, where the invitation to add a track stood, and the invitation is back when
+     * the row has closed.
+     */
+    @Test
+    fun withoutTracksTheMasterRowStandsInTheInvitationsPlaceAndGivesItBack() = runComposeUiTest {
+        setScreen(state())
+        onNodeWithTag(TimelineTestTags.EMPTY).assertExists()
+
+        chooseMasterAutomation()
+
+        assertEquals(listOf("master"), calls)
+        onNodeWithTag(TimelineTestTags.EMPTY).assertDoesNotExist()
+        masterTitle().assertIsDisplayed()
+        onNodeWithTag(AutomationTestTags.LANE_MASTER).assertIsDisplayed()
+        assertDp(top(TimelineTestTags.TRACK_LIST), top(MASTER_ROW_TAG), "the Master row is the list's first")
+        assertDp(OPEN_ROW, masterRowHeight(), "the Master row")
+
+        // The row is the first of the list, so its strip's parts carry the number 0.
+        onNodeWithTag(AutomationTestTags.close(0)).performClick()
+        settle()
+
+        assertEquals(listOf("master", "close"), calls)
+        onNodeWithTag(MASTER_ROW_TAG).assertDoesNotExist()
+        onNodeWithTag(TimelineTestTags.TRACK_LIST).assertDoesNotExist()
+        onNodeWithTag(TimelineTestTags.EMPTY).assertExists()
+    }
+
+    /**
+     * Spec FR-006, contracts/automation-ui.md §2: the Master row stands after the last track and is laid out as a
+     * track's row with its lane open: "Master" where a track's name stands, the lane's strip under it with the number
+     * of the row after the last track, and the lane, under the master's own tag. It has nothing of a track: no header
+     * to select, no mute, no solo and no menu.
+     */
+    @Test
+    fun choosingMasterAutomationAddsARowTitledMasterAfterTheLastTrack() = runComposeUiTest {
+        // The last track without an instrument's chip, so that its name is the one text of its header.
+        setScreen(state(drums, bass.copy(label = null)))
+        onNodeWithTag(MASTER_ROW_TAG).assertDoesNotExist()
+
+        chooseMasterAutomation()
+
+        assertEquals(listOf("master"), calls)
+        val row = bounds(MASTER_ROW_TAG)
+        assertDp(top(TimelineTestTags.header(1)) + CLOSED_ROW, row.top, "the Master row begins where the last track's row ends")
+        assertDp(OPEN_ROW, row.bottom - row.top, "the Master row, as tall as a track's row with its lane")
+        val title = masterTitle().assertIsDisplayed().getUnclippedBoundsInRoot()
+        val strip = RowGeometry.HEADER_STRIP.dp
+        assertTrue(title.top >= row.top - EDGE && title.bottom <= row.top + strip + EDGE, "the title ($title) is not in the row's first strip, from ${row.top}")
+        // The title stands where a track's name stands: past the place of the track's colour and past 0:00, clear of the playhead at rest.
+        val tracksHeader = hasTestTag(TimelineTestTags.header(1))
+        val name = onNode(hasText("Bass") and (tracksHeader or hasAnyAncestor(tracksHeader)), useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertDp(name.left, title.left, "the title begins where a track's name begins")
+        val controls = listOf(AutomationTestTags.setting(2), AutomationTestTags.switch(2), AutomationTestTags.record(2), AutomationTestTags.menu(2), AutomationTestTags.close(2))
+        for (tag in controls) {
+            val at = onNodeWithTag(tag).assertIsDisplayed().getUnclippedBoundsInRoot()
+            assertTrue(at.top >= row.top + strip - EDGE && at.bottom <= row.top + strip + RowGeometry.LANE_STRIP.dp + EDGE, "$tag ($at) is not in the lane's strip under the title")
+        }
+        val lane = bounds(AutomationTestTags.LANE_MASTER)
+        assertDp(LANE, lane.bottom - lane.top, "the lane")
+        assertDp(row.bottom, lane.bottom, "the lane ends the row")
+        onNodeWithTag(AutomationTestTags.LANE_MASTER).assertIsDisplayed()
+            .assertContentDescriptionContains(AutomationCopy.lane(MASTER, AutomationCopy.masterVolume, points = 0, on = false, unused = false), substring = true)
+        // The lane is the master's and no track's, and the row has nothing of a track's header.
+        onNodeWithTag(AutomationTestTags.lane(2)).assertDoesNotExist()
+        for (tag in listOf(TimelineTestTags.header(2), TimelineTestTags.mute(2), TimelineTestTags.solo(2), TimelineTestTags.trackMenu(2))) {
+            onNodeWithTag(tag).assertDoesNotExist()
+        }
+        // The tracks above it are as they were.
+        assertDp(CLOSED_ROW, rowHeight(0), "the first track's row")
+        onNodeWithTag(TimelineTestTags.mute(1)).assertExists()
+    }
+
+    /**
+     * Spec FR-009, contracts/automation-ui.md §9: the row the entry opens lies below the last track, which is below
+     * what the window shows when the tracks are many. The list follows the row as it grows and ends on it, whole.
+     */
+    @Test
+    fun theMasterRowIsBroughtIntoViewBelowMoreTracksThanTheWindowShows() = runComposeUiTest {
+        val many = (1..9).map { drums.copy(id = TrackId("m$it"), name = "Track $it") }
+        setScreen(state(*many.toTypedArray()))
+        onNodeWithTag(TimelineTestTags.header(8)).assertDoesNotExist()
+
+        chooseMasterAutomation()
+
+        masterTitle().assertIsDisplayed()
+        onNodeWithTag(AutomationTestTags.LANE_MASTER).assertIsDisplayed()
+        assertDp(OPEN_ROW, masterRowHeight(), "the Master row")
+        assertTheMasterRowIsInView()
+        assertDp(top(TimelineTestTags.header(8)) + CLOSED_ROW, top(MASTER_ROW_TAG), "the Master row follows the last track's")
+        assertEquals(listOf("master"), calls, "bringing the row into view gave a command")
+    }
+
+    /**
+     * Spec FR-010: a request to show a setting of the master brings the Master row into view from wherever the list
+     * stood, and the list says when it has. A Master row that is open when the Timeline comes in front leaves the
+     * list at its top: only a request and an opening move it.
+     */
+    @Test
+    fun theMasterRowOfASettingToShowIsBroughtIntoView() = runComposeUiTest {
+        val many = (1..9).map { drums.copy(id = TrackId("m$it"), name = "Track $it") }
+        setScreen(state(*many.toTypedArray()).copy(masterLane = masterLane()))
+        onNodeWithTag(TimelineTestTags.header(0)).assertIsDisplayed()
+        onNodeWithTag(AutomationTestTags.LANE_MASTER).assertDoesNotExist()
+
+        // What the ViewModel does when it acts on the request: the master's lane on the setting, and the row to bring into view.
+        screen.value = screen.value.copy(revealRow = RackTarget.Master)
+        settle()
+
+        assertEquals(listOf("revealed"), calls)
+        onNodeWithTag(AutomationTestTags.LANE_MASTER).assertIsDisplayed()
+        onNodeWithTag(AutomationTestTags.record(9)).assertIsDisplayed()
+        assertTheMasterRowIsInView()
+
+        // A row that is in view whole is left where it is.
+        val top = top(MASTER_ROW_TAG)
+        screen.value = screen.value.copy(revealRow = RackTarget.Master)
+        settle()
+        assertEquals(listOf("revealed", "revealed"), calls)
+        assertDp(top, top(MASTER_ROW_TAG), "the row that was in view")
+    }
+
+    /**
+     * The request as the ViewModel makes it (spec FR-010; Phase 9 review R7): the master's lane and the row to bring
+     * into view arrive in one state for a row that is closed, so the list is asked for the row while it has no height
+     * yet, and follows it as it grows. One report, and the row whole in view at its height.
+     */
+    @Test
+    fun aClosedMasterRowAskedForWithItsLaneInOneStateIsFollowedIntoView() = runComposeUiTest {
+        val many = (1..9).map { drums.copy(id = TrackId("m$it"), name = "Track $it") }
+        setScreen(state(*many.toTypedArray()))
+        onNodeWithTag(TimelineTestTags.header(0)).assertIsDisplayed()
+
+        screen.value = screen.value.copy(masterLane = masterLane(), revealRow = RackTarget.Master)
+        settle()
+
+        assertEquals(listOf("revealed"), calls)
+        assertDp(OPEN_ROW, masterRowHeight(), "the Master row")
+        assertTheMasterRowIsInView()
+    }
+
+    /**
+     * The story's fifth scenario (spec FR-010): "Show automation" on the master's fader opens the Master row "and the
+     * mixer does not cover it". The row is the list's last and the sheet stays at half height over the list's foot: the
+     * foot makes room for the sheet, and the row is brought into view above it.
+     */
+    @Test
+    fun withTheMixerAtHalfHeightTheMasterRowToShowIsBroughtClearOfTheSheet() = runComposeUiTest {
+        val many = (1..5).map { drums.copy(id = TrackId("m$it"), name = "Track $it") }
+        setScreen(state(*many.toTypedArray()))
+        openMixerAtHalfHeight()
+
+        // What the ViewModel does when it acts on the request: the master's lane on the setting, and the row to bring into view.
+        screen.value = screen.value.copy(masterLane = masterLane(), revealRow = RackTarget.Master)
+        settle()
+
+        assertEquals(listOf("revealed"), calls)
+        val row = bounds(MASTER_ROW_TAG)
+        val sheet = top(MixerTestTags.HANDLE)
+        assertDp(OPEN_ROW, row.bottom - row.top, "the Master row")
+        assertTrue(row.top >= top(TimelineTestTags.TRACK_LIST) - EDGE, "the Master row ($row) lies above the list")
+        assertTrue(row.bottom <= sheet + EDGE, "the mixer's sheet (from $sheet) lies over the Master row ($row)")
+    }
+
+    /**
+     * Spec FR-009 and the story's first four scenarios: the entry reads "Master automation" for a master without a
+     * curve; a tap on the line of the open row's lane adds a point to the master volume's curve; the entry reads
+     * "Hide master automation" while the row is open; Close, named so too, removes the row; and the entry then counts
+     * the master's one curve.
+     */
+    @Test
+    fun theEntryReadsHideMasterAutomationWhileTheRowIsOpenAndCountsTheMastersCurvesAfterwards() = runComposeUiTest {
+        setProject(mix, lane = false)
+        openOverflow()
+        onNodeWithTag(AutomationTestTags.OVERFLOW_MASTER).assertTextEquals(AutomationCopy.masterAutomation)
+        chooseOverflowEntry()
+        val shown = assertNotNull(screen.value.masterLane, "the master's lane is closed")
+        assertEquals<AutomationTarget>(AutomationTarget.MasterVolume, shown.target, "the Master row opens on another setting than the master volume")
+        onNodeWithTag(AutomationTestTags.LANE_MASTER)
+            .assertContentDescriptionContains(AutomationCopy.lane(MASTER, AutomationCopy.masterVolume, points = 0, on = false, unused = false), substring = true)
+
+        // On the dashed line of the master volume's present value.
+        tapMasterLane(TAP_BEAT, shown.scale.travelOf(shown.plain))
+
+        assertEquals(listOf<AutomationTarget>(AutomationTarget.MasterVolume), addedTo, "the tap added a point to another setting, or to none")
+        onNodeWithTag(AutomationTestTags.LANE_MASTER)
+            .assertContentDescriptionContains(AutomationCopy.lane(MASTER, AutomationCopy.masterVolume, points = 1, on = true, unused = false), substring = true)
+        assertEquals(mix.automation(drumsVolume), assertNotNull(document).automation(drumsVolume), "a track's curve has changed")
+        openOverflow()
+        onNodeWithTag(AutomationTestTags.OVERFLOW_MASTER).assertTextEquals(AutomationCopy.hideMasterAutomation)
+        chooseOverflowEntry()
+        onNodeWithTag(MASTER_ROW_TAG).assertDoesNotExist()
+
+        // Opened again and closed by the row's own Close, which is named as the entry is.
+        chooseMasterAutomation()
+        onNodeWithTag(AutomationTestTags.close(2)).assertContentDescriptionEquals(AutomationCopy.hideMasterAutomation).performClick()
+        settle()
+
+        assertEquals(listOf("master", "master", "master", "close"), calls)
+        onNodeWithTag(MASTER_ROW_TAG).assertDoesNotExist()
+        onNodeWithTag(AutomationTestTags.LANE_MASTER).assertDoesNotExist()
+        openOverflow()
+        onNodeWithTag(AutomationTestTags.OVERFLOW_MASTER).assertTextEquals("${AutomationCopy.masterAutomation} · 1")
+    }
+
+    /** Spec FR-057: the Master row opens by growing from no height to its own over the standard duration, the rows above it where they were. */
+    @Test
+    fun theMasterRowGrowsFromNoHeightOverTheStandardDuration() = runComposeUiTest {
+        setScreen(state(drums, bass))
+        val above = top(TimelineTestTags.header(1))
+
+        setLane(RackTarget.Master, open = true)
+        repeat(3) { mainClock.advanceTimeByFrame() }
+
+        val early = masterRowHeight()
+        // From no height, not from a closed row's: three frames in it is lower than a track's closed row.
+        assertTrue(early < CLOSED_ROW, "three frames in, the row is on its way from no height: $early")
+        assertTrue(shows(AutomationTestTags.LANE_MASTER), "the row grows over bare ground: its lane is not composed")
+        settle()
+        assertDp(OPEN_ROW, masterRowHeight(), "and arrives")
+        assertDp(above, top(TimelineTestTags.header(1)), "the rows above the Master row")
+    }
+
+    @Test
+    fun underReduceMotionTheMasterRowIsWholeOnTheNextFrameAndGoneOnTheNext() = runComposeUiTest {
+        setScreen(state(drums, bass), reduceMotion = true)
+
+        setLane(RackTarget.Master, open = true)
+        repeat(3) { mainClock.advanceTimeByFrame() }
+
+        assertDp(OPEN_ROW, masterRowHeight(), "the Master row, at once")
+
+        setLane(RackTarget.Master, open = false)
+        repeat(3) { mainClock.advanceTimeByFrame() }
+
+        assertFalse(shows(MASTER_ROW_TAG), "the Master row is still in the list")
+    }
+
+    /**
+     * `compose-animations`: what leaves stays composed until its transition has ended. While the Master row closes,
+     * its title, its strip and its lane are still on show in what is left of the row and no command comes of them;
+     * when the row has shrunk to nothing it has left the list.
+     */
+    @Test
+    fun whileTheMasterRowClosesItsLaneStaysOnShowAndTakesNothing() = runComposeUiTest {
+        setScreen(state(drums, bass))
+        chooseMasterAutomation()
+
+        setLane(RackTarget.Master, open = false)
+        repeat(3) { mainClock.advanceTimeByFrame() }
+
+        // Its title's strip and the lane's are still inside what is left of the row.
+        val midway = masterRowHeight()
+        assertTrue(midway > RowGeometry.HEADER_STRIP.dp + RowGeometry.LANE_STRIP.dp && midway < OPEN_ROW + 1.dp, "three frames in, the row is on its way: $midway")
+        masterTitle().assertExists()
+        onNodeWithTag(AutomationTestTags.LANE_MASTER).assertExists()
+        onNodeWithTag(AutomationTestTags.setting(2)).assertExists()
+        onNodeWithTag(AutomationTestTags.close(2)).performClick()
+        assertEquals(listOf("master"), calls, "the leaving strip's Close was taken as a command")
+
+        settle()
+        onNodeWithTag(MASTER_ROW_TAG).assertDoesNotExist()
+        onNodeWithTag(AutomationTestTags.LANE_MASTER).assertDoesNotExist()
+        onNodeWithTag(AutomationTestTags.setting(2)).assertDoesNotExist()
+        onNodeWithTag(AutomationTestTags.close(2)).assertDoesNotExist()
+    }
+
+    /**
+     * Spec FR-006: the Master row is no track. A clip dragged down from the last track's row over the master's lane
+     * has crossed no row: by the rows' heights alone it would be counted as one row down.
+     */
+    @Test
+    fun aClipDraggedDownOverTheMasterRowStaysOnTheLastTrack() = runComposeUiTest {
+        setScreen(state(drums, bass).copy(masterLane = masterLane()))
+
+        onNodeWithTag(TimelineTestTags.clip(1)).performTouchInput {
+            down(center)
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100)
+            moveBy(Offset(0f, 0f))
+            moveBy(Offset(0f, 120f * densityScale))
+            moveBy(Offset(0f, 130f * densityScale))
+            up()
+        }
+        settle()
+
+        assertEquals("lift(c2)", moves.first(), "the long press lifted the clip: $moves")
+        assertEquals("drag(c2,0)", moves[moves.lastIndex - 1], "no row down: $moves")
+        assertEquals("end", moves.last())
+    }
+
+    /**
+     * Spec FR-006 (feature 011, FR-026): a file dropped over the Master row is dropped below the tracks, where it
+     * becomes a new track, as it was before the row was there.
+     */
+    @Test
+    fun aDropOverTheMasterRowIsADropBelowTheTracks() = runComposeUiTest {
+        val listState = LazyListState()
+        screen.value = state(drums, bass).copy(masterLane = masterLane())
+        setContent {
+            TembraTheme {
+                densityScale = LocalDensity.current.density
+                Box(Modifier.requiredSize(WINDOW_WIDTH, WINDOW_HEIGHT)) {
+                    TrackList(state = screen.value, layout = TimelineLayout.Compact, callbacks = callbacks, automation = automation, listState = listState)
+                }
+            }
+        }
+        waitForIdle()
+
+        fun zoneAt(y: Dp) = dropZoneAt(y.value * densityScale, listState.layoutInfo.visibleItemsInfo, screen.value.tracks)
+
+        onNodeWithTag(AutomationTestTags.LANE_MASTER).assertExists()
+        assertDp(OPEN_ROW, masterRowHeight(), "a Master row that is open when the list is first shown has its height at once")
+        assertEquals(DropZone.TrackLane(bassId), zoneAt(CLOSED_ROW * 2 - 2.dp))
+        assertEquals(DropZone.TimelineSpace, zoneAt(CLOSED_ROW * 2 + 2.dp), "at the Master row's top")
+        assertEquals(DropZone.TimelineSpace, zoneAt(CLOSED_ROW * 2 + 200.dp), "inside the master's lane")
+        assertEquals(DropZone.TimelineSpace, zoneAt(CLOSED_ROW * 2 + OPEN_ROW + 20.dp), "below the Master row")
+    }
+
+    /** Spec FR-006: nothing of the Master row selects. A tap on a track's header selects the track; one on the Master row's title selects nothing and is no command. */
+    @Test
+    fun aTapOnTheMasterRowsTitleSelectsNothing() = runComposeUiTest {
+        setScreen(state(drums, bass).copy(masterLane = masterLane()))
+        onNodeWithTag(TimelineTestTags.header(1)).performClick()
+        settle()
+        assertEquals(listOf("t2"), selected, "a tap on a track's header selects its track")
+
+        masterTitle().performClick()
+        settle()
+
+        assertEquals(listOf("t2"), selected, "a tap on the Master row's title selected a track")
+        assertTrue(calls.isEmpty(), "a tap on the Master row's title gave a command: $calls")
+        onNodeWithTag(AutomationTestTags.LANE_MASTER).assertExists()
+    }
+
+    /**
+     * Spec FR-005: a window that takes one lane at a time counts the Master row as a lane. Opening it closes a
+     * track's lane, and opening a track's lane closes it; the window's rule closes them, no command does.
+     */
+    @Test
+    fun inAPhonesWindowTheMasterRowAndATracksLaneCloseEachOther() = runComposeUiTest {
+        setWindow(state(drums, bass), PHONE)
+        chooseAutomation(0)
+        onNodeWithTag(AutomationTestTags.lane(0)).assertExists()
+
+        chooseMasterAutomation()
+
+        assertEquals(listOf("open", "master"), calls, "the track's lane is closed by the window's rule and by no command")
+        onNodeWithTag(AutomationTestTags.LANE_MASTER).assertExists()
+        onNodeWithTag(AutomationTestTags.lane(0)).assertDoesNotExist()
+        onNodeWithTag(AutomationTestTags.setting(0)).assertDoesNotExist()
+        assertDp(CLOSED_ROW, rowHeight(0), "the first row, closed again")
+        assertDp(OPEN_ROW, masterRowHeight(), "the Master row")
+
+        chooseAutomation(1)
+
+        assertEquals(listOf("open", "master", "open"), calls, "the Master row is closed by the window's rule and by no command")
+        onNodeWithTag(AutomationTestTags.lane(1)).assertExists()
+        onNodeWithTag(AutomationTestTags.LANE_MASTER).assertDoesNotExist()
+        onNodeWithTag(MASTER_ROW_TAG).assertDoesNotExist()
+        assertDp(OPEN_ROW, bottom(AutomationTestTags.lane(1)) - top(TimelineTestTags.header(1)), "the second row with its lane")
+    }
+
+    /** Spec FR-005: in a window at least 600 dp wide and 480 dp tall the Master row and a track's lane are open together. */
+    @Test
+    fun inAWindowWithTheRoomTheMasterRowAndATracksLaneStayOpenTogether() = runComposeUiTest {
+        setWindow(state(drums, bass), ROOMY)
+        chooseAutomation(0)
+
+        chooseMasterAutomation()
+
+        assertEquals(listOf("open", "master"), calls)
+        onNodeWithTag(AutomationTestTags.lane(0)).assertExists()
+        onNodeWithTag(AutomationTestTags.LANE_MASTER).assertExists()
+        assertDp(OPEN_ROW, masterRowHeight(), "the Master row")
+        assertDp(OPEN_ROW, rowHeight(0), "the first row keeps its lane")
+    }
+
+    /**
+     * Spec FR-053, contracts/automation-ui.md §2: in a window shorter than 480 dp the Master row is the lane's strip,
+     * led by "Master" as a track's is by its name, over a lane of 112 dp, whole in view above the transport bar.
+     */
+    @Test
+    fun heldSidewaysTheMasterRowIsItsStripLedByMasterOverItsLane() = runComposeUiTest {
+        setWindow(state(drums, bass), SIDEWAYS)
+
+        chooseMasterAutomation()
+
+        val height = RowGeometry.height(RowKind.MasterLane, LaneLayout.Short).dp
+        assertEquals(48.dp + 112.dp, height)
+        val row = bounds(MASTER_ROW_TAG)
+        assertDp(height, row.bottom - row.top, "the Master row, 48 + 112 dp")
+        val lane = bounds(AutomationTestTags.LANE_MASTER)
+        assertDp(112.dp, lane.bottom - lane.top, "the lane")
+        assertDp(row.top + 48.dp, lane.top, "the lane's strip alone lies above the lane")
+        // The name is the text under the strip's tag for it, on the text itself or on what holds it; the row's number is the one after the last track's.
+        val tagged = hasTestTag(AutomationTestTags.track(2))
+        val name = onNode(hasText(MASTER) and (tagged or hasAnyAncestor(tagged)), useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val setting = bounds(AutomationTestTags.setting(2))
+        assertTrue(name.right <= setting.left + EDGE, "\"Master\" ($name) stands before the setting's name ($setting)")
+        assertTrue(name.top >= row.top - EDGE && name.bottom <= lane.top + EDGE, "\"Master\" ($name) is not in the strip above the lane (${lane.top})")
+        assertTheMasterRowIsInView()
+        assertTrue(row.bottom <= top(ROOT_TAG) + EDGE, "the Master row ($row) ends under the transport bar")
+    }
+
+    /**
+     * contracts/automation-ui.md §2: beside the pinned headers the Master row's title stands in the header column, in
+     * the 96 dp of a track's header, over the lane's controls, and the lane takes the row's whole height beside them.
+     */
+    @Test
+    fun besideThePinnedHeadersTheMasterRowsTitleStandsOverTheLanesControls() = runComposeUiTest {
+        setWindow(state(drums, bass), DESK)
+
+        chooseMasterAutomation()
+
+        val height = RowGeometry.height(RowKind.MasterLane, LaneLayout.Column).dp
+        val row = bounds(MASTER_ROW_TAG)
+        assertDp(height, row.bottom - row.top, "the Master row")
+        assertDp(top(TimelineTestTags.header(1)) + RowGeometry.ROW_COLUMN.dp, row.top, "the Master row begins where the last track's row ends")
+        val lane = bounds(AutomationTestTags.LANE_MASTER)
+        assertDp(height, lane.bottom - lane.top, "the lane, as tall as the row")
+        assertDp(HEADER_COLUMN, lane.left - row.left, "the lane begins where the header column ends")
+        val title = masterTitle().assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue(title.right <= lane.left + EDGE, "the title ($title) is not in the header column, which ends at ${lane.left}")
+        assertTrue(title.top >= row.top - EDGE && title.bottom <= row.top + RowGeometry.ROW_COLUMN.dp + EDGE, "the title ($title) is not in the place of a track's header, from ${row.top}")
+        for (tag in listOf(AutomationTestTags.setting(2), AutomationTestTags.switch(2), AutomationTestTags.record(2), AutomationTestTags.menu(2), AutomationTestTags.close(2))) {
+            val at = onNodeWithTag(tag).assertIsDisplayed().getUnclippedBoundsInRoot()
+            assertTrue(at.top >= row.top + RowGeometry.ROW_COLUMN.dp - EDGE && at.right <= lane.left + EDGE, "$tag ($at) is not in the header column under the title")
+        }
+        for (tag in listOf(TimelineTestTags.header(2), TimelineTestTags.mute(2), TimelineTestTags.solo(2), TimelineTestTags.trackMenu(2))) {
+            onNodeWithTag(tag).assertDoesNotExist()
+        }
+        assertTheMasterRowIsInView()
+    }
+
     private fun distance(a: Color, b: Color): Float = maxOf(abs(a.red - b.red), abs(a.green - b.green), abs(a.blue - b.blue))
 
     private fun DpRect.edges(): List<Dp> = listOf(left, top, right, bottom)
@@ -1753,6 +2382,12 @@ class TimelineAutomationTest {
         val CLOSED_ROW = 56.dp + 88.dp
         val LANE = 168.dp
         val OPEN_ROW = 56.dp + 48.dp + LANE
+
+        /** The Master row's name: its title, and a screen reader's word for its lane. */
+        const val MASTER = "Master"
+
+        /** The column of the pinned headers (`headerColumnWidth`). */
+        val HEADER_COLUMN = 200.dp
 
         /** How far above the lane's foot the clip is probed: inside its body, under the lowest label's line. */
         val PROBE_ABOVE_FOOT = 8.dp

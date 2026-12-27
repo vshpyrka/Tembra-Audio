@@ -2188,4 +2188,129 @@ class AutomationControllerTest {
         val BOWED = Bend(0.5f, 0.9f)
         val SAGGED = Bend(0.5f, 0.2f)
     }
+
+    // --- The master's lane (contracts/automation-ui.md §9, §11; spec FR-005, FR-006, FR-009, FR-010) ----------------------
+
+    /** The lanes the store holds open for the open project, in the order they were opened. */
+    private fun Bed.lanes(): List<RackTarget> = store.state(project()).lanes
+
+    /**
+     * Spec FR-009: "Master automation" opens the master's lane, on the master volume the first time, and the same
+     * command, which the overflow words "Hide master automation" by then, closes it. A track's lane that is open
+     * beside it stays as it is, and neither opening nor closing is an edit.
+     */
+    @Test
+    fun showMasterOpensTheMastersLaneAndClosesItWhenItIsOpen() = test { bed ->
+        val before = bed.project()
+        val from = bed.t.engine.calls.size
+
+        bed.controller.showMaster()
+        val view = store.state(bed.project())
+        assertEquals(listOf<RackTarget>(RackTarget.Master), bed.lanes())
+        assertEquals(AutomationTarget.MasterVolume, view.settingOf(RackTarget.Master))
+        val lane = assertNotNull(AutomationUiMapper.lane(bed.project(), view, RackTarget.Master, Beats.Zero, locked = false), "the master's lane is not mapped while it is open")
+        assertEquals(AutomationTarget.MasterVolume, lane.target)
+        assertEquals("Master volume", lane.title)
+        assertEquals("Master", lane.ownerName)
+        assertEquals(bed.project().scale(AutomationTarget.MasterVolume), lane.scale)
+        assertEquals(bed.curve(AutomationTarget.MasterVolume), lane.curve)
+
+        bed.controller.showMaster()
+        assertTrue(bed.lanes().isEmpty(), "the command did not close the lane it had opened")
+        assertNull(AutomationUiMapper.lane(bed.project(), store.state(bed.project()), RackTarget.Master, Beats.Zero, locked = false))
+
+        bed.controller.openLane(drums)
+        bed.controller.showMaster()
+        assertEquals(listOf(drums, RackTarget.Master), bed.lanes(), "beside a track's lane")
+        bed.controller.showMaster()
+        assertEquals(listOf<RackTarget>(drums), bed.lanes(), "the track's lane stays open")
+
+        assertSame(before, bed.project(), "showing and hiding the master's lane is no edit")
+        assertEquals(emptyList(), bed.t.engine.calls.drop(from), "and nothing of it reaches the engine")
+    }
+
+    /** Spec FR-009, FR-062: opened again, the master's lane is on the setting it showed last, as a track's is. */
+    @Test
+    fun theMastersLaneOpensAgainOnTheSettingItShowedLast() = test { bed ->
+        bed.controller.showMaster()
+        bed.controller.chooseSetting(RackTarget.Master, AutomationProjects.reverbMix)
+        assertEquals(AutomationProjects.reverbMix, store.state(bed.project()).settingOf(RackTarget.Master))
+
+        bed.controller.showMaster()
+        assertTrue(bed.lanes().isEmpty())
+        bed.controller.showMaster()
+
+        assertEquals(listOf<RackTarget>(RackTarget.Master), bed.lanes())
+        val lane = assertNotNull(AutomationUiMapper.lane(bed.project(), store.state(bed.project()), RackTarget.Master, Beats.Zero, locked = false))
+        assertEquals(AutomationProjects.reverbMix, lane.target)
+        assertEquals("Reverb · Mix", lane.title)
+    }
+
+    /** Spec FR-006: the master's lane is offered in a project without tracks. */
+    @Test
+    fun showMasterOpensTheMastersLaneInAProjectWithoutTracks() = test(AutomationProjects.mix("bare").copy(tracks = persistentListOf())) { bed ->
+        assertTrue(bed.project().tracks.isEmpty(), "the case's own ground: the project holds a track")
+
+        bed.controller.showMaster()
+
+        assertEquals(listOf<RackTarget>(RackTarget.Master), bed.lanes())
+        val lane = assertNotNull(AutomationUiMapper.lane(bed.project(), store.state(bed.project()), RackTarget.Master, Beats.Zero, locked = false))
+        assertEquals(AutomationTarget.MasterVolume, lane.target)
+        assertNull(lane.curve, "the master volume of a new mix has no curve")
+
+        bed.controller.showMaster()
+        assertTrue(bed.lanes().isEmpty())
+    }
+
+    /**
+     * Spec FR-005: in a window that takes one lane at a time the master's lane is a lane as a track's is. Opening it
+     * closes the track's, opening a track's closes it, and the command then finds it closed and opens it.
+     */
+    @Test
+    fun inAWindowOfOneLaneTheMastersLaneAndATracksCloseEachOther() = test { bed ->
+        store.takeOneLane(true)
+        bed.controller.openLane(drums)
+
+        bed.controller.showMaster()
+        assertEquals(listOf<RackTarget>(RackTarget.Master), bed.lanes(), "the master's lane closed the track's")
+
+        bed.controller.openLane(drums)
+        assertEquals(listOf<RackTarget>(drums), bed.lanes(), "the track's lane closed the master's")
+
+        bed.controller.showMaster()
+        assertEquals(listOf<RackTarget>(RackTarget.Master), bed.lanes(), "the master's lane, which the window had closed, was not opened again")
+    }
+
+    /**
+     * Spec FR-010: "Show automation" of the master's fader, of the transport bar's slider and of a knob of the
+     * master's rack leaves a request whose row is the Master row. Timeline opens the lane when it acts on the request;
+     * the command opens nothing and edits nothing.
+     */
+    @Test
+    fun showOfAMastersSettingLeavesARequestForTheMasterRow() = test { bed ->
+        val before = bed.project()
+        val from = bed.t.engine.calls.size
+
+        bed.controller.show(AutomationTarget.MasterVolume)
+        val request = assertNotNull(store.state(bed.project()).request, "the master volume was not asked for")
+        assertEquals(ShowRequest(AutomationTarget.MasterVolume), request)
+        assertEquals(RackTarget.Master, request.target.owner)
+        assertTrue(bed.lanes().isEmpty(), "Timeline opens the lane when it acts on the request")
+
+        bed.controller.show(AutomationProjects.reverbMix)
+        assertEquals(ShowRequest(AutomationProjects.reverbMix), store.state(bed.project()).request)
+        assertEquals(RackTarget.Master, AutomationProjects.reverbMix.owner)
+
+        assertSame(before, bed.project())
+        assertEquals(emptyList(), bed.t.engine.calls.drop(from))
+    }
+
+    /** Contracts/automation-ui.md §11: the overflow's entry is given the command among the callbacks. */
+    @Test
+    fun theOverflowsCallbackReachesShowMaster() = test { bed ->
+        bed.controller.callbacks.onShowMaster()
+        assertEquals(listOf<RackTarget>(RackTarget.Master), bed.lanes())
+        bed.controller.callbacks.onShowMaster()
+        assertTrue(bed.lanes().isEmpty())
+    }
 }

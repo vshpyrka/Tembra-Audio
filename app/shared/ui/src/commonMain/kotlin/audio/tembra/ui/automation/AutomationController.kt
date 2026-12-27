@@ -81,6 +81,7 @@ class AutomationController(
     val callbacks: AutomationCallbacks = AutomationCallbacks.None.copy(
         onOpenLane = ::openLane,
         onCloseLane = ::closeLane,
+        onShowMaster = ::showMaster,
         onChooseSetting = ::chooseSetting,
         onAddPoint = ::addPoint,
         onSelect = ::select,
@@ -126,6 +127,12 @@ class AutomationController(
     fun closeLane(owner: RackTarget) {
         settle()
         store.update { it.closed(owner) }
+    }
+
+    /** "Master automation" and "Hide master automation" (spec FR-009): opens the master's lane, or closes it when it is open. */
+    fun showMaster() {
+        val project = project() ?: return
+        if (RackTarget.Master in store.state(project).lanes) closeLane(RackTarget.Master) else openLane(RackTarget.Master)
     }
 
     /**

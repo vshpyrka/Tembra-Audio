@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import audio.tembra.ui.automation.ControlAutomation
 import audio.tembra.ui.metronome.components.PlayPauseButton
 import audio.tembra.ui.perf.PerfAnchors
 import audio.tembra.ui.session.TransportTelemetry
@@ -30,6 +31,11 @@ import audio.tembra.ui.theme.TembraTheme
  * above the bar ([MasterVolumeButton]). Narrower than [ReadoutStacksBelow] (a phone in portrait) the readout stacks
  * its two values so that every control keeps its target and nothing overlaps (spec FR-004 names all seven, left to
  * right).
+ *
+ * The master volume's slider, in either form, is the volume's control as every fader and slider of a setting is
+ * (feature 015, spec FR-008, FR-039, FR-040): where the screen gives [TransportUiState.master] and [controls] it stands
+ * in its own menu, carries the volume's mark and the ring of an armed volume, and follows the volume's curve while the
+ * project plays. A bar that is given neither is what it was.
  */
 @Composable
 internal fun TransportBar(
@@ -38,6 +44,8 @@ internal fun TransportBar(
     telemetry: TransportTelemetry,
     modifier: Modifier = Modifier,
     height: Dp = TembraTheme.spacing.transportHeightCompact,
+    /** What the bar's master volume shares for its automation (feature 015): its menu's commands, its live value, the two facts of the moment. */
+    controls: ControlAutomation = ControlAutomation.None,
 ) {
     val daw = TembraTheme.daw
     val spacing = TembraTheme.spacing
@@ -53,9 +61,9 @@ internal fun TransportBar(
         // What is left for the readout once the master volume's floor and the five targets have theirs (a doubled font
         // shrinks to it). The readout carries no weight: it is measured at its own width.
         // With Record in the bar: one more target and one more gap (eight controls, seven gaps).
-        val controls = if (recordInBar) 5 else 4
+        val targets = if (recordInBar) 5 else 4
         val gaps = if (recordInBar) 7 else 6
-        val readoutMax = maxWidth - sidePadding * 2 - gap * gaps - masterMin - spacing.touchTargetMin * controls - PlayDiameter
+        val readoutMax = maxWidth - sidePadding * 2 - gap * gaps - masterMin - spacing.touchTargetMin * targets - PlayDiameter
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -74,6 +82,8 @@ internal fun TransportBar(
                     percent = state.masterVolume,
                     onVolume = callbacks.onMasterVolume,
                     modifier = Modifier.weight(1f, fill = false),
+                    automation = state.master,
+                    controls = controls,
                 )
             } else {
                 MasterVolumeButton(
@@ -81,6 +91,8 @@ internal fun TransportBar(
                     onVolume = callbacks.onMasterVolume,
                     // The button is centred in the bar: from its top to the bar's, then the card's own gap above the bar.
                     popupClearance = (height - spacing.touchTargetMin) / 2 + spacing.sm,
+                    automation = state.master,
+                    controls = controls,
                 )
             }
             TransportButton(

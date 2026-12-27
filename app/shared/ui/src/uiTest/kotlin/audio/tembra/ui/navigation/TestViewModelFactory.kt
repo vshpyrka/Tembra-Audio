@@ -148,7 +148,7 @@ class TestViewModelFactory : MetroViewModelFactory() {
         get() = mapOf(
             TimelineViewModel::class to { TimelineViewModel(session, FakeAudioFilePicker(), preferences, timelinePreferences, FakeWindowControls(), FakeWindowCapabilities(), rackStore, padsStore, automationStore) },
             TrackSettingsViewModel::class to { TrackSettingsViewModel(session, rackStore, preferences, padsStore, automationStore) },
-            MasterEffectsViewModel::class to { MasterEffectsViewModel(session, rackStore, preferences) },
+            MasterEffectsViewModel::class to { MasterEffectsViewModel(session, rackStore, preferences, automationStore) },
             PadsViewModel::class to { PadsViewModel(session, padsStore, preferences) },
             ProjectsViewModel::class to { ProjectsViewModel(repository, session, holder) },
         )

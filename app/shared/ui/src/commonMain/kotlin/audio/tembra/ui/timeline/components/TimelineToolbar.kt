@@ -19,6 +19,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.recording.MonitorState
+import audio.tembra.ui.automation.AutomationCopy
 import audio.tembra.ui.designsystem.MenuItemSpec
 import audio.tembra.ui.designsystem.TembraMenu
 import audio.tembra.ui.mixer.MixerCopy
@@ -47,6 +48,11 @@ import audio.tembra.ui.transport.TransportButton
  * through [onOverviewStripShown] (FR-015; T151). "Follow tempo" follows "Snap" at every width while a clip is selected,
  * and "Edit pattern" and "Duplicate" in its place while a pattern clip is (feature 014, spec FR-019). The scissors are enabled only while a split is possible (spec
  * FR-032), undo and redo while the history allows (FR-035).
+ *
+ * Since feature 015 (spec FR-006, FR-009) both overflows hold "Master automation" before "Overview strip", at every
+ * width and in a project without tracks: it reads "Master automation · N" while N of the master's settings have a
+ * curve and "Hide master automation" while the Master row is open, and a tap opens or closes that row through
+ * [onMasterAutomation].
  */
 @Composable
 internal fun TimelineToolbar(
@@ -77,6 +83,8 @@ internal fun TimelineToolbar(
     onEditPattern: () -> Unit = {},
     /** The selected pattern clip's "Duplicate" (feature 014, spec FR-019, FR-023), after "Edit pattern". */
     onDuplicatePattern: () -> Unit = {},
+    /** "Master automation" and "Hide master automation" (feature 015, spec FR-009): opens the Master row, or closes it when it is open. */
+    onMasterAutomation: () -> Unit = {},
 ) {
     val spacing = TembraTheme.spacing
     val full = layout == TimelineLayout.Expanded || layout == TimelineLayout.Medium
@@ -86,6 +94,13 @@ internal fun TimelineToolbar(
     val mixerPlacement = remember { MixerPlacement() }
     val snap = MenuItemSpec(SNAP, TimelineCopy.snapEntry(state.grid.label), TembraIcon.GridOn, enabled = state.loaded)
     val overviewStrip = MenuItemSpec(OVERVIEW_STRIP, TimelineCopy.overviewStrip, TembraIcon.SwapHoriz, selected = state.overviewStripShown)
+    // The master's lane (feature 015, spec FR-009): worded by what the entry will do and by the master's curves, as a track's menu words "Automation".
+    val masterAutomation = MenuItemSpec(
+        MASTER_AUTOMATION,
+        AutomationCopy.overflowEntry(open = state.masterLane != null, curves = state.masterAutomationCount),
+        TembraIcon.Automation,
+        enabled = state.loaded,
+    )
     val followTempo = state.selectedClip?.let { clip ->
         MenuItemSpec(FOLLOW_TEMPO, TimelineCopy.followTempo, TembraIcon.Metronome, enabled = !state.takeRunning, selected = clip.followsTempo)
     }
@@ -109,7 +124,7 @@ internal fun TimelineToolbar(
     }
     // Built where the menu composes (on open), so it reads the placement the layout has written by then.
     fun overflowItems(): List<MenuItemSpec> = if (full) {
-        listOfNotNull(snap, followTempo, editPattern, duplicatePattern, overviewStrip, fullScreen)
+        listOfNotNull(snap, followTempo, editPattern, duplicatePattern, masterAutomation, overviewStrip, fullScreen)
     } else {
         listOfNotNull(
             MenuItemSpec(ADD_AUDIO, TimelineCopy.addAudio, TembraIcon.AudioFile, enabled = state.canImport),
@@ -120,6 +135,7 @@ internal fun TimelineToolbar(
             duplicatePattern,
             MenuItemSpec(MONITOR, TimelineCopy.monitorInput, TembraIcon.Headphones, enabled = state.loaded, selected = state.monitor != MonitorState.Off),
             if (mixerPlacement.inRow) null else MenuItemSpec(MIXER, MixerCopy.mixer, TembraIcon.InstantMix, enabled = state.loaded, selected = state.mixer.open),
+            masterAutomation,
             overviewStrip,
             fullScreen,
         )
@@ -175,6 +191,7 @@ internal fun TimelineToolbar(
                         DUPLICATE_PATTERN -> onDuplicatePattern()
                         MONITOR -> onMonitorToggle()
                         MIXER -> onMixerToggle()
+                        MASTER_AUTOMATION -> onMasterAutomation()
                         OVERVIEW_STRIP -> onOverviewStripShown(!state.overviewStripShown)
                         FULL_SCREEN -> onFullScreen(state.fullScreenItem == FullScreenItem.Enter)
                     }
@@ -250,6 +267,8 @@ private const val DUPLICATE_PATTERN = "duplicate"
 private const val MONITOR = "monitor"
 /** The row id: tagged [MixerTestTags.OVERFLOW_BUTTON] (feature 012). */
 private const val MIXER = "mixer"
+/** The row id: tagged `AutomationTestTags.OVERFLOW_MASTER` (feature 015), the journeys' `timeline.toolbar.overflow.masterAutomation`. */
+private const val MASTER_AUTOMATION = "masterAutomation"
 /** The row id: tagged [TimelineTestTags.OVERFLOW_OVERVIEW_STRIP]. */
 private const val OVERVIEW_STRIP = "overviewStrip"
 /** The row id: tagged [TimelineTestTags.OVERFLOW_FULL_SCREEN]. */

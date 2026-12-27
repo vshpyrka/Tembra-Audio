@@ -12,6 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
@@ -28,6 +29,13 @@ internal class TaggedSnackbarVisuals(
 ) : SnackbarVisuals {
     override val withDismissAction: Boolean get() = false
 }
+
+/**
+ * The room Material leaves around the snackbar a host draws from its data (`Snackbar(snackbarData)`). A host that
+ * drew Material's own and now draws [TaggedSnackbar] in its place keeps it, so that its messages stand where they
+ * stood.
+ */
+internal val SnackbarHostInset = 12.dp
 
 /**
  * A snackbar as Material draws it, with its action a button that answers to a tag: the message's own

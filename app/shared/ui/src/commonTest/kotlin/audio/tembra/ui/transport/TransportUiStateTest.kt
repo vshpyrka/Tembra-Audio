@@ -5,6 +5,7 @@ import audio.tembra.core.project.PlaybackState
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** The transport bar's derived labels and flags (contracts/timeline-screen.md). */
@@ -39,5 +40,11 @@ class TransportUiStateTest {
         assertFalse(TransportUiState().transportEnabled)
         assertTrue(TransportUiState(hasProject = true).transportEnabled)
         assertEquals(80, TransportUiState().masterVolume)
+    }
+
+    /** Feature 015 (spec FR-008): a bar offers its master volume's automation only where its screen gives it; Pads' bar and a preview give none. */
+    @Test
+    fun aBarCarriesNoAutomationOfItsMasterVolumeUntilItsScreenGivesIt() {
+        assertNull(TransportUiState().master)
     }
 }

@@ -1383,6 +1383,137 @@ final class ScreenshotMatrix: XCTestCase {
         sleep(1); walked("end", "undone, lane \(laneWords(0).isEmpty ? "closed or empty" : laneWords(0))"); shot("walk-end-undone")
     }
 
+    // --- Feature 015: the walk of quickstart §11 (T113) ------------------------------------------------------------------
+
+    /// The Master row's lane in its own words, as `laneWords` gives a track's.
+    private func masterWords() -> String {
+        let lane = app.anchor(Anchors.automationLaneMaster)
+        guard lane.exists else { return "" }
+        return [lane.label, lane.value as? String ?? ""].filter { !$0.isEmpty }.joined(separator: " | ")
+    }
+
+    /// The row number the Master row's strip is tagged with, the number of tracks: the first row whose setting button
+    /// is composed, which is the master's while no track has a lane open.
+    private func masterStripRow() -> Int? { (0..<12).first { app.anchor(Anchors.automationSetting($0)).exists } }
+
+    /// Quickstart §11 on the demo project, the app whole with its engine: "Master automation" in the toolbar's menu, a
+    /// fall to nothing over the last four bars, the project played to its end with the mixer open, "Show automation"
+    /// from a held touch on the master's fader, the lane closed, and the app started again on the saved project. The
+    /// last step clears the master's curve, so the demo is left without one. It runs only when `TEMBRA_STATES` names
+    /// `automationWalkMaster`.
+    func testAutomationWalkMaster() {
+        guard states?.contains("automationWalkMaster") == true else { return }
+        #if !targetEnvironment(simulator)
+        UIScreen.main.brightness = 0
+        for _ in 0..<16 { XCUIDevice.shared.press(.volumeDown) }
+        #endif
+        openDemo()
+        tapIfPresent(Anchors.transportSkipStart, timeout: 2)
+        let lane = app.anchor(Anchors.automationLaneMaster)
+        let fader = app.anchor(Anchors.mixerMasterFader)
+        let readout = app.anchor(Anchors.transportReadout)
+        let ruler = app.anchor(Anchors.timelineRuler)
+        func place() -> String { [readout.label, readout.value as? String ?? ""].filter { !$0.isEmpty }.joined(separator: " | ") }
+        func faderWords() -> String { fader.exists ? [fader.label, fader.value as? String ?? ""].filter { !$0.isEmpty }.joined(separator: " | ") : "no master fader" }
+        // The demo at the zoom it opens with on a phone: the lane and the ruler hold beat b at this part of their width.
+        func across(_ beat: CGFloat) -> CGFloat { 0.0799 + 0.00717 * beat }
+        func closeMixer() { if app.anchor(Anchors.mixerSheet).exists { tapIfPresent(Anchors.timelineMixer); sleep(1) } }
+
+        // §11.1 "Master automation" in the toolbar's menu: a Master row after the last track, its lane on the master volume.
+        guard overflow("masterAutomation"), lane.waitForExistence(timeout: 5) else { walked("11.1", "no Master row"); return }
+        sleep(1)
+        guard let row = masterStripRow() else { walked("11.1", "the Master row has no strip"); return }
+        let setting = app.anchor(Anchors.automationSetting(row))
+        walked("11.1", "row \(row): \(masterWords()); its setting: \(setting.label); in view \(lane.isHittable)")
+        shot("walk-11-1-master-row")
+
+        // §11.2 A fall to nothing over the last four bars (beats 48 to 64 of the demo's 64), from the volume as it stands.
+        let frame = lane.frame
+        let percent = Double(setting.label.components(separatedBy: ", ").dropFirst().first?.filter { $0.isNumber } ?? "") ?? 100
+        let y = frame.minY + 12 + (frame.height - 24) * (1 - CGFloat(percent) / 100)
+        let first = app.screenPoint(frame.minX + frame.width * across(48), y)
+        let second = app.screenPoint(frame.minX + frame.width * across(63.5), y)
+        first.tap(); sleep(1); second.tap(); sleep(1)
+        second.press(forDuration: 0.15, thenDragTo: app.screenPoint(frame.minX + frame.width * across(63.5), frame.maxY - 2), withVelocity: .slow, thenHoldForDuration: 0.3)
+        sleep(1)
+        // A tap away from the line, which lies at the volume before the first point and at the foot after the second.
+        app.screenPoint(frame.minX + frame.width * across(20), (y + frame.maxY) / 2).tap(); sleep(1)
+        walked("11.2", "fall drawn: \(masterWords())"); shot("walk-11-2-fall"); sleep(3); keepProjectFile("walk-11-2-fall.json")
+
+        // Played from a little before the fall to the end with the mixer open (the listening step: the song fades to
+        // silence): the master's fader falls with the curve.
+        if ruler.waitForExistence(timeout: 5) { ruler.coordinate(withNormalizedOffset: CGVector(dx: across(45), dy: 0.5)).tap(); sleep(1) }
+        let playedFrom = place()
+        guard openMixer() else { walked("11.2", "the mixer did not open"); return }
+        sleep(1)
+        let stopped = faderWords()
+        tapIfPresent(Anchors.transportPlay); sleep(5)
+        let midway = "\(faderWords()) at \(place())"
+        shot("walk-11-2-fading")
+        let late = "\(faderWords()) at \(place())"
+        sleep(5)
+        // The project has played to its end by now and the transport has stopped by itself.
+        let after = "\(faderWords()) at \(place())"
+        app.pauseIfPlaying(); sleep(1)
+        walked("11.2", "played from \(playedFrom): the master fader stopped \(stopped); five seconds on \(midway); after the capture \(late); after the end \(after)")
+        shot("walk-11-2-after-the-end")
+
+        // §11.3 A finger held on the master's fader, "Show automation": the row is in view. The lane is closed first,
+        // so the entry has a row to open and to bring into view.
+        closeMixer()
+        tapIfPresent(Anchors.automationClose(row)); _ = waitGone(Anchors.automationLaneMaster); sleep(1)
+        tapIfPresent(Anchors.transportSkipStart, timeout: 2)
+        if openMixer() {
+            sleep(1)
+            fader.press(forDuration: 0.9)
+            let show = app.anchor(Anchors.automationControlMenuEntry("show"))
+            let offered = show.waitForExistence(timeout: 3)
+            shot("walk-11-3-menu")
+            if offered { show.tap(); sleep(2) }
+            let sheet = app.anchor(Anchors.mixerSheet)
+            // The row is in view where its lane ends above the sheet that stays open at half height.
+            let clear = lane.exists && (!sheet.exists || lane.frame.maxY <= sheet.frame.minY + 1)
+            let rowWords = lane.exists ? "its lane from \(Int(lane.frame.minY)) to \(Int(lane.frame.maxY)) pt" : "not there"
+            let over = sheet.exists ? "open from \(Int(sheet.frame.minY)) pt" : "closed"
+            walked("11.3", "Show automation offered \(offered); after it the mixer is \(over), the Master row \(rowWords), \(clear ? "clear of the sheet" : "behind the sheet"): \(masterWords())")
+            shot("walk-11-3-shown")
+        } else { walked("11.3", "the mixer did not open") }
+
+        // §11.4 The lane closed: the row leaves. The app started again on the saved project: the fade is the project's,
+        // the row is the view's and is not shown.
+        closeMixer()
+        tapIfPresent(Anchors.automationClose(row))
+        let left = waitGone(Anchors.automationLaneMaster)
+        walked("11.4", "closed: the Master row \(left ? "left" : "is still there")"); shot("walk-11-4-closed")
+        sleep(3)
+        dismiss()
+        sleep(1)
+        let shownAgain = lane.exists
+        if ruler.waitForExistence(timeout: 5) { ruler.coordinate(withNormalizedOffset: CGVector(dx: across(58), dy: 0.5)).tap(); sleep(1) }
+        let inTheFall = place()
+        if openMixer() {
+            sleep(1)
+            let stoppedThere = faderWords()
+            tapIfPresent(Anchors.transportPlay); sleep(2)
+            let playing = faderWords()
+            app.pauseIfPlaying(); sleep(1)
+            walked("11.4", "started again: a Master row shown \(shownAgain); at \(inTheFall) the master fader reads \(stoppedThere), two seconds of playing on \(playing)")
+            shot("walk-11-4-reopened")
+        } else { walked("11.4", "started again: a Master row shown \(shownAgain); the mixer did not open") }
+
+        // The demo without the walk's curve: "Clear automation" in the Master row's menu, and the lane closed.
+        closeMixer()
+        tapIfPresent(Anchors.transportSkipStart, timeout: 2)
+        if overflow("masterAutomation"), lane.waitForExistence(timeout: 5), let again = masterStripRow(),
+           tapIfPresent(Anchors.automationMenu(again)), tapIfPresent(Anchors.automationLaneMenuEntry("clear")) {
+            sleep(1)
+            let cleared = masterWords()
+            tapIfPresent(Anchors.automationClose(again)); _ = waitGone(Anchors.automationLaneMaster)
+            walked("end", "cleared: \(cleared); the Master row \(lane.exists ? "is still there" : "left")")
+        } else { walked("end", "the master's curve was not cleared") }
+        sleep(3); shot("walk-11-end")
+    }
+
     /// The curve toolkit's gallery (contracts/curve-toolkit.md §C, tag `devtools.curveGallery`): a developer view, so a
     /// Debug build only; a build that does not show it is skipped.
     func testCurveGallery() {

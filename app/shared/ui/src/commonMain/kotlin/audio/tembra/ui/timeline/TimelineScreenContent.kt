@@ -33,6 +33,7 @@ import audio.tembra.core.project.Beats
 import audio.tembra.core.project.TempoMap
 import audio.tembra.core.timeline.LaneLayout
 import audio.tembra.ui.automation.AutomationCallbacks
+import audio.tembra.ui.automation.ControlAutomation
 import audio.tembra.ui.designsystem.FocusMemory
 import audio.tembra.ui.designsystem.TaggedSnackbar
 import audio.tembra.ui.designsystem.focusRestoringRoot
@@ -61,6 +62,7 @@ import audio.tembra.ui.timeline.components.TempoDialog
 import audio.tembra.ui.timeline.components.TimelineRuler
 import audio.tembra.ui.timeline.components.TimelineToolbar
 import audio.tembra.ui.timeline.components.TrackList
+import audio.tembra.ui.timeline.components.rememberMasterRow
 import audio.tembra.ui.transport.TransportBar
 import audio.tembra.ui.transport.TransportCallbacks
 
@@ -79,6 +81,11 @@ import audio.tembra.ui.transport.TransportCallbacks
  * A row with an open automation lane is arranged per [laneLayout] (feature 015, spec FR-053;
  * contracts/automation-ui.md §2), which the screen derives from the layout and the window's height: a window shorter
  * than 480 dp has the short arrangement whatever its width.
+ *
+ * The toolbar's overflow opens and closes the Master row (feature 015, spec FR-006, FR-009), the track list's last
+ * row while the master's lane is open. A project without tracks has it too: the list then stands where the
+ * invitation to add a track stands, for as long as the row is on show. The transport bar's master volume shares the
+ * screen's automation, as the rows' and the strips' controls do (spec FR-008).
  */
 @Composable
 internal fun TimelineScreenContent(
@@ -124,6 +131,12 @@ internal fun TimelineScreenContent(
     val currentCallbacks by rememberUpdatedState(callbacks)
     val menuTargets = remember { TimelineKeyTargets({ currentState }, { currentCallbacks }) }
     RegisterShortcuts(ShortcutTargets(timeline = menuTargets))
+    // The Master row (feature 015, spec FR-006, FR-057) is held here, above the list: in a project without tracks the
+    // list takes the invitation's place for as long as the row is on show, the frames in which it closes included.
+    val masterRow = rememberMasterRow(state.masterLane)
+    // What the bar's master volume shares for its automation (feature 015, spec FR-008): its menu's commands, the
+    // values it draws from while the project plays, and that no setting is armed while a count-in or a take runs.
+    val controls = remember(automation, values, state.isPlaying, state.takeRunning) { ControlAutomation(automation, values, state.isPlaying, state.takeRunning) }
     val transportCallbacks = TransportCallbacks(
         onPlayPause = callbacks.onPlayPause,
         onSkipToStart = callbacks.onSkipToStart,
@@ -167,6 +180,7 @@ internal fun TimelineScreenContent(
                 onAddDrumTrack = callbacks.onAddDrumTrack,
                 onEditPattern = { state.selectedPatternClip?.let { callbacks.onOpenPattern(it.id) } },
                 onDuplicatePattern = { state.selectedPatternClip?.let { callbacks.onDuplicateClip(it.id) } },
+                onMasterAutomation = automation.onShowMaster,
             )
             TimelineRuler(
                 viewport = state.viewport,
@@ -196,7 +210,7 @@ internal fun TimelineScreenContent(
                         onLanesMeasured(layout, height)
                     },
             ) {
-                if (state.isEmpty) {
+                if (state.isEmpty && masterRow.lane == null) {
                     // An empty project takes dropped files as its first tracks, from the start (feature 011, FR-026).
                     val drops = remember { AudioDropState(zoneAt = { DropZone.TimelineSpace }, beatsAt = { Beats.Zero }) }
                     Box(modifier = Modifier.fillMaxSize().audioDropTarget(drops, callbacks.onDrop)) {
@@ -218,6 +232,7 @@ internal fun TimelineScreenContent(
                         automation = automation,
                         values = values,
                         laneLayout = laneLayout,
+                        masterRow = masterRow,
                     )
                 }
                 PlayheadOverlay(
@@ -264,6 +279,7 @@ internal fun TimelineScreenContent(
                 callbacks = transportCallbacks,
                 telemetry = telemetry,
                 height = transportHeight,
+                controls = controls,
             )
         }
         if (ready) Box(modifier = Modifier.size(1.dp).testTag(TimelineTestTags.READY_MARKER))

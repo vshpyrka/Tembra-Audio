@@ -12,10 +12,12 @@ import audio.tembra.core.effects.Effect
 import audio.tembra.core.effects.EffectSettings
 import audio.tembra.core.effects.RackTarget
 import audio.tembra.core.project.Beats
+import audio.tembra.core.project.Percent
 import audio.tembra.core.project.Project
 import audio.tembra.core.project.effect
 import audio.tembra.core.project.findTrack
 import audio.tembra.core.project.rack
+import kotlin.math.roundToInt
 import kotlinx.collections.immutable.toPersistentList
 
 /**
@@ -150,6 +152,14 @@ object AutomationUiMapper {
         val scale = project.scale(target) ?: return plain
         return if (used(project, target)) curve.valueAt(position, scale) else plain
     }
+
+    /**
+     * The master volume on show, in whole percent: the stored one, and the curve's at the session's [position] while
+     * the volume follows one (spec FR-040). The mixer's master strip and the transport bar's slider show this one
+     * figure, and a report of either is held against it.
+     */
+    fun masterPercent(project: Project, position: Beats, pass: Map<AutomationTarget, AutomationCurve> = emptyMap()): Int =
+        shown(project, AutomationTarget.MasterVolume, position, pass)?.let { Percent.clamped(it.roundToInt()).value } ?: project.masterVolume.value
 
     /**
      * [effect]'s settings as its card shows them (spec FR-040): the stored ones with the value at [position] of every

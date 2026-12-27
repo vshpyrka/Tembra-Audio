@@ -45,6 +45,7 @@ import androidx.navigationevent.compose.rememberNavigationEventState
 import audio.tembra.engine.perf.PerfSection
 import audio.tembra.engine.perf.PerfTrace
 import audio.tembra.ui.automation.AutomationCallbacks
+import audio.tembra.ui.automation.ControlAutomation
 import audio.tembra.ui.perf.MeterFrameCounter
 import audio.tembra.ui.session.AutomationTelemetry
 import audio.tembra.ui.session.InputTelemetry
@@ -93,7 +94,7 @@ internal fun MixerSheet(
      */
     values: AutomationTelemetry? = null,
     playing: Boolean = false,
-    /** The commands of the strips' own menus on the fader and the knob, and their grips (feature 015, spec FR-008, FR-032). */
+    /** The commands of the strips' own menus on the fader and the knob, of the master fader's, and their grips (feature 015, spec FR-008, FR-032). */
     automation: AutomationCallbacks = AutomationCallbacks.None,
 ) {
     val density = LocalDensity.current
@@ -258,7 +259,10 @@ internal fun MixerSheet(
                     playing = playing,
                     automation = automation,
                 )
-                MasterStrip(master = ui.master, callbacks = callbacks, feed = feed, modifier = Modifier.padding(end = spacing.pageMargin))
+                // The master's fader shares what the strips' controls do for their automation (feature 015, spec FR-008): no
+                // setting is armed while a count-in or a take runs, which is also when the tracks keep their order.
+                val masterControls = remember(automation, values, playing, ui.canReorder) { ControlAutomation(automation, values, playing, locked = !ui.canReorder) }
+                MasterStrip(master = ui.master, callbacks = callbacks, feed = feed, modifier = Modifier.padding(end = spacing.pageMargin), controls = masterControls)
             }
         }
     }

@@ -3,6 +3,7 @@ package audio.tembra.ui.transport
 import androidx.compose.runtime.Immutable
 import audio.tembra.core.project.PlaybackState
 import audio.tembra.core.timeline.TimeFormat
+import audio.tembra.ui.automation.ControlAutomationUi
 
 /**
  * What the transport bar renders (contracts/timeline-screen.md): the playback state, the project length, the master
@@ -15,7 +16,7 @@ data class TransportUiState(
     /** The 10 Hz mirror of the audible position, for the readout's semantics and tests. */
     val positionSeconds: Double = 0.0,
     val lengthSeconds: Double = 0.0,
-    /** 0–100. */
+    /** 0–100: the volume on show, which is the curve's at the session's place while the master volume follows one (feature 015, spec FR-040). */
     val masterVolume: Int = 80,
     val metronomeOn: Boolean = false,
     /** False while no project is open: every control but the master volume is disabled. */
@@ -27,6 +28,8 @@ data class TransportUiState(
     val countInBeatsLeft: Int = -1,
     /** False while a take runs: skip-to-start and the step buttons are unavailable (spec FR-009). */
     val seekEnabled: Boolean = true,
+    /** What the master volume's slider needs for its mark and its menu (feature 015, spec FR-008); null on a bar that offers none. */
+    val master: ControlAutomationUi? = null,
 ) {
     val isPlaying: Boolean get() = playback is PlaybackState.Playing || playback is PlaybackState.Starting
 

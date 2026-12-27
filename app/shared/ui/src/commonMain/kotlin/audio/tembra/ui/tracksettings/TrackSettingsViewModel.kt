@@ -82,7 +82,8 @@ class TrackSettingsViewModel(
 ) : ViewModel() {
 
     private val view = MutableStateFlow(TrackSettingsViewState())
-    private val transport = NestedTransport(session, viewModelScope)
+    // With the automation store: the bar's master volume carries its mark and its menu here too (feature 015, spec FR-008).
+    private val transport = NestedTransport(session, viewModelScope, automation = automationStore)
 
     /** The metronome settings sheet the transport bar's metronome button opens, the Timeline's own (shared controller). */
     val metronome = MetronomeSheetController(session, preferences, viewModelScope)

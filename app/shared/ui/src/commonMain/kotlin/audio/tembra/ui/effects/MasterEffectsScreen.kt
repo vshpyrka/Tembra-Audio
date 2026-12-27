@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import audio.tembra.core.effects.EffectId
+import audio.tembra.ui.automation.showAutomationNotices
 import audio.tembra.ui.transport.MetronomeSheetHost
 import audio.tembra.ui.transport.TransportCallbacks
 import dev.zacsweers.metrox.viewmodel.metroViewModel
@@ -30,6 +31,10 @@ import kotlinx.coroutines.flow.collectLatest
  * slot ([WatchPlayingSound]). The
  * `timeline.masterRackOpen` section is the first draw of the section's header, which the section marks for the
  * master's rack itself.
+ *
+ * Since feature 015 (spec FR-010, FR-036, FR-041, FR-044) the screen shows the session's notices about automation
+ * while it is in front, and steps back when a request to show a setting's curve waits in the application's store, as
+ * the track settings screen does.
  */
 @Composable
 fun MasterEffectsScreen(
@@ -42,6 +47,12 @@ fun MasterEffectsScreen(
         onDispose { viewModel.screenVisible(false) }
     }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    // "Show automation" on a knob of the master's rack or on the bar's master volume, and a notice's "Show" (feature
+    // 015, spec FR-010, FR-036): the request waits in the application's store, and this screen steps back so that the
+    // Timeline, in front again, acts on it.
+    LaunchedEffect(state.showRequested) {
+        if (state.showRequested) onBack()
+    }
     // Read once, as the screen composes: the master is the ViewModel's rack from its first moment.
     val scrollState = rememberScrollState(initial = viewModel.rackScroll)
     val snackbarHostState = remember { SnackbarHostState() }
@@ -49,6 +60,11 @@ fun MasterEffectsScreen(
         viewModel.messages.collectLatest { message ->
             snackbarHostState.showRackMessage(message, viewModel.messageText(message), viewModel::overloadNoticeShown)
         }
+    }
+    // The session's notices about automation while this screen is in front (feature 015): "Automation off: Threshold,
+    // Master" with "Turn on".
+    LaunchedEffect(viewModel, snackbarHostState) {
+        snackbarHostState.showAutomationNotices(viewModel.automationNotices, viewModel::automationNoticeShown, viewModel.automation.onNoticeAction)
     }
     val watch: (EffectId) -> Unit = remember(viewModel) { viewModel::watchEffect }
     val unwatch: (EffectId) -> Unit = remember(viewModel) { viewModel::unwatchEffect }
@@ -80,6 +96,8 @@ fun MasterEffectsScreen(
         onRackScroll = viewModel::rackScrolled,
         scrollState = scrollState,
         snackbarHostState = snackbarHostState,
+        automation = viewModel.automation,
+        automationValues = viewModel.automationValues,
     )
     MetronomeSheetHost(
         open = metronomeSheetOpen,

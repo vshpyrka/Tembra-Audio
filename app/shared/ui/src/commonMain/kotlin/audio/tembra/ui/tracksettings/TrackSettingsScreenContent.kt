@@ -33,6 +33,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
+import audio.tembra.ui.automation.ControlAutomation
+import audio.tembra.ui.designsystem.SnackbarHostInset
 import audio.tembra.ui.designsystem.TaggedSnackbar
 import audio.tembra.ui.designsystem.verticalScrollWithScrollbar
 import audio.tembra.ui.effects.RackLayout
@@ -85,6 +87,10 @@ internal fun TrackSettingsScreenContent(
 ) {
     val spacing = TembraTheme.spacing
     val daw = TembraTheme.daw
+    // What the bar's master volume shares for its automation (feature 015, spec FR-008), as the form's controls do.
+    val barControls = remember(callbacks.automation, automationValues, state.playing, state.automationLocked) {
+        ControlAutomation(callbacks.automation, automationValues, state.playing, state.automationLocked)
+    }
     // Undo, redo, play and go-to-start work here as on the Timeline, whose own keys are out of composition (FR-015).
     val shown by rememberUpdatedState(state)
     val transport by rememberUpdatedState(transportCallbacks)
@@ -152,11 +158,12 @@ internal fun TrackSettingsScreenContent(
                 sectionModifier = Modifier.onPlaced { section.value = it },
                 automationValues = automationValues,
             )
-            TransportBar(state = state.transport, callbacks = transportCallbacks, telemetry = telemetry)
+            TransportBar(state = state.transport, callbacks = transportCallbacks, telemetry = telemetry, controls = barControls)
         }
         // As Material draws it, with the action of a notice about automation under its own tag (feature 015): "Show".
+        // Inset as Material insets the snackbar it draws itself, so that the rack's messages stand where they stood.
         SnackbarHost(hostState = snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = spacing.transportHeightCompact)) { data ->
-            TaggedSnackbar(data)
+            TaggedSnackbar(data, modifier = Modifier.padding(SnackbarHostInset))
         }
     }
 }

@@ -218,19 +218,7 @@ internal fun TrackLane(
             .viewportGestures(dragScrolls = true, onZoomAround = onZoomAround, onScrollBy = onScrollBy),
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            drawRect(background)
-            val beatsPerBar = viewport.beatsPerBar.toDouble()
-            // Bar lines start at the project's start: the lead-in before it stays empty.
-            var bar = floor(viewport.scrollBeats.coerceAtLeastZero().value / beatsPerBar) * beatsPerBar
-            while (true) {
-                val x = viewport.xOf(Beats(bar)).toFloat()
-                if (x > size.width) break
-                if (x >= 0f) drawLine(gridColor, Offset(x, 0f), Offset(x, size.height))
-                bar += beatsPerBar
-            }
-            snapLineStep(grid, signature, viewport.devicePixelsPerBeat, MIN_SNAP_SPACING_DP.dp.toPx().toDouble())?.let { step ->
-                drawSnapLines(viewport, step, snapColor)
-            }
+            drawLaneGround(viewport, grid, signature, background, gridColor, snapColor)
             // Under an open automation lane the clips are drawn through one layer at the row's dimming (feature 015).
             val strength = clipAlpha()
             val dim = strength < 1f
@@ -452,6 +440,28 @@ private val SNAP_LEVELS = listOf(GridSize.Sixteenth, GridSize.Eighth, GridSize.Q
 private fun isMultipleOf(value: Double, step: Double): Boolean {
     val ratio = value / step
     return abs(ratio - round(ratio)) < MULTIPLE_TOLERANCE
+}
+
+/**
+ * A lane's ground: [ground] over all of it, a line in [barColor] at every bar from the project's start (the lead-in
+ * before it stays empty) and over them the snap lines of [grid] in [snapColor], thinned by [snapLineStep]. A track's
+ * lane and the Master row's (feature 015, spec FR-006) are drawn by this one function, so that the lines of the one
+ * stand over the lines of the other at every zoom.
+ */
+internal fun DrawScope.drawLaneGround(viewport: TimelineViewport, grid: GridSize, signature: TimeSignature, ground: Color, barColor: Color, snapColor: Color) {
+    drawRect(ground)
+    val beatsPerBar = viewport.beatsPerBar.toDouble()
+    // Bar lines start at the project's start: the lead-in before it stays empty.
+    var bar = floor(viewport.scrollBeats.coerceAtLeastZero().value / beatsPerBar) * beatsPerBar
+    while (true) {
+        val x = viewport.xOf(Beats(bar)).toFloat()
+        if (x > size.width) break
+        if (x >= 0f) drawLine(barColor, Offset(x, 0f), Offset(x, size.height))
+        bar += beatsPerBar
+    }
+    snapLineStep(grid, signature, viewport.devicePixelsPerBeat, MIN_SNAP_SPACING_DP.dp.toPx().toDouble())?.let { step ->
+        drawSnapLines(viewport, step, snapColor)
+    }
 }
 
 /** One 1 px column every [step] beats from the first at or after the left edge to the canvas's right edge, on whole pixels. */

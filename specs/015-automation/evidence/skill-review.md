@@ -912,3 +912,120 @@ The rows are those of `screenshots/NOTES.md`.
   double-tapped, a point tapped onto the bent line, a point stopped at its neighbour's place and the project played
   across it, three points marked by a held touch with the band under the finger, lowered, deleted and undone, and
   "Select all" stepped down to the foot.
+
+## Phase 9, the master's fade (T114, 2026-12-28)
+
+**What was reviewed.** The phase's work before it came onto the branch, as `git diff 21dd13f3 1402dab5 -- app/` on its
+side branch (34 files): the Master row as the track list's last item (`UI/timeline/components/MasterRow.kt`,
+`TrackList.kt`, `TimelineScreenContent.kt`), the toolbar's entry and the controller's `showMaster`
+(`TimelineToolbar.kt`, `UI/automation/AutomationController.kt`), the master volume as a control with its mark, menu,
+live value and glide (`UI/mixer/MasterStrip.kt`, `UI/transport/MasterVolumeSlider.kt`, `MasterVolumePopup.kt`,
+`TransportBar.kt`, `UI/effects/NestedTransport.kt`, the mixer window's and the track settings' view models), the
+master's effects screen as a holder of automation (`UI/effects/MasterEffectsScreen*.kt`, `MasterEffectsViewModel.kt`),
+rule 6 on the master volume in its three callers, and the phase's test classes (`TimelineAutomationTest`,
+`LiveControlTest`, `ControlMenuTest`, `SettingListTest` in `uiTest`; `AutomationAgreementTest`,
+`AutomationControllerTest`, `TimelineViewModelTest`, `MixerWindowViewModelTest`, `NestedTransportTest`,
+`MasterEffectsViewModelTest`, `TransportUiStateTest` in `commonTest`).
+
+**How.** A read-only agent of this session did the reading with `compose-state-and-effects` (the Master row as state
+of the screen, the list's two effects), `kotlin-control-flow` (the readers of `RackTarget` and `RowKind`, the three
+guards of rule 6), `compose-component-design` (the row's header, the new parameters) and
+`compose-ui-testing-patterns` (the additions), against the story's seven scenarios, FR-005 to FR-010, FR-039 to
+FR-042 and `contracts/automation-ui.md` §2 and §9 to §13. It edited, built and ran nothing. It reported one defect,
+one reading of the spec, six gaps in the tests and six smaller points, and named what only a run can show. The
+defect is the one the simulator's walk of quickstart §11 had shown an hour before the report came
+(`screenshots/NOTES.md`, rows 236 and 237); the review named its second case and its reach. I read the cited lines
+of each finding before I changed anything. The repairs were written by me (R1, R4, R6, R7, R9 to R11, R13) and by a
+helper agent of this session from a brief (R2, R3, R5, R8), in this worktree, with no Gradle run while either
+wrote.
+
+### Findings
+
+| # | File | Skill | Rule | What was found | What was done |
+|---|------|-------|------|----------------|---------------|
+| R1 | `UI/timeline/components/TrackList.kt` (the reveal, the follow), `UI/timeline/TimelineViewModel.kt` (`showAutomation`), `UI/automation/AutomationController.kt` (`showMaster`) | `compose-state-and-effects` | the story's fifth scenario, "the mixer does not cover it"; FR-006 "in view"; FR-010 | **A defect.** The list runs under the mixer's sheet and judged "in view" by its own viewport: the Master row, which is always the last item, opened behind the half-height sheet after "Show automation" on the master's fader, and so did the last tracks' rows (that part since Phase 7). Second case: "Master automation" from the toolbar's menu with the sheet at full height opened the row wholly unseen | The list's foot has room of the open sheet's height and "in view" is above the sheet. A row asked for with its lane grows after the request, so at the list's foot the first scroll stopped 128 dp short: the reveal now follows the row frame by frame until it has its height, for a second at most, and a finger on the list ends it. "Master automation" on the Timeline moves the sheet as "Show automation" does when the row opens. Cases: two in `TimelineAutomationTest` (they failed first, row 236), one in `TimelineViewModelTest`. **Left for the owner:** where the half-height sheet leaves less than the row's 272 dp (an expanded window keeps 192 dp; a phone whose lanes box is under 528 dp) the row stands at the list's top with its foot behind the sheet; FR-010 fixes what the sheet does, and closing it there is the other answer |
+| R2 | `UI/mixer/MasterStrip.kt`, `UI/transport/MasterVolumeSlider.kt`, `MasterVolumePopup.kt` | `compose-component-design` | FR-040: every control and readout, "the transport bar's master volume", at the display's rate | **A reading of the spec, decided for the spec's words.** The master volume's three percentages were composed text: beside a handle drawn each frame they stepped ten times a second, up to 100 ms late | The three texts are drawn from the volume's source while one is followed, by `DrawnValue`, which gained a writer for the words ("80%", as composed, not the scale's "80 %") and an alignment (the bar's and the pop-up's stand at the end of a fixed room). Without a source each text is the composed one, as it was. Seven cases in `LiveControlTest` |
+| R3 | `commonTest/.../TimelineViewModelTest.kt`, `MixerWindowViewModelTest.kt`, `NestedTransportTest.kt`, `MasterEffectsViewModelTest.kt` | `compose-ui-testing-patterns` | a case can fail for the reason it names | **A gap.** Rule 6's cases reported the value on show and then one percent off; none reported the stored volume while the curve's other value was on show, which must hand over, so a guard that also returned on the stored value passed all four. `NestedTransport`'s two branches while the project plays were in no case | Four cases report the stored 80 with 60 on show: the curve goes off, 80 is stored, one notice. Two more for `NestedTransport`: the volume on show while the project plays is the curve's where the listener is, and while the volume is armed and the project plays every report is the pass's |
+| R4 | `commonTest/.../AutomationAgreementTest.kt` | `compose-ui-testing-patterns` | the same | **A gap.** The walk never said which kinds of setting it drew a curve on, never moved the playhead (every value on show was the one at the start), and kept the last track | The walk notes the kind of every setting that has a curve and all five are asserted (a track's volume and pan, the master volume, a knob of a track's rack and of the master's). A "Seek" step moves the stopped playhead, and the strips' gain and pan and the master's percent are held against the curve's own `valueAt` there, with a count of values that were a curve's and not the stored one. After the walk every track is deleted and thirty more steps are made in a project without tracks, the Master row open |
+| R5 | `uiTest/.../LiveControlTest.kt` | `compose-ui-testing-patterns` | the same | **A gap.** "Nothing else of the form changes" compared two forms that were both the new one; the form without automation was never compared with it, and the pop-up's two branches had no case | Two cases: the bar's inline form without automation against the form given the volume's automation (bounds and pixels, exact, with no commands and with commands offered), and the pop-up's slider, percentage and card (bounds) |
+| R6 | `uiTest/.../TimelineAutomationTest.kt` | `compose-ui-testing-patterns` | the same | **A gap.** The Master row's growth case passed for a row grown from a closed row's height | Three frames in, the row is lower than a track's closed row |
+| R7 | `uiTest/.../TimelineAutomationTest.kt` | `compose-ui-testing-patterns` | the product's own path | **A gap.** The ViewModel hands over the master's lane and the row to bring into view in one state for a closed row; no case did | One case with nine tracks: one report, the row whole in view at its height. The last track's row asked for at the list's foot is held whole in view too |
+| R8 | `uiTest/.../LiveControlTest.kt` | `compose-ui-testing-patterns` | the same | **Smaller.** "Without composing again" counts the slider's own body, not the `track` slot the lit rail is drawn in | Said in the case's KDoc; the count is unchanged |
+| R9 | `UI/timeline/components/TrackList.kt` (`dropZoneAt`) | `kotlin-control-flow` | a branch names what it decides | **Smaller.** The Master row was told from a track by a cast of its key that failed | The Master row's key is asked first, by name |
+| R10 | `UI/timeline/components/MasterRow.kt` against `TrackLane.kt`, `TrackRow.kt`; `UI/mixer/MasterUi.kt` against `UI/effects/NestedTransport.kt` | `compose-component-design` | one owner | **Smaller.** Copies that could drift with no failing test: the lane's ground and grid, the row's growth, the holder of the last lane, and the master volume's whole percent on show | `drawLaneGround` draws both lanes' ground, bar lines and snap lines; `grownHeight` and `LastLane` are the track row's, used by both; `AutomationUiMapper.masterPercent` makes the one figure. **Left:** the slider's "stands" rule beside `TembraSlider`'s, which are two controls' own |
+| R11 | `UI/automation/LaneStrip.kt` | `compose-component-design` | FR-006: nothing of a track | **Smaller.** In the short arrangement the Master row's strip led with a disc in the first track's colour | The disc's place stays, empty, for an owner that is no track; "Master" starts where a track's name does. One case in `LaneHeaderTest` |
+| R12 | `UI/timeline/components/TrackList.kt`, `TimelineScreenContent.kt` | (a reading) | feature 011, FR-026 | **A reading.** With the Master row open in a project without tracks a dropped file lands at the snapped beat under the pointer; with the invitation on show it lands at the start | Left: the row has a lane and a place in time, the invitation has neither. For the owner |
+| R13 | `UI/effects/NestedTransport.kt`, `UI/mixer/MixerWindowViewModel.kt` | `kotlin-control-flow` | the three guards alike | **Smaller, not reachable today.** Two of the three guards compared the unclamped report | All three compare the clamped one |
+| R14 | `UI/effects/NestedTransport.kt` as the Pads bar builds it | (known) | spec, "Pads is not changed"; FR-040 | **Known, with a consequence.** The Pads bar offers no automation of the master volume: while the master's curve plays it shows the stored volume, a move of it hands the volume over, and the notice is shown when the Timeline is next in front | Left as decided in the phase; for the owner |
+
+### Checked and found in order
+
+- **`compose-state-and-effects`.** One owner of the row on show (the store feeds the screen's state, `rememberMasterRow`
+  adds only the closing frames and is held once). A row open at first composition is not followed. The follow is
+  keyed by the row's opening and ends when grown, on close and on leaving composition; the reveal is keyed by the
+  request. A project without tracks: the invitation leaves at once and returns when the row has shrunk. The master's
+  effects screen has the shape of the track settings'. Every remembered `ControlAutomation` has its keys.
+- **`kotlin-control-flow`.** The readers of `RackTarget` and `RowKind` are exhaustive without `else`. The one-lane rule
+  is the store's and holds for the Master row. `reconciled` drops what a removed master effect leaves. Rule 6's
+  guards give null without a project and while armed and playing; one notice, for a curve that was on before and off
+  after; the percent is rounded, then clamped.
+- **`compose-component-design`.** `MasterRow` takes its modifier first and applies it once at each branch's root; its
+  heights are `RowGeometry`'s. New parameters are last and defaulted; the Pads bar takes the old branches. The pop-up
+  closes only for "Show automation". The lit rail starts from the right in a right-to-left layout. No user-facing
+  string outside `AutomationCopy` and no tag beyond `timeline.row.master`.
+- **`compose-ui-testing-patterns`.** The cases of the clip drag over the Master row, the drop, the closing row, the
+  many tracks, the reveal, the overflow in four windows, Close's name, the title tap and the three arrangements can
+  each fail for the reason they name.
+
+### Not checked in this review
+
+The perf journeys and their mirrors, `PerfAnchorsCatalogueTest` and the iOS project (Phase 11's); Compose's and
+Material's internals (scroll priorities, lazy items of no height, pop-up windows, the slider's tap) were stated from
+knowledge of the library, not from 1.13's sources.
+
+### What only a run could show
+
+- **Whether it compiles:** the phase did at the first try without a warning (row 234 of `screenshots/NOTES.md`), and
+  so did the repairs (row 238).
+- **The row behind the sheet (R1), on a device.** The simulator's walk of quickstart §11 showed it before the review
+  named it. On the repaired build the same walk reads the Master row's lane ending where the sheet's handle begins
+  (iPhone 18 Pro simulator), and by hand on the Pixel 6 Pro the row stands whole between the list's top and the
+  sheet, after "Show automation" on the master's fader and after "Master automation" from the menu with the sheet
+  open.
+- **The follow of a growing row.** The first repair scrolled once and the row then grew 128 dp behind the sheet (row
+  237); the second followed it and stopped two pixels short, because I had let it end within 2 px of the height for a
+  rounding the row does not have (row 239); it now ends at the row's own rounded height (row 240). A track whose
+  inline settings are open under it is one list item with them and has that height at once: its row then grows into
+  the room the settings had, which is in view, and no case holds that yet.
+- **The percentages drawn from the source (R2), in pixels:** the pop-up's and the strip's cases compare pixels with
+  the clock held and pass at 3.0 (the simulator) and at 3.5 (the Pixel 6 Pro, with the device lane). On the Pixel
+  the strip's percentage read 69 %, 48 % and 14 % in captures taken while the project played across the fall.
+- **Compose's internals the review stated from knowledge:** a `scrollToItem` under a finger ends the follow and not
+  the effect. No case held that, so one was added after the lanes
+  (`aFingerOnTheListKeepsItFromTheRowToShowAndTheRequestIsAnswered`): with a finger holding the list the row asked
+  for is not scrolled to, the request is answered once, and the row asked for again after the lift comes into view.
+  It passes (row 244) and fails without the follow's handler, the request unanswered (row 245). A lazy item of no
+  height (the Master row as it starts to grow) is composed and followed: the Master row's cases pass.
+- **Feel:** the row's rise with the list following it, and the sheet stepping back for "Master automation", are the
+  owner's to see at T159.
+- **Not run:** a window where the half-height sheet leaves less than the row's height (the owner's decision in R1);
+  a right-to-left layout for the percentages; the undo history after a report of an unchanged volume from a caller
+  without the guard (there is none).
+
+### Lanes run on the fixes (through `gradle-run`, `--warning-mode all`)
+
+The rows are those of `screenshots/NOTES.md`.
+
+- Row 236: the two new cases of R1 failed before the repair, for the reason the walk showed. Row 237: with the
+  list's foot making room, the Master row's case passed and the last track's did not; the host task stopped in the
+  Kotlin compiler's incremental state.
+- Row 238, every repair, the host compiled anew: `:shared:ui` 1 546 cases, no failure, no warning.
+- Row 239, `checkIos` on the iPhone 18 Pro simulator: `:shared:ui` 3 301 cases, one failure (the two pixels above).
+  Row 240, `TimelineAutomationTest` there after it: 60 cases, no failure.
+- Row 242, the final code: `checkAndroidHost` (ui 1 546), `checkIos` on the iPhone 18 Pro simulator (ui 3 301) and
+  the engine's C++ tests made to run (680 of 680): no failure, no warning.
+- Row 243, the Pixel 6 Pro's device lane: the ui module's test compile stopped in the Kotlin compiler's incremental
+  state again and its tests did not run; the other three modules' passed. Rows 244 and 245: the finger's case on the
+  simulator, passing, and failing without the handler.
+- **Through the app whole:** quickstart §11 on the iPhone 18 Pro simulator (`testAutomationWalkMaster`, one test, no
+  failure, 124 s) and by hand on the Pixel 6 Pro (`screenshots/NOTES.md`, Phase 9).

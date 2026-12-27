@@ -1332,6 +1332,26 @@ class LaneHeaderTest {
         assertTrue(layoutOf("Volume").hasItsRoom(), "the setting's name was shortened in a strip of $SHORT_WITH_NAME")
     }
 
+    /**
+     * The master is no track and has no colour of one (spec FR-006; Phase 9 review R11): in the short arrangement its
+     * strip leads with "Master" where a track's name stands, and the disc's place before it is the strip's own ground,
+     * whatever colour number the lane carries.
+     */
+    @Test
+    fun theShortArrangementLeadsTheMastersStripWithItsNameAndNoTracksColour() = runComposeUiTest {
+        val master = volumeLane().copy(owner = RackTarget.Master, target = AutomationTarget.MasterVolume, title = AutomationCopy.masterVolume, ownerName = "Master", colorIndex = 0)
+        setStripIn(SHORT_WITH_NAME, master, leadsWithTrack = true)
+        onNodeWithTag(AutomationTestTags.track(ROW)).assertTextEquals("Master")
+        val place = colourIn(STRIP, DISC_CENTRE, STRIP_HEIGHT / 2)
+        // The strip's ground beside the disc's place: the padding before it, at the same height.
+        val ground = colourIn(STRIP, GROUND_BEFORE_DISC, STRIP_HEIGHT / 2)
+        assertTrue(place.distanceTo(ground) <= PIXEL_TOLERANCE, "the disc's place in the master's strip is $place, not the strip's ground $ground")
+        assertTrue(place.distanceTo(trackColours[0]) > PIXEL_TOLERANCE, "the master's strip leads with the first track's colour ${trackColours[0]}")
+        // The name starts where a track's does: after the disc's place and the gaps on its two sides.
+        val name = boundsOf(AutomationTestTags.track(ROW)).left - boundsOf(STRIP).left
+        assertTrue(name in (NAME_AFTER_DISC - EDGE)..(NAME_AFTER_DISC + EDGE), "\"Master\" starts at $name of the strip, a track's name at $NAME_AFTER_DISC")
+    }
+
     @Test
     fun whereRoomIsShortTheTracksNameGivesWayBeforeTheSettingAndNeverAControl() = runComposeUiTest {
         setStripIn(SHORT_WITH_NAME, volumeLane().copy(ownerName = LONG_TRACK, value = -60f), leadsWithTrack = true)
@@ -1721,6 +1741,12 @@ class LaneHeaderTest {
 
         /** The track's disc from the strip's leading edge: 12 dp, and half its 10 dp. */
         val DISC_CENTRE = 17.dp
+
+        /** Inside the 12 dp before the disc, where the strip shows its ground. */
+        val GROUND_BEFORE_DISC = 4.dp
+
+        /** Where the name after the disc starts: the 12 dp before the disc, its 10 dp and the 8 dp after it. */
+        val NAME_AFTER_DISC = 30.dp
 
         /** Narrower than the narrowest phone among the targets (360 dp), so the strip fits every device's window. */
         val WIDE = 320.dp

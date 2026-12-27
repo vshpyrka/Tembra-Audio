@@ -413,6 +413,18 @@ the wrapper is given `./app/gradlew -p app …`.
 | 231 | 0018 | targeted | Do the lane's gesture, draw and header test classes pass on the Pixel 6 Pro, the cancelled bend drag and the cancelled marking among them? | `tools/gradlew-device.sh 19021FDEE001AH :shared:ui:connectedAndroidDeviceTest` with the three classes, `--continue --warning-mode all` | BUILD SUCCESSFUL in 4 m 35 s: 154 cases (48, 27 and 79), no failure, none skipped; the two cases of a gesture that is taken away run for real here. No warning; no touch left held, no test process left |
 | 232 | 0019 | broad | With the Phase 8 review repairs in, does the whole iOS lane pass on the iPhone 18 Pro simulator? | `./gradlew checkIos "-Ptembra.iosSimulator=iPhone 18 Pro" --continue --warning-mode all` | BUILD SUCCESSFUL in 2 m 41 s: `:shared:ui` 3 213 cases, no failure, none skipped (nine more than row 225: the review's cases; the other three modules up to date). No compiler warning; only the known konan-cache linker lines |
 | 233 | 0020 | targeted | Does the debug app with the Phase 8 review repairs install on the Pixel 6 Pro for the walk by hand? | `tools/gradlew-device.sh 19021FDEE001AH :androidApp:installDebug --warning-mode all` | BUILD SUCCESSFUL in 5 s; no warning |
+| 234 | 0021 | targeted | Does Phase 9 (the Master row, the master's marks and menu, the master's effects) compile in `:shared:ui` with its screen tests, and do the host tests pass? | `:shared:ui:testAndroidHostTest :shared:ui:compileAndroidDeviceTest --continue --warning-mode all` | BUILD SUCCESSFUL in 23 s at the first compile: 1 539 host cases (36 more than row 230), no failure, none skipped; no warning |
+| 235 | 0022 | broad | With Phase 9 in, do the host lane, the iOS lane on the iPhone 18 Pro simulator and the engine's C++ tests (the master's cases of the strip among them, made to run) pass without a warning? | `./gradlew checkAndroidHost checkIos "-Ptembra.iosSimulator=iPhone 18 Pro" :shared:engine:engineHostTest --rerun --continue --warning-mode all` | BUILD SUCCESSFUL in 3 m: host core 1 032, data 241, engine 118, ui 1 539; iOS `:shared:ui` 3 281 cases (68 more than row 232), no failure, none skipped (core 1 032, data 249 and engine 176 up to date from row 216); the engine's C++ tests made to run, 680 of 680 passed. No compiler warning; only the known konan-cache linker lines |
+| 236 | 0023 | targeted | Before the repair: do the two new cases that hold a shown row clear of the mixer's half-height sheet fail for the reason the simulator walk of quickstart §11 showed? | `:shared:ui:iosSimulatorArm64Test --tests "…TimelineAutomationTest.withTheMixerAtHalfHeight*" "-Ptembra.iosSimulator=iPhone 18 Pro" --warning-mode all` | BUILD FAILED as it should: 2 cases, 2 failures. "the mixer's sheet (from 422.0.dp) lies over the row's lane (to 870.0.dp)" for the last track's row; "…lies over the Master row (top=470, bottom=742)" for the master's |
+| 237 | 0024 | broad | With the list's foot making room for the mixer's sheet and the track settings' snackbar inset restored, do the host tests and the whole iOS lane on the iPhone 18 Pro simulator pass, the two new cases among them, without a warning? | `:shared:ui:testAndroidHostTest :shared:ui:compileAndroidDeviceTest checkIos "-Ptembra.iosSimulator=iPhone 18 Pro" --continue --warning-mode all` | BUILD FAILED in 2 m 55 s, for two reasons. iOS ui 3 283 cases, 1 failure: the Master row's case now passes, the last track's does not ("the mixer's sheet (from 422.0.dp) lies over the row's lane (to 550.0.dp)"): the list went as far up as it could while the row was still at its closed height, and the row then grew 128 dp behind the sheet. The host tests did not run: the Kotlin compiler's incremental state failed as in row 190 ("The following FqNames can't be derived from DirtyData.dirtyLookupSymbols"), which `--rerun` puts right; no compiler warning |
+| 238 | 0025 | targeted | With the Phase 9 review's repairs (a shown row followed while it grows, the mixer sheet stepping back for "Master automation", the shared lane ground, the percentages drawn from the source, the new cases), does `:shared:ui` compile without a warning with its screen tests, and do the host tests pass? | `:shared:ui:compileAndroidHostTest --rerun :shared:ui:testAndroidHostTest :shared:ui:compileAndroidDeviceTest --continue --warning-mode all` | BUILD SUCCESSFUL in 23 s, at the first compile: host 1 546 cases, none failed, none skipped (`AutomationAgreementTest` 1, `NestedTransportTest` 8, `TimelineViewModelTest` 112, `MixerWindowViewModelTest` 17, `MasterEffectsViewModelTest` 20); no warning |
+| 239 | 0026 | broad | With the Phase 9 review's repairs, does the whole iOS lane pass on the iPhone 18 Pro simulator, the new screen-test cases among them, without a warning? | `checkIos "-Ptembra.iosSimulator=iPhone 18 Pro" --continue --warning-mode all` | BUILD FAILED in 2 m 52 s: iOS ui 3 301 cases, 1 failure, none skipped, no compiler warning. The last track's row again: "the mixer's sheet (from 422.0.dp) lies over the row's lane (to 424.0.dp)". The list now follows the growing row, and stopped two pixels short: I had let the follow end within 2 px of the row's height, for a rounding the row does not have (it rounds its one height, as the follow now does) |
+| 240 | 0027 | targeted | With the follow ending at the row's exact height in pixels, do the Timeline's automation screen tests pass on the iPhone 18 Pro simulator, the last track's row clear of the mixer sheet among them? | `:shared:ui:iosSimulatorArm64Test --tests "audio.tembra.ui.automation.TimelineAutomationTest" "-Ptembra.iosSimulator=iPhone 18 Pro" --warning-mode all` | BUILD SUCCESSFUL in 45 s: 60 cases, none failed, none skipped; no compiler warning (the linker's "could not open ~/.konan/…" lines of row 35 again) |
+| 241 | 0028 | targeted | Does the debug app with Phase 9 and its review's repairs install on the Pixel 6 Pro for the walk by hand of quickstart §11? | `tools/gradlew-device.sh <Pixel 6 Pro> :androidApp:installDebug --warning-mode all` | BUILD SUCCESSFUL in 21 s, installed on the Pixel 6 Pro (Android 17); no warning |
+| 242 | 0029 | broad | On the final code of Phase 9 with its review's repairs, do the host lane, the iOS lane on the iPhone 18 Pro simulator and the engine's C++ tests pass without a warning? | `checkAndroidHost checkIos "-Ptembra.iosSimulator=iPhone 18 Pro" :shared:engine:engineHostTest --rerun --continue --warning-mode all` | BUILD SUCCESSFUL in 2 m 28 s. Host: core 1 032, data 241, engine 118, ui 1 546. iPhone 18 Pro simulator: core 1 032, data 249, engine 176, ui 3 301. C++: 680 of 680. No failure, none skipped, no warning |
+| 243 | 0030 | broad | Does the whole device lane pass on the Pixel 6 Pro with Phases 8 and 9 and their reviews' repairs, without a warning? | `tools/gradlew-device.sh <Pixel 6 Pro> checkAndroidDevice --continue --warning-mode all` | BUILD FAILED in 2 m 46 s, not in a test: `:shared:ui:compileAndroidDeviceTest` stopped in the Kotlin compiler's incremental state ("The following FqNames can't be derived from DirtyData.dirtyLookupSymbols: …Percent, …ControlAutomation"), the third time in this feature (rows 190 and 237), so the ui module's tests did not run. The other three modules' device tests passed on the Pixel: core 20, data 3, engine 5 |
+| 244 | 0031 | targeted | Does the new case (a finger on the list keeps it from the row to show, and the request is answered) pass on the iPhone 18 Pro simulator with the rest of the Timeline's automation screen tests? | `:shared:ui:iosSimulatorArm64Test --tests "audio.tembra.ui.automation.TimelineAutomationTest" "-Ptembra.iosSimulator=iPhone 18 Pro" --warning-mode all` | BUILD SUCCESSFUL in 48 s: 61 cases, none failed, none skipped; no compiler warning |
+| 245 | 0032 | targeted | With the follow's handler for a scroll taken by a finger removed on purpose, does the new case fail on the iPhone 18 Pro simulator for the reason it names? | `:shared:ui:iosSimulatorArm64Test --tests "…TimelineAutomationTest.aFingerOnTheList*" "-Ptembra.iosSimulator=iPhone 18 Pro" --warning-mode all` | BUILD FAILED as it should: 1 case, 1 failure, "the request was not answered once: []. Expected [revealed], actual []". The handler was put back before anything else ran |
 
 ## Where the work stood when the session's usage limit was reached (2026-12-22, late)
 
@@ -1494,3 +1506,123 @@ lane closed; no touch was left held.
 | iPhone 14 (physical) | Not run | Its test runner did not start twice ("Timed out while enabling automation mode", cause not found yet); tried again with Phase 9's walk |
 
 No emulator or simulator of mine was left running: the simulator was shut down after each walk.
+
+## Phase 9 (US7): fade out the whole song on the master (T109 to T114, 2026-12-27; rows 234 on)
+
+### How it was built
+
+Three helper agents of this session wrote the phase in a side worktree from one brief, tests first: the Master row
+of the track list with the toolbar's entry and the controller's `showMaster`; the master's volume as a control with
+its mark, menu, live value and glide on the mixer's master strip, the transport bar's slider and its pop-up, in the
+mixer window and under the track settings; and the master's effects screen as a holder of automation (its knobs'
+marks and menus, the session's notices). Two of the three were cut off by the session's usage limit and taken up
+again where they stood. Each part was committed on the side branch as it was handed back; I brought the whole into
+this worktree, gave the master's effects view model its new argument at two test call sites, and ran it (rows 234
+on). It compiled at the first try without a warning.
+
+### Decisions taken while building, for the owner to know
+
+- **The Master row is state of the screen, not of the list's item** (`rememberMasterRow`): the row is an item of a
+  lazy list and is composed only while in view, and the row that has closed stays until it has shrunk to nothing.
+  While it grows the list is scrolled to it at each frame, so it is in view when it has its height (FR-057).
+- **Its header is the name alone**, "Master", in the type, colour and place of a track's name: no disc, no mute, no
+  solo, no menu, nothing selects. Beside pinned headers it stands in the header column over the lane's controls; in
+  a short window the lane's strip leads with the name.
+- **The toolbar's entry "Master automation" stands in the overflow menu before "Overview strip"**, with the
+  automation glyph, and reads "Master automation · 1" when the master has a curve. It is a new entry, for the
+  owner's eye.
+- **The row's ground and grid are drawn as a track's lane draws them.** The helpers wrote it from a copy of that
+  drawing; since the review (R11) both draw through one function, `drawLaneGround`, and a track's lane draws what it
+  drew before.
+- **The mark on the master's fader and on the transport bar's slider stands in the control's top-start corner**, as
+  on a track's fader, and nothing of either control is placed or sized anew. The contract's §10 says "beside the
+  name or value"; the corner is what the tracks' strips do. For the owner's eye at T159.
+- **The slider's lit rail follows the curve in the draw phase** while the project plays; its pop-up closes only for
+  "Show automation".
+- **The Pads screen's transport bar offers no automation of the master volume**: its bar is built without the
+  store, as before, and shows the stored volume. The Timeline's, the track settings' and the master's effects' bars
+  do. My decision, the owner's to overrule.
+- **A touch that changes nothing switches nothing off** (rule 6) on the master's fader and slider too, also where
+  the master has no curve; the mark is not yet in the slider's state description (Phase 10).
+- **The master's effects screen shows the session's notices** in its own snackbar host, inset by 12 dp like the
+  other screens'.
+- **What has no test of its own:** T110's "opens the Master row" from a control's menu is tested at the component
+  and not through the whole screen; the track settings' bar's wiring of the master volume; the master's effects
+  screen has no screen-test case for the notice (its view model has).
+
+### The walk of quickstart §11 on the iPhone 18 Pro simulator (T113, 2026-12-27 and 28)
+
+`ScreenshotMatrix/testAutomationWalkMaster` (new; run with `TEST_RUNNER_TEMBRA_STATES=automationWalkMaster`) drives
+the Debug app whole, with its engine, on the demo project (64 beats at 124 BPM, the master volume at 80 %). It goes
+by the nodes' names and by places in the lane and on the ruler, and reads what happened from the lane's own words,
+the master fader's words in the mixer, the transport's readout and the project file the app saved. It was run twice:
+on the phase as it came in (one test, no failure, 126 s), where step 11.3 showed a defect, and on the repaired build
+(one test, no failure, 124 s). The table is the second run; the simulator was shut down after each. Captures under
+`phase9/iphone18pro-walk-11-*.png`.
+
+| Step | What was done | What the app showed and saved |
+|------|---------------|-------------------------------|
+| 11.1 | The toolbar's menu, "Master automation" | A fifth row after the four tracks, in view: "Master, Master volume automation, no points"; its setting button reads "Master volume, 80 %" |
+| 11.2 | Two taps on the line, near bar 13 and at the end of bar 16, the second point dragged to the foot | "Master, Master volume automation, 2 points, on". Saved: `masterAutomation` with one curve, `"setting": "volume"`, on, 80 % at beat 47.75 and 0 % at beat 63.25 |
+| 11.2 | The playhead put at 00:21 on the ruler, the mixer opened, Play (the listening step: every track and the master's effects fade together and the metronome's click does not; announced, not listened to) | The master's fader read "80 percent, automated" stopped, "40 percent, automated" at 00:26, "26 percent, automated" at 00:28. At the project's end the transport stopped and went back to 00:21, where the fader read 80 percent again. The capture shows the mark in the fader's top-start corner |
+| 11.3 | The lane closed; in the mixer a held touch on the master's fader, "Show automation" | The menu offered it. The mixer stayed open at half height (its sheet from 432 pt); the Master row opened above it, its lane from 264 pt to 424 pt, where the sheet's handle begins: clear of the sheet. **On the first run the row opened behind the sheet** (below) |
+| 11.4 | "Hide master automation"; the app stopped and started again; the playhead put at 00:28, Play | The row left. After the start no Master row is shown; the master's fader read "27 percent, automated" at 00:28 stopped and "5 percent, automated" two seconds of playing on: the fade plays from the saved project |
+| end | "Master automation", the lane's menu, "Clear automation", the lane closed | "Master, Master volume automation, no points"; the row left |
+
+**The defect the first run showed, and its repair (US7 scenario 5, FR-010; rows 236 to 240).** "Show automation" from
+the mixer leaves the sheet at half height, and the track list runs on under the sheet: the Master row, which is
+always the list's last item, opened at the list's foot, behind the sheet, and so did the last tracks' rows since
+Phase 7. Two cases were written first and failed for that reason (row 236). The repair came in three steps, each
+found by a run: the list's foot is given room of the open sheet's height and "in view" is judged above the sheet
+(row 237: the Master row's case passed, the last track's row then grew 128 dp behind the sheet); the reveal follows
+a row frame by frame while it grows, for a second at most, and a finger on the list ends it (row 239: two pixels
+short); the follow ends at the row's own height to the pixel (row 240). The review found the same defect from the
+code an hour after the walk, with its second case: "Master automation" from the toolbar's menu with the sheet at
+full height opened the row wholly unseen. That entry now moves the sheet as "Show automation" does when the row
+opens.
+
+### The walk by hand of quickstart §11 on the Pixel 6 Pro (T113, 2026-12-28; row 241)
+
+The debug build with the review's repairs, driven over adb by the nodes' tags and by places in the lane and on the
+ruler; the phone under the run conditions (dimmed, silent, do not disturb). Captures under
+`phase9/pixel6pro-walk-11-*.png`.
+
+| Step | What was done | What the app showed |
+|------|---------------|---------------------|
+| 11.1 | The toolbar's menu: "Master automation" stands between "Monitor input" and "Overview strip". Chosen | The list went to its foot. After the Pad track a row 272 dp high, ending at the list's foot: the title "Master", the strip with "Master volume 80 %", the switch (not to be used yet), Record moves, More and "Hide master automation", and the lane "Master, Master volume automation, no points" with 100 %, 80 % and 0 % on its scale |
+| 11.2 | Two taps on the line at about bars 13 and 16.4, the second point dragged to the foot | "2 points, on"; the point bar read "0 % · 16.4.3"; the switch on. A fall from 80 % to 0 % over the last four bars |
+| 11.2 | The playhead put at 00:22 on the ruler, the mixer opened, Play (the same listening step; announced, not listened to) | The readout went from 00:22 to 00:30, the transport stopped and went back to 00:22. Captures while it played: the master's fader at 69 % about two seconds in and at 48 % a second and a half later, its knob lower each time, the mark in its top-start corner, the meters lit; after the end 80 % again and the meters empty |
+| 11.3 | The lane closed (the row left); the mixer opened; a touch held 0.9 s on the master's fader; "Show automation" | A menu of four entries, "Show automation" first. The sheet stayed at half height; the Master row opened whole between the list's top and the sheet (from 635 px to the sheet's top at 1587 px, 272 dp), its lane "2 points, on". The accessibility tree gives the lane to 1559 px, where the touch area of the sheet's handle begins, 8 dp above the sheet |
+| 11.4 | The app stopped with the row and the mixer open, and started again; the playhead put at 00:28; the mixer opened; Play | No Master row and no mixer after the start: what is on show is not saved. The master's fader stood at 28 % with its mark while stopped, and read 14 % about a second into playing, the meters lit: the fade plays from the saved project |
+| 11.4 | With the mixer open, the toolbar's menu: the entry now reads "Master automation · 1". Chosen; then "Hide master automation" | The row opened above the sheet as in 11.3, the sheet staying at half height; Close: the row left, the sheet stayed |
+| end | "Master automation", the lane's menu ("Select all" above "Clear automation"), "Clear automation", the lane and the mixer closed | "Master, Master volume automation, no points"; no row, no sheet; no touch left held |
+
+The first Play of each of the app's two processes asked "Allow Tembra Audio to send you notifications?", as in every
+walk before; left unanswered with Back, and Play pressed again.
+
+### What the review changed, for the owner to know (T114; `evidence/skill-review.md`, Phase 9)
+
+- **The track list's foot makes room for the mixer's sheet while it is open.** A change to how the existing list
+  behaves with the mixer open: its last rows can now be scrolled clear of the sheet, where before they stayed
+  behind it. Nothing is drawn differently. It is what lets a row to show come into view above the sheet.
+- **A row to show is followed while it grows**, for a second at most; a finger on the list ends the follow.
+- **"Master automation" from the toolbar's menu moves the mixer's sheet as "Show automation" does** when the row
+  opens: a full-height sheet drops to half, a sheet with one height closes. My decision by FR-006's "in view".
+- **Where the half-height sheet leaves less than the row's 272 dp, the row's foot stays behind the sheet**: an
+  expanded window keeps 192 dp of lanes above the half sheet, and a phone whose lanes box is under 528 dp keeps
+  less than the row. FR-010 fixes what the sheet does; closing it there is the other answer. The owner's decision.
+- **The master volume's three percentages** (the mixer's master strip, the transport bar's slider and its pop-up)
+  **are drawn at every frame from the volume's source while the curve plays** (FR-040's "every control and readout
+  ... at the display's rate"), in the type, colour and place they had; before, they were composed text that stepped
+  ten times a second. While a move is recorded the percentage follows the hand. It does not glide during "Turn on":
+  it shows the curve's value at once, as the composed text did. No right-to-left case holds its alignment.
+- **The Master row's strip in the short arrangement leads with the name alone**: the disc's place is kept, empty, so
+  "Master" starts where a track's name does (it showed a disc in the first track's colour).
+- **The track settings' rack messages have their 12 dp inset back.** Phase 4 had moved them to the screen's edge
+  when it gave the snackbar a tag; the master's effects screen and the track settings now share one inset.
+- **Left as they are, for the owner:** a file dropped with the Master row open in a project without tracks lands at
+  the snapped beat under the pointer, where the invitation would have put it at the start (R12); the Pads bar offers
+  no automation of the master volume and, while the master's curve plays, shows the stored volume, a move of which
+  hands the volume over (R14).
+- **Noted, nothing done:** an edit that sets the master volume to the value it has, with the curve off, still makes
+  an undo step in the project's editor; only the three callers' guards keep that from happening.

@@ -14,6 +14,7 @@ import audio.tembra.core.project.PlaybackState
 import audio.tembra.core.project.TrackId
 import audio.tembra.core.recording.MonitorState
 import audio.tembra.core.timeline.TimelineViewport
+import audio.tembra.ui.automation.LaneUi
 import audio.tembra.ui.automation.ShowRequest
 import audio.tembra.ui.metronome.TapCaption
 import audio.tembra.ui.mixer.MixerUi
@@ -108,6 +109,10 @@ data class TimelineUiState(
     val barWidth: Dp = 0.dp,
     // The mixer (feature 012, data-model.md §4).
     val mixer: MixerUi = MixerUi(),
+    /** The Master row's lane (feature 015, spec FR-006): present only while the master's lane is open. */
+    val masterLane: LaneUi? = null,
+    /** How many of the master's settings have a curve (spec FR-009): what the overflow's "Master automation · N" counts. */
+    val masterAutomationCount: Int = 0,
 ) {
     val isEmpty: Boolean get() = loaded && tracks.isEmpty()
 
@@ -148,6 +153,8 @@ data class TimelineUiState(
             record = recordButton,
             countInBeatsLeft = countInBeatsLeft,
             seekEnabled = !takeRunning,
+            // The bar's slider carries what the mixer's master fader carries of the master volume's automation (feature 015, spec FR-008).
+            master = mixer.master.volume,
         )
 
     val selectedClip: ClipUi?

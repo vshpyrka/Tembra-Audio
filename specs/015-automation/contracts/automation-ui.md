@@ -38,7 +38,11 @@ standard duration and are complete on the next frame under reduce motion (FR-057
 
 One lane at a time where the window is narrower than 600 dp or shorter than 480 dp; elsewhere any
 number (FR-005). The Master row is the list's last item while the master's lane is open and is not
-a track for a drag, a drop or the selection (FR-006).
+a track for a drag, a drop or the selection (FR-006). Its lane's ground, bar lines and snap lines
+are a track's lane's, by the one drawing (`drawLaneGround`), and its growth the one layout
+(`grownHeight`, from no height). In the short arrangement its strip leads with "Master" where a
+track's name stands and the disc's place before it stays empty: the master has no colour of a
+track (Phase 9 review R10, R11).
 
 `LaneStrip`, from the leading edge: the setting button (the setting's name and its live value;
 opens `SettingList`), the automation switch, "Record moves", the menu ("Select all", "Clear
@@ -216,13 +220,27 @@ keyboard without one reaches the same commands through the lane's header.
 |---|---|
 | Track menu "Automation" (after "Effects") | The track's lane opens on the setting it showed last, else Volume. The entry reads "Automation · N" with N curves and "Hide automation" while the lane is open; the "…" button carries a dot while N is above zero (FR-007) |
 | A control's menu "Show automation" | A request in the store; the screen it came from steps back (a nested screen calls the shell's `back`, the inline form closes, the mixer sheet drops to half height or, where it has one height only (a phone held sideways, 012 FR-020), closes, the mixer window stays); Timeline opens the lane on that setting, scrolls its row and the playhead's place into view, and clears the request. Playback is not touched (FR-010) |
-| Toolbar overflow "Master automation", at every width | The Master row with its lane on the master volume or the setting it showed last, scrolled into view; the entry reads "Master automation · N" with N curves and "Hide master automation" while the row is open; offered in a project without tracks too (FR-006, FR-009) |
+| Toolbar overflow "Master automation", at every width | The Master row with its lane on the master volume or the setting it showed last, scrolled into view; the entry reads "Master automation · N" with N curves and "Hide master automation" while the row is open; offered in a project without tracks too (FR-006, FR-009). With the mixer sheet open the sheet steps back as for "Show automation" when the row opens: the menu is reached past the sheet, and the row is not to open behind it (Phase 9 review R1) |
 | A notice's "Show" | As "Show automation", with the written stretch brought into view |
 | "U" | The selected track's lane |
 
 Ways out: Close, the track menu's "Hide automation", "U", Escape with nothing selected, the row
 removed, another lane opened in a small window. A lane survives rotation, a fold and a resize
 (FR-054): the store is app-scoped.
+
+**In view, with the mixer sheet open** (the story of the master, scenario 5; Phase 9 review R1).
+The track list runs under the mixer sheet, and what the sheet lies over is not in view. While the
+sheet is open the list's foot has room of the sheet's height (`contentPadding`), so that its last
+rows, the Master row among them, scroll up clear of the sheet; a row asked into view counts as in
+view only where all of it lies above the sheet. A row asked for with its lane grows to its height
+over the frames after the request, and at the list's foot "as far up as the list goes" rises with
+it: the list follows the row, frame by frame, until it has the height it is to have (or is to have
+it no longer: its lane closed, its track gone), for one second at the most; a finger on the list
+ends the follow. Where the half-height sheet leaves less than a row with a lane needs (an expanded
+window keeps 192 dp of lanes, 012 FR-021, against the row's 272 dp; a phone whose lanes box is
+under 528 dp), the row stands at the list's top and its foot lies behind the sheet: FR-010 fixes
+what the sheet does, and the story's "the mixer does not cover it" is met in part there. For the
+owner to decide (closing the sheet there is the other answer).
 
 ## 10. Marks and the menu on controls (FR-008, FR-039 to FR-041)
 

@@ -146,8 +146,15 @@ class MixerWindowViewModel(
         session.edit(SetSoloed(id, !track.soloed))
     }
 
+    /**
+     * The master's fader: as [setGain], held against the whole percent the fader shows, which is the curve's where the
+     * listener is while the master volume follows one (feature 015, spec FR-006, FR-041).
+     */
     fun setMasterVolume(percent: Int) {
-        session.edit(SetMasterVolume(Percent.clamped(percent)))
+        val asked = Percent.clamped(percent)
+        val shown = heldAgainst(AutomationTarget.MasterVolume)
+        if (shown != null && shown.roundToInt() == asked.value) return
+        session.edit(SetMasterVolume(asked))
     }
 
     /** A fader, knob or master drag released: the coalesced run closes, the next change starts a new undo step (spec FR-005). */
@@ -170,10 +177,10 @@ class MixerWindowViewModel(
     /**
      * The value a report of [target]'s control is held against to know whether the hand moved it (feature 015,
      * contracts/document-and-session.md §5 rule 6): the one the control shows now, in the setting's own unit, as
-     * [mapState] gives it to the strips, which is the curve's where the listener is for a setting that follows one and
-     * else the stored one. Null where a report is held against nothing and is always an edit: without a project, for a
-     * setting the project does not have, and for a setting that is armed while the project plays, whose every report
-     * is a sample of the pass (spec FR-032), also one of the value the strip showed before the hand came.
+     * [mapState] gives it to the strips and the master, which is the curve's where the listener is for a setting that
+     * follows one and else the stored one. Null where a report is held against nothing and is always an edit: without a
+     * project, for a setting the project does not have, and for a setting that is armed while the project plays, whose
+     * every report is a sample of the pass (spec FR-032), also one of the value the strip showed before the hand came.
      */
     private fun heldAgainst(target: AutomationTarget): Float? {
         val state = session.state.value
@@ -184,10 +191,13 @@ class MixerWindowViewModel(
 
     private fun mapState(state: SessionState): MixerWindowUiState {
         val project = state.project ?: return MixerWindowUiState()
+        // Asked once for the strips and the master: the store's view of the project, and where the listener is.
+        val view = automationStore.state(project, state.passCurves.keys)
+        val position = session.audiblePosition()
         return MixerWindowUiState(
             open = true,
-            strips = StripUi.forProject(project, state.recording.armedTrack, automationStore.state(project, state.passCurves.keys), session.audiblePosition(), state.passCurves),
-            master = MasterUi.of(project),
+            strips = StripUi.forProject(project, state.recording.armedTrack, view, position, state.passCurves),
+            master = MasterUi.of(project, view, position, state.passCurves),
             canReorder = !state.recording.takeRunning,
             playing = state.isPlaying,
         )

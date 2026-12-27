@@ -26,9 +26,19 @@ import kotlin.math.roundToInt
 /**
  * A setting's value written in the draw phase in the composed value's place (spec FR-040): [modifier] goes on the
  * composed text, which then keeps its room and is not drawn, and writes what [live] says at each frame from the
- * room's leading edge, or in its middle. The source is asked once a frame, its words are written out again only when
- * a figure of the readout changes ([SettingScale.shownAs]), and nothing composes. A source that says no number at a
- * frame leaves the composed text on show.
+ * room's leading edge, in its middle, or at its trailing edge. The source is asked once a frame, its words are
+ * written out again only when a figure of the readout changes ([SettingScale.shownAs]), and nothing composes. A
+ * source that says no number at a frame leaves the composed text on show.
+ *
+ * The words are the scale's own ([SettingScale.format]) unless [words] writes them: a readout whose composed text is
+ * not the scale's reading (the master volume's "80%" beside its slider, where the scale writes "80 %"). What [words]
+ * writes may change only where [SettingScale.shownAs] does.
+ *
+ * [align] is the composed text's own `textAlign` where that is not the one its place says (`TextAlign.Center` with
+ * [centred], none without): the words are measured with it, so that they stand at the same part of a pixel as the
+ * composed ones. With `TextAlign.End` and not [centred] they are written at the trailing edge of the room, as a
+ * composed text that is aligned to the end of a fixed width stands: the right-hand edge left to right, the left-hand
+ * one right to left.
  *
  * A value longer than the composed one (a fade that leaves silence, "−∞", for "−45.3dB") is given its room: the
  * frame's tick is read where the text's place is measured as well as where it is drawn, so the widest value so far is
@@ -46,6 +56,8 @@ internal class DrawnValue(
     private val style: TextStyle,
     private val color: Color,
     private val centred: Boolean,
+    private val align: TextAlign,
+    private val words: ((Float) -> String)?,
 ) {
     /** What the source said at the frame asked last: the layout and the draw of one frame ask it once between them. */
     private var read = Float.NaN
@@ -60,10 +72,15 @@ internal class DrawnValue(
     private var widest = 0
 
     /**
-     * The style the words are measured in: with [centred] the composed text's own alignment, so that the line stands
-     * within its width at the same part of a pixel as the composed one and the two read alike to the pixel.
+     * The style the words are measured in: the composed text's own alignment ([align] where one is given, the middle
+     * with [centred]), so that the line stands within its width at the same part of a pixel as the composed one and
+     * the two read alike to the pixel.
      */
-    private val writtenStyle = if (centred) style.copy(textAlign = TextAlign.Center) else style
+    private val writtenStyle = when {
+        align != TextAlign.Unspecified -> style.copy(textAlign = align)
+        centred -> style.copy(textAlign = TextAlign.Center)
+        else -> style
+    }
 
     /**
      * The draw stands outside the layout, so the size it draws in is the value's whole room, the composed text's and
@@ -81,7 +98,8 @@ internal class DrawnValue(
             }
             val left = when {
                 centred -> ((size.width - written.size.width) / 2f).roundToInt().toFloat()
-                layoutDirection == LayoutDirection.Rtl -> size.width - written.size.width
+                // The room's right-hand edge: its leading one right to left, its trailing one left to right.
+                (layoutDirection == LayoutDirection.Rtl) != (align == TextAlign.End) -> size.width - written.size.width
                 else -> 0f
             }
             drawText(textLayoutResult = written, color = color, topLeft = Offset(left, ((size.height - written.size.height) / 2f).roundToInt().toFloat()))
@@ -92,7 +110,12 @@ internal class DrawnValue(
             if (written != null && written.size.width > widest) widest = written.size.width
             val width = constraints.constrainWidth(max(composed.width, widest))
             // The composed words stand where the playing ones do, for a frame at which the source says no number.
-            layout(width, composed.height) { composed.placeRelative(if (centred) (width - composed.width) / 2 else 0, 0) }
+            val before = when {
+                centred -> (width - composed.width) / 2
+                align == TextAlign.End -> width - composed.width
+                else -> 0
+            }
+            layout(width, composed.height) { composed.placeRelative(before, 0) }
         }
 
     /** The source's value at [frameNanos] as it is written; null when the source says no number. */
@@ -109,21 +132,34 @@ internal class DrawnValue(
         // A value that moved by less than its readout shows keeps the words it has: nothing is written for it.
         if (held != null && number == shown) return held
         shown = number
-        return measurer.measure(scale.format(value), writtenStyle, maxLines = 1).also { layout = it }
+        return measurer.measure(words?.invoke(value) ?: scale.format(value), writtenStyle, maxLines = 1).also { layout = it }
     }
 }
 
 /**
- * [DrawnValue] for [live], kept while the source, the scale, the style, the colour and the place are the same; its
- * frames tick only while it is composed. With [centred] the words stand in the middle of their room, as a value under
- * a knob does; else at its leading edge.
+ * [DrawnValue] for [live], kept while the source, the scale, the style, the colour, the place and the words' writer
+ * are the same; its frames tick only while it is composed. With [centred] the words stand in the middle of their
+ * room, as a value under a knob does; with [align] `TextAlign.End` at its trailing edge, as a percentage beside a
+ * slider does; else at its leading edge. [align] is the composed text's own `textAlign` where it is another than its
+ * place says, and [words] writes the value where the scale's own reading is not what the composed text shows
+ * ([DrawnValue]); the caller hands over the same [words] at every composition, since another one makes the value anew.
  */
 @Composable
-internal fun rememberDrawnValue(live: LiveValue, scale: SettingScale, style: TextStyle, color: Color, centred: Boolean = false): DrawnValue {
+internal fun rememberDrawnValue(
+    live: LiveValue,
+    scale: SettingScale,
+    style: TextStyle,
+    color: Color,
+    centred: Boolean = false,
+    align: TextAlign = TextAlign.Unspecified,
+    words: ((Float) -> String)? = null,
+): DrawnValue {
     val frame = rememberFrameTick(active = true)
     // The one text on show is kept by the value itself: the measurer's own cache would hold what is never asked again.
     val measurer = rememberTextMeasurer(cacheSize = 0)
-    return remember(live, frame, scale, measurer, style, color, centred) { DrawnValue(live, frame, scale, measurer, style, color, centred) }
+    return remember(live, frame, scale, measurer, style, color, centred, align, words) {
+        DrawnValue(live, frame, scale, measurer, style, color, centred, align, words)
+    }
 }
 
 /**

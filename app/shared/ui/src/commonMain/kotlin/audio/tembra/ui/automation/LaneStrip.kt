@@ -57,7 +57,8 @@ import kotlin.math.min
  * as in the lane.
  *
  * With [leadsWithTrack] the strip stands in the track's place and says whose lane it is: a disc in the track's colour
- * and the track's name before the setting button.
+ * and the track's name before the setting button; the master's strip, which is no track's, its name alone after the
+ * disc's empty place.
  *
  * **Its width.** The strip is as wide as its caller makes it, a phone's window at the least, and where that is less
  * than its content the parts give way in a fixed order, never a control: every control keeps its touch target and the
@@ -144,7 +145,10 @@ internal fun LaneStrip(
     val lead: @Composable () -> Unit = {
         if (leadsWithTrack) {
             val tints = TembraTheme.daw.trackTints
-            Box(Modifier.padding(start = spacing.md, end = spacing.sm).size(DotSize).background(tints[colorIndex.mod(tints.size)], CircleShape))
+            // The master is no track and has no colour of one (spec FR-006): its strip keeps the disc's place, empty, so
+            // that "Master" starts where a track's name does.
+            val disc = Modifier.padding(start = spacing.md, end = spacing.sm).size(DotSize)
+            Box(if (owner is RackTarget.Track) disc.background(tints[colorIndex.mod(tints.size)], CircleShape) else disc)
             Text(
                 text = ownerName,
                 modifier = Modifier.testTag(AutomationTestTags.track(row)),

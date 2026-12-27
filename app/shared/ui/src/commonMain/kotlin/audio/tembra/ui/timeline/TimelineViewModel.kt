@@ -213,8 +213,11 @@ class TimelineViewModel(
         local.trySend(TimelineMessage.Automation(notice, AutomationCopy.notice(notice, session.state.value.project)))
     }
 
-    /** The commands as the lanes and the controls take them: one object for the ViewModel's life. */
-    val automation: AutomationCallbacks get() = automationController.callbacks
+    /**
+     * The commands as the lanes and the controls take them: one object for the ViewModel's life. They are the
+     * controller's but for "Master automation", which on the Timeline also moves the mixer's sheet out of the row's way.
+     */
+    val automation: AutomationCallbacks = automationController.callbacks.copy(onShowMaster = ::showMasterAutomation)
 
     /** Draw-phase handle on the values the curves give their settings (feature 015): a lane's header and a control read it once per frame. */
     val automationValues: AutomationTelemetry get() = session.automationValues
@@ -360,7 +363,18 @@ class TimelineViewModel(
         }
     }
 
-    fun setMasterVolume(percent: Int) = edit(SetMasterVolume(Percent.clamped(percent)))
+    /**
+     * The transport bar's slider or the mixer's master fader. As [setGain], the volume the control shows already, a
+     * whole percent, is no edit (feature 015, spec FR-041; contracts/document-and-session.md §5 rule 6): a touch that
+     * changes nothing is no step of the history and switches the master volume's automation off no more than it does
+     * a track's.
+     */
+    fun setMasterVolume(percent: Int) {
+        val asked = Percent.clamped(percent)
+        val shown = heldAgainst(AutomationTarget.MasterVolume)
+        if (shown != null && shown.roundToInt() == asked.value) return
+        edit(SetMasterVolume(asked))
+    }
 
     fun toggleMetronome() = metronome.toggle()
 
@@ -720,11 +734,26 @@ class TimelineViewModel(
                 viewport = if (stretch != null) current.viewport.showing(stretch.from, stretch.to) else current.viewport.follow(place),
             )
         }
-        val mixer = view.value.mixer
-        if (mixer.open) {
-            if (MixerAnchors.of(lanes.value.layout, lanes.value.height).singleAnchor) closeMixerSheet() else if (mixer.height != MixerHeight.Half) setMixerHeight(MixerHeight.Half)
-        }
+        mixerStepsBack()
         scheduleViewStateSave()
+    }
+
+    /**
+     * "Master automation" in the toolbar's menu (spec FR-009): the Master row opens, or closes when it is open. A row
+     * that opens is to be in view (FR-006), and the menu is reached with the mixer's sheet over the lanes: the sheet
+     * steps back as it does for "Show automation", so that the row does not open behind it.
+     */
+    private fun showMasterAutomation() {
+        automationController.showMaster()
+        val project = session.state.value.project ?: return
+        if (RackTarget.Master in automationStore.state(project).lanes) mixerStepsBack()
+    }
+
+    /** The mixer's sheet out of a shown lane's way (spec FR-010): down to its half height, or closed where it has one height only. */
+    private fun mixerStepsBack() {
+        val mixer = view.value.mixer
+        if (!mixer.open) return
+        if (MixerAnchors.of(lanes.value.layout, lanes.value.height).singleAnchor) closeMixerSheet() else if (mixer.height != MixerHeight.Half) setMixerHeight(MixerHeight.Half)
     }
 
     /** The track list has brought the row it was asked for into view. */
@@ -1195,13 +1224,16 @@ class TimelineViewModel(
         // The mixer (feature 012, data-model.md §4, §5): one strip per track, the heights from the lanes box, landscape's one anchor.
         val anchors = MixerAnchors.of(lanes.layout, lanes.height)
         val mixerHeight = if (anchors.singleAnchor) MixerHeight.Full else view.mixer.height
+        // The master strip with the master volume as it is on show and what its fader needs for its automation
+        // (feature 015, spec FR-008, FR-040); the transport bar's slider is given the same.
+        val master = MasterUi.of(project, automationView, positionBeats, pass)
         val mixer = MixerUi(
             open = view.mixer.open,
             height = mixerHeight,
             form = StripForm.of(mixerHeight, anchors.heightOf(mixerHeight).value),
             anchors = anchors,
             strips = StripUi.forProject(project, armedTrack, automationView, positionBeats, pass),
-            master = MasterUi.of(project),
+            master = master,
             selectedIndex = selection.trackIdOrNull?.let { id -> tracks.indexOfFirst { it.id == id }.takeIf { it >= 0 } },
             canReorder = !takeRunning,
             windowAvailable = windowCapabilities.multipleWindows,
@@ -1224,7 +1256,7 @@ class TimelineViewModel(
             positionBeats = positionBeats,
             positionSeconds = positionSeconds,
             metronomeOn = state.metronomeOn,
-            masterVolume = project.masterVolume.value,
+            masterVolume = master.percent,
             canUndo = state.canUndo && !takeRunning,
             canRedo = state.canRedo && !takeRunning,
             canSplit = canSplit,
@@ -1232,6 +1264,8 @@ class TimelineViewModel(
             expandedSection = view.expandedSection,
             showRequest = automationView.request,
             revealRow = view.revealRow,
+            masterLane = AutomationUiMapper.lane(project, automationView, RackTarget.Master, positionBeats, locked = takeRunning, pass = pass),
+            masterAutomationCount = AutomationUiMapper.count(project, RackTarget.Master),
             sheet = view.sheet,
             isFirstContentReady = ready,
             missingAssets = state.missingAssets.size,

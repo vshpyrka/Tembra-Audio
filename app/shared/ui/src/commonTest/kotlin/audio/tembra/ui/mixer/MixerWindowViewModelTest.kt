@@ -22,6 +22,7 @@ import audio.tembra.data.projects.FakeProjectRepository
 import audio.tembra.data.projects.WaveformOverview
 import audio.tembra.data.timeline.FakeTimelinePreferences
 import audio.tembra.engine.FakeAudioEngine
+import audio.tembra.ui.automation.AutomationMark
 import audio.tembra.ui.automation.AutomationMessage
 import audio.tembra.ui.automation.AutomationViewStore
 import audio.tembra.ui.automation.ControlAutomationUi
@@ -453,6 +454,151 @@ class MixerWindowViewModelTest {
         runCurrent()
         assertTrue(follows(volume), "undoing the hand's move did not bring the switch back")
         assertEquals(GainDb.Unity, storedDrums().gainDb, "undoing the hand's move did not bring the value back")
+    }
+
+    // --- The master's volume (feature 015, spec FR-006, FR-008, FR-039, FR-041) -------------------------------------------
+
+    private val master = AutomationTarget.MasterVolume
+
+    /** The master volume on a curve that falls from where it rests at the start, 80 %, to 40 % at beat 4. */
+    private fun TestScope.masterOnAFallingCurve() {
+        session.edit(AddAutomationPoint(master, Beats(0.0)))
+        session.edit(AddAutomationPoint(master, Beats(4.0)))
+        session.edit(MoveAutomationPoints(master, 1, persistentListOf(AutomationPoint(Beats(4.0), 40f))))
+        session.closeEditGroup()
+        runCurrent()
+    }
+
+    /**
+     * Spec FR-008, FR-039: the master strip carries what its fader needs for its mark and its menu, from the same
+     * store as the tracks' strips, and the window's commands arm the master volume, switch its curve and leave the
+     * request to show it.
+     */
+    @Test
+    fun theMasterStripCarriesItsVolumesAutomationAndTheWindowsCommandsArmAndSwitchIt() = test {
+        val viewModel = openDemo()
+        assertEquals(ControlAutomationUi(master), viewModel.uiState.value.master.volume)
+
+        viewModel.automation.onArm(master, true)
+        runCurrent()
+        assertTrue(automationStore.isArmed(master))
+        assertEquals(ControlAutomationUi(master, armed = true), viewModel.uiState.value.master.volume, "the armed master volume is not marked on its strip")
+        assertFalse(viewModel.uiState.value.strips[0].volume.armed, "a track's volume is marked with the master's")
+        viewModel.automation.onArm(master, false)
+        runCurrent()
+
+        masterOnAFallingCurve()
+        assertEquals(ControlAutomationUi(master, mark = AutomationMark.On, hasCurve = true, on = true), viewModel.uiState.value.master.volume)
+        viewModel.automation.onSetOn(master, false)
+        runCurrent()
+        assertEquals(ControlAutomationUi(master, mark = AutomationMark.Off, hasCurve = true, on = false), viewModel.uiState.value.master.volume)
+
+        // "Show automation" from the master's fader leaves its request for the Timeline, as a strip's does.
+        viewModel.automation.onShow(master)
+        runCurrent()
+        assertEquals(master, automationStore.states.value.request?.target)
+        assertTrue(viewModel.uiState.value.open, "the window closed for a request it only passes on")
+    }
+
+    /**
+     * Spec FR-039: the master's fader shows the curve's value where the listener is, as a strip's fader does, stopped
+     * and ten times a second while the project plays; the stored volume stays what it was.
+     */
+    @Test
+    fun theMasterFaderShowsItsCurvesValueAtThePlayheadAndFollowsItWhileTheProjectPlays() = test {
+        val viewModel = openDemo()
+        masterOnAFallingCurve()
+        assertEquals(80, viewModel.uiState.value.master.percent, "stopped at the start")
+        session.seek(Beats(4.0))
+        runCurrent()
+        assertEquals(40, viewModel.uiState.value.master.percent, "stopped where the curve ends")
+        session.seek(Beats(0.0))
+        runCurrent()
+
+        session.play()
+        runCurrent()
+        assertTrue(session.state.value.isPlaying)
+        // 124 BPM: beat 2 is 60 / 124 * 2 seconds in, half way down the curve.
+        engine.nextTransport.audiblePositionSeconds = 2 * 60.0 / 124
+        advanceTimeBy(MixerWindowViewModel.POLL_MILLIS)
+        runCurrent()
+        assertEquals(60, viewModel.uiState.value.master.percent, "a tenth of a second on, at beat 2")
+        assertEquals(80, project().masterVolume.value, "the stored volume moved with the curve")
+
+        session.pause()
+        runCurrent()
+    }
+
+    /**
+     * Rule 6 for the master's fader: the percent it shows already is no edit, also where it is the curve's at the
+     * playhead and not the stored one. One percent from there, the fader's smallest step, is a move: it is stored and
+     * the session hands the master volume over.
+     */
+    @Test
+    fun aMasterVolumeTheFaderShowsAlreadyIsNoEditAndOnePercentFromItIsOne() = test {
+        val viewModel = openDemo()
+        masterOnAFallingCurve()
+        session.seek(Beats(2.0))
+        runCurrent()
+        assertEquals(60, viewModel.uiState.value.master.percent, "the case's own ground: halfway down the curve the fader does not show 60 %")
+        assertEquals(80, project().masterVolume.value, "the case's own ground: the stored volume is the one on show")
+        val step = session.state.value.historyStep
+
+        viewModel.setMasterVolume(60)
+        viewModel.gestureSettled()
+        runCurrent()
+        assertEquals(step, session.state.value.historyStep, "a touch that changed nothing was an edit")
+        assertTrue(follows(master), "a touch that changed nothing switched the automation off")
+        assertNull(session.state.value.automationNotice, "a touch that changed nothing was said to have switched the automation off")
+
+        viewModel.setMasterVolume(59)
+        viewModel.gestureSettled()
+        runCurrent()
+        assertEquals(59, project().masterVolume.value, "one percent, the fader's smallest step, was not stored")
+        assertFalse(follows(master), "the fader's move left the master volume with its curve")
+        assertEquals(59, viewModel.uiState.value.master.percent)
+        assertEquals(AutomationMark.Off, viewModel.uiState.value.master.volume.mark)
+    }
+
+    /**
+     * Rule 6's deciding case for the master's fader: a report is held against the percent on show, never against the
+     * stored one. The stored volume, reported while the fader shows the curve's other value at the playhead, is a move
+     * of the hand although it changes nothing of what is stored: the session hands the master volume over, the stored
+     * volume is the one reported, and the window is handed one notice of it.
+     */
+    @Test
+    fun theStoredMasterVolumeReportedWhileTheFaderShowsTheCurvesHandsItOver() = test {
+        val viewModel = openDemo()
+        masterOnAFallingCurve()
+        session.seek(Beats(2.0))
+        runCurrent()
+        assertEquals(60, viewModel.uiState.value.master.percent, "the case's own ground: halfway down the curve the fader does not show 60 %")
+        assertEquals(80, project().masterVolume.value, "the case's own ground: the stored volume is the one on show")
+        val received = mutableListOf<AutomationMessage>()
+        backgroundScope.launch { viewModel.automationNotices.collect { received += it } }
+        runCurrent()
+
+        viewModel.setMasterVolume(80)
+        viewModel.gestureSettled()
+        runCurrent()
+        assertFalse(follows(master), "the stored volume, reported while the curve's was on show, left the master volume with its curve")
+        assertEquals(80, project().masterVolume.value, "the stored volume is not the one the hand reported")
+        assertEquals(80, viewModel.uiState.value.master.percent, "the fader does not show the volume the hand reported")
+        assertEquals(AutomationMark.Off, viewModel.uiState.value.master.volume.mark)
+        val notice = assertIs<AutomationNotice.HandedOver>(received.single().notice)
+        assertEquals(listOf<AutomationTarget>(master), notice.targets.toList())
+    }
+
+    /** Where the master volume follows no curve the value on show is the stored one: the same percent again is no step. */
+    @Test
+    fun theStoredMasterVolumeAgainIsNoStepOfTheHistory() = test {
+        val viewModel = openDemo()
+        val step = session.state.value.historyStep
+        viewModel.setMasterVolume(project().masterVolume.value)
+        viewModel.gestureSettled()
+        runCurrent()
+        assertEquals(step, session.state.value.historyStep, "a touch that changed nothing was an edit")
+        assertFalse(session.state.value.canUndo, "a touch that changed nothing is a step of the history")
     }
 
     /** The scripted engine is rendering [beats]. */

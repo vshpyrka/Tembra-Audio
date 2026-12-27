@@ -382,7 +382,7 @@ private fun LaneArea(
 }
 
 /** The lane a row had last, for the frames in which the row closes over it; plain, since nothing is drawn from a write to it. */
-private class LastLane {
+internal class LastLane {
     var lane: LaneUi? = null
 }
 
@@ -391,7 +391,7 @@ private class LastLane {
  * is read here, where the row is measured, so that a frame of the transition lays the list out again and composes
  * nothing. The content is measured at the height it wants and what the row has not yet grown to show is clipped.
  */
-private fun Modifier.grownHeight(closed: Dp, open: Dp, growth: State<Float>): Modifier = clipToBounds().layout { measurable, constraints ->
+internal fun Modifier.grownHeight(closed: Dp, open: Dp, growth: State<Float>): Modifier = clipToBounds().layout { measurable, constraints ->
     val height = lerp(closed, open, growth.value).roundToPx()
     val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
     layout(placeable.width, height) { placeable.place(0, 0) }

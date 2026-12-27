@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -14,11 +15,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toPixelMap
@@ -32,11 +36,13 @@ import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithText
@@ -50,6 +56,7 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.unit.width
 import audio.tembra.core.automation.AutomationCurve
 import audio.tembra.core.automation.AutomationPoint
@@ -95,12 +102,15 @@ import audio.tembra.ui.effects.RackCallbacks
 import audio.tembra.ui.effects.RackFixtures
 import audio.tembra.ui.effects.RackLayout
 import audio.tembra.ui.effects.fillPlot
+import audio.tembra.ui.mixer.MasterStrip
+import audio.tembra.ui.mixer.MasterUi
 import audio.tembra.ui.mixer.MeterFeed
 import audio.tembra.ui.mixer.MixerLevelMirror
 import audio.tembra.ui.mixer.MixerStrip
 import audio.tembra.ui.mixer.MixerTestTags
 import audio.tembra.ui.mixer.StripForm
 import audio.tembra.ui.mixer.StripUi
+import audio.tembra.ui.perf.PerfAnchors
 import audio.tembra.ui.session.AutomationTelemetry
 import audio.tembra.ui.session.InputTelemetry
 import audio.tembra.ui.session.LiveReadout
@@ -119,18 +129,28 @@ import audio.tembra.ui.timeline.components.GainReadoutText
 import audio.tembra.ui.tracksettings.GainSlider
 import audio.tembra.ui.tracksettings.MIN_DB
 import audio.tembra.ui.tracksettings.PanSlider
+import audio.tembra.ui.transport.MASTER_PERCENT_TAG
+import audio.tembra.ui.transport.MASTER_POPUP_TAG
+import audio.tembra.ui.transport.MasterVolumeInline
+import audio.tembra.ui.transport.MasterVolumePercent
+import audio.tembra.ui.transport.MasterVolumePopup
+import audio.tembra.ui.transport.MasterVolumeSlider
+import audio.tembra.ui.transport.TransportCopy
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlin.test.fail
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
 
@@ -157,6 +177,15 @@ import kotlinx.collections.immutable.persistentMapOf
  * they are when the automation goes off. A playing control joins its moving source without a jump, a hand under the
  * glide ends it, and no other change of a control's value glides. The motion token's easing is linear in these cases,
  * so the share of the time is the share of the way.
+ *
+ * The master volume's two controls follow as a track's do (spec FR-006, FR-008): the fader of the mixer's master strip
+ * and the transport bar's [MasterVolumeSlider] draw the falling value of a fade with a scripted playback and carry the
+ * volume's mark. The slider's rail is lit from its start to its handle, so its lit part is drawn from the source with
+ * the handle: under a curve, under a hand and during the glide it ends under the handle's middle. The volume's
+ * percentage, under the strip's fader, beside the bar's slider and in the phone bar's pop-up, is written from the same
+ * source in the composed words' place and as they are written, and is the composed text alone without one. Given the
+ * automation of a volume without a curve, the bar's inline form is measured, placed and drawn as it is without it,
+ * and its pop-up's card, slider and percentage are measured and placed as they are without it.
  */
 @OptIn(ExperimentalTestApi::class)
 class LiveControlTest {
@@ -1078,6 +1107,835 @@ class LiveControlTest {
         onNodeWithTag(MixerTestTags.fader(0)).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, GainDb(FAR_DB).readout))
     }
 
+    // --- The master's fader and the bar's slider (FR-006, FR-008, FR-039, FR-040) ---------------------------------------
+
+    private val masterVolume: AutomationTarget = AutomationTarget.MasterVolume
+
+    /** A fade on the master: its volume falls from full to a fifth over eight beats, ten percent a beat. Its stored volume is the default. */
+    private val fading: Project = Project.new(ProjectId("p"), "Mix")
+        .withAutomation(masterVolume, AutomationCurve(on = true, points = persistentListOf(AutomationPoint(Beats(0.0), 100f), AutomationPoint(Beats(8.0), 20f))))
+    private val masterPlace = TransportSnapshot()
+    private val masterValues = AutomationTelemetry(project = { fading }) { frameNanos ->
+        transport.read(frameNanos, masterPlace)
+        masterPlace.positionBeats
+    }
+
+    /** The fade's volume in percent at [at] beats. */
+    private fun fadeAt(at: Double): Float = 100f - 10f * at.toFloat()
+
+    private val masterFollowed = ControlAutomationUi(masterVolume, mark = AutomationMark.On, hasCurve = true, on = true)
+
+    /** What the master strip under test is told and whether the project plays: a case changes them on the strip it has set. */
+    private var stripMaster by mutableStateOf(MasterUi())
+    private var stripPlays by mutableStateOf(false)
+
+    /**
+     * Counts the compositions of the master strip's own body ([CountingElement]): the strip builds its column's chain
+     * on its modifier, and asks in that body for its fader's source and for its percentage's words.
+     */
+    private val masterStripBody = CountingElement()
+
+    /**
+     * The mixer's master strip on the raised surface it stands on; its fader and its percentage read [masterValues]
+     * while [playing]. Both are held as state ([stripMaster], [stripPlays]), so a case may change them afterwards.
+     */
+    private fun ComposeUiTest.setMasterStrip(master: MasterUi, playing: Boolean) {
+        stripMaster = master
+        stripPlays = playing
+        mainClock.autoAdvance = false
+        setContent {
+            TembraTheme {
+                pixelDensity = LocalDensity.current
+                ground = TembraTheme.daw.surfaceLevel3
+                handleLine = TembraTheme.colors.onSurface
+                val feed = MeterFeed(
+                    levels = remember { MixSnapshot() },
+                    tick = rememberFrameTick(active = true),
+                    mirror = remember { MixerLevelMirror() },
+                    inputTelemetry = remember { InputTelemetry { _, _ -> } },
+                )
+                val plays = stripPlays
+                val controls = remember(plays) { ControlAutomation(values = masterValues, playing = plays) }
+                Box(Modifier.height(STRIP_HEIGHT)) {
+                    MasterStrip(master = stripMaster, callbacks = TimelineCallbacks.None, feed = feed, modifier = masterStripBody, controls = controls)
+                }
+            }
+        }
+        mainClock.autoAdvance = false
+    }
+
+    /** The picture of the place of the master strip's percentage whose composed words are those of [percent]. */
+    private fun ComposeUiTest.stripPercentWritten(percent: Int): ImageBitmap =
+        onNodeWithText(TransportCopy.masterVolumePercent(percent), useUnmergedTree = true).captureToImage()
+
+    /** True when the handle of the master's fader stands where [percent] lies on its even throw: [handleAt] for a volume in percent. */
+    private fun ComposeUiTest.masterHandleAt(percent: Float): Boolean {
+        val node = onNodeWithTag(MixerTestTags.MASTER_FADER)
+        val bounds = node.getUnclippedBoundsInRoot()
+        val centre = FaderDefaults.HandleHeight / 2 + (bounds.height - FaderDefaults.HandleHeight) * (1f - FaderScale.Percent.throwOf(percent))
+        val at = DpOffset(bounds.left + FaderDefaults.HandleWidth * HANDLE_LINE_AT, bounds.top + centre)
+        return node.averageColorAt(node.captureToImage(), at, pixelDensity, radius = 0).isCloserTo(handleLine, ground)
+    }
+
+    @Test
+    fun aPlayingMasterStripsFaderFollowsItsVolumesCurveAsItFalls() = runComposeUiTest {
+        beats = 2.0
+        setMasterStrip(MasterUi(percent = FAR_PERCENT, volume = masterFollowed), playing = true)
+        frames(2)
+        assertTrue(transport.reads > 0, "the playing master's fader read no source")
+        assertTrue(masterHandleAt(fadeAt(beats)), "the master's fader does not stand at its curve's value, ${fadeAt(beats)} percent")
+        assertFalse(masterHandleAt(FAR_PERCENT.toFloat()), "the master's fader stands at the composed volume while its curve plays")
+        val before = fadeAt(beats)
+        beats = 6.0
+        frames(2)
+        assertTrue(masterHandleAt(fadeAt(beats)), "the master's fader did not fall with its curve to ${fadeAt(beats)} percent")
+        assertFalse(masterHandleAt(before), "the master's fader stayed where the fade stood before")
+    }
+
+    @Test
+    fun aStoppedMasterStripsFaderStandsAtItsComposedValue() = runComposeUiTest {
+        setMasterStrip(MasterUi(percent = FAR_PERCENT, volume = masterFollowed), playing = false)
+        frames(FRAMES)
+        assertEquals(0, transport.reads, "a stopped master's fader read the playing source")
+        assertTrue(masterHandleAt(FAR_PERCENT.toFloat()), "the master's fader does not stand at its composed volume")
+    }
+
+    @Test
+    fun theMastersFaderCarriesItsVolumesMarkAndSaysItAfterItsValue() = runComposeUiTest {
+        setMasterStrip(MasterUi(percent = FAR_PERCENT, volume = masterFollowed), playing = false)
+        frames(2)
+        assertTrue(markedInItsCorner(MixerTestTags.MASTER_FADER), "the fader of a master volume that follows its curve carries no mark")
+        onNodeWithTag(MixerTestTags.MASTER_FADER).assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, AutomationCopy.marked(TransportCopy.masterVolumeState(FAR_PERCENT), AutomationMark.On, armed = false)),
+        )
+    }
+
+    @Test
+    fun aMasterStripWhoseVolumeHasNoCurveIsWhatItWas() = runComposeUiTest {
+        setMasterStrip(MasterUi(percent = FAR_PERCENT), playing = true)
+        frames(FRAMES)
+        assertEquals(0, transport.reads, "a master's fader whose volume follows no curve read a source")
+        assertFalse(markedInItsCorner(MixerTestTags.MASTER_FADER), "a master's fader without a curve carries a mark")
+        assertTrue(masterHandleAt(FAR_PERCENT.toFloat()))
+        onNodeWithTag(MixerTestTags.MASTER_FADER).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, TransportCopy.masterVolumeState(FAR_PERCENT)))
+    }
+
+    /**
+     * Spec FR-040, the Phase 9 review's R2: the percentage under the master's fader is written from the volume's
+     * source at each frame. The strip first composes, stopped, the volume the fade has at the script's place; playing,
+     * it composes a volume far from it, and the words on show are the source's, written as the composed ones were and
+     * in their place. The count is of the strip's own body ([masterStripBody]), where the words' source and their
+     * drawing are asked for.
+     */
+    @Test
+    fun whilePlayingTheMasterStripsPercentageIsDrawnFromItsVolumesSourceWithoutComposingAgain() = runComposeUiTest {
+        // Two beats in, the fade has fallen to eighty percent: what the stopped strip has composed.
+        beats = 2.0
+        val heard = fadeAt(beats).roundToInt()
+        setMasterStrip(MasterUi(percent = heard, volume = masterFollowed), playing = false)
+        frames(2)
+        val asComposed = stripPercentWritten(heard)
+        assertEquals(0, transport.reads, "the stopped strip's percentage read the playing source")
+        // The project plays, and what the strip composes is far from the fade.
+        runOnUiThread {
+            stripMaster = MasterUi(percent = FAR_PERCENT, volume = masterFollowed)
+            stripPlays = true
+        }
+        frames(2)
+        val composed = masterStripBody.asked
+        val read = transport.reads
+        assertTrue(composed > 0 && read > 0)
+        // The composed words keep their place, where the source's are written: the node is found by them.
+        val shown = stripPercentWritten(FAR_PERCENT)
+        val unlike = shown.differenceFrom(asComposed)
+        assertTrue(unlike < SAME, "the playing percentage does not read as its source's value composed does: $unlike of the pixels differ")
+        repeat(FRAMES) {
+            beats += 4.0 / FRAMES
+            mainClock.advanceTimeByFrame()
+        }
+        assertTrue(transport.reads >= read + FRAMES - 1, "the source was not read once a frame: ${transport.reads - read} reads in $FRAMES frames")
+        assertEquals(composed, masterStripBody.asked, "the master strip composed again while only its volume's source changed")
+        // Other words, forty percent: another picture, still nothing composed.
+        frames(1)
+        val moved = stripPercentWritten(FAR_PERCENT).differenceFrom(shown)
+        assertTrue(moved > CHANGED, "the percentage still shows what it had before its source changed: $moved of the pixels differ")
+        assertEquals(composed, masterStripBody.asked, "the master strip composed again for its new words")
+    }
+
+    /**
+     * Without a source the strip's percentage is the composed text alone: stopped under a curve that is on, and
+     * playing with a volume that follows none, it reads no source, composes nothing as frames pass and shows the
+     * composed words.
+     */
+    @Test
+    fun withoutASourceTheMasterStripsPercentageIsTheComposedOne() = runComposeUiTest {
+        // The fade stands at eighty percent here: a percentage that read it would not show the composed thirty.
+        beats = 2.0
+        setMasterStrip(MasterUi(percent = COMPOSED_PERCENT, volume = masterFollowed), playing = false)
+        frames(2)
+        val composed = masterStripBody.asked
+        val shown = stripPercentWritten(COMPOSED_PERCENT)
+        frames(FRAMES)
+        assertEquals(0, transport.reads, "a stopped master strip's percentage read the playing source")
+        assertEquals(composed, masterStripBody.asked, "a master strip without a source composed again as frames passed")
+        val still = stripPercentWritten(COMPOSED_PERCENT).differenceFrom(shown)
+        assertTrue(still < SAME, "the stopped strip's percentage changed as frames passed: $still of the pixels differ")
+        // A volume that follows no curve has no source while the project plays either.
+        runOnUiThread {
+            stripMaster = MasterUi(percent = COMPOSED_PERCENT)
+            stripPlays = true
+        }
+        frames(2)
+        val composedPlaying = masterStripBody.asked
+        frames(FRAMES)
+        assertEquals(0, transport.reads, "the percentage of a volume that follows no curve read a source")
+        assertEquals(composedPlaying, masterStripBody.asked, "a playing master strip whose volume follows no curve composed again as frames passed")
+        val unlike = stripPercentWritten(COMPOSED_PERCENT).differenceFrom(shown)
+        assertTrue(unlike < SAME, "the percentage of a volume that follows no curve is not the composed one: $unlike of the pixels differ")
+    }
+
+    private val masterSliderSize = CountingSize(SLIDER_WIDTH, SLIDER_HEIGHT)
+    private val volumes = mutableListOf<Int>()
+
+    /** The volume the slider under test has composed: a hand's move is answered, as the slider's screen answers it. */
+    private var composedPercent by mutableIntStateOf(FAR_PERCENT)
+
+    /** Whether the master volume follows its curve, as the slider is told for its glide; null for a volume without a curve. */
+    private var masterFollows by mutableStateOf<Boolean?>(null)
+
+    /**
+     * The bar's master volume slider by itself, composed at [composed] percent until a hand moves it. The motion token's
+     * time runs evenly, as in the glides above.
+     */
+    private fun ComposeUiTest.setMasterSlider(composed: Int, live: LiveValue?, follows: Boolean? = null, rightToLeft: Boolean = false) {
+        composedPercent = composed
+        masterFollows = follows
+        mainClock.autoAdvance = false
+        setContent {
+            GlideTheme(reduceMotion = false) {
+                pixelDensity = LocalDensity.current
+                slopPx = LocalViewConfiguration.current.touchSlop
+                ground = TembraTheme.colors.surface
+                lit = TembraTheme.colors.primary
+                rail = TembraTheme.colors.surfaceContainerHighest
+                CompositionLocalProvider(LocalLayoutDirection provides if (rightToLeft) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                    Box(Modifier.background(ground)) {
+                        MasterVolumeSlider(
+                            percent = composedPercent,
+                            onVolume = {
+                                volumes += it
+                                composedPercent = it
+                            },
+                            modifier = masterSliderSize,
+                            testTag = SLIDER,
+                            live = live,
+                            followsCurve = masterFollows,
+                        )
+                    }
+                }
+            }
+        }
+        mainClock.autoAdvance = false
+    }
+
+    /**
+     * What is seen of a master volume slider in its own picture, each in shares of its rail from the rail's left end:
+     * where the handle's middle stands, how much of the rail half the handle takes, and from where to where the rail is
+     * lit on its middle line, with whether that is one run without a gap.
+     */
+    private class MasterSliderSeen(val handle: Float, val half: Float, val litFrom: Float, val litTo: Float, val unbroken: Boolean) {
+        /**
+         * True when the rail is lit in one run from its start to the far side of the handle and no further: the lit part
+         * ends under the handle. Read from right to left ([fromEnd]) the rail starts at its right end.
+         */
+        fun litToTheHandle(fromEnd: Boolean): Boolean {
+            val from = if (fromEnd) handle - half else 0f
+            val to = if (fromEnd) 1f else handle + half
+            return unbroken && abs(litFrom - from) <= FILL_EDGE && abs(litTo - to) <= FILL_EDGE
+        }
+
+        override fun toString(): String = "the handle at $handle of the rail, which is lit from $litFrom to $litTo" + if (unbroken) "" else " with a gap"
+    }
+
+    /**
+     * The slider tagged [tag] as its picture shows it; null when no rail or no handle is seen. As for [thumbTravel]
+     * everything is measured in the picture alone. The rail and its lit part are read on the middle line, where the
+     * handle's disc and the lit part are one colour; the handle by itself on a line above the rail, where nothing but
+     * its disc is lit: the middle of that chord is the handle's middle, and its length with the line's height gives the
+     * disc's radius.
+     */
+    private fun ComposeUiTest.masterSliderSeen(tag: String = SLIDER): MasterSliderSeen? {
+        val pixels = onNodeWithTag(tag).captureToImage().toPixelMap()
+        val middle = pixels.height / 2
+        var drawnFirst = -1
+        var drawnLast = -1
+        var litFirst = -1
+        var litLast = -1
+        var litCount = 0
+        for (x in 0 until pixels.width) {
+            val colour = pixels[x, middle]
+            val toGround = colour.distanceTo(ground)
+            val toRail = colour.distanceTo(rail)
+            val toLit = colour.distanceTo(lit)
+            if (toGround <= toRail && toGround <= toLit) continue
+            if (drawnFirst < 0) drawnFirst = x
+            drawnLast = x
+            if (toLit < toRail) {
+                if (litFirst < 0) litFirst = x
+                litLast = x
+                litCount++
+            }
+        }
+        val above = with(pixelDensity) { ABOVE_THE_RAIL.toPx() }.roundToInt()
+        var discFirst = -1
+        var discLast = -1
+        for (x in 0 until pixels.width) {
+            if (!pixels[x, middle - above].isCloserTo(lit, ground)) continue
+            if (discFirst < 0) discFirst = x
+            discLast = x
+        }
+        if (drawnLast <= drawnFirst || discFirst < 0 || litFirst < 0) return null
+        val length = (drawnLast + 1 - drawnFirst).toFloat()
+        val chord = (discLast + 1 - discFirst) / 2f
+        return MasterSliderSeen(
+            handle = ((discFirst + discLast + 1) / 2f - drawnFirst) / length,
+            half = sqrt(chord * chord + above * above) / length,
+            litFrom = (litFirst - drawnFirst) / length,
+            litTo = (litLast + 1 - drawnFirst) / length,
+            unbroken = litCount == litLast + 1 - litFirst,
+        )
+    }
+
+    /** The slider tagged [tag] shows [percent]: its handle stands there along the rail, and the rail is lit up to it. */
+    private fun ComposeUiTest.assertMasterSliderShows(percent: Float, what: String, tag: String = SLIDER, fromEnd: Boolean = false) {
+        val seen = assertNotNull(masterSliderSeen(tag), "no rail or no handle is seen on the master volume's slider $what")
+        val at = if (fromEnd) 1f - percent / 100f else percent / 100f
+        assertTrue(abs(seen.handle - at) <= NEAR_TRAVEL_OF_TRACK, "the handle does not stand at $percent percent, $at of the rail, $what: $seen")
+        assertTrue(seen.litToTheHandle(fromEnd), "the rail's lit part does not end under the handle $what: $seen")
+    }
+
+    /**
+     * The count is of [MasterVolumeSlider]'s own body, which builds its chain on the counting size: it holds that the
+     * slider does not compose again as its source's value changes, and it does not hold that for the slider's `track`
+     * slot, where the rail's lit part is drawn and which that count does not reach.
+     */
+    @Test
+    fun whilePlayingTheMasterSlidersHandleAndItsRailsLitPartAreDrawnFromItsSourceWithoutComposingAgain() = runComposeUiTest {
+        beats = 2.0
+        setMasterSlider(composed = FAR_PERCENT, live = live(::fadeAt))
+        frames(2)
+        assertMasterSliderShows(fadeAt(beats), "at its source's value")
+        val composed = masterSliderSize.chains
+        val read = transport.reads
+        val frame = transport.lastFrameNanos
+        assertTrue(composed > 0 && read > 0)
+        repeat(FRAMES) {
+            beats += 4.0 / FRAMES
+            mainClock.advanceTimeByFrame()
+        }
+        assertTrue(transport.reads >= read + FRAMES - 1, "the source was not read once a frame: ${transport.reads - read} reads in $FRAMES frames")
+        assertTrue(transport.lastFrameNanos > frame, "the source was not read with the frame's time")
+        assertEquals(composed, masterSliderSize.chains, "the slider composed again while only its source's value changed")
+        frames(1)
+        assertMasterSliderShows(fadeAt(beats), "after the fade fell to ${fadeAt(beats)} percent")
+        // The words and the value a screen reader is given stay the composed ones: no node speaks a change by itself.
+        onNodeWithTag(SLIDER).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, TransportCopy.masterVolumeState(FAR_PERCENT)))
+        assertEquals(FAR_PERCENT.toFloat(), onNodeWithTag(SLIDER).fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current)
+        assertTrue(volumes.isEmpty(), "a slider that only shows its source reported a volume: $volumes")
+    }
+
+    @Test
+    fun withoutASourceTheMasterSliderIsTheComposedOne() = runComposeUiTest {
+        setMasterSlider(composed = COMPOSED_PERCENT, live = null)
+        frames(2)
+        val composed = masterSliderSize.chains
+        frames(FRAMES)
+        assertMasterSliderShows(COMPOSED_PERCENT.toFloat(), "without a source")
+        assertEquals(0, transport.reads)
+        assertEquals(composed, masterSliderSize.chains, "a slider without a source composed again as frames passed")
+    }
+
+    @Test
+    fun readFromRightToLeftTheMasterSlidersLitPartFollowsItsSourceFromTheOtherEnd() = runComposeUiTest {
+        beats = 2.0
+        setMasterSlider(composed = FAR_PERCENT, live = live(::fadeAt), rightToLeft = true)
+        frames(2)
+        assertMasterSliderShows(fadeAt(beats), "read from right to left", fromEnd = true)
+        beats = 6.0
+        frames(2)
+        assertMasterSliderShows(fadeAt(beats), "read from right to left, after the fade fell", fromEnd = true)
+    }
+
+    /**
+     * Contracts/automation-ui.md §10: while a hand holds a slider that has a source, its handle stands at the value
+     * the hand reported last. The rail's lit part ends under that handle, and both are the source's again once the
+     * finger lifts where the volume keeps its source.
+     */
+    @Test
+    fun aHandThatMovesAPlayingMasterSliderHasItsHandleAndItsLitPartUntilItLifts() = runComposeUiTest {
+        // The source holds eighty percent whatever the hand does.
+        setMasterSlider(composed = FAR_PERCENT, live = live { HELD_PERCENT })
+        frames(2)
+        assertMasterSliderShows(HELD_PERCENT, "at its source's value")
+        // A finger comes down on the slider's middle and moves toward its left end: past the slop, then as far again.
+        val way = with(pixelDensity) { HAND_WAY.toPx() }
+        onNodeWithTag(SLIDER).performTouchInput {
+            down(center)
+            moveBy(Offset(-(slopPx + way), 0f))
+            moveBy(Offset(-way, 0f))
+        }
+        // Material's slider takes its drag in a coroutine of its own: it runs before the frames that show it.
+        waitForIdle()
+        frames(2)
+        assertTrue(volumes.isNotEmpty(), "the drag reported no volume")
+        val set = volumes.last().toFloat()
+        assertTrue(abs(set - HELD_PERCENT) > 10f, "the case's own ground: the finger holds the handle at the source's value, $set percent")
+        assertMasterSliderShows(set, "under the finger")
+        onNodeWithTag(SLIDER).performTouchInput { up() }
+        waitForIdle()
+        frames(2)
+        assertMasterSliderShows(HELD_PERCENT, "once the finger lifted")
+    }
+
+    /** Spec FR-042: the handle glides to the curve's value when the volume's automation goes on, and the rail's lit part with it. */
+    @Test
+    fun whenItsAutomationGoesOnTheMasterSliderGlidesToItsCurveWithItsRailsLitPart() = runComposeUiTest {
+        val from = HELD_PERCENT / 100f
+        val to = COMPOSED_PERCENT / 100f
+        setMasterSlider(composed = HELD_PERCENT.roundToInt(), live = null, follows = false)
+        frames(2)
+        assertMasterSliderShows(HELD_PERCENT, "at the stored volume")
+        // The automation goes on while the project is stopped: the slider has composed the curve's value.
+        runOnUiThread {
+            composedPercent = COMPOSED_PERCENT
+            masterFollows = true
+        }
+        frames(2)
+        val first = assertNotNull(masterSliderSeen(), "no handle is seen as the glide sets out")
+        assertTrue(settingOut(wayGone(first.handle, from, to)), "the handle did not set out from the stored volume: $first")
+        mainClock.advanceTimeBy(GLIDE_MILLIS / 2)
+        val midway = assertNotNull(masterSliderSeen(), "no handle is seen half the standard time in")
+        assertTrue(wellOnItsWay(wayGone(midway.handle, from, to)), "half the standard time in the handle is not about half of its way: $midway")
+        assertTrue(midway.litToTheHandle(fromEnd = false), "the rail's lit part went ahead of the gliding handle: $midway")
+        mainClock.advanceTimeBy(GLIDE_MILLIS)
+        assertMasterSliderShows(COMPOSED_PERCENT.toFloat(), "once the glide is over")
+        assertTrue(volumes.isEmpty(), "a slider that glides to its curve reported a volume: $volumes")
+    }
+
+    /**
+     * What the bar's master volume is told, inline and in its pop-up: the volume it composes, its volume's automation
+     * (null on a bar that offers none), whether the project plays, and what its bar shares for its automation where a
+     * case says that itself; where none does, the fade's values, read while the project plays, and no commands.
+     */
+    private var barPercent by mutableIntStateOf(FAR_PERCENT)
+    private var barAutomation by mutableStateOf<ControlAutomationUi?>(ControlAutomationUi(AutomationTarget.MasterVolume))
+    private var barPlaying by mutableStateOf(false)
+    private var barControls by mutableStateOf<ControlAutomation?>(null)
+
+    /**
+     * Counts the compositions of the inline form's own body ([CountingElement]): the form hands its modifier to its row,
+     * and asks in that body for its percentage's source.
+     */
+    private val inlineRow = CountingElement()
+
+    /** A menu's commands that do nothing: with them a bar offers its volume's automation, and the slider stands in its own menu. */
+    private val commands = AutomationCallbacks.None.copy(onShow = {})
+
+    /**
+     * The two ways a bar hands its master volume its automation, each with its words for a failure: with no commands,
+     * where the slider stands in a plain box, and with its menu's commands, where it stands in its menu.
+     */
+    private val shared = listOf(
+        "on a bar that gives no commands" to ControlAutomation.None,
+        "on a bar that gives its menu's commands" to ControlAutomation(callbacks = commands),
+    )
+
+    /**
+     * The two bars whose master volume has no source although the project plays, each with its words for a failure:
+     * one whose volume follows no curve, and one that offers no automation.
+     */
+    private val sourceless = listOf(
+        "of a volume that follows no curve, while the project plays" to ControlAutomationUi(masterVolume),
+        "of a bar that offers no automation" to null,
+    )
+
+    /** The wide bar's master volume, the slider with its percentage, as the bar hands it its volume's automation. */
+    private fun ComposeUiTest.setInlineMaster() {
+        mainClock.autoAdvance = false
+        setContent {
+            TembraTheme {
+                pixelDensity = LocalDensity.current
+                ground = TembraTheme.colors.surface
+                lit = TembraTheme.colors.primary
+                rail = TembraTheme.colors.surfaceContainerHighest
+                val playing = barPlaying
+                val following = remember(playing) { ControlAutomation(values = masterValues, playing = playing) }
+                Box(Modifier.width(INLINE_WIDTH).background(ground)) {
+                    MasterVolumeInline(
+                        percent = barPercent,
+                        onVolume = { volumes += it },
+                        modifier = inlineRow.testTag(INLINE),
+                        automation = barAutomation,
+                        controls = barControls ?: following,
+                    )
+                }
+            }
+        }
+        mainClock.autoAdvance = false
+    }
+
+    /** Where the node tagged [tag] stands on the screen and how large it is, in pixels: its own layout, whichever window holds it. */
+    private fun ComposeUiTest.screenBounds(tag: String): Rect {
+        val node = onNodeWithTag(tag).fetchSemanticsNode()
+        return Rect(node.positionOnScreen, node.size.toSize())
+    }
+
+    /**
+     * The bar's slider carries its volume's mark as every control does, in the top corner of its own room, which is
+     * where the inline form begins: nothing else of the form changes for it. Stopped it reads no source; while the
+     * project plays its handle and its rail's lit part fall with the fade.
+     */
+    @Test
+    fun theBarsSliderCarriesItsVolumesMarkAndFallsWithItsCurveWhileTheProjectPlays() = runComposeUiTest {
+        beats = 2.0
+        setInlineMaster()
+        frames(2)
+        val plain = onNodeWithTag(INLINE).captureToImage().toPixelMap()
+        runOnUiThread { barAutomation = masterFollowed }
+        frames(2)
+        val marked = onNodeWithTag(INLINE).captureToImage().toPixelMap()
+        assertEquals(plain.width to plain.height, marked.width to marked.height, "the mark changed the inline form's size")
+        val corner = with(pixelDensity) { (AutomationMarkDefaults.Inset * 2 + AutomationMarkDefaults.Size).roundToPx() }
+        val drawn = mutableListOf<Pair<Int, Int>>()
+        for (y in 0 until plain.height) {
+            for (x in 0 until plain.width) {
+                if (marked[x, y].distanceTo(plain[x, y]) > PIXEL_TOLERANCE) drawn += x to y
+            }
+        }
+        assertTrue(drawn.isNotEmpty(), "the bar's slider carries no mark of a volume that follows its curve")
+        assertTrue(drawn.all { (x, y) -> x < corner && y < corner }, "more than the top corner of the slider's room changed for its mark: ${drawn.filterNot { (x, y) -> x < corner && y < corner }.take(8)}")
+        assertEquals(0, transport.reads, "the stopped bar's slider read the playing source")
+
+        runOnUiThread { barPlaying = true }
+        frames(2)
+        assertTrue(transport.reads > 0, "the playing bar's slider read no source")
+        assertMasterSliderShows(fadeAt(beats), "while the project plays", tag = PerfAnchors.TRANSPORT_MASTER)
+        beats = 6.0
+        frames(2)
+        assertMasterSliderShows(fadeAt(beats), "after the fade fell", tag = PerfAnchors.TRANSPORT_MASTER)
+        assertTrue(volumes.isEmpty(), "a slider that only shows its curve reported a volume: $volumes")
+    }
+
+    /**
+     * The Phase 9 review's R5: given its volume's automation the inline form holds its slider in a box, or in its
+     * menu, that carries the slider's room, where without it the slider carries that room itself. For a volume without
+     * a curve, which shows no mark, nothing of the form differs from the form of a bar that offers no automation: the
+     * slider and the percentage are measured and placed as they were, and the form's picture is the same to the pixel.
+     */
+    @Test
+    fun givenItsVolumesAutomationTheBarsInlineFormIsMeasuredPlacedAndDrawnAsItWasWithoutIt() = runComposeUiTest {
+        barAutomation = null
+        setInlineMaster()
+        frames(2)
+        val plain = capture(INLINE)
+        val slider = screenBounds(PerfAnchors.TRANSPORT_MASTER)
+        val percent = screenBounds(MASTER_PERCENT_TAG)
+        for ((onBar, handed) in shared) {
+            runOnUiThread {
+                barAutomation = ControlAutomationUi(masterVolume)
+                barControls = handed
+            }
+            frames(2)
+            assertEquals(slider, screenBounds(PerfAnchors.TRANSPORT_MASTER), "the slider is measured or placed anew $onBar")
+            assertEquals(percent, screenBounds(MASTER_PERCENT_TAG), "the percentage is measured or placed anew $onBar")
+            val unlike = capture(INLINE).differenceFrom(plain)
+            assertEquals(0f, unlike, "the inline form is drawn otherwise $onBar: $unlike of its pixels differ")
+        }
+        assertEquals(0, transport.reads, "a stopped bar read the playing source")
+        assertTrue(volumes.isEmpty(), "a bar that was only shown reported a volume: $volumes")
+    }
+
+    /**
+     * Spec FR-040, the Phase 9 review's R2: the percentage beside the bar's slider is written from the volume's source
+     * at each frame, as the handle beside it is drawn. The form first composes, stopped, the volume the fade has at
+     * the script's place; playing, it composes a volume far from it, and the words on show are the source's, written
+     * as the composed ones were at the end of the same room. What the text holds stays the composed words, which a
+     * screen reader skips as before. The count is of the inline form's own body ([inlineRow]), which asks for the
+     * percentage's source; the percentage's own body is counted in
+     * [theMasterVolumesPercentageIsWrittenFromItsSourceWithoutItsOwnBodyComposingAgain].
+     */
+    @Test
+    fun whilePlayingTheBarsPercentageIsDrawnFromItsVolumesSourceWithoutComposingAgain() = runComposeUiTest {
+        // Two beats in, the fade has fallen to eighty percent: what the stopped bar has composed.
+        beats = 2.0
+        val heard = fadeAt(beats).roundToInt()
+        barPercent = heard
+        barAutomation = masterFollowed
+        setInlineMaster()
+        frames(2)
+        val asComposed = capture(MASTER_PERCENT_TAG)
+        assertEquals(0, transport.reads, "the stopped bar's percentage read the playing source")
+        // The project plays, and what the bar composes is far from the fade.
+        runOnUiThread {
+            barPercent = FAR_PERCENT
+            barPlaying = true
+        }
+        frames(2)
+        val composed = inlineRow.asked
+        val read = transport.reads
+        assertTrue(composed > 0 && read > 0)
+        val shown = capture(MASTER_PERCENT_TAG)
+        val unlike = shown.differenceFrom(asComposed)
+        assertTrue(unlike < SAME, "the playing percentage does not read as its source's value composed does: $unlike of the pixels differ")
+        repeat(FRAMES) {
+            beats += 4.0 / FRAMES
+            mainClock.advanceTimeByFrame()
+        }
+        assertTrue(transport.reads >= read + FRAMES - 1, "the source was not read once a frame: ${transport.reads - read} reads in $FRAMES frames")
+        assertEquals(composed, inlineRow.asked, "the inline form composed again while only its volume's source changed")
+        // Other words, forty percent: another picture, still nothing composed.
+        frames(1)
+        val moved = capture(MASTER_PERCENT_TAG).differenceFrom(shown)
+        assertTrue(moved > CHANGED, "the percentage still shows what it had before its source changed: $moved of the pixels differ")
+        assertEquals(composed, inlineRow.asked, "the inline form composed again for its new words")
+        // The words the text holds stay the composed ones, and a screen reader still skips them.
+        onNodeWithTag(MASTER_PERCENT_TAG)
+            .assertTextEquals(TransportCopy.masterVolumePercent(FAR_PERCENT))
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.HideFromAccessibility))
+        assertTrue(volumes.isEmpty(), "a bar that only shows its volume's curve reported a volume: $volumes")
+    }
+
+    /**
+     * Without a source the bar's percentage is the composed text alone, exactly what it was: stopped under a curve
+     * that is on, playing with a volume that follows no curve, and on a bar that offers no automation, it reads no
+     * source and shows the composed words, in one and the same picture, and stopped nothing composes as frames pass.
+     */
+    @Test
+    fun withoutASourceTheBarsPercentageIsTheComposedOne() = runComposeUiTest {
+        // The fade stands at eighty percent here: a percentage that read it would not show the composed thirty.
+        beats = 2.0
+        barPercent = COMPOSED_PERCENT
+        barAutomation = masterFollowed
+        setInlineMaster()
+        frames(2)
+        val composed = inlineRow.asked
+        val shown = capture(MASTER_PERCENT_TAG)
+        frames(FRAMES)
+        assertEquals(0, transport.reads, "a stopped bar's percentage read the playing source")
+        assertEquals(composed, inlineRow.asked, "an inline form without a source composed again as frames passed")
+        val still = capture(MASTER_PERCENT_TAG).differenceFrom(shown)
+        assertTrue(still < SAME, "the stopped bar's percentage changed as frames passed: $still of the pixels differ")
+        for ((what, automation) in sourceless) {
+            runOnUiThread {
+                barAutomation = automation
+                barPlaying = true
+            }
+            frames(FRAMES)
+            assertEquals(0, transport.reads, "the percentage $what read a source")
+            val unlike = capture(MASTER_PERCENT_TAG).differenceFrom(shown)
+            assertTrue(unlike < SAME, "the percentage $what is not the composed one: $unlike of the pixels differ")
+            onNodeWithTag(MASTER_PERCENT_TAG)
+                .assertTextEquals(TransportCopy.masterVolumePercent(COMPOSED_PERCENT))
+                .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.HideFromAccessibility))
+        }
+    }
+
+    private val percentSize = CountingSize(PERCENT_WIDTH, PERCENT_HEIGHT)
+
+    /**
+     * The master volume's percentage by itself, composed at [FAR_PERCENT]. The text builds its chain on the counting
+     * size, so [CountingSize.chains] tells how often its own body composed: a count that nothing takes of it inside
+     * the inline form or the pop-up, which hand it no modifier.
+     */
+    private fun ComposeUiTest.setMasterPercent(live: LiveValue?) {
+        mainClock.autoAdvance = false
+        setContent {
+            TembraTheme {
+                Box(Modifier.background(TembraTheme.colors.surface)) {
+                    MasterVolumePercent(percent = FAR_PERCENT, modifier = percentSize, live = live)
+                }
+            }
+        }
+        mainClock.autoAdvance = false
+    }
+
+    /**
+     * The count the bar's two forms cannot take of their percentage (the Phase 9 review's R2): the body of
+     * [MasterVolumePercent] does not compose again as its source's words change, and the words the text holds stay
+     * the composed ones.
+     */
+    @Test
+    fun theMasterVolumesPercentageIsWrittenFromItsSourceWithoutItsOwnBodyComposingAgain() = runComposeUiTest {
+        // Two beats in, the fade stands at eighty percent; the text has composed ten.
+        beats = 2.0
+        setMasterPercent(live(::fadeAt))
+        frames(2)
+        val composed = percentSize.chains
+        val read = transport.reads
+        assertTrue(composed > 0 && read > 0)
+        val shown = capture(MASTER_PERCENT_TAG)
+        repeat(FRAMES) {
+            beats += 4.0 / FRAMES
+            mainClock.advanceTimeByFrame()
+        }
+        assertTrue(transport.reads >= read + FRAMES - 1, "the source was not read once a frame: ${transport.reads - read} reads in $FRAMES frames")
+        assertEquals(composed, percentSize.chains, "the percentage composed again while only its source's value changed")
+        // Other words, forty percent for eighty: another picture, still nothing composed.
+        frames(1)
+        val moved = capture(MASTER_PERCENT_TAG).differenceFrom(shown)
+        assertTrue(moved > CHANGED, "the percentage still shows what it had before its source changed: $moved of the pixels differ")
+        assertEquals(composed, percentSize.chains, "the percentage composed again for its new words")
+        onNodeWithTag(MASTER_PERCENT_TAG).assertTextEquals(TransportCopy.masterVolumePercent(FAR_PERCENT))
+    }
+
+    /**
+     * The phone bar's pop-up above an anchor at the window's bottom start, where the speaker button stands in the bar,
+     * told what the inline form is told ([barPercent], [barAutomation], [barPlaying], [barControls]). The pop-up is a
+     * window of its own: it opens and takes its place while the clock runs by itself, as the bar's own tests open it,
+     * and the clock is stopped then. A frame's tick that started before that would be ended, as a test ends every
+     * endless animation that starts while its clock runs by itself: so a case sets the pop-up for a stopped project,
+     * which has no tick, and starts the playback afterwards.
+     */
+    private fun ComposeUiTest.setPopupMaster() {
+        setContent {
+            TembraTheme {
+                val playing = barPlaying
+                val following = remember(playing) { ControlAutomation(values = masterValues, playing = playing) }
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomStart) {
+                    Box(Modifier.padding(start = POPUP_ANCHOR_START, bottom = POPUP_ANCHOR_BOTTOM).size(POPUP_ANCHOR)) {
+                        MasterVolumePopup(
+                            percent = barPercent,
+                            onVolume = { volumes += it },
+                            onDismiss = {},
+                            clearance = POPUP_CLEARANCE,
+                            automation = barAutomation,
+                            controls = barControls ?: following,
+                        )
+                    }
+                }
+            }
+        }
+        waitForIdle()
+        mainClock.autoAdvance = false
+    }
+
+    /**
+     * Waits until the picture of the pop-up's percentage is one that [shows] what a case expects, and gives that
+     * picture; fails with [what] when none comes. A pop-up's picture is the display's, which follows the frame that
+     * asked for it and not the clock's step. Nothing here moves the frozen clock or composes anything.
+     */
+    private fun ComposeUiTest.awaitPopupPercent(what: String, shows: (ImageBitmap) -> Boolean): ImageBitmap {
+        lateinit var seen: ImageBitmap
+        try {
+            waitUntil(timeoutMillis = DRAW_TIMEOUT_MILLIS) {
+                seen = capture(MASTER_PERCENT_TAG)
+                shows(seen)
+            }
+        } catch (timeout: ComposeTimeoutException) {
+            fail(what)
+        }
+        return seen
+    }
+
+    /**
+     * Spec FR-040, the Phase 9 review's R2: the percentage in the phone bar's pop-up is written from the volume's
+     * source at each frame, as the handle beside it is drawn. The pop-up first composes, stopped, the volume the fade
+     * has at the script's place; playing, it composes a volume far from it, and the words on show are the source's,
+     * written as the composed ones were, and change with the source while the words the text holds stay the composed
+     * ones. No counter reaches into the pop-up, which takes no modifier: that its text's body does not compose again
+     * is held by [theMasterVolumesPercentageIsWrittenFromItsSourceWithoutItsOwnBodyComposingAgain].
+     */
+    @Test
+    fun whilePlayingThePopUpsPercentageIsDrawnFromItsVolumesSourceWhileItsOwnWordsStayTheComposedOnes() = runComposeUiTest {
+        // Two beats in, the fade has fallen to eighty percent: what the stopped bar's pop-up has composed.
+        beats = 2.0
+        val heard = fadeAt(beats).roundToInt()
+        barPercent = heard
+        barAutomation = masterFollowed
+        setPopupMaster()
+        frames(2)
+        val asComposed = capture(MASTER_PERCENT_TAG)
+        assertEquals(0, transport.reads, "the stopped pop-up read the playing source")
+        // The project plays, and what the pop-up composes is far from the fade.
+        runOnUiThread {
+            barPercent = FAR_PERCENT
+            barPlaying = true
+        }
+        frames(2)
+        onNodeWithTag(MASTER_PERCENT_TAG).assertTextEquals(TransportCopy.masterVolumePercent(FAR_PERCENT))
+        val read = transport.reads
+        assertTrue(read > 0, "the playing pop-up read no source")
+        val shown = awaitPopupPercent("the playing percentage does not read as its source's value composed does") { it.differenceFrom(asComposed) < SAME }
+        repeat(FRAMES) {
+            beats += 4.0 / FRAMES
+            mainClock.advanceTimeByFrame()
+        }
+        assertTrue(transport.reads >= read + FRAMES - 1, "the source was not read once a frame: ${transport.reads - read} reads in $FRAMES frames")
+        // Other words, forty percent: another picture, and the words the text holds are the composed ones still.
+        frames(1)
+        awaitPopupPercent("the percentage still shows what it had before its source changed") { it.differenceFrom(shown) > CHANGED }
+        onNodeWithTag(MASTER_PERCENT_TAG)
+            .assertTextEquals(TransportCopy.masterVolumePercent(FAR_PERCENT))
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.HideFromAccessibility))
+        assertTrue(volumes.isEmpty(), "a pop-up that only shows its volume's curve reported a volume: $volumes")
+    }
+
+    /**
+     * Without a source the pop-up's percentage is the composed text alone, exactly what it was: stopped under a curve
+     * that is on, playing with a volume that follows no curve, and on a bar that offers no automation, it reads no
+     * source and shows the composed words, in one and the same picture.
+     */
+    @Test
+    fun withoutASourceThePopUpsPercentageIsTheComposedOne() = runComposeUiTest {
+        // The fade stands at eighty percent here: a percentage that read it would not show the composed thirty.
+        beats = 2.0
+        barPercent = COMPOSED_PERCENT
+        barAutomation = masterFollowed
+        setPopupMaster()
+        frames(FRAMES)
+        assertEquals(0, transport.reads, "a stopped pop-up read the playing source")
+        val shown = capture(MASTER_PERCENT_TAG)
+        for ((what, automation) in sourceless) {
+            runOnUiThread {
+                barAutomation = automation
+                barPlaying = true
+            }
+            frames(FRAMES)
+            assertEquals(0, transport.reads, "the percentage $what read a source")
+            awaitPopupPercent("the percentage $what is not the composed one") { it.differenceFrom(shown) < SAME }
+            onNodeWithTag(MASTER_PERCENT_TAG)
+                .assertTextEquals(TransportCopy.masterVolumePercent(COMPOSED_PERCENT))
+                .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.HideFromAccessibility))
+        }
+    }
+
+    /**
+     * The Phase 9 review's R5 for the pop-up: given its volume's automation the pop-up holds its slider in a box, or in
+     * its menu, that carries the slider's 200 dp, where without it the slider carries them itself. For a volume
+     * without a curve the card, the slider and the percentage are measured and placed as on a bar that offers no
+     * automation.
+     */
+    @Test
+    fun givenItsVolumesAutomationThePopUpsSliderAndPercentageAreMeasuredAndPlacedAsTheyWereWithoutIt() = runComposeUiTest {
+        barAutomation = null
+        setPopupMaster()
+        frames(2)
+        val card = screenBounds(MASTER_POPUP_TAG)
+        val slider = screenBounds(PerfAnchors.TRANSPORT_MASTER)
+        val percent = screenBounds(MASTER_PERCENT_TAG)
+        for ((onBar, handed) in shared) {
+            runOnUiThread {
+                barAutomation = ControlAutomationUi(masterVolume)
+                barControls = handed
+            }
+            frames(2)
+            assertEquals(card, screenBounds(MASTER_POPUP_TAG), "the pop-up's card is measured or placed anew $onBar")
+            assertEquals(slider, screenBounds(PerfAnchors.TRANSPORT_MASTER), "the pop-up's slider is measured or placed anew $onBar")
+            assertEquals(percent, screenBounds(MASTER_PERCENT_TAG), "the pop-up's percentage is measured or placed anew $onBar")
+        }
+        assertTrue(volumes.isEmpty(), "a pop-up that was only shown reported a volume: $volumes")
+    }
+
     // --- An effect's plot (FR-040; research R19; T087) -----------------------------------------------------------------
 
     private val plotSize = CountingSize(PLOT_WIDTH, PLOT_HEIGHT)
@@ -1994,6 +2852,40 @@ class LiveControlTest {
         /** What the playing pan slider has composed, and what its source reads at the script's start: "L 80" and "R 20". */
         const val COMPOSED_PAN = -80
         const val HELD_PAN = 20
+
+        /**
+         * A master volume composed far from every volume the fade gives here; one composed without a source, which is also
+         * the curve's value a glide ends at; and the volume a source that does not move holds, which a glide sets out from.
+         */
+        const val FAR_PERCENT = 10
+        const val COMPOSED_PERCENT = 30
+        const val HELD_PERCENT = 80f
+
+        /** How far above the rail's middle line the handle is read by itself: outside the rail's 6 dp, inside the disc's 16 dp. */
+        val ABOVE_THE_RAIL = 5.dp
+
+        /** What the ends of the rail's lit part may be off by, in shares of the rail: the rounding of a rounded end and of the disc's edge. */
+        const val FILL_EDGE = 0.02f
+
+        /** The wide bar's inline master volume: its tag here, and room enough for the slider at its widest and its percentage. */
+        const val INLINE = "inline"
+        val INLINE_WIDTH = 280.dp
+
+        /** The room the master volume's percentage is given where it stands by itself: more than its widest words take. */
+        val PERCENT_WIDTH = 40.dp
+        val PERCENT_HEIGHT = 20.dp
+
+        /**
+         * The pop-up's anchor, as the phone bar has its speaker button: 44 dp at the window's bottom start, and the bar's
+         * clearance, half of 64 − 44 dp from the button's top to the bar's plus the 8 dp the card keeps above the bar.
+         */
+        val POPUP_ANCHOR = 44.dp
+        val POPUP_ANCHOR_START = 4.dp
+        val POPUP_ANCHOR_BOTTOM = 10.dp
+        val POPUP_CLEARANCE = 18.dp
+
+        /** How long a pop-up's picture may take to follow the frame that asked for it: many frames of any display. */
+        const val DRAW_TIMEOUT_MILLIS = 2_000L
 
         /** The equaliser's card, and the band whose frequency follows: the third, a bell. */
         const val CARD = 0

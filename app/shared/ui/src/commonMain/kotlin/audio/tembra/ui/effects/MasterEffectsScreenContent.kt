@@ -24,7 +24,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
+import audio.tembra.ui.automation.AutomationCallbacks
+import audio.tembra.ui.automation.ControlAutomation
+import audio.tembra.ui.designsystem.SnackbarHostInset
+import audio.tembra.ui.designsystem.TaggedSnackbar
 import audio.tembra.ui.designsystem.verticalScrollWithScrollbar
+import audio.tembra.ui.session.AutomationTelemetry
 import audio.tembra.ui.session.EffectTelemetry
 import audio.tembra.ui.session.SpectrumTelemetry
 import audio.tembra.ui.session.TransportTelemetry
@@ -50,6 +55,11 @@ import audio.tembra.ui.transport.TransportCallbacks
  * when it is first known and whenever it changes, and a card with its plot beside its knobs fits between the header and
  * the transport bar. The section never scrolls by itself: the screen scrolls it, tells where it came to rest through
  * [onRackScroll], and [scrollState] is the wiring's, which opens the screen where it was left.
+ *
+ * Since feature 015 (contracts/automation-ui.md §10; spec FR-008, FR-039) the knobs of the cards and the bar's master
+ * volume carry their marks and their own menus, with the commands of [automation]; the session's notices about
+ * automation join the rack's messages in [snackbarHostState], each with the tag of its own action. Without
+ * [automation] the screen is what it was before.
  */
 @Composable
 internal fun MasterEffectsScreenContent(
@@ -65,9 +75,17 @@ internal fun MasterEffectsScreenContent(
     onRackScroll: (Int) -> Unit = {},
     scrollState: ScrollState = rememberScrollState(),
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    /** Automation's commands for the knobs' menus and the bar's master volume (feature 015); none, and the controls are what they were. */
+    automation: AutomationCallbacks = AutomationCallbacks.None,
+    /** The values the curves give their settings, read per frame by a knob of the rack and by the bar's slider (feature 015, spec FR-040). */
+    automationValues: AutomationTelemetry? = null,
 ) {
     val spacing = TembraTheme.spacing
     val daw = TembraTheme.daw
+    // What the rack's knobs and the bar's master volume share for their automation (feature 015).
+    val controls = remember(automation, automationValues, state.transport.isPlaying, state.automationLocked) {
+        ControlAutomation(automation, automationValues, state.transport.isPlaying, state.automationLocked)
+    }
     // Undo, redo, play and go-to-start work here as on the Timeline, whose own keys are out of composition (FR-015).
     val shown by rememberUpdatedState(state)
     val transport by rememberUpdatedState(transportCallbacks)
@@ -118,10 +136,16 @@ internal fun MasterEffectsScreenContent(
                     layout = rackLayout,
                     showHistory = true,
                     viewportHeight = viewportHeight,
+                    controls = controls,
                 )
             }
-            TransportBar(state = state.transport, callbacks = transportCallbacks, telemetry = telemetry)
+            TransportBar(state = state.transport, callbacks = transportCallbacks, telemetry = telemetry, controls = controls)
         }
-        SnackbarHost(hostState = snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = spacing.transportHeightCompact))
+        SnackbarHost(hostState = snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = spacing.transportHeightCompact)) { data ->
+            // The action as a tagged button: a notice about automation brings the tag of its own action (feature 015),
+            // "Turn on", "Show", "Undo". Inset as Material insets the snackbar it draws itself, so that the rack's
+            // messages stand where they stood.
+            TaggedSnackbar(data, modifier = Modifier.padding(SnackbarHostInset))
+        }
     }
 }

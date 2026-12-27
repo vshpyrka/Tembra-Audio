@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +41,8 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import audio.tembra.engine.perf.PerfSection
+import audio.tembra.ui.automation.ControlAutomation
+import audio.tembra.ui.automation.ControlAutomationUi
 import audio.tembra.ui.perf.PerfAnchors
 import audio.tembra.ui.perf.anchorRoot
 import audio.tembra.ui.perf.traceFirstMeasure
@@ -54,6 +57,9 @@ import audio.tembra.ui.shortcuts.RegisterOverlay
  * 80 percent" and stays enabled without a project, as the slider does. A tap opens [MasterVolumePopup] above the bar and
  * a second one closes it, as does the pop-up's own dismiss. [popupClearance] is the distance from the button's top to
  * the bar's plus the gap the card keeps above the bar.
+ *
+ * The button itself is no control of the volume's automation (feature 015, spec FR-008): the slider in its pop-up is,
+ * and [automation] and [controls] are handed on to it.
  */
 @Composable
 internal fun MasterVolumeButton(
@@ -61,6 +67,10 @@ internal fun MasterVolumeButton(
     onVolume: (Int) -> Unit,
     popupClearance: Dp,
     modifier: Modifier = Modifier,
+    /** What the pop-up's slider needs for its mark and its menu; null on a bar that offers none. */
+    automation: ControlAutomationUi? = null,
+    /** What the bar's master volume shares for its automation: its menu's commands, its live value, the two facts of the moment. */
+    controls: ControlAutomation = ControlAutomation.None,
 ) {
     var open by remember { mutableStateOf(false) }
     // The pop-up anchors to the layout that calls it: this box, the button's own bounds.
@@ -84,7 +94,14 @@ internal fun MasterVolumeButton(
                 },
         )
         if (open) {
-            MasterVolumePopup(percent = percent, onVolume = onVolume, onDismiss = { open = false }, clearance = popupClearance)
+            MasterVolumePopup(
+                percent = percent,
+                onVolume = onVolume,
+                onDismiss = { open = false },
+                clearance = popupClearance,
+                automation = automation,
+                controls = controls,
+            )
         }
     }
 }
@@ -98,6 +115,13 @@ internal fun MasterVolumeButton(
  * card answers an Escape that reaches Compose itself, sent to its focused slider. The card is the root of a window of
  * its own, so it carries [anchorRoot] for the journeys' UiAutomator, and its first measure is the `transport.masterPopup`
  * section (contracts/perf-instrumentation.md).
+ *
+ * Given the volume's [automation] (feature 015, spec FR-008, FR-039, FR-040; contracts/automation-ui.md §10) the slider
+ * is the volume's control here as it is inline ([AutomatedMasterVolume]), in the same 200 dp. Its menu's "Show
+ * automation" also closes the pop-up, which would stand over the lane it asked for; the menu's other entries leave it
+ * open, "Record moves" above all, which asks for a hand on this slider. While the project plays and the volume follows
+ * a curve or is being written, the percentage is drawn from the volume's source as the handle is
+ * ([MasterVolumePercent]). Without [automation] the pop-up is what it was.
  */
 @Composable
 internal fun MasterVolumePopup(
@@ -105,6 +129,10 @@ internal fun MasterVolumePopup(
     onVolume: (Int) -> Unit,
     onDismiss: () -> Unit,
     clearance: Dp = 0.dp,
+    /** What the slider needs for its mark and its menu; null on a bar that offers none. */
+    automation: ControlAutomationUi? = null,
+    /** What the bar's master volume shares for its automation: its menu's commands, its live value, the two facts of the moment. */
+    controls: ControlAutomation = ControlAutomation.None,
 ) {
     val daw = TembraTheme.daw
     val spacing = TembraTheme.spacing
@@ -112,6 +140,23 @@ internal fun MasterVolumePopup(
     val margin = spacing.sm
     val position = remember(density, clearance, margin) {
         with(density) { AboveAnchor(clearance = clearance.roundToPx(), margin = margin.roundToPx()) }
+    }
+    // The bar's commands, with "Show automation" closing the pop-up after it has asked for the lane.
+    val dismiss by rememberUpdatedState(onDismiss)
+    val sliderControls = remember(controls) {
+        if (controls.offered) {
+            val show = controls.callbacks.onShow
+            controls.copy(
+                callbacks = controls.callbacks.copy(
+                    onShow = { target ->
+                        show(target)
+                        dismiss()
+                    },
+                ),
+            )
+        } else {
+            controls
+        }
     }
     RegisterOverlay(onDismiss)
     Popup(popupPositionProvider = position, onDismissRequest = onDismiss, properties = PopupProperties(focusable = true)) {
@@ -138,8 +183,20 @@ internal fun MasterVolumePopup(
                 horizontalArrangement = Arrangement.spacedBy(masterPercentGap()),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                MasterVolumeSlider(percent = percent, onVolume = onVolume, modifier = Modifier.width(PopupSliderWidth))
-                MasterVolumePercent(percent = percent)
+                if (automation == null) {
+                    MasterVolumeSlider(percent = percent, onVolume = onVolume, modifier = Modifier.width(PopupSliderWidth))
+                } else {
+                    AutomatedMasterVolume(
+                        percent = percent,
+                        onVolume = onVolume,
+                        automation = automation,
+                        controls = sliderControls,
+                        modifier = Modifier.width(PopupSliderWidth),
+                    )
+                }
+                // The percentage's source is the volume's, asked for as the slider asks for its own; none without automation.
+                val live = remember(sliderControls, automation) { automation?.let { sliderControls.liveOf(it) } }
+                MasterVolumePercent(percent = percent, live = live)
             }
         }
     }

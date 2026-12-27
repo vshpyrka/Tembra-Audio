@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import audio.tembra.core.automation.AutomationTarget
 import audio.tembra.core.automation.SettingKey
 import audio.tembra.core.automation.VolumeScale
+import audio.tembra.core.effects.CompressorSettings
 import audio.tembra.core.effects.EffectId
 import audio.tembra.core.effects.EffectSetting
 import audio.tembra.core.effects.EffectSettings
@@ -467,6 +468,69 @@ class SettingListTest {
         onNodeWithTag(VOLUME).assertTextEquals("Master volume").assertContentDescriptionEquals("Master volume, automated").assertIsSelected()
         onNodeWithTag(PAN).assertDoesNotExist()
         onNodeWithTag(NO_EFFECTS).assertTextEquals("No effects on the master").assertIsNotEnabled()
+    }
+
+    /**
+     * Spec FR-012: the list of the Master row's lane, as the mapper makes it for a master with a compressor and a
+     * reverb. "Master volume" stands alone where a track's volume and pan do, then "Automated" with the master's
+     * knobs that have a curve, each named with its effect, then the master rack's effects in the rack's order. The
+     * compressor opens its six settings, and one of them is chosen as a knob of the master's rack.
+     */
+    @Test
+    fun theMastersListHasTheMasterVolumeTheAutomatedSettingsAndTheMasterRacksEffects() = runComposeUiTest {
+        val compressor = EffectId("compressor")
+        val mastersReverb = EffectId("masters-reverb")
+        fun mastersKnob(effect: EffectId, setting: EffectSetting): AutomationTarget = AutomationTarget.EffectKnob(RackTarget.Master, effect, SettingKey.of(setting))
+        val threshold = mastersKnob(compressor, CompressorSettings.Threshold)
+        val masters = LaneListUi(
+            fixed = persistentListOf(LaneEntryUi(target = AutomationTarget.MasterVolume, label = "Master volume", mark = AutomationMark.Off)),
+            automated = persistentListOf(LaneEntryUi(target = threshold, label = "Compressor · Threshold", mark = AutomationMark.On)),
+            effects = persistentListOf(
+                LaneEffectUi(
+                    effect = compressor,
+                    index = 0,
+                    label = "Compressor",
+                    entries = CompressorSettings.Settings.map { setting ->
+                        val target = mastersKnob(compressor, setting)
+                        LaneEntryUi(target = target, label = setting.name, mark = if (target == threshold) AutomationMark.On else AutomationMark.None)
+                    }.toPersistentList(),
+                ),
+                LaneEffectUi(
+                    effect = mastersReverb,
+                    index = 1,
+                    label = "Reverb",
+                    entries = ReverbSettings.Settings.map { LaneEntryUi(target = mastersKnob(mastersReverb, it), label = it.name) }.toPersistentList(),
+                ),
+            ),
+        )
+        setList(masters, showing = AutomationTarget.MasterVolume, ofMaster = true)
+
+        onNodeWithTag(VOLUME).assertTextEquals("Master volume").assertContentDescriptionEquals("Master volume, automation off").assertIsSelected()
+        onNodeWithTag(PAN).assertDoesNotExist()
+        onNodeWithTag(AUTOMATED).assertTextEquals("Automated")
+        onNodeWithTag(automated(0)).assertTextEquals("Compressor · Threshold").assertContentDescriptionEquals("Compressor · Threshold, automated").assertIsNotSelected()
+        onNodeWithTag(automated(1)).assertDoesNotExist()
+        onNodeWithTag(AutomationTestTags.listEffect(0)).assertTextEquals("Compressor").assertIsEnabled()
+        onNodeWithTag(AutomationTestTags.listEffect(1)).assertTextEquals("Reverb").assertIsEnabled()
+        onNodeWithTag(AutomationTestTags.listEffect(2)).assertDoesNotExist()
+        onNodeWithTag(NO_EFFECTS).assertDoesNotExist()
+        // Top to bottom: the master volume, the heading and its setting, then the master's effects.
+        assertInOrder(listOf(VOLUME, AUTOMATED, automated(0), AutomationTestTags.listEffect(0), AutomationTestTags.listEffect(1)))
+
+        // The compressor's six knobs in its own order, each by its word alone, the one with a curve under its mark.
+        choose(AutomationTestTags.listEffect(0))
+        onNodeWithTag(VOLUME).assertDoesNotExist()
+        onNodeWithTag(AutomationTestTags.listSettings(0)).assertExists()
+        val rows = CompressorSettings.Settings.map { AutomationTestTags.listSetting(0, SettingKey.of(it)) }
+        assertEquals(6, rows.size)
+        for ((row, label) in rows.zip(listOf("Threshold", "Ratio", "Attack", "Release", "Knee", "Make-up"))) onNodeWithTag(row).assertTextEquals(label).assertIsEnabled()
+        onNodeWithTag(rows.first()).assertContentDescriptionEquals("Threshold, automated")
+        onNodeWithTag(rows.last()).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
+        assertInOrder(rows)
+
+        choose(rows[1])
+        assertEquals(listOf<AutomationTarget>(mastersKnob(compressor, CompressorSettings.Ratio)), chosen)
+        onNodeWithTag(AutomationTestTags.listSettings(0)).assertDoesNotExist()
     }
 
     @Test

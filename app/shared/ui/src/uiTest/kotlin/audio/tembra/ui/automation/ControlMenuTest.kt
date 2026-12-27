@@ -5,8 +5,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -15,6 +17,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -41,6 +44,7 @@ import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.automation.AutomationTarget
 import audio.tembra.core.automation.SettingKey
@@ -63,19 +67,27 @@ import audio.tembra.ui.effects.EffectsTestTags
 import audio.tembra.ui.effects.RackCallbacks
 import audio.tembra.ui.effects.RackFixtures
 import audio.tembra.ui.effects.RackLayout
+import audio.tembra.ui.mixer.MasterStrip
+import audio.tembra.ui.mixer.MasterUi
 import audio.tembra.ui.mixer.MeterFeed
 import audio.tembra.ui.mixer.MixerLevelMirror
 import audio.tembra.ui.mixer.MixerStrip
 import audio.tembra.ui.mixer.MixerTestTags
 import audio.tembra.ui.mixer.StripForm
 import audio.tembra.ui.mixer.StripUi
+import audio.tembra.ui.perf.PerfAnchors
 import audio.tembra.ui.session.InputTelemetry
 import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraTheme
+import audio.tembra.ui.timeline.ScriptedTransportTelemetry
 import audio.tembra.ui.timeline.TimelineCallbacks
 import audio.tembra.ui.timeline.TimelineTestTags
 import audio.tembra.ui.timeline.components.MENU_SETTINGS
 import audio.tembra.ui.tracksettings.GainSlider
+import audio.tembra.ui.transport.MASTER_POPUP_TAG
+import audio.tembra.ui.transport.TransportBar
+import audio.tembra.ui.transport.TransportCallbacks
+import audio.tembra.ui.transport.TransportUiState
 import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -93,6 +105,10 @@ import kotlinx.collections.immutable.persistentMapOf
  * press does, and "Clear automation", neither of them listed for a setting without a curve and the second
  * unavailable while a take runs; the mark that is a ring while the setting does not follow its curve; and the touch
  * held still for the menu, which reports no value and so is no hand that takes the setting over.
+ *
+ * And of the master volume's two controls (spec FR-006, FR-008, FR-010): the fader of the mixer's master strip and the
+ * transport bar's slider, inline in the wide bar and in the speaker button's pop-up in a phone's, each in its own menu
+ * as a track's fader is. "Show automation" asks for the master volume, and the pop-up closes for what it asked for.
  */
 @OptIn(ExperimentalTestApi::class)
 class ControlMenuTest {
@@ -774,6 +790,169 @@ class ControlMenuTest {
         onRoot().performTouchInput { up() }
     }
 
+    // --- The master's controls (FR-006, FR-008, FR-010) --------------------------------------------------------------------
+
+    private val masterVolume: AutomationTarget = AutomationTarget.MasterVolume
+
+    /** The volumes the master's control under test reported. */
+    private val volumes = mutableListOf<Int>()
+
+    /** The mixer's master strip as [master] gives it, with the test's commands for its fader's menu. */
+    private fun ComposeUiTest.setMasterStrip(master: () -> MasterUi = { MasterUi() }) {
+        setContent {
+            TembraTheme {
+                longPress = LocalViewConfiguration.current.longPressTimeoutMillis
+                record = TembraTheme.daw.record
+                val feed = MeterFeed(
+                    levels = remember { MixSnapshot() },
+                    tick = rememberFrameTick(active = true),
+                    mirror = remember { MixerLevelMirror() },
+                    inputTelemetry = remember { InputTelemetry { _, _ -> } },
+                )
+                val controls = remember { ControlAutomation(callbacks) }
+                Box(Modifier.height(520.dp)) {
+                    MasterStrip(master = master(), callbacks = TimelineCallbacks.None.copy(onMasterVolume = { volumes += it }), feed = feed, controls = controls)
+                }
+            }
+        }
+        waitForIdle()
+    }
+
+    /**
+     * The transport bar, [width] wide, with the test's commands for its master volume's menu. Pinned to the window's top
+     * start: a bar wider than a phone's window still has its master volume on screen, the speaker button's pop-up opens
+     * below the bar, and a menu has the room to open below and to the right of the touch, as in the cases above.
+     */
+    private fun ComposeUiTest.setBar(width: Dp) {
+        setContent {
+            TembraTheme {
+                longPress = LocalViewConfiguration.current.longPressTimeoutMillis
+                val controls = remember { ControlAutomation(callbacks) }
+                val intents = remember { TransportCallbacks.None.copy(onMasterVolume = { volumes += it }) }
+                Box(Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).requiredWidth(width)) {
+                    TransportBar(
+                        state = TransportUiState(hasProject = true, master = ControlAutomationUi(masterVolume)),
+                        callbacks = intents,
+                        telemetry = ScriptedTransportTelemetry.stopped(0.0),
+                        controls = controls,
+                    )
+                }
+            }
+        }
+        waitForIdle()
+    }
+
+    /** A finger goes down on the middle of the node tagged [tag], stays for the long-press time and a little more, and lifts. */
+    private fun ComposeUiTest.holdAndLift(tag: String) {
+        onNodeWithTag(tag).performTouchInput { down(center) }
+        mainClock.advanceTimeBy(longPress + HOLD_SLACK_MS)
+        waitForIdle()
+        onNodeWithTag(tag).performTouchInput { up() }
+        waitForIdle()
+    }
+
+    /**
+     * The master's fader stands in its own menu as a track's fader does. The master strip takes no secondary press
+     * itself, so its fader takes its own.
+     */
+    @Test
+    fun theMasterStripsFaderOpensItsMenuAndShowAutomationAsksForTheMasterVolume() = runComposeUiTest {
+        setMasterStrip()
+        assertMenuClosed("before any touch on the master's fader")
+        holdAndLift(MixerTestTags.MASTER_FADER)
+        assertMenuOpen("after a touch held still on the master's fader")
+        onNodeWithTag(SHOW).assertTextEquals(AutomationCopy.showAutomation)
+        onNodeWithTag(SHOW).performClick()
+        waitForIdle()
+        assertEquals(listOf("show($masterVolume)"), calls)
+        assertMenuClosed("after an entry was chosen on the master's fader")
+
+        calls.clear()
+        onNodeWithTag(MixerTestTags.MASTER_FADER).performMouseInput { rightClick(center) }
+        waitForIdle()
+        assertMenuOpen("after a secondary click on the master's fader")
+        onNodeWithTag(RECORD).performClick()
+        waitForIdle()
+        assertEquals(listOf("arm($masterVolume, true)"), calls)
+        assertTrue(volumes.isEmpty(), "asking for the fader's menu moved the master volume: $volumes")
+    }
+
+    /** Spec FR-039: armed, the master's fader is ringed in the record colour as a track's is, and nothing of it moves. */
+    @Test
+    fun theMastersArmedFaderIsRingedAndKeepsItsBounds() = runComposeUiTest {
+        var master by mutableStateOf(MasterUi())
+        setMasterStrip { master }
+        val fader = onNodeWithTag(MixerTestTags.MASTER_FADER).getUnclippedBoundsInRoot()
+        val plain = edgeOf(MixerTestTags.MASTER_FADER)
+
+        master = MasterUi(volume = ControlAutomationUi(masterVolume, armed = true))
+        waitForIdle()
+        assertEquals(fader, onNodeWithTag(MixerTestTags.MASTER_FADER).getUnclippedBoundsInRoot(), "arming moved or resized the master's fader")
+        val ringed = edgeOf(MixerTestTags.MASTER_FADER)
+        assertTrue(ringed.distanceTo(record) < NEAR, "no ring in the record colour around the master's armed fader: $ringed for $record")
+        assertTrue(plain.distanceTo(record) > NEAR, "a master's fader that is not armed is ringed: $plain")
+    }
+
+    /** From 600 dp the bar's slider is inline: a secondary click and a held touch open its menu, and neither sets a volume. */
+    @Test
+    fun theWideBarsSliderOpensItsMenuAndShowAutomationAsksForTheMasterVolume() = runComposeUiTest {
+        setBar(WIDE_BAR)
+        assertMenuClosed("before any touch on the bar's slider")
+        onNodeWithTag(PerfAnchors.TRANSPORT_MASTER).performMouseInput { rightClick(center) }
+        waitForIdle()
+        assertMenuOpen("after a secondary click on the bar's slider")
+        onNodeWithTag(RECORD).performClick()
+        waitForIdle()
+        assertEquals(listOf("arm($masterVolume, true)"), calls)
+
+        calls.clear()
+        holdAndLift(PerfAnchors.TRANSPORT_MASTER)
+        assertMenuOpen("after a touch held still on the bar's slider")
+        onNodeWithTag(SHOW).performClick()
+        waitForIdle()
+        assertEquals(listOf("show($masterVolume)"), calls)
+        assertMenuClosed("after an entry was chosen on the bar's slider")
+        assertTrue(volumes.isEmpty(), "asking for the slider's menu set a master volume: $volumes")
+    }
+
+    /**
+     * A phone's bar has the slider in the speaker button's pop-up: a touch held still on it opens the same menu there,
+     * and the pop-up closes when "Show automation" is chosen, since it would stand over the lane it asked for.
+     */
+    @Test
+    fun inThePhoneBarsPopUpTheSliderOpensItsMenuAndShowAutomationClosesThePopUp() = runComposeUiTest {
+        setBar(PHONE_BAR)
+        onNodeWithTag(PerfAnchors.TRANSPORT_MASTER_BUTTON).performClick()
+        waitForIdle()
+        assertEquals(1, onAllNodesWithTagCount(MASTER_POPUP_TAG), "the speaker button opened no pop-up")
+
+        holdAndLift(PerfAnchors.TRANSPORT_MASTER)
+        assertMenuOpen("after a touch held still on the pop-up's slider")
+        assertTrue(volumes.isEmpty(), "the held touch set a master volume: $volumes")
+        assertEquals(1, onAllNodesWithTagCount(MASTER_POPUP_TAG), "the pop-up closed under its slider's menu")
+
+        onNodeWithTag(SHOW).performClick()
+        waitForIdle()
+        assertEquals(listOf("show($masterVolume)"), calls)
+        assertMenuClosed("after \"Show automation\" was chosen in the pop-up")
+        assertEquals(0, onAllNodesWithTagCount(MASTER_POPUP_TAG), "the pop-up stayed open over the lane its menu asked for")
+        assertTrue(volumes.isEmpty(), "choosing an entry set a master volume: $volumes")
+    }
+
+    /** "Record moves" is the way to a hand on the slider: the pop-up stays open for it. */
+    @Test
+    fun recordMovesChosenInThePopUpLeavesItOpen() = runComposeUiTest {
+        setBar(PHONE_BAR)
+        onNodeWithTag(PerfAnchors.TRANSPORT_MASTER_BUTTON).performClick()
+        waitForIdle()
+        holdAndLift(PerfAnchors.TRANSPORT_MASTER)
+        onNodeWithTag(RECORD).performClick()
+        waitForIdle()
+        assertEquals(listOf("arm($masterVolume, true)"), calls)
+        assertMenuClosed("after \"Record moves\" was chosen in the pop-up")
+        assertEquals(1, onAllNodesWithTagCount(MASTER_POPUP_TAG), "the pop-up closed for an entry that asks for a hand on its slider")
+    }
+
     private companion object {
         const val WRAPPER = "test.control.wrapper"
         const val CONTROL = "test.control"
@@ -801,5 +980,9 @@ class ControlMenuTest {
 
         /** What a row's edge may be off by after the layout's rounding to whole pixels. */
         val EDGE = 0.5.dp
+
+        /** A phone's transport bar, whose master volume is the speaker button, and a bar wide enough for the inline slider. */
+        val PHONE_BAR = 360.dp
+        val WIDE_BAR = 640.dp
     }
 }
