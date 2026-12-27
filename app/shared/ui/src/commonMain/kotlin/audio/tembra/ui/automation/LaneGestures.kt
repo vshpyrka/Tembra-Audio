@@ -40,8 +40,10 @@ import kotlinx.coroutines.launch
  * (spec FR-021).
  *
  * What a touch came down on is found once, at the touch, against the lane's line and the bend handles of its selection
- * as [frame] writes them for the view of that moment ([LaneTouch]): a point before a bend handle and a bend handle
- * before the line, each within [reach].
+ * as [frame] writes them for the view of that moment ([LaneTouch]): of a point and a bend handle the nearer one, the
+ * point where they are as near, and either before the line, each within [reach]. So a handle on a short stretch,
+ * which stands within reach of the points at both its ends, answers around its own ring, and each point keeps the
+ * half of the gap on its side.
  *
  * - **A tap** is answered at once. It selects the nearest point within reach, selected or not, and that point alone
  *   (`onSelect`, spec FR-020, FR-028); else, on a bend handle, it changes nothing; else, on the line, it adds a point
@@ -50,7 +52,8 @@ import kotlinx.coroutines.launch
  * - **A double tap** is a second tap on the same point or the same bend handle whose finger comes down within the
  *   double-tap time of the first's lift. On a selected point, which the first tap has selected at the latest, it
  *   removes the point (`onDeletePoint`, spec FR-025); on a bend handle it makes the stretch straight (`onSetBend` with
- *   no bend, then `onSettle`: a step of its own, spec FR-027, FR-030). Anywhere else two taps stay two taps, and so do
+ *   no bend, which the controller closes as a step of its own, spec FR-027, FR-030; the lane closes none, so that a
+ *   stretch that was straight already cuts no drag elsewhere in two). Anywhere else two taps stay two taps, and so do
  *   two taps with another touch between them.
  * - **A drag that starts within reach of a selected point** moves the selection, also where an unselected point is
  *   nearer: every move is one `onMovePoints` made from the curve as it was at the touch, with the touched point under
@@ -59,11 +62,13 @@ import kotlinx.coroutines.launch
  *   finger is, beyond a neighbour too: what holds a point at its neighbour's place, where the two form a sudden
  *   change, is the controller's `PointPlacement` (spec FR-026). Within [edge] of the lane's leading or trailing edge
  *   each move scrolls the timeline as a clip's drag does.
- * - **A drag that starts within reach of a bend handle**, with no point in reach, moulds the handle's stretch (spec
- *   FR-027): every move is one `onSetBend` with the bend the stretch had at the touch, moulded so that the handle
- *   stands at the finger's height between the stretch's two values (`Bend.moulded`), and the gesture ends with one
- *   `onSettle`, however it ends. Along the lane the finger changes nothing, and nothing scrolls, by the lane's edges
- *   either.
+ * - **A drag that starts on a bend handle**, the handle within reach and nearer than every point, moulds the
+ *   handle's stretch (spec FR-027): every move is one `onSetBend` with the bend the stretch had at the touch, moulded
+ *   so that the handle stands at the finger's height between the stretch's two values (`Bend.moulded`), and the
+ *   gesture ends with one `onSettle`, however it ends. Along the lane the finger changes nothing, and nothing scrolls,
+ *   by the lane's edges either. When the lane's selection or the number of its points changes under the drag (Delete
+ *   in the point bar under another finger, an undo), the handle is gone and the rest of the drag bends nothing: the
+ *   stretch's place would name another stretch now.
  * - **A touch held still within reach of an unselected point** for the long-press time selects that point
  *   (`onSelect`, spec FR-022), as a clip is lifted (feature 009 FR-031): while the finger is still down the point
  *   grows to its handle and its readout and its guide line appear, and the same touch's drag then moves it as a
@@ -86,8 +91,9 @@ import kotlinx.coroutines.launch
  * - **While a take or a count-in runs** ([LaneUi.locked]), and while the pass that is being recorded has written the
  *   lane's setting ([LaneUi.written]: the line is the pass's until it ends), the handler adds, selects and moves
  *   nothing and leaves every event to the timeline.
- * - **Two fingers** are the timeline's: a gesture that has had a second finger down, for however short a time, adds,
- *   selects, clears and moves nothing.
+ * - **Two fingers** are the timeline's: a gesture that has had a second finger down before its drag or its marking
+ *   began, for however short a time, adds, selects, clears and moves nothing. A drag or a marking that is under way
+ *   stays the lane's when a second finger comes down, as a clip's drag does (`dragByPointer`).
  *
  * A touch that came down consumed (one that stops the track list's fling) starts nothing. [lane], [viewport],
  * [callbacks], [onScrollBy] and [haptics] are read at every event, so new ones never restart the handler.
@@ -152,7 +158,7 @@ internal fun Modifier.laneGestures(
                     if (fingers > 1) moved = true else change.consume()
                 }
                 if (start != null) {
-                    dragBend(start, touched, touch.bend, frame, callbacks)
+                    dragBend(start, lane, touched, touch.bend, frame, callbacks)
                     return@awaitEachGesture
                 }
             } else {
@@ -190,6 +196,11 @@ internal fun Modifier.laneGestures(
             // A take or a pass that began while the finger was down locks the lane as it does at a touch.
             val lifted = lane.value
             if (lifted.locked || lifted.written) return@awaitEachGesture
+            // A point or a bend handle was found on the curve of the touch. When a point has come or gone under the
+            // finger (an undo, Delete in the point bar), its place may name another: the tap then selects, removes
+            // and straightens nothing, and is no tap for the next to follow.
+            val named = touch.point != LaneTouch.NONE || touch.bend != LaneTouch.NONE
+            if (named && lifted.pointCount != touched.pointCount) return@awaitEachGesture
             val now = callbacks.value
             // The second tap of a double tap removes the selected point it is on and makes the stretch of the bend handle
             // it is on straight. Every other tap is kept as the one the next may follow.
@@ -203,11 +214,9 @@ internal fun Modifier.laneGestures(
             when {
                 removes -> now.onDeletePoint(touched.target, touch.point)
                 touch.point != LaneTouch.NONE -> now.onSelect(touched.target, touch.point, 1)
-                straightens -> {
-                    // A stretch made straight is a step of its own (spec FR-030): the next bend of it begins another.
-                    now.onSetBend(touched.target, touch.bend, null)
-                    now.onSettle()
-                }
+                // A stretch made straight is a step of its own (spec FR-030), which the controller closes: no release
+                // follows a double tap, and a stretch that is straight already is no edit and must close nothing.
+                straightens -> now.onSetBend(touched.target, touch.bend, null)
                 // One tap on a bend handle changes nothing: it adds no point, though the handle stands on the line, and
                 // the selection the handle stands by stays.
                 touch.bend != LaneTouch.NONE -> Unit
@@ -329,9 +338,15 @@ private suspend fun AwaitPointerEventScope.dragSelection(
  * gives the stretch the bend it had at the touch, moulded so that its handle stands at the finger's height, a fraction
  * of the way from the stretch's first value to its second that is held between the two; the finger's place along the
  * lane changes nothing. The moves are one step, which closes however the gesture ends (spec FR-030).
+ *
+ * The stretch is named by its place on the curve as it was at the touch. When [lane] has another selection or another
+ * number of points since (Delete in the point bar under another finger, an undo), the handle is no longer shown and
+ * that place may name another stretch: the rest of the drag bends nothing, as the rest of a point's drag moves
+ * nothing then.
  */
 private suspend fun AwaitPointerEventScope.dragBend(
     start: PointerInputChange,
+    lane: State<LaneUi>,
     touched: LaneUi,
     index: Int,
     frame: LaneFrame,
@@ -348,6 +363,8 @@ private suspend fun AwaitPointerEventScope.dragBend(
 
     fun move(change: PointerInputChange) {
         change.consume()
+        val now = lane.value
+        if (now.selection != touched.selection || now.pointCount != touched.pointCount) return
         val height = ((frame.plot.unitY(change.position.y) - first) / rise).coerceIn(0f, 1f)
         callbacks.value.onSetBend(touched.target, index, bend.moulded(height))
     }
@@ -423,8 +440,9 @@ private const val NO_TAP = -1L
  * What a touch came down on (feature 015, contracts/automation-ui.md §4; spec FR-015, FR-020, FR-021, FR-027), measured
  * by the curve toolkit alone: the touch is a curve of one point, and `Curve.nearest` gives its distance to each point
  * in view and to each bend handle on show, the distance of the lane's line to it and, after a hold, how far the finger
- * has strayed from it ([strayed]). A point is found before a bend handle and a bend handle before the line. Kept by the
- * lane's handler and filled at each touch; the two finished curves a touch makes are its only allocation.
+ * has strayed from it ([strayed]). Of a point and a bend handle the nearer one is found, the point where they are as
+ * near, and either before the line. Kept by the lane's handler and filled at each touch; the two finished curves a
+ * touch makes are its only allocation.
  */
 internal class LaneTouch(private val frame: LaneFrame) {
     private val nearest = CurveNearest()
@@ -433,17 +451,23 @@ internal class LaneTouch(private val frame: LaneFrame) {
     /** The touch as it came down, a curve of one point; without a point before the first touch. */
     private var down: Curve = place.toCurve()
 
-    /** The place on the curve of the nearest point within reach, selected or not; [NONE] when there is none. */
+    /**
+     * The place on the curve of the nearest point within reach, selected or not; [NONE] when there is none, and when a
+     * bend handle is nearer than it.
+     */
     var point: Int = NONE
         private set
 
-    /** The place on the curve of the nearest selected point within reach, which a drag holds; [NONE] when there is none. */
+    /**
+     * The place on the curve of the nearest selected point within reach, which a drag holds; [NONE] when there is none,
+     * and when a bend handle is nearer than every point.
+     */
     var held: Int = NONE
         private set
 
     /**
      * The stretch whose bend handle is the nearest within reach, by the place on the curve of the point it begins at;
-     * [NONE] when there is none, and when a point is within reach, which is found before a handle.
+     * [NONE] when there is none, and when a point is as near as the handle or nearer.
      */
     var bend: Int = NONE
         private set
@@ -479,14 +503,22 @@ internal class LaneTouch(private val frame: LaneFrame) {
             }
         }
         bend = NONE
-        if (point == NONE) {
-            var bendAt = reach
-            for (handle in 0 until frame.bendCount) {
-                touch.nearest(frame.bendX(handle), frame.bendY(handle), nearest)
-                if (nearest.distance <= bendAt) {
-                    bendAt = nearest.distance
-                    bend = frame.bendStretch(handle)
-                }
+        var bendAt = reach
+        for (handle in 0 until frame.bendCount) {
+            touch.nearest(frame.bendX(handle), frame.bendY(handle), nearest)
+            if (nearest.distance <= bendAt) {
+                bendAt = nearest.distance
+                bend = frame.bendStretch(handle)
+            }
+        }
+        // A handle is shown from a stretch of 44 dp on, where it stands within reach of the points at both its ends:
+        // the nearer of the two is the one touched (spec FR-027), and the point where they are as near.
+        if (bend != NONE && point != NONE) {
+            if (bendAt < pointAt) {
+                point = NONE
+                held = NONE
+            } else {
+                bend = NONE
             }
         }
         frame.curve.toCurve().nearest(x, frame.flipped(y), nearest)

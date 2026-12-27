@@ -1166,17 +1166,20 @@ class AutomationControllerTest {
     }
 
     @Test
-    fun aBendIsNotSetWhereTheCurveHasNoStretchOrTheStretchNoHeight() = test(threePoints().with(volume, 0.0 to 0.25f, 4.0 to 0.5f, 6.0 to 0.5f, 8.0 to 0.75f)) { bed ->
+    fun aBendIsNotSetWhereTheCurveHasNoStretchOrTheStretchNoHeight() = test(threePoints().with(volume, 0.0 to 0.25f, 4.0 to 0.5f, 6.0 to 0.5f, 8.0 to 0.75f, 10.0 to -70f, 12.0 to -65f)) { bed ->
         bed.controller.openLane(drums)
         val before = bed.project()
         val from = bed.t.mark()
 
         // No stretch follows the curve's last point, and none lies before its first or past its end.
-        bed.controller.setBend(volume, 3, BOWED)
+        bed.controller.setBend(volume, 5, BOWED)
         bed.controller.setBend(volume, -1, BOWED)
-        bed.controller.setBend(volume, 4, BOWED)
+        bed.controller.setBend(volume, 6, BOWED)
         // A stretch between two points of one value is flat whatever its bend (spec FR-027): it has none to set.
         bed.controller.setBend(volume, 1, BOWED)
+        // And so is one between two values that stand at one place of the travel: the fader's throw has everything
+        // under −60 dB at its foot, where the lane's line is level and shows no handle.
+        bed.controller.setBend(volume, 4, BOWED)
         // A setting without a curve, and one that names nothing.
         bed.controller.setBend(AutomationTarget.TrackPan(AutomationProjects.keys), 0, BOWED)
         bed.controller.setBend(AutomationTarget.EffectKnob(drums, EffectId("gone"), SettingKey("mix")), 0, BOWED)

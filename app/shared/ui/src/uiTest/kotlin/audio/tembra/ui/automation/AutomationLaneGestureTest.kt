@@ -188,8 +188,26 @@ class AutomationLaneGestureTest {
         }
     }
 
+    /**
+     * Whether the test's answer to `onAddPoint` puts the point on the curve and selects it, as the controller does: for
+     * the cases about what the taps after the one that added a point find under them.
+     */
+    private var addsPoints = false
+
     private val callbacks = AutomationCallbacks.None.copy(
-        onAddPoint = { target, beats -> added += target to beats },
+        onAddPoint = { target, beats ->
+            added += target to beats
+            if (addsPoints) {
+                val shown = lane.value
+                val curve = checkNotNull(shown.curve)
+                val at = curve.points.indexOfFirst { it.beats.value > beats.value }.let { if (it < 0) curve.points.size else it }
+                val point = AutomationPoint(beats, curve.valueAt(beats, shown.scale))
+                lane.value = shown.copy(
+                    curve = curve.copy(points = curve.points.toMutableList().also { it.add(at, point) }.toPersistentList()),
+                    selection = PointSelection(target, at),
+                )
+            }
+        },
         onSelect = { target, first, count ->
             selected += Triple(target, first, count)
             lane.value = lane.value.copy(selection = PointSelection(target, first, count))
@@ -1157,7 +1175,7 @@ class AutomationLaneGestureTest {
     /**
      * Spec FR-027, FR-030 (contracts/automation-ui.md §4, "double tap: straight"): a second tap on a bend handle within
      * the double-tap time of the first makes the stretch straight: the bend is set to none and the step closes, as a
-     * bend made straight is a step of its own. One tap on a handle changes nothing: it adds no point, though the handle
+     * bend made straight is a step of its own, which the controller closes. One tap on a handle changes nothing: it adds no point, though the handle
      * stands on the line, and the selection the handle stands by stays. Two taps further apart than the double-tap time
      * are two such taps, and the later of them is the first of the double tap that follows.
      */
@@ -1177,8 +1195,10 @@ class AutomationLaneGestureTest {
 
         tapAfter(TAP_GAP_MS, handle)
         assertEquals(listOf(BendSet(volume, 0, null)), bends, "a double tap on a bend handle")
-        assertEquals(listOf("bend", "settle"), order, "the stretch is made straight, then the step closes")
-        assertEquals(1, settled)
+        // The controller closes the step of a stretch made straight, and none for one that was straight already, so
+        // that a drag in the air elsewhere stays one step: the lane closes nothing.
+        assertEquals(listOf("bend"), order, "the stretch is made straight")
+        assertEquals(0, settled, "the lane closed a step for a double tap on a bend handle")
         assertEquals(emptyList(), added, "a double tap on a bend handle added a point")
         assertEquals(emptyList(), selected)
         assertEquals(emptyList(), moves)
@@ -1189,21 +1209,122 @@ class AutomationLaneGestureTest {
     }
 
     /**
-     * Contracts/automation-ui.md §4 (what a touch finds): a point is found before a bend handle, both within 22 dp, so
-     * a tap in reach of both selects the point, and a double tap there is the point's.
+     * Contracts/automation-ui.md §4 (what a touch finds) and spec FR-027: a bend handle is shown from a stretch of 44 dp
+     * on, where it stands within 22 dp of the points at both its ends. Of a point and a bend handle within reach the
+     * nearer is the one touched, so the handle answers around its own ring and each point keeps the half of the gap on
+     * its side.
      */
     @Test
-    fun aPointIsFoundBeforeTheBendHandleBesideIt() = runComposeUiTest {
-        // Two points 50 dp apart, the second selected: the handle stands 25 dp along the lane from each.
+    fun ofAPointAndABendHandleWithinReachTheNearerIsFound() = runComposeUiTest {
+        // Two points 50 dp apart, the second selected: the handle stands 25 dp along the lane from each and 14.4 dp under the second.
         setLane(volumeLane(curveOf(6.0 to -12f, 8.5 to 0f), selection = 1))
         mainClock.autoAdvance = false
         // 12 dp along the lane from the handle towards the second point, and 7 dp up: about 14 dp from the handle and 15 dp from the point.
-        val between = handleOf(0) + Offset(px(12.dp), -px(7.dp))
-        tapTwice(between, TAP_GAP_MS)
-        assertEquals(listOf(Triple<AutomationTarget, Int, Int>(volume, 1, 1)), selected, "a tap within reach of a point and of a bend handle takes the point")
-        assertEquals(listOf<Pair<AutomationTarget, Int>>(volume to 1), deleted, "a double tap within reach of a point and of a bend handle is the point's")
-        assertEquals(emptyList(), bends, "a double tap within reach of a point set a bend")
+        val byTheHandle = handleOf(0) + Offset(px(12.dp), -px(7.dp))
+        tapTwice(byTheHandle, TAP_GAP_MS)
+        assertEquals(listOf(BendSet(volume, 0, null)), bends, "a double tap nearer the bend handle than the point is the handle's")
+        assertEquals(emptyList(), selected, "a tap nearer the bend handle than the point selected the point")
+        assertEquals(emptyList(), deleted, "a double tap nearer the bend handle than the point removed the point")
         assertEquals(emptyList(), added)
+        assertEquals(0, cleared)
+
+        // 18 dp along and 10 dp up: about 21 dp from the handle and 8 dp from the point.
+        bends.clear()
+        val byThePoint = handleOf(0) + Offset(px(18.dp), -px(10.dp))
+        tapTwice(byThePoint, TAP_GAP_MS)
+        assertEquals(listOf(Triple<AutomationTarget, Int, Int>(volume, 1, 1)), selected, "a tap nearer the point than the bend handle takes the point")
+        assertEquals(listOf<Pair<AutomationTarget, Int>>(volume to 1), deleted, "a double tap nearer the point than the bend handle is the point's")
+        assertEquals(emptyList(), bends, "a double tap nearer the point than the bend handle set a bend")
+        assertEquals(emptyList(), added)
+        assertEquals(0, cleared)
+    }
+
+    /**
+     * Spec FR-027 on a short stretch: a drag that starts beside the handle's ring bends the stretch, though the selected
+     * point at the stretch's end is within reach too, and a drag that starts nearer that point moves the point.
+     */
+    @Test
+    fun onAShortStretchADragBesideTheHandleBendsAndOneNearerThePointMovesThePoint() = runComposeUiTest {
+        val short = curveOf(6.0 to -12f, 8.5 to 0f)
+        setLane(volumeLane(short, selection = 1))
+        // 8 dp along the lane from the handle towards the selected point and 4 dp up: 9 dp from the handle, 20 dp from the point.
+        val byTheHandle = handleOf(0) + Offset(px(8.dp), -px(4.dp))
+        drag(byTheHandle, listOf(byTheHandle + Offset(0f, -px(20.dp)), byTheHandle + Offset(0f, -px(24.dp))))
+        assertEquals(2, bends.size, "a drag beside the handle of a short stretch bends at every move")
+        assertTrue(bends.all { it.target == volume && it.index == 0 && it.bend != null }, "the stretch that is bent: $bends")
+        assertEquals(emptyList(), moves, "a drag beside the handle of a short stretch moved the point at its end")
+        assertEquals(1, settled)
+        assertEquals(emptyList(), timelineScrolls, "a drag beside the handle scrolled the timeline")
+
+        show(volumeLane(short, selection = 1))
+        bends.clear()
+        forgetReports()
+        // 18 dp along and 10 dp up: 8 dp from the selected point, 21 dp from the handle.
+        val byThePoint = handleOf(0) + Offset(px(18.dp), -px(10.dp))
+        drag(byThePoint, listOf(byThePoint + Offset(0f, px(20.dp)), byThePoint + Offset(0f, px(24.dp))))
+        assertEquals(2, moves.size, "a drag nearer the selected point than the handle moves the point")
+        assertEquals(emptyList(), bends, "a drag nearer the selected point than the handle bent the stretch")
+        assertEquals(1, settled)
+    }
+
+    /**
+     * The stretch of a bend's drag is named by its place on the curve as it was at the touch. When a point has gone
+     * since (Delete in the point bar under another finger, an undo), the selection has gone with it, no handle is on
+     * show and that place names another stretch: the rest of the drag bends nothing, and the step still closes once.
+     */
+    @Test
+    fun aBendDragBendsNothingMoreOnceTheCurveItBeganOnHasChanged() = runComposeUiTest {
+        // The first point selected: its stretch to the second is 60 dp long, with its handle at beat 3.5.
+        setLane(volumeLane(ridge, selection = 0))
+        val handle = handleOf(0)
+        onNodeWithTag(TAG).performTouchInput {
+            down(handle)
+            moveTo(handle + Offset(0f, -px(20.dp)))
+            moveTo(handle + Offset(0f, -px(24.dp)))
+        }
+        waitForIdle()
+        assertEquals(2, bends.size, "the moves before the point went")
+        assertTrue(bends.all { it.index == 0 }, "the stretch that is bent: $bends")
+
+        // The first point goes, and the selection with it: the place 0 now names the stretch from beat 5 to beat 7.
+        val left = curveOf(5.0 to -6f, 7.0 to -12f, 9.0 to -6f, 13.0 to -12f)
+        show(volumeLane(left))
+        onNodeWithTag(TAG).performTouchInput {
+            moveTo(handle + Offset(0f, px(10.dp)))
+            moveTo(handle + Offset(0f, px(20.dp)))
+            up()
+        }
+        waitForIdle()
+        assertEquals(2, bends.size, "a bend's drag went on bending after its point had gone")
+        assertEquals(left, lane.value.curve, "the curve that is left was bent")
+        assertEquals(1, settled, "the drag closes its step once")
+        assertEquals(emptyList(), moves)
+        assertEquals(emptyList(), added)
+        assertEquals(emptyList(), selected)
+        assertEquals(0, cleared)
+    }
+
+    /**
+     * A drag of a bend handle that is taken away closes its step once, with the bends it has set so far. A test's
+     * touch can be taken away on Android only (`testInputCancelsPointers`).
+     */
+    @Test
+    fun aBendDragThatIsCancelledSettlesOnceWithItsBendsSoFar() = runComposeUiTest {
+        if (!testInputCancelsPointers) return@runComposeUiTest
+        setLane(volumeLane(climb, selection = 1))
+        val handle = handleOf(0)
+        onNodeWithTag(TAG).performTouchInput {
+            down(handle)
+            moveTo(handle + Offset(0f, -px(24.dp)))
+            moveTo(handle + Offset(0f, -px(30.dp)))
+            cancel()
+        }
+        waitForIdle()
+        assertEquals(2, bends.size, "the bends before the gesture was taken away")
+        assertEquals(1, settled, "a cancelled bend drag closes its step once")
+        assertEquals(emptyList(), moves)
+        assertEquals(emptyList(), added)
+        assertEquals(emptyList(), selected)
         assertEquals(0, cleared)
     }
 
@@ -1311,6 +1432,96 @@ class AutomationLaneGestureTest {
         assertEquals(0, cleared)
     }
 
+    /**
+     * Spec FR-025 and FR-027: the two taps of a double tap are on the same thing. A tap on the selected point and at
+     * once one on the bend handle beside it are two taps, which bend nothing; a tap on the handle and at once one on
+     * the point are two taps, which remove nothing.
+     */
+    @Test
+    fun aTapOnAPointAndOneOnTheBendHandleBesideItAreNoDoubleTap() = runComposeUiTest {
+        // One stretch, 120 dp long, bent, its second point selected: the handle stands 60 dp along the lane from it.
+        val bowed = bent(climb, 0, Bend(0.5f, 0.9f))
+        setLane(volumeLane(bowed, selection = 1))
+        mainClock.autoAdvance = false
+        val point = Offset(xOf(10.0), rowOf(bowed.points[1].value))
+        val handle = handleOf(0)
+
+        tap(point.x, point.y)
+        tapAfter(TAP_GAP_MS, handle)
+        assertEquals(emptyList(), bends, "a tap on a point and at once one on the bend handle made the stretch straight")
+        assertEquals(emptyList(), deleted)
+        assertEquals(listOf(Triple<AutomationTarget, Int, Int>(volume, 1, 1)), selected, "the tap on the point selects it, the tap on the handle changes nothing")
+
+        // The tap on the handle is the first of the next pair: a tap on the point that follows it at once is no double tap either.
+        tapAfter(TAP_GAP_MS, point)
+        assertEquals(emptyList(), deleted, "a tap on a bend handle and at once one on the point removed the point")
+        assertEquals(emptyList(), bends)
+        assertEquals(List(2) { Triple<AutomationTarget, Int, Int>(volume, 1, 1) }, selected)
+        assertEquals(bowed, lane.value.curve, "the curve is as it was")
+        assertEquals(0, cleared)
+        assertEquals(0, settled)
+    }
+
+    /**
+     * A tap names its point by the place the point had on the curve at the touch. When a point has gone before the
+     * finger lifts (an undo, Delete in the point bar under another finger), that place names another point: the tap
+     * selects and removes nothing, and the tap that follows it at once is a first tap.
+     */
+    @Test
+    fun aTapOnAPointSelectsAndRemovesNothingWhenAPointHasGoneUnderTheFinger() = runComposeUiTest {
+        setLane(volumeLane(ridge, selection = 2))
+        mainClock.autoAdvance = false
+        val point = Offset(xOf(7.0), rowOf(-12f))
+        onNodeWithTag(TAG).performTouchInput { down(point) }
+        waitForIdle()
+        // The first point goes, and the selection with it: the place 2 now names the point at beat 9.
+        show(volumeLane(curveOf(5.0 to -6f, 7.0 to -12f, 9.0 to -6f, 13.0 to -12f)))
+        onNodeWithTag(TAG).performTouchInput { up() }
+        waitForIdle()
+        assertEquals(emptyList(), selected, "a tap whose point's place names another by now selected")
+        assertEquals(emptyList(), deleted)
+        assertEquals(0, cleared)
+        assertNothingChanged("a tap whose curve changed under the finger")
+
+        // The same place at once again: a first tap, on the point that stands there now.
+        compose()
+        tapAfter(TAP_GAP_MS, point)
+        assertEquals(listOf(Triple<AutomationTarget, Int, Int>(volume, 1, 1)), selected, "the next tap is a tap on the point that stands there")
+        assertEquals(emptyList(), deleted, "the tap after a stale tap was taken for the second of a double tap")
+    }
+
+    /**
+     * What three quick taps on the line do in the app, where the first tap's point is on the curve when the second
+     * comes down (the test answers `onAddPoint` as the controller does): the first adds a point and selects it, the
+     * second lands on that point and is a tap on it, not the second of a double tap, because the first was on the
+     * line; the third is the second tap on the same point and removes it (spec FR-019, FR-025).
+     */
+    @Test
+    fun threeQuickTapsOnTheLineAddAPointSelectItAndRemoveIt() = runComposeUiTest {
+        addsPoints = true
+        setLane()
+        mainClock.autoAdvance = false
+        // On the line midway between its two points, at beat 7.
+        val at = Offset(xOf(7.0), (rowOf(-12f) + rowOf(0f)) / 2)
+        tap(at.x, at.y)
+        assertEquals(1, added.size, "a tap on the line adds a point")
+        assertEquals(PointSelection(volume, 1), lane.value.selection, "the case's own ground: the added point is selected")
+
+        compose()
+        tapAfter(TAP_GAP_MS, at)
+        assertEquals(1, added.size, "a second tap, on the point the first added, added another")
+        assertEquals(listOf(Triple<AutomationTarget, Int, Int>(volume, 1, 1)), selected, "the second tap is a tap on the new point")
+        assertEquals(emptyList(), deleted, "two quick taps on the line removed the point they added")
+
+        compose()
+        tapAfter(TAP_GAP_MS, at)
+        assertEquals(listOf<Pair<AutomationTarget, Int>>(volume to 1), deleted, "the third tap is the second on the same point")
+        assertEquals(1, added.size)
+        assertEquals(fade, lane.value.curve, "the curve is as it was before the three taps")
+        assertEquals(emptyList(), bends)
+        assertEquals(0, cleared)
+    }
+
     /** Contracts/automation-ui.md §4: anywhere but on a selected point and on a bend handle a double tap stays two taps. */
     @Test
     fun aDoubleTapOnTheLineOrOnTheBareLaneStaysTwoTaps() = runComposeUiTest {
@@ -1414,6 +1625,30 @@ class AutomationLaneGestureTest {
         assertEquals(listOf(Triple<AutomationTarget, Int, Int>(volume, 0, 1)), selected, "the point between the leading edge and beat 4")
         assertEquals(emptyList(), timelineScrolls, "the timeline's own drag ran under a stretch that was being marked")
         assertNothingChanged("two marked stretches")
+    }
+
+    /**
+     * A marking that is taken away selects nothing and leaves the selection there was: only a finger that lifts ends a
+     * stretch. A test's touch can be taken away on Android only (`testInputCancelsPointers`).
+     */
+    @Test
+    fun aMarkingThatIsTakenAwaySelectsNothing() = runComposeUiTest {
+        if (!testInputCancelsPointers) return@runComposeUiTest
+        setLane(volumeLane(ridge, selection = 4))
+        val foot = laneHeight() - px(8.dp)
+        // Held on the bare lane at beat 4, then along the lane over the points at beats 5 and 7.
+        hold(Offset(xOf(4.0), foot))
+        onNodeWithTag(TAG).performTouchInput {
+            moveTo(Offset(xOf(6.0), foot))
+            moveTo(Offset(xOf(8.0), foot))
+            cancel()
+        }
+        waitForIdle()
+        assertEquals(emptyList(), selected, "a marking that was taken away selected")
+        assertEquals(PointSelection(volume, 4), lane.value.selection, "the selection there was")
+        assertEquals(0, cleared)
+        assertNothingChanged("a marking that was taken away")
+        assertEquals(emptyList(), timelineScrolls, "a marking that was taken away scrolled the timeline")
     }
 
     /**

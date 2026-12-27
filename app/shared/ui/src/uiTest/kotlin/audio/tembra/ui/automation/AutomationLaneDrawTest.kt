@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -139,6 +140,9 @@ class AutomationLaneDrawTest {
     /** What the lane reports to; set before the lane by the one case that taps it. */
     private var callbacks = AutomationCallbacks.None
 
+    /** The long-press time of the content that is set, in milliseconds. */
+    private var longPress = 0L
+
     /** The content's density and the view it shows, set as the content is composed. */
     private var pixelDensity: Density = Density(1f)
     private var viewport = viewportAt(1.0, REST)
@@ -222,6 +226,7 @@ class AutomationLaneDrawTest {
                 val port = remember(density, zoom) { viewportAt(density.density.toDouble(), zoom) }
                 pixelDensity = density
                 viewport = port
+                longPress = LocalViewConfiguration.current.longPressTimeoutMillis
                 Box(Modifier.size(laneWidth.value, HEIGHT).background(GROUND)) {
                     AutomationLane(
                         lane = shown.value,
@@ -1281,10 +1286,53 @@ class AutomationLaneDrawTest {
         val scrolled = viewportAt(1.0, SCROLLED)
         assertEquals(listOf(2, 3), stretches(PointSelection(volume, first = 0, count = shaped.points.size), scrolled), "with the whole curve selected, scrolled to beat 5 at 48 pixels to a beat")
 
+        // A stretch whose two points stand in one row has no bend to show, though their values differ: the fader's
+        // throw puts everything under −60 dB at its foot.
+        val foot = curveOf(AutomationPoint(Beats(4.0), -70f), AutomationPoint(Beats(10.0), -65f), AutomationPoint(Beats(14.0), -12f))
+        assertEquals(VolumeScale.travelOf(-70f), VolumeScale.travelOf(-65f), "the case's own ground: −70 dB and −65 dB are one row of the lane")
+        frame.write(foot, -12f, VolumeScale, rest)
+        frame.writeBends(foot, VolumeScale, PointSelection(volume, 0))
+        assertEquals(0, frame.bendCount, "a stretch that is level in the lane shows a bend handle")
+        frame.writeBends(foot, VolumeScale, PointSelection(volume, 1))
+        assertEquals(listOf(1), List(frame.bendCount) { frame.bendStretch(it) }, "beside the level stretch, the rise that follows it")
+
         // A setting without a curve has none.
         frame.write(null, -12f, VolumeScale, rest)
         frame.writeBends(null, VolumeScale, PointSelection(volume, 0))
         assertEquals(0, frame.bendCount, "the bend handles of a setting without a curve")
+    }
+
+    /**
+     * Spec FR-028 on the lane itself, its gesture handler and its draw node together: a touch held still on the bare
+     * lane and then drawn along it lays the band over the stretch between where it was held and where the finger is,
+     * and when the finger lifts the band lies over the points it selected.
+     */
+    @Test
+    fun aHeldTouchDrawnAlongTheLaneLaysTheBandOverItsStretchAndThenOverThePointsItSelected() = runComposeUiTest {
+        callbacks = AutomationCallbacks.None.copy(
+            onSelect = { target, first, count -> shown.value = shown.value.copy(selection = PointSelection(target, first, count)) },
+        )
+        setLane(shapedLane(first = null))
+        picture().assertNoBand("before any touch")
+
+        // Held at the lane's foot at beat 6.5, between the second point and the third, which stand 76 dp above it.
+        val held = Offset(xOf(6.5), picture().height - px(8.dp))
+        onNodeWithTag(TAG).performTouchInput { down(held) }
+        mainClock.advanceTimeBy(longPress + HOLD_SLACK_MS)
+        waitForIdle()
+        // Along the lane to beat 10, past the points at beats 8 and 9.5.
+        onNodeWithTag(TAG).performTouchInput {
+            moveTo(held + Offset(px(30.dp), 0f))
+            moveTo(Offset(xOf(10.0), held.y))
+        }
+        waitForIdle()
+        assertEquals(null, shown.value.selection, "a stretch that is still being marked selected")
+        picture().assertBandOver(xOf(6.5), xOf(10.0), "while the finger is down, from where it was held to where it is")
+
+        onNodeWithTag(TAG).performTouchInput { up() }
+        waitForIdle()
+        assertEquals(PointSelection(volume, first = 2, count = 2), shown.value.selection, "the release selects the points in the stretch")
+        picture().assertBandOver(xOf(8.0), xOf(9.5), "after the release, over the two points it selected")
     }
 
     // ---- A stretch that is being written (spec FR-035) ----
@@ -1521,6 +1569,9 @@ class AutomationLaneDrawTest {
 
         /** How near a touch counts as on the line or on a point (`spacing.automationReach`). */
         val REACH = 22.dp
+
+        /** How long past the long-press time a held touch is held, in milliseconds. */
+        const val HOLD_SLACK_MS = 100L
 
         /** The shortest stretch that shows a bend handle (`spacing.automationBendMin`). */
         val BEND_MIN = 44.dp

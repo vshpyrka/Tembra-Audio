@@ -299,9 +299,11 @@ internal class LaneFrame {
 
     /**
      * Finds the bend handles of [selection] in the frame as [write] left it (spec FR-027): one on every stretch with a
-     * selected point at either end that lies in view, is at least [bendMin] long and joins two points of different
-     * values. Called after [write], by the lane before it draws and by the gesture handler at a touch. Allocates nothing
-     * once its arrays have grown.
+     * selected point at either end that lies in view, is at least [bendMin] long and joins two points that stand at
+     * different heights. Two values the scale shows at one height (a volume of -70 dB and one of -65 dB, both under the
+     * fader's foot) make a level line, which has no height to bend and whose handle a drag could not move: the handler
+     * goes by the travel too. Called after [write], by the lane before it draws and by the gesture handler at a touch.
+     * Allocates nothing once its arrays have grown.
      *
      * A handle stands at the middle of its stretch in time, on the curve: the stretch is written as [write] writes it,
      * straight or with its bend, and the toolkit cuts it there. A stretch lies in view when its handle's centre does,
@@ -320,16 +322,18 @@ internal class LaneFrame {
         for (index in first..last) {
             val start = points[index]
             val end = points[index + 1]
-            // A level stretch has no height to bend.
-            if (start.value == end.value) continue
+            // A level stretch has no height to bend: by the travel, as the line is drawn and as a handle's drag counts.
+            val startTravel = scale.travelOf(start.value)
+            val endTravel = scale.travelOf(end.value)
+            if (startTravel == endTravel) continue
             val startX = viewport.xOf(start.beats).toFloat()
             val endX = viewport.xOf(end.beats).toFloat()
             if (endX <= startX || endX - startX < bendMin) continue
             val middle = (startX + endX) / 2f
             if (middle < -margin || middle > width + margin) continue
             val bend = start.bend
-            val endHeight = flipped(rowOf(scale.travelOf(end.value)))
-            bent.moveTo(startX, flipped(rowOf(scale.travelOf(start.value))))
+            val endHeight = flipped(rowOf(endTravel))
+            bent.moveTo(startX, flipped(rowOf(startTravel)))
             if (bend == null) bent.lineTo(endX, endHeight) else bent.bendTo(endX, endHeight, bend)
             bent.slice(startX, middle, half)
             holdBend(index, middle, flipped(half.y(half.pointCount - 1)))

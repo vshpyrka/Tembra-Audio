@@ -797,3 +797,118 @@ The rows are those of `screenshots/NOTES.md`.
   taken down when every setting it names follows its curve again or has lost it (`AutomationController.handedBack`,
   the contract's §7). Row 217: the two new cases of `AutomationControllerTest` fail without it; row 218: the UI
   module's host tests with it, 1 485 cases, no failure, no warning.
+
+## Phase 8, shaping the line (T108, 2026-12-27)
+
+**What was reviewed.** The phase's work before it came onto the branch, as `git diff 9246860e 21dd13f3 -- app/` on its
+side branch (20 files): the bend handle, the band and the marking in the lane's one draw node
+(`UI/automation/LaneDraw.kt`, `AutomationLane.kt`); the handle's drag and double tap, a point's double tap, the held
+touch that marks a stretch and the group's drag in the lane's one handler (`UI/automation/LaneGestures.kt`); `setBend`,
+`deletePoint`, `selectAll` and the group's moves (`UI/automation/AutomationController.kt`, `AutomationCallbacks.kt`);
+"Select all" in the lane's menu (`LaneHeader.kt`, `LaneStrip.kt`, `LaneColumn.kt`); the developer view's page "Bend"
+(`UI/devtools/BendPanel.kt`, `BendState.kt`, `CurveGallery.kt` and its copy, defaults and tags); and the phase's test
+classes (`AutomationLaneGestureTest`, `AutomationLaneDrawTest`, `LaneHeaderTest`, `PointBarTest`, `CurveGalleryTest` in
+`uiTest`, `AutomationControllerTest` in `commonTest`).
+
+**How.** A read-only agent of this session did the reading with `compose-performance` (`deferred-reads.md`,
+`stability.md`), `compose-component-design` (`modifier-layout.md`, `slot-apis.md`), `kotlin-api-design`
+(`functions.md`) and `compose-ui-testing-patterns` (`interaction-state.md`), against spec FR-025 to FR-030,
+`contracts/automation-ui.md` §4 and `contracts/curve-toolkit-additions.md`. It edited, built and ran nothing. It
+reported two risks, two defects, three smaller points, one reading of the spec to decide and one difference between a
+KDoc and the code, and named what only a run can show. I read the cited lines of each finding before I changed
+anything. The phase itself was written by helper agents of this session in a side worktree from one brief; what they
+decided beyond the brief is in `screenshots/NOTES.md`.
+
+### Findings
+
+| # | File | Skill | Rule | What was found | What was done |
+|---|------|-------|------|----------------|---------------|
+| 1 | `UI/automation/LaneGestures.kt` (`LaneTouch.find`) | `compose-component-design` | spec FR-027: a handle is shown from a stretch of 44 dp on, and dragging it MUST bend. Contract §4 orders a point before the line only; "a point before a handle" was the writers' rule | **A risk, and a reading decided.** A handle was searched only where no point was within the touch's 22 dp. On a stretch of 48 dp the handle stands 24 dp from both its points, so it answered within about 2 dp of its centre along the line: a touch inside its ring moved the selected point beside it, or selected the other | Handles are always searched, and of a point and a handle within reach the nearer is the one touched (the point where they are equally near). A point keeps the half of the gap on its side. The case that pinned "point first" is two cases now: the nearer of the two is found by a double tap, and on a 50 dp stretch a drag beside the ring bends while one nearer the point moves the point |
+| 2 | `UI/automation/LaneGestures.kt` (`dragBend`, and the tap's release) | `kotlin-api-design` | the KDoc of `movePoints`: an undo, or Delete in the point bar under another finger, leaves a place naming another point; contract §4, "made from the curve as it was at the touch" | **A defect, needing a second input.** A bend's drag went on calling `setBend` with the stretch's place of the touch after a point had gone: the stretch after it was bent, as a step of its own. The tap's release named its point the same way | The drag is given the lane and bends nothing more once the lane's selection or its number of points is another than at the touch; the step still closes once. A tap whose point or handle was found on a curve that has another number of points by the lift reports nothing and is no first tap of a double tap. One case each. The controller's own refusal (a stretch with no selected point at either end) is left for Phase 10, whose keys bend without a touch |
+| 3 | `UI/automation/LaneGestures.kt` (`dragBend`) | (the design, T102) | spec FR-027 is met as written | **A risk for the owner's hand.** A stretch whose two values lie less than about 16 dp apart in the lane leaves the handle less than the touch slop to travel: the first move that is a drag already gives one of the two extremes | Not changed: the handle stands under the finger, as a point does. A relative mapping (the finger's travel over a fixed throw) is the repair if the owner finds it coarse at T159; it is among the readings in `screenshots/NOTES.md` |
+| 4 | `uiTest/.../AutomationLaneGestureTest.kt` | `compose-ui-testing-patterns` | procedure step 4: assert an observable result of the behaviour named | **A defect in the tests.** With `touch.point == tapPoint && touch.bend == tapBend` taken out of the handler every case stayed green: the host added no point, so the second tap of "two taps on the line" never found one, and no case tapped a point and then the handle beside it | The host can answer `onAddPoint` as the controller does (the point on the curve, selected). Three quick taps on the line: one point added, the second tap a tap on it, the third removes it. A tap on the selected point and at once one on the handle bend nothing, and the reverse removes nothing |
+| 5 | `UI/automation/LaneGestures.kt` (the double tap on a handle), `AutomationController.setBend` | `kotlin-api-design` | smallest accurate owner | **Smaller, with a defect in it.** "A bend made straight is a step of its own" was closed twice: by the controller, which closes nothing for a stretch that is straight already, and again by the lane without that condition. A double tap on a straight stretch's handle cut a fader's drag elsewhere into two undo steps, against the controller's own KDoc | The lane's `onSettle` after the double tap is gone; the gesture case expects one `bend` and no step closed by the lane. The split into `onSetBend(bend)` and `onStraighten` is left for Phase 10, which needs the second for Enter |
+| 6 | `UI/automation/LaneDraw.kt` (`writeBends`), `AutomationController.setBend`, `LaneGestures.dragBend` | `kotlin-api-design` | one owner of "a level stretch has no bend"; the picture goes by travel | **Smaller.** The draw and the controller compared stored values, the drag compared travels. Volume points at −70 and −65 dB, which the fader's throw puts on one row, showed a ring that took the gesture and bent nothing | All three go by the setting's travel: no ring, no drag, no stored bend. A frame case and a controller case with −70 and −65 dB |
+| 7 | `UI/automation/LaneGestures.kt` (what a double tap removes) | (a reading) | spec FR-025, "a selected point"; FR-028 | **A reading to decide.** Two quick taps on an unselected point remove it (the first selects, the second finds it selected); with several selected a double tap removes the one under the finger alone (the first tap has narrowed the selection) | Not changed: both follow from "every tap is answered at once" and both are undone by one undo. For the owner's word (`screenshots/NOTES.md`) |
+| 8 | `uiTest/.../AutomationLaneDrawTest.kt`, `AutomationLaneGestureTest.kt`, `LaneHeaderTest.kt` | `compose-ui-testing-patterns` | "one wiring smoke test" | **Smaller.** The marking's band was tested on a box the test composed itself; nothing held that the handler writes the marking the lane draws. A bend's drag and a marking that are taken away, and "Select all" in the header column while a pass holds the curve, had no case | One case on the lane itself: a held touch drawn along it lays the band from where it was held to the finger, and after the lift over the points it selected. A cancelled bend drag settles once; a cancelled marking selects nothing (Android only: a test's touch cannot be taken away on iOS). The column's twin of the strip's case |
+| 9 | `UI/automation/LaneGestures.kt` (KDoc) | — | the KDoc and the behaviour differ | **Smaller.** "A gesture that has had a second finger down adds, selects, clears and moves nothing" holds before a drag begins; a drag or a marking that is under way stays the lane's, and a second finger may take it over when the first lifts, as with a point's drag since Phase 5 | The KDoc says so. The behaviour is as it was |
+
+### Checked and found in order
+
+- **The draw node** (`compose-performance`). `writeBends` and `holdBend` are an int loop over value classes with
+  the scratch curves reused and arrays that grow by doubling: nothing is allocated per draw once grown. `writeBand`,
+  `drawLaneBand` and `drawLaneBends` use inline draw calls; the handle's style is built once inside `remember`.
+  `LaneMarking` is read in `writeBand` only, so in the draw phase: the lane's composition reads none of it.
+  `AutomationLane` has no new parameter; the strip and the column add one lambda and one Boolean of the shape of
+  `onClear` and `canClear`, and the menu's items are remembered on the two Booleans.
+- **One handler** (`compose-component-design`). One `pointerInput` with its keys unchanged, one classification
+  (`LaneTouch.find`), and the same order in `find`, in the gesture's branches, in the tap's `when` and in the KDocs.
+  `LaneMenu`'s `onSelectAll` and `canSelectAll` are an action and its availability, not a shape flag; both entries are
+  always listed, "Select all" above "Clear automation". `BendPanel(state, modifier)` keeps its state in a `@Stable`
+  holder and hands the modifier once to its root.
+- **`Bend` in the gestures** (`kotlin-api-design`). A point never stores `Bend.Straight`. `Bend.moulded` takes the
+  fraction from the first value's travel to the second's, also for a falling stretch, clamped beyond the two; every
+  move moulds the bend of the touch, not the last move's. No interpolation by hand in `ui.automation`: the handle's
+  place comes from `bendTo` and `slice`, distances from `Curve.nearest`. `selectAll` goes through `select`, which
+  refuses a take and a written setting; `deletePoint` refuses the same, removes a curve's only point with the curve
+  and clears this lane's selection only.
+- **The gesture cases** (`compose-ui-testing-patterns`). The handler through callbacks on a host, the drawing through
+  pixel maps of the real lane, the commands in the controller's unit test. Every double-tap case holds the clock and
+  gives its gaps by hand. The ring's and the band's thresholds were reasoned at densities 1.0 and 2.625. No case was
+  weakened: `assertNothingChanged` and the soak's assertion are stricter than before.
+- **By hand, through the handler:** a tap is answered once; a held touch that lifts does nothing; no marking while
+  the lane is locked or written, at the touch, at the long-press time and at the release; `marking.end()` is always
+  reached and `onSettle` runs once per drag; the marking's ends are inclusive; after a removal or a straightening no
+  tap is kept; the band is clamped to the lane and the rings are clipped and found anew at every draw.
+
+### Left as it is
+
+- **Finding 3** (the handle on a low stretch) and **finding 7** (what a double tap removes): for the owner.
+- **The command's two meanings of no bend** (finding 5): `setBend(…, null)` still means "straight, as a step of its
+  own". Phase 10 splits it when Enter needs it.
+- **`AutomationLaneGestureTest`'s two assertions on where the host's own `placed()` put a dragged point** prove the
+  host and the core's `PointPlacement`, not the lane; what the lane owes is held by the assertions after them. They
+  stay as the case's own ground.
+- **A second finger during a marking** takes it over when the first lifts and the release still selects (finding 9).
+
+### Not checked in this review
+
+`PointBar.kt`, which has no change in this phase; the skill references the review did not route to
+(`composition-contracts.md`, `value-classes.md`, `multiplatform-boundaries.md`); the touch slop on iOS.
+
+### What only a run could show
+
+- **Whether it compiles:** it did at the first try, with three deprecated calls in a test file as the only warnings
+  (row 223 of `screenshots/NOTES.md`).
+- **The ring's and the band's pixel thresholds on real densities,** the readout against a sampled ring pixel, and the
+  band's row against the top label: the draw cases pass at 3.0 (the iPhone 18 Pro simulator) and at 3.5 (the Pixel
+  6 Pro); the density of 1.0 is the desktop emulators', which run with Phase 9's lanes.
+- **The SC-002 soak with the lane now waiting for the long-press time under every touch away from a point:** the
+  thousand seeded gestures of `AutomationLaneGestureTest` pass on the simulator and on the Pixel.
+- **A frame between two taps of one injection with the clock held:** the double-tap cases pass on both dispatchers,
+  the three that compose between taps among them.
+- **iOS under the marking** (`withTimeoutOrNull`, `dragByPointer`): the marking cases pass there, and the walk on the
+  simulator marks three points with a real held touch. The two cases of a gesture that is taken away return at once
+  on iOS and run for real on Android.
+- **Feel** (findings 1 and 3, and the handle's first jump to the finger's row): the owner's, at T159. By hand on the
+  Pixel a ring on a 93 dp stretch was dragged up and down and double-tapped from its centre without the points
+  beside it answering.
+- **The undo steps of a bend's drag with another edit in the air,** and **what `writeBends` allocates per draw**
+  (`AutomationAllocationTest` has no case for it): not run. The second is the measurement session's (T152 on).
+
+### Lanes run on the fixes (through `gradle-run`, `--warning-mode all`)
+
+The rows are those of `screenshots/NOTES.md`.
+
+- Row 227: the first compile of the repairs stopped inside the Kotlin compiler's incremental state, not in the
+  sources; row 228, the task compiled anew: `:shared:ui` on the host, 1 503 cases, no failure, no warning.
+- Row 229, the three changed classes on the iPhone 18 Pro simulator: 153 cases, no failure. Row 230, the host again
+  with the controller's level rule by travel and the stale tap's guard: 1 503 cases, no failure, no warning.
+- Row 231, the three classes on the Pixel 6 Pro: 154 cases, no failure, the cancelled bend drag and the cancelled
+  marking among them.
+- Row 232, `checkIos` on the iPhone 18 Pro simulator: `:shared:ui` 3 213 cases, no failure.
+- The Pixel's whole device lane with these repairs runs with Phase 9's (the rows of T113), as do the other targets.
+- **By hand on the Pixel 6 Pro** (quickstart §10's walk, `screenshots/NOTES.md`): the ring dragged both ways and
+  double-tapped, a point tapped onto the bent line, a point stopped at its neighbour's place and the project played
+  across it, three points marked by a held touch with the band under the finger, lowered, deleted and undone, and
+  "Select all" stepped down to the foot.

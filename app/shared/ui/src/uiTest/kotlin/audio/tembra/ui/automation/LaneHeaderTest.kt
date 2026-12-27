@@ -1000,6 +1000,16 @@ class LaneHeaderTest {
         assertTrue(selectedAll.isEmpty(), "a curve was selected while a take runs: $selectedAll")
     }
 
+    /** In the header column too, the line of a setting a pass has written is the pass's until it ends. */
+    @Test
+    fun inTheHeaderColumnAPassThatHoldsTheCurveLeavesSelectAllUnavailable() = runComposeUiTest {
+        setColumn(volumeLane().copy(written = true))
+        openTheMenu()
+        onNodeWithTag(SELECT_ALL).assertIsNotEnabled().performClick()
+        waitForIdle()
+        assertTrue(selectedAll.isEmpty(), "the points of a pass's working curve were selected: $selectedAll")
+    }
+
     /**
      * Quickstart §10: "Select all" chosen, the lane's selection is its whole curve, and the point bar stands in the
      * place of the controls, the menu's button among them, and counts every point: its buttons then report for all.

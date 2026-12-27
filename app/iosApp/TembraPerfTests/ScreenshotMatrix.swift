@@ -1289,8 +1289,9 @@ final class ScreenshotMatrix: XCTestCase {
         let line = lineY(0, travel: throwOf(level: settingValue()))
         let low = lineY(0, travel: 0.35)
         let top = lineY(0, travel: 1)
-        // Clear of the screen's leading edge, which is the system's to go back with.
-        let from: CGFloat = 0.2, to: CGFloat = 0.56
+        // Clear of the screen's leading edge, which is the system's to go back with, and both before the demo's end:
+        // the playhead stops there, and §10.3 plays across the second point's place.
+        let from: CGFloat = 0.2, to: CGFloat = 0.46
         let away = lanePoint(0.9, frame.maxY - 6)
 
         // A rise over four bars: a point on the line dragged down, a second on the flat line dragged to the top.
@@ -1324,10 +1325,19 @@ final class ScreenshotMatrix: XCTestCase {
         drag(lanePoint(quarter, onTheBend), lanePoint(to + 0.08, onTheBend))
         walked("10.3", "dragged onto its neighbour: \(laneWords(0))")
         shot("walk-10-3-shared-place"); sleep(3); keepProjectFile("walk-10-3-shared-place.json")
+        // The playhead goes to a little before the shared place by a tap on the ruler, which shares the lane's scale,
+        // and the project plays from there across it: the readout says from where to where.
+        let ruler = app.anchor(Anchors.timelineRuler)
+        let readout = app.anchor(Anchors.transportReadout)
+        func place() -> String { [readout.label, readout.value as? String ?? ""].filter { !$0.isEmpty }.joined(separator: " | ") }
+        if ruler.waitForExistence(timeout: 5) {
+            ruler.coordinate(withNormalizedOffset: CGVector(dx: to - 0.04, dy: 0.5)).tap(); sleep(1)
+        }
+        let playedFrom = place()
         tapIfPresent(Anchors.transportPlay); sleep(6)
         app.pauseIfPlaying(); sleep(1)
+        walked("10.3", "played across it, from \(playedFrom) to \(place()): \(laneWords(0))")
         tapIfPresent(Anchors.transportSkipStart, timeout: 2); sleep(1)
-        walked("10.3", "played across it: \(laneWords(0))")
         tapIfPresent(Anchors.timelineUndo); sleep(1)
         away.tap(); sleep(1)
         walked("10.3", "the drag undone: \(laneWords(0))")
@@ -1380,7 +1390,29 @@ final class ScreenshotMatrix: XCTestCase {
         app.terminate()
         app.launchArguments = ["--tembra-developer-view=curve-gallery"]
         app.launch()
-        if app.anchor("devtools.curveGallery").waitForExistence(timeout: 10) { sleep(1); shot("curve-gallery") }
-        else { print("ScreenshotMatrix: curve-gallery: this build shows no gallery (a Debug build has it)") }
+        let gallery = app.anchor("devtools.curveGallery")
+        guard gallery.waitForExistence(timeout: 10) else {
+            print("ScreenshotMatrix: curve-gallery: this build shows no gallery (a Debug build has it)"); return
+        }
+        sleep(1); shot("curve-gallery")
+        // The page "Bend" (feature 015) is the gallery's last: the gallery is scrolled until its plot is whole in the window.
+        let bend = app.anchor("devtools.curveGallery.bend")
+        let window = app.windows.firstMatch.frame
+        var tries = 0
+        while tries < 16, !(bend.exists && bend.frame.minY > window.minY + 60 && bend.frame.maxY < window.maxY - 40) {
+            gallery.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+                .press(forDuration: 0.05, thenDragTo: gallery.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)))
+            tries += 1
+        }
+        if bend.exists {
+            sleep(1); shot("curve-gallery-bend")
+            // Its handle dragged up: the stretch bowed.
+            let handle = app.anchor("devtools.curveGallery.bend.handle")
+            if handle.exists {
+                handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                    .press(forDuration: 0.1, thenDragTo: bend.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)))
+                sleep(1); shot("curve-gallery-bend-bowed")
+            }
+        } else { print("ScreenshotMatrix: curve-gallery-bend: the page was not reached") }
     }
 }

@@ -93,6 +93,12 @@ slop, and what it leaves scrolls or zooms the timeline (FR-021).
 - A point is found before the line, both within 22 dp of the touch. A tap takes the nearest point,
   selected or not (FR-020). A drag that starts within reach of a selected point moves the
   selection, also where an unselected point is nearer (FR-021, FR-022).
+- A bend handle is found before the line too. Of a point and a bend handle within reach the nearer
+  is the one touched (the point where the two are equally near): the handle of a stretch of 44 dp
+  stands within reach of both its points and answers around its own ring (FR-027).
+- A point or a handle is named by its place on the curve as it was at the touch. When a point has
+  come or gone since (an undo, Delete under another finger), the touch reports nothing more by
+  that place.
 - A drag uses `dragByPointer`; near the lane's leading or trailing edge it scrolls the timeline as
   a clip's drag does; Escape cancels it and puts the points back.
 - Each move is one `MoveAutomationPoints` made from the curve as it was at the touch, placed by

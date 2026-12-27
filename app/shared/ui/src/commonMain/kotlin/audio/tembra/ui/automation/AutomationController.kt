@@ -222,7 +222,8 @@ class AutomationController(
      * handle's drag, or with no [bend] the double tap that makes the stretch straight again. A point stores no bend
      * for a straight stretch, whether it is asked for as none or as [Bend.Straight], which a drag across the straight
      * line gives. Refused for a place that has no stretch to bend: the curve's last point, which none follows, and a
-     * stretch between two points of one value, which is flat whatever its bend and shows no handle.
+     * stretch whose two points stand at one place of the setting's travel, which is level in the lane whatever its
+     * bend and shows no handle: two points of one value, and two of a fader's values under its foot.
      *
      * One edit, which the engine hears as one curve. The moves of a drag up to [settle] are one undo step. A bend made
      * straight is a step of its own (spec FR-030): no release follows a double tap, so the step is closed here, before
@@ -231,8 +232,11 @@ class AutomationController(
      */
     fun setBend(target: AutomationTarget, index: Int, bend: Bend?) {
         if (locked() || written(target)) return
-        val points = project()?.automation(target)?.points ?: return
-        if (index < 0 || index >= points.lastIndex || points[index].value == points[index + 1].value) return
+        val project = project() ?: return
+        val points = project.automation(target)?.points ?: return
+        val scale = project.scale(target) ?: return
+        if (index < 0 || index >= points.lastIndex) return
+        if (scale.travelOf(points[index].value) == scale.travelOf(points[index + 1].value)) return
         val stored = bend?.takeUnless { it == Bend.Straight }
         if (points[index].bend == stored) return
         if (bend == null) settle()

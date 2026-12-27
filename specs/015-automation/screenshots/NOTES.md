@@ -405,6 +405,14 @@ the wrapper is given `./app/gradlew -p app …`.
 | 223 | 0010 | targeted | Does Phase 8 (bends, neighbours, the marked stretch, Select all) compile in `:shared:ui` with its screen tests, and do the host tests pass? | `:shared:ui:testAndroidHostTest :shared:ui:compileAndroidDeviceTest --continue --warning-mode all` | BUILD SUCCESSFUL in 24 s at the first compile: 1 503 host cases, no failure, none skipped. Three warnings, all in `AutomationLaneGestureTest.kt` (lines 216, 222, 245): `PersistentList.set` and `removeAt` are deprecated for `replacingAt` and `removingAt`; replaced |
 | 224 | 0011 | broad | With Phase 8 in, do the host lane and the engine's C++ tests pass and does everything compile without a warning, the screen tests included? | `checkAndroidHost engineHostTest :shared:ui:compileAndroidDeviceTest --continue --warning-mode all` | BUILD SUCCESSFUL in 13 s: every module's host lane ran or was up to date, the screen tests compiled; no warning. `engineHostTest` was up to date (the phase changes nothing in the engine); row 225 makes it run |
 | 225 | 0012 | broad | With Phase 8 in, does the iOS lane pass on the iPhone 18 Pro simulator, and do the engine's C++ tests (the strip's sudden change among them) pass when made to run? | `./gradlew checkIos "-Ptembra.iosSimulator=iPhone 18 Pro" :shared:engine:engineHostTest --rerun --continue --warning-mode all` | BUILD SUCCESSFUL in 2 m 53 s: `:shared:ui` 3 204 cases, no failure, none skipped (the other three modules up to date from row 216: core 1 032, data 249, engine 176); the engine's C++ tests made to run, 680 of 680 passed (`automation_strip_test`'s three sudden-change cases among them). No compiler warning; only the known konan-cache linker lines (351) |
+| 226 | 0013 | targeted | Does the debug app with Phase 8 install on the Pixel 6 Pro for the walk by hand? | `tools/gradlew-device.sh 19021FDEE001AH :androidApp:installDebug --warning-mode all` | BUILD SUCCESSFUL in 12 s; no warning |
+| 227 | 0014 | targeted | Do the host tests pass and do the device-test sources compile without warnings after the Phase 8 review repairs? | `:shared:ui:testAndroidHostTest :shared:ui:compileAndroidDeviceTest --continue --warning-mode all` | BUILD FAILED in 38 s, inside the Kotlin compiler and not in the sources: `:shared:ui:compileAndroidHostTest` stopped with `IllegalStateException: The following FqNames can't be derived from DirtyData.dirtyLookupSymbols: audio.tembra.core.curve.Bend`, its incremental state. The screen tests' compile in the same run went through, without a warning. Row 228 compiles the task anew |
+| 228 | 0015 | targeted | Does the host test compile succeed when the incremental state that failed inside the Kotlin compiler is rebuilt, and do the host tests pass with the device-test sources compiling without warnings? | `:shared:ui:compileAndroidHostTest --rerun :shared:ui:testAndroidHostTest :shared:ui:compileAndroidDeviceTest --continue --warning-mode all` | BUILD SUCCESSFUL in 14 s: 1 503 host cases, no failure, none skipped; no warning |
+| 229 | 0016 | targeted | Do the lane's gesture, draw and header test classes pass on the iPhone 18 Pro simulator after the Phase 8 review repairs? | `:shared:ui:iosSimulatorArm64Test --tests` for `AutomationLaneGestureTest`, `AutomationLaneDrawTest` and `LaneHeaderTest`, `"-Ptembra.iosSimulator=iPhone 18 Pro" --continue --warning-mode all` | BUILD SUCCESSFUL in 57 s: 153 cases (47, 27 and 79), no failure, none skipped; the two cases of a gesture that is taken away return at once there, as a test's touch cannot be cancelled on iOS. Only the known konan-cache linker lines |
+| 230 | 0017 | targeted | Do the UI module's host tests pass and the device-test sources compile without warnings with the controller's level rule by travel and the stale-tap guard? | `:shared:ui:testAndroidHostTest :shared:ui:compileAndroidDeviceTest --continue --warning-mode all` | BUILD SUCCESSFUL in 23 s: 1 503 host cases, no failure, none skipped; no warning |
+| 231 | 0018 | targeted | Do the lane's gesture, draw and header test classes pass on the Pixel 6 Pro, the cancelled bend drag and the cancelled marking among them? | `tools/gradlew-device.sh 19021FDEE001AH :shared:ui:connectedAndroidDeviceTest` with the three classes, `--continue --warning-mode all` | BUILD SUCCESSFUL in 4 m 35 s: 154 cases (48, 27 and 79), no failure, none skipped; the two cases of a gesture that is taken away run for real here. No warning; no touch left held, no test process left |
+| 232 | 0019 | broad | With the Phase 8 review repairs in, does the whole iOS lane pass on the iPhone 18 Pro simulator? | `./gradlew checkIos "-Ptembra.iosSimulator=iPhone 18 Pro" --continue --warning-mode all` | BUILD SUCCESSFUL in 2 m 41 s: `:shared:ui` 3 213 cases, no failure, none skipped (nine more than row 225: the review's cases; the other three modules up to date). No compiler warning; only the known konan-cache linker lines |
+| 233 | 0020 | targeted | Does the debug app with the Phase 8 review repairs install on the Pixel 6 Pro for the walk by hand? | `tools/gradlew-device.sh 19021FDEE001AH :androidApp:installDebug --warning-mode all` | BUILD SUCCESSFUL in 5 s; no warning |
 
 ## Where the work stood when the session's usage limit was reached (2026-12-22, late)
 
@@ -1383,12 +1391,18 @@ the walk goes by places in the lane and reads what happened from the lane's own 
 file the app saved after each step. One test, no failure, 147 s; the simulator was shut down after it. Captures under
 `phase8/iphone18pro-walk-10-*.png`.
 
+The table is the walk as it was run again after the review's repairs (with `testCurveGallery`: two tests, no
+failure, 179 s; the simulator shut down again). The first walk had put its second point at beat 66.75, past the
+demo's end at beat 64, where the playhead stops: its step 10.3 pressed Play and crossed nothing. The second point now
+stands at beat 53, and the step puts the playhead before it by a tap on the ruler and reads the transport's place
+before and after.
+
 | Step | What was done | What the app showed and saved |
 |------|---------------|-------------------------------|
-| 10.0 | Two taps on the Drums' volume line, the first point dragged down, the second to the top | "Drums, Volume automation, 2 points, on": −26.0 dB at beat 16.75, +6.0 dB at beat 66.75 |
+| 10.0 | Two taps on the Drums' volume line, the first point dragged down, the second to the top | "Drums, Volume automation, 2 points, on": −26.0 dB at beat 16.75, +6.0 dB at beat 53 |
 | 10.1 | The bend handle between them dragged up, then down past the middle, then tapped twice | Up: the stretch stores the bend (0.5, 1.0); down: (0.5, 0.0); after the double tap no bend at all. The finger went past the stretch's own values both ways and the bend stayed at the end of its range: the line never left the two points' values |
-| 10.2 | The stretch bent up again and tapped a quarter of the way along | "3 points": the new point at beat 29.25 with −4.0 dB, on the bent line; its two stretches carry the bends (0.5, 0.57) and (0.5, 1.0), the parts of the whole |
-| 10.3 | The new point dragged past the last one | It stopped at the last point's place: two points at beat 66.75, the dragged one first (−7.1 dB), then +6.0 dB, drawn as an upright step. Played across it (the listening step: a sudden change without a click; not listened to, the sound is off). The drag undone |
+| 10.2 | The stretch bent up again and tapped a quarter of the way along | "3 points": the new point at beat 25.75 with −4.0 dB, on the bent line; its two stretches carry the bends (0.5, 0.57) and (0.5, 1.0), the parts of the whole |
+| 10.3 | The new point dragged past the last one | It stopped at the last point's place: two points at beat 53, the dragged one first (−7.1 dB), then +6.0 dB, drawn as an upright step. The playhead put before it on the ruler and the project played from 00:22 to 00:29, across the place at 00:25.6 (the listening step: a sudden change without a click; not listened to, the sound is off). The drag undone |
 | 10.4 | A touch held 0.9 s on bare lane before the first point and dragged past the last | The three points marked, a band over their span, the bar reads "3 points" and its Delete is named "Delete 3 points". "−" twice: the first point from −26.0 to −27.0 dB. Delete: "no points". Undo: "3 points" |
 | 10.5 | The lane's menu, "Select all", "−" four times, then "−" held for ten seconds | "Delete 3 points". Four steps: every point 2 dB lower (−29.0, −7.0, +3.0 dB), the bends as they were. Held: the points at −59.5, −37.5 and −27.5 dB, each 30.5 dB lower, and one more "−" changes nothing |
 
@@ -1400,4 +1414,83 @@ Two things the walk showed that the cases do not say in so many words:
   whole stands still with its lowest point at −59.5 dB. The shape is kept exactly; FR-028's "when any of them reaches
   the end of the range" is met to within one step. For the owner's eye.
 - **The first of the three stretches showed no bend handle** while the three points were marked: at the demo's zoom
-  it is about 36 pt long, under the 44 dp of FR-027; the second, longer one showed its ring.
+  it is about 26 pt long, under the 44 dp of FR-027; the second, longer one showed its ring.
+
+The curve gallery's new "Bend" section (a developer view): `phase8/iphone18pro-curve-gallery-bend.png` as it opens
+(a straight stretch in its dashed box, the ring on its middle) and `…-bend-bowed.png` after the ring was dragged up
+(the stretch bowed, inside the box, the ring on the line).
+
+### What the review found, and what was done (T108; rows 227 on)
+
+The review's record is `evidence/skill-review.md`, "Phase 8". In short:
+
+- **A bend handle on a short stretch was mostly out of reach.** A point within 22 dp took the touch before the
+  handle was looked for, and on a stretch of 44 to about 60 dp the handle stands that near both its points: a touch
+  inside its ring moved the selected point instead of bending. Of a point and a handle within reach the nearer is
+  now the one touched. This changes the writers' rule "a point before a handle" (the contract's §4 orders a point
+  before the line only).
+- **A bend's drag went on by the stretch's old place after a point had gone** (Delete in the point bar under another
+  finger, an undo): the stretch after it was bent. The drag now bends nothing more once the lane's selection or its
+  number of points is another than at the touch, and a tap whose point was found on a curve that has changed by the
+  lift reports nothing.
+- **A double tap on the handle of a stretch that was straight already closed an undo step,** which cut a fader's
+  drag elsewhere in two: the lane closed the step a second time, without the controller's condition. It no longer
+  does.
+- **"A level stretch has no bend" went by stored values in two places and by travel in the third.** Two volume
+  points under the fader's foot (−70 and −65 dB, one row of the lane) showed a ring that took the gesture and bent
+  nothing. The draw, the drag and the controller go by the setting's travel now.
+- **The double tap's rule "the same point, the same handle" was held by no case,** and nothing held that the lane
+  draws the marking its handler writes. The test host can now answer a tap on the line as the controller does, and
+  there are cases for three quick taps on the line, for a tap on a point and one on the handle beside it, for the
+  band on the lane itself, for a bend drag and a marking that are taken away (Android only), and for "Select all"
+  in the header column while a pass holds the curve.
+
+Readings taken, for the owner to see (T159):
+
+- **On a low stretch the bend handle has two places.** Where a stretch's two values lie less than about 16 dp apart
+  in the lane, the handle's whole travel is shorter than the touch slop, so the first move of a drag already gives
+  the fullest bend one way or the other. FR-027 is met as written (the handle stands under the finger, as a point
+  does). A drag that counts the finger's travel over a fixed throw would give the steps between.
+- **What a double tap removes.** Two quick taps on an unselected point remove it (the first selects it), and with
+  several points selected a double tap removes the one under the finger alone (the first tap has narrowed the
+  selection). FR-025 says "a selected point" and "the selected points". Both follow from answering every tap at
+  once, and both are undone by one undo.
+- **A second finger during a marking or a bend's drag** takes the gesture over when the first lifts, as with a
+  point's drag since Phase 5.
+
+The Kotlin compiler's incremental state failed once on the way (row 227: `FqNames can't be derived from
+DirtyData.dirtyLookupSymbols`), with nothing wrong in the sources; the task compiled anew passes (row 228).
+
+### The walk by hand of quickstart §10 on the Pixel 6 Pro (T107, 2026-12-27; row 233)
+
+The debug build with the review's repairs, driven over adb by the nodes' tags and by places in the lane (a point and
+a bend handle have no node of their own before Phase 10); the phone under the run conditions (dimmed, silent, do not
+disturb). Captures under `phase8/pixel6pro-walk-10-*.png`. The Drums' volume lane held the rise of the first try (two
+points, the first at about −43 dB, the second at +5.0 dB at 12.2.2).
+
+| Step | What was done | What the app showed |
+|------|---------------|---------------------|
+| 10.1 | The second point tapped; the ring between the two points dragged up, then down past the middle, then tapped twice | The point bar and the point's readout "+5.0dB · 12.2.2"; a ring on the line half way along the stretch. Up: the stretch bows up and the ring rides on it; down: it bows down; the line stays between the two points' values both ways. The double tap: straight, the ring on the middle of the line |
+| 10.2 | The stretch bent up again and tapped a quarter of the way along | "3 points": the new point on the bowed line at −11.0 dB · 6.2, selected; the bow on both sides as before. Its longer stretch shows a ring, its shorter one (23 dp) none. The new point's readout stands partly over that ring (the known item of the single point's readout) |
+| 10.3 | The new point dragged 30 dp past the last one | It stopped at the last point's place: two points at 12.2.2, the dragged one at −11.2 dB under the other at +5.0 dB, joined by an upright line. The playhead put at 00:19 by a tap on the ruler and the project played to 00:29, across the place at about 00:21.6 (the listening step: a sudden change without a click; not listened to, the sound is off): the header's value read +5.0 dB after it |
+| 10.4 | A touch held 0.9 s on bare lane before the first point and drawn past the last | While the finger was down a band lay from where it was held to the finger. At the lift the three points were handles with the band over their span, the bar read "3 points", its Delete "Delete 3 points". "Lower" twice: every point 1 dB lower (the header's value from +5.0 to +4.0 dB). Delete: "no points". Undo: "3 points" again, none selected |
+| 10.5 | The lane's menu ("Select all" above "Clear automation"), "Select all", "Lower" four times, then "Lower" held for twelve seconds | "3 points" and "Delete 3 points". Four steps: every point 2 dB lower (+4.0 to +2.0 dB). Held: the curve went down as one until its lowest point stood at the lane's foot, the top one at −11.5 dB (13.5 dB lower, the shape kept), and stood still there |
+
+The first Play of the app's process asked "Allow Tembra Audio to send you notifications?", as in every walk before;
+left unanswered with Back, and Play pressed again. After the walk the curve was cleared ("Clear automation") and the
+lane closed; no touch was left held.
+
+### Targets of Phase 8 at its review's close (T107, T108)
+
+| Target | What ran | Result |
+|--------|----------|--------|
+| JVM host | `checkAndroidHost` (row 224); `:shared:ui` again with the review's repairs (rows 228 and 230) | Green: ui 1 503 cases, no warning |
+| Engine host (C++) | `engineHostTest`, made to run (row 225) | Green, the strip's sudden change among its cases |
+| iPhone 18 Pro simulator | `checkIos` (row 225), and again with the repairs (row 232); quickstart §10 through the app whole, twice (the second with the repairs and a step 10.3 that does play across the place); the curve gallery's Bend section | Green: ui 3 213 cases with the repairs; the walk's steps as specified |
+| Pixel 6 Pro (USB, Android 17) | The lane's three changed classes with the repairs (row 231); quickstart §10 by hand on the build with the repairs (row 233) | Green: 154 cases; the walk's steps as specified. **The whole `checkAndroidDevice` and the app's tests have not run on Phase 8's code alone**: they run once Phase 9 is on the branch, on code that holds both, and T107 stays open until then |
+| Pixel 7 Pro, Pixel Tablet and OPPO CPH2239 (through the tunnel), `Tembra_Desktop_API37` and `Tembra_Desktop_API34` emulators, iPad Pro 13-inch (M5), iPhone Duo and iPad mini (A17 Pro) simulators | Not run on Phase 8's code alone | Promised here by Phase 7's table; they run with Phase 9's lanes for the same reason as the Pixel's whole lane, and are named there |
+| `Pixel_9_Pro_Fold` emulator | Not run | The owner's own instance is still running with the app in front; not mine to use or stop without the owner's word, and a second cannot start beside it |
+| Redmi Note 5 (through the tunnel) | Not run | Offline in the tunnel |
+| iPhone 14 (physical) | Not run | Its test runner did not start twice ("Timed out while enabling automation mode", cause not found yet); tried again with Phase 9's walk |
+
+No emulator or simulator of mine was left running: the simulator was shut down after each walk.
