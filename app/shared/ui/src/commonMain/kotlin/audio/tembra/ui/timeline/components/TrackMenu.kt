@@ -10,6 +10,7 @@ import audio.tembra.ui.automation.AutomationMark
 import audio.tembra.ui.automation.automationMark
 import audio.tembra.ui.designsystem.TembraMenu
 import audio.tembra.ui.effects.EffectsCopy
+import audio.tembra.ui.pads.LocalDrumSequencerShown
 import audio.tembra.ui.theme.TembraIcon
 import audio.tembra.ui.timeline.TimelineCopy
 
@@ -23,7 +24,7 @@ import audio.tembra.ui.timeline.TimelineCopy
  *
  * A [drum] track's menu (feature 014, spec FR-011) holds "Drum sequencer" and "Add pattern" in "Add audio…"'s place,
  * since a drum track takes no audio: rows `.pads` and `.addPattern`, both unavailable while a count-in or a take runs
- * ([canOpenPads]). The mixer's strip opens the same menu.
+ * ([canOpenPads]). The mixer's strip opens the same menu. With the drum sequencer hidden neither row is listed.
  *
  * "Automation" comes after "Effects" where [onAutomation] is given (feature 015, spec FR-007; row `.automation`, the
  * journeys' `timeline.track.menu.automation`): it opens the track's lane and reads "Automation · 2" while two of the
@@ -57,7 +58,10 @@ internal fun TrackMenu(
     onAutomation: (() -> Unit)? = null,
     anchor: @Composable () -> Unit,
 ) {
-    val own = if (drum) {
+    // With the drum sequencer hidden (release builds, 2026-12-25) a drum track's menu offers no way into it.
+    val own = if (drum && !LocalDrumSequencerShown.current) {
+        emptyList()
+    } else if (drum) {
         listOf(
             MenuItemSpec(MENU_PADS, TimelineCopy.drumSequencer, TembraIcon.GridView, enabled = canOpenPads),
             MenuItemSpec(MENU_ADD_PATTERN, TimelineCopy.addPattern, TembraIcon.Add, enabled = canOpenPads),

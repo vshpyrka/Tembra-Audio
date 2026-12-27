@@ -5,6 +5,7 @@ import androidx.compose.ui.window.ComposeUIViewController
 import audio.tembra.engine.perf.PerfBuild
 import audio.tembra.ui.devtools.DeveloperViewRequest
 import audio.tembra.ui.metronome.MetronomeDebugRequest
+import audio.tembra.ui.pads.IosDrumSequencerShown
 import audio.tembra.ui.projects.EffectsLoadProjectRequest
 import audio.tembra.ui.projects.PadsLoadProjectRequest
 import audio.tembra.ui.projects.ProjectsSeedRequest
@@ -45,6 +46,7 @@ fun MainViewController(
     }) {
         App(
             appGraph = appGraph,
+            drumSequencerShown = IosDrumSequencerShown,
             developerView = DeveloperViewRequest.parse(developerView),
             tunerTestSignal = TunerTestSignalRequest.parse(tunerTestSignal),
             tunerNoiseGate = TunerNoiseGateRequest.parse(tunerNoiseGate),

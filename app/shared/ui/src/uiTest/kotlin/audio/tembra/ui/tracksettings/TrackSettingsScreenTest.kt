@@ -79,6 +79,8 @@ import audio.tembra.ui.transport.TransportCallbacks
 import audio.tembra.ui.transport.TransportUiState
 import dev.zacsweers.metrox.viewmodel.LocalMetroViewModelFactory
 import kotlin.math.abs
+import audio.tembra.ui.pads.LocalDrumSequencerShown
+import androidx.compose.ui.test.assertHasNoClickAction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -118,7 +120,7 @@ class TrackSettingsScreenTest {
      * The screen over controlled state. [size] makes it a window of that size whatever the test's own is (bounds are
      * then read between nodes, never from the root's corner); [frozen] holds the clock, as the tests of feature 009 do.
      */
-    private fun ComposeUiTest.setScreen(state: TrackSettingsUiState = this@TrackSettingsScreenTest.state, size: Pair<Dp, Dp>? = null, frozen: Boolean = true) {
+    private fun ComposeUiTest.setScreen(state: TrackSettingsUiState = this@TrackSettingsScreenTest.state, size: Pair<Dp, Dp>? = null, frozen: Boolean = true, drumSequencer: Boolean = true) {
         mainClock.autoAdvance = !frozen
         shown = state
         setContent {
@@ -133,7 +135,7 @@ class TrackSettingsScreenTest {
                     if (text != null) snackbar.showRackMessage(text, EffectsCopy.message(text, null)) { overloadsShown++ }
                 }
                 // Ctrl on both lanes: on iPad the menu bar serves the Command chords, so the test takes Android's way.
-                CompositionLocalProvider(LocalShortcutPlatform provides ShortcutPlatform(PrimaryModifier.Ctrl, menuServesPrimaryChords = false)) {
+                CompositionLocalProvider(LocalShortcutPlatform provides ShortcutPlatform(PrimaryModifier.Ctrl, menuServesPrimaryChords = false), LocalDrumSequencerShown provides drumSequencer) {
                     Box(if (size == null) Modifier else Modifier.requiredSize(size.first, size.second)) {
                         TrackSettingsScreenContent(
                             state = current,
@@ -212,6 +214,13 @@ class TrackSettingsScreenTest {
         assertTrue(kit.top >= pan.bottom, "the kit row $kit is not under the pan row $pan")
         onNodeWithTag(TrackSettingsTestTags.KIT).performClick()
         assertEquals(listOf("pads"), intents())
+    }
+
+    /** The drum sequencer hidden (release builds, 2026-12-25): the row still names the kit and opens nothing. */
+    @Test
+    fun withTheSequencerHiddenTheKitRowOnlyNamesTheKit() = runComposeUiTest {
+        setScreen(state.copy(name = "Drums", label = InstrumentLabel.Drums, kitName = "Studio"), drumSequencer = false)
+        onNodeWithTag(TrackSettingsTestTags.KIT).assertTextEquals("Kit: Studio").assertHasNoClickAction()
     }
 
     @Test

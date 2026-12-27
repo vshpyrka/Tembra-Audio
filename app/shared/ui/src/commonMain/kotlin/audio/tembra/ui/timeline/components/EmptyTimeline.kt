@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
+import audio.tembra.ui.pads.LocalDrumSequencerShown
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.TimelineCopy
 import audio.tembra.ui.timeline.TimelineTestTags
@@ -33,6 +34,8 @@ internal fun EmptyTimeline(
     canAddDrumTrack: Boolean = true,
 ) {
     var addTrackOpen by remember { mutableStateOf(false) }
+    // With the drum sequencer hidden (release builds, 2026-12-25) "+ Track" adds an audio track at once.
+    val drumSequencer = LocalDrumSequencerShown.current
     val colors = TembraTheme.colors
     val spacing = TembraTheme.spacing
     Column(
@@ -56,7 +59,7 @@ internal fun EmptyTimeline(
                 onDrumTrack = onAddDrumTrack,
                 canAddDrumTrack = canAddDrumTrack,
             ) {
-                TextButton(onClick = { addTrackOpen = true }, modifier = Modifier.testTag("${TimelineTestTags.EMPTY}.addTrack")) { Text(TimelineCopy.addTrack, color = colors.primary) }
+                TextButton(onClick = { if (drumSequencer) addTrackOpen = true else onAddTrack() }, modifier = Modifier.testTag("${TimelineTestTags.EMPTY}.addTrack")) { Text(TimelineCopy.addTrack, color = colors.primary) }
             }
             TextButton(onClick = onAddAudio, modifier = Modifier.testTag("${TimelineTestTags.EMPTY}.addAudio")) { Text(TimelineCopy.addAudio, color = colors.primary) }
         }

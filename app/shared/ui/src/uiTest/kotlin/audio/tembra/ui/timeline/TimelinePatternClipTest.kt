@@ -56,6 +56,8 @@ import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.DawColors
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.components.TrackLane
+import audio.tembra.ui.pads.LocalDrumSequencerShown
+import androidx.compose.runtime.CompositionLocalProvider
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.test.Test
@@ -90,11 +92,13 @@ class TimelinePatternClipTest {
         canEditPatterns: Boolean = true,
         canSplit: Boolean = false,
         handleDrag: HandleDrag? = null,
+        drumSequencer: Boolean = true,
     ) {
         setContent {
             TembraTheme {
                 densityScale = LocalDensity.current.density
                 inputModes = LocalInputModeManager.current
+                CompositionLocalProvider(LocalDrumSequencerShown provides drumSequencer) {
                 TrackLane(
                     track = track, index = 1, firstClipIndex = 0, viewport = port, selection = selection,
                     signature = TimeSignature.FourFour, height = 88.dp, grid = GridSize.Off,
@@ -115,6 +119,7 @@ class TimelinePatternClipTest {
                     onHandleDragEnd = { calls += "handleEnd" },
                     onHandleDragCancel = { calls += "handleCancel" },
                 )
+                }
             }
         }
     }
@@ -249,6 +254,41 @@ class TimelinePatternClipTest {
         assertEquals(listOf("Edit pattern", "Duplicate", "Longer by one bar", "Shorter by one bar", "Delete"), actions.map { it.label })
         for (action in actions) runOnIdle { assertTrue(action.action(), "${action.label} was not taken") }
         assertEquals(listOf("open(p1)", "duplicate(p1)", "longer(p1)", "shorter(p1)", "delete(p1)"), calls)
+    }
+
+    // --- The drum sequencer hidden (release builds, the owner's decision of 2026-12-25): the clip opens nothing ----------
+
+    @Test
+    fun withTheSequencerHiddenADoubleClickOnlySelects() = runComposeUiTest {
+        setLane(drumSequencer = false)
+        onNodeWithTag(first).performMouseInput { doubleClick() }
+        assertEquals(listOf("select(p1)", "select(p1)"), calls)
+    }
+
+    @Test
+    fun withTheSequencerHiddenEnterOnTheFocusedSelectedClipOnlySelectsIt() = runComposeUiTest {
+        setLane(selection = Selection.ClipSelected(trackId, clip.id), drumSequencer = false)
+        if (!enterKeyboardMode(inputModes)) return@runComposeUiTest
+        onNodeWithTag(first).requestFocus()
+        onNodeWithTag(first).performKeyInput { pressKey(Key.Enter) }
+        assertEquals(listOf("select(p1)"), calls)
+    }
+
+    @Test
+    fun withTheSequencerHiddenTheMenuHasNoEditPattern() = runComposeUiTest {
+        setLane(drumSequencer = false)
+        onNodeWithTag(first).performMouseInput { rightClick(Offset(40f, 44f)) }
+        waitForIdle()
+        onNodeWithTag(PerfAnchors.timelinePatternMenuEntry("edit")).assertDoesNotExist()
+        onNodeWithTag(PerfAnchors.timelinePatternMenuEntry("duplicate")).assertIsEnabled()
+        onNodeWithTag(PerfAnchors.timelinePatternMenuEntry("delete")).assertIsEnabled()
+    }
+
+    @Test
+    fun withTheSequencerHiddenAssistiveTechnologyIsOfferedTheOtherFourActions() = runComposeUiTest {
+        setLane(drumSequencer = false)
+        val actions = onNodeWithTag(first).fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        assertEquals(listOf("Duplicate", "Longer by one bar", "Shorter by one bar", "Delete"), actions.map { it.label })
     }
 
     @Test

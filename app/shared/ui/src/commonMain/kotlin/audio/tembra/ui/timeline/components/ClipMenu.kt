@@ -5,6 +5,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.DpOffset
 import audio.tembra.ui.designsystem.MenuItemSpec
 import audio.tembra.ui.designsystem.TembraMenu
+import audio.tembra.ui.pads.LocalDrumSequencerShown
 import audio.tembra.ui.theme.TembraIcon
 import audio.tembra.ui.timeline.TimelineCopy
 import audio.tembra.ui.timeline.TimelineTestTags
@@ -70,11 +71,13 @@ internal fun PatternClipMenu(
     offset: DpOffset = DpOffset.Zero,
     anchor: @Composable () -> Unit,
 ) {
+    // With the drum sequencer hidden (release builds, 2026-12-25) "Edit pattern" is not listed.
+    val edit = if (LocalDrumSequencerShown.current) MenuItemSpec(PATTERN_MENU_EDIT, TimelineCopy.editPattern, TembraIcon.GridView, enabled = canEdit) else null
     TembraMenu(
         expanded = expanded,
         onDismiss = onDismiss,
-        items = listOf(
-            MenuItemSpec(PATTERN_MENU_EDIT, TimelineCopy.editPattern, TembraIcon.GridView, enabled = canEdit),
+        items = listOfNotNull(
+            edit,
             MenuItemSpec(PATTERN_MENU_DUPLICATE, TimelineCopy.duplicate, TembraIcon.ContentCopy, enabled = canEdit),
             MenuItemSpec(CLIP_MENU_SPLIT, TimelineCopy.split, TembraIcon.ContentCut, enabled = canEdit && canSplit),
             MenuItemSpec(CLIP_MENU_DELETE, TimelineCopy.deleteClip, TembraIcon.Remove, enabled = canEdit),

@@ -1504,3 +1504,30 @@ observable condition instead of assuming an input landed).
   was removed, with the sheet still searched for 2 s afterwards (NOTES, T168).
 
 No finding.
+
+## 2026-12-25: the drum sequencer hidden from release builds (owner's request)
+
+Skills: `kotlin-api-design` (where the build's decision lives), `compose-state-and-effects` (the switch as a
+composition local, the hidden destination's fallback), `compose-component-design` (what a hidden control leaves),
+`compose-focus-navigation` (Enter when it opens nothing), `compose-ui-testing-patterns` (the tests' seam).
+
+- One decision, `drumSequencerShown(debugBuild, measurementBuild)` in common code with a host test, and one switch,
+  `DrumSequencerInRelease`. The platforms only supply their facts at the leaves: Android's `BuildConfig.DEBUG` and
+  `PerfBuild.PERF_ENABLED` (`AndroidDrumSequencerShown`), iOS's `Platform.isDebugBinary` (Xcode's Debug links a debug
+  framework, Release and Perf a release one) and `PerfBuild.PERF_ENABLED` (`IosDrumSequencerShown`). Swift is not
+  touched: the menu bar's sections read the same value in Kotlin.
+- The screens read `LocalDrumSequencerShown` (static: it never changes while the app runs). Its default is the
+  feature as built, so every existing test and preview keeps its meaning, and the roots (`App`, `MixerWindow`) take
+  the value as a required parameter, so no root can forget it.
+- The shell is the one gate on navigation: the hidden destination is out of the bar's and rail's items, and every
+  route (`select`, `onSelectDestination` for the Timeline's and track settings' requests, the shell's shortcut
+  targets) goes through the shown list. A `LaunchedEffect` keyed on the list and the selection returns a saved back
+  stack that stood on Pads to Timeline.
+- The drum header's button leaves its 44 dp (36 dp expanded) place empty, so the header does not change its layout;
+  menus, the overflow and the assistive actions drop their rows; the kit row keeps its text without the click.
+- Enter on a selected pattern clip declines (`editPattern` returns false), so the key reaches a focused control as it
+  does without a pattern clip; on the clip itself Enter and a double tap select.
+- Tests drive the plain content composables with the local set to false (Timeline screen, lane, track settings,
+  shortcut sheet) and one shell test over the real `ShellViewModel` for the items, Ctrl+4 and a drum track's header.
+
+No finding.

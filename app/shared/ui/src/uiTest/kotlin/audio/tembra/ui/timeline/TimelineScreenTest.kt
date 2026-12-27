@@ -71,11 +71,13 @@ import audio.tembra.ui.timeline.components.DELETE_CONFIRM_TAG
 import audio.tembra.ui.timeline.components.DELETE_DIALOG_TAG
 import audio.tembra.ui.timeline.components.METRONOME_SHEET_TAG
 import audio.tembra.ui.timeline.components.TEMPO_DIALOG_TAG
+import audio.tembra.ui.pads.LocalDrumSequencerShown
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -177,13 +179,13 @@ class TimelineScreenTest {
      * The screen over [state] at [layout]; [width] fixes the window's width whatever the device's (a phone's 360 dp, or
      * an expanded window's 900 dp, which may hang past a phone's edges), [daw] swaps the DAW colours.
      */
-    private fun ComposeUiTest.setScreen(state: TimelineUiState, layout: TimelineLayout, width: Dp? = null, daw: DawColors? = null) {
+    private fun ComposeUiTest.setScreen(state: TimelineUiState, layout: TimelineLayout, width: Dp? = null, daw: DawColors? = null, drumSequencer: Boolean = true) {
         screen.value = state
         mainClock.autoAdvance = false
         setContent {
             TembraTheme {
                 manager = LocalInputModeManager.current
-                CompositionLocalProvider(LocalDawColors provides (daw ?: LocalDawColors.current)) {
+                CompositionLocalProvider(LocalDawColors provides (daw ?: LocalDawColors.current), LocalDrumSequencerShown provides drumSequencer) {
                     Box(if (width != null) Modifier.requiredWidth(width).fillMaxHeight() else Modifier) {
                         LaunchedEffect(shown.value) {
                             val message = shown.value ?: return@LaunchedEffect
@@ -586,6 +588,70 @@ class TimelineScreenTest {
         onNodeWithTag(TimelineTestTags.OVERFLOW_BUTTON).performClick()
         onNodeWithTag(PerfAnchors.TIMELINE_OVERFLOW_EDIT_PATTERN).assertIsNotEnabled()
         onNodeWithTag(PerfAnchors.TIMELINE_OVERFLOW_DUPLICATE).assertIsNotEnabled()
+    }
+
+    // --- The drum sequencer hidden (release builds, the owner's decision of 2026-12-25) ---------------------------------
+
+    /** "+ Track" adds an audio track at once, as it did before feature 014: there is no second kind to choose. */
+    @Test
+    fun withTheSequencerHiddenPlusTrackAddsAnAudioTrackAtOnce() = runComposeUiTest {
+        setScreen(demoState(), TimelineLayout.Compact, drumSequencer = false)
+        mainClock.autoAdvance = true
+        onNodeWithTag(TimelineTestTags.ADD_TRACK).performClick()
+        assertEquals(listOf("addAudioTrack"), calls)
+        onNodeWithTag(PerfAnchors.TIMELINE_ADD_TRACK_AUDIO).assertDoesNotExist()
+        onNodeWithTag(PerfAnchors.TIMELINE_ADD_TRACK_DRUM).assertDoesNotExist()
+    }
+
+    @Test
+    fun withTheSequencerHiddenTheEmptyProjectsInvitationAddsAnAudioTrackAtOnce() = runComposeUiTest {
+        setScreen(TimelineUiState(loaded = true, isFirstContentReady = true), TimelineLayout.Compact, drumSequencer = false)
+        mainClock.autoAdvance = true
+        onNodeWithTag("${TimelineTestTags.EMPTY}.addTrack").performClick()
+        assertEquals(listOf("addAudioTrack"), calls)
+        onNodeWithTag(PerfAnchors.TIMELINE_ADD_TRACK_DRUM).assertDoesNotExist()
+    }
+
+    /** A drum track made before the sequencer was hidden still shows and plays its pattern clip, with no way into Pads. */
+    @Test
+    fun withTheSequencerHiddenADrumTracksRowOffersNoWayIntoIt() = runComposeUiTest {
+        setScreen(drumState(), TimelineLayout.Compact, drumSequencer = false)
+        mainClock.autoAdvance = true
+        onNodeWithTag(TimelineTestTags.patternClip(0)).assertContentDescriptionEquals("Pattern 1, pattern, Drums 2, bar 1, 2 bars")
+        onNodeWithTag(TimelineTestTags.pads(2)).assertDoesNotExist()
+        onNodeWithTag(TimelineTestTags.trackMenu(2)).performClick()
+        onNodeWithTag("${TimelineTestTags.TRACK_MENU}.settings").assertExists()
+        onNodeWithTag("${TimelineTestTags.TRACK_MENU}.delete").assertExists()
+        onNodeWithTag(PerfAnchors.TIMELINE_TRACK_MENU_PADS).assertDoesNotExist()
+        onNodeWithTag(PerfAnchors.TIMELINE_TRACK_MENU_ADD_PATTERN).assertDoesNotExist()
+        onNodeWithTag("${TimelineTestTags.TRACK_MENU}.addAudio").assertDoesNotExist()
+    }
+
+    @Test
+    fun withTheSequencerHiddenAnExpandedDrumHeaderHasNoPadsButton() = runComposeUiTest {
+        setScreen(drumState(), TimelineLayout.Expanded, width = 900.dp, drumSequencer = false)
+        mainClock.autoAdvance = true
+        onNodeWithTag(TimelineTestTags.patternClip(0)).assertExists()
+        onNodeWithTag(TimelineTestTags.pads(2)).assertDoesNotExist()
+    }
+
+    @Test
+    fun withTheSequencerHiddenTheOverflowHasNoEditPatternAndKeepsDuplicate() = runComposeUiTest {
+        setScreen(drumState().copy(selection = Selection.ClipSelected(PatternClipFixtures.drumTrackId, ClipId("p1"))), TimelineLayout.Compact, drumSequencer = false)
+        mainClock.autoAdvance = true
+        onNodeWithTag(TimelineTestTags.OVERFLOW_BUTTON).performClick()
+        onNodeWithTag(PerfAnchors.TIMELINE_OVERFLOW_EDIT_PATTERN).assertDoesNotExist()
+        onNodeWithTag(PerfAnchors.TIMELINE_OVERFLOW_DUPLICATE).assertIsEnabled()
+    }
+
+    /** Enter on the selected pattern clip is not the Timeline's while the sequencer is hidden, so the key goes on. */
+    @Test
+    fun withTheSequencerHiddenEnterOnASelectedPatternClipIsNotTheTimelines() {
+        val state = drumState().copy(selection = Selection.ClipSelected(PatternClipFixtures.drumTrackId, ClipId("p1")))
+        assertFalse(TimelineKeyTargets({ state }, { callbacks }, drumSequencer = { false }).editPattern())
+        assertTrue(calls.isEmpty(), "nothing was opened: $calls")
+        assertTrue(TimelineKeyTargets({ state }, { callbacks }).editPattern())
+        assertEquals(listOf("openPattern(p1)"), calls)
     }
 
     // --- Recording (feature 010, User Story 1; T048) ------------------------------------------------------------------

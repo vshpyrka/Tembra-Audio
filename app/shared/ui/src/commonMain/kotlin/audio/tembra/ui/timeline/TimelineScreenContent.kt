@@ -43,6 +43,7 @@ import audio.tembra.ui.drop.DropHoverBanner
 import audio.tembra.ui.drop.DropZone
 import audio.tembra.ui.drop.audioDropTarget
 import audio.tembra.ui.mixer.MixerSheet
+import audio.tembra.ui.pads.LocalDrumSequencerShown
 import audio.tembra.ui.session.AutomationTelemetry
 import audio.tembra.ui.session.InputTelemetry
 import audio.tembra.ui.session.MixTelemetry
@@ -129,7 +130,8 @@ internal fun TimelineScreenContent(
     // The ⌘ chords' menu commands on iPad (feature 011, spec FR-018a) act on the state showing now.
     val currentState by rememberUpdatedState(state)
     val currentCallbacks by rememberUpdatedState(callbacks)
-    val menuTargets = remember { TimelineKeyTargets({ currentState }, { currentCallbacks }) }
+    val drumSequencer = LocalDrumSequencerShown.current
+    val menuTargets = remember(drumSequencer) { TimelineKeyTargets({ currentState }, { currentCallbacks }, drumSequencer = { drumSequencer }) }
     RegisterShortcuts(ShortcutTargets(timeline = menuTargets))
     // The Master row (feature 015, spec FR-006, FR-057) is held here, above the list: in a project without tracks the
     // list takes the invitation's place for as long as the row is on show, the frames in which it closes included.

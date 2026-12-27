@@ -40,6 +40,7 @@ import audio.tembra.engine.perf.PerfTrace
 import audio.tembra.ui.designsystem.PointerShapes
 import audio.tembra.ui.designsystem.menuOffsetAt
 import audio.tembra.ui.designsystem.onSecondaryClick
+import audio.tembra.ui.pads.LocalDrumSequencerShown
 import audio.tembra.ui.timeline.PatternClipUi
 import audio.tembra.ui.timeline.TimelineCopy
 import kotlin.math.roundToInt
@@ -90,6 +91,8 @@ internal fun PatternClipNode(
     val hover by rememberUpdatedState(onHover)
     LaunchedEffect(hovered, clip.id) { hover(hovered) }
     val presses = remember(clip.id) { PressTimes() }
+    // With the drum sequencer hidden (release builds, 2026-12-25) the clip opens nothing: a double tap and Enter select it.
+    val canOpen = canEdit && LocalDrumSequencerShown.current
     var menuOffset by remember { mutableStateOf(DpOffset.Zero) }
     PatternClipMenu(
         expanded = menuOpen,
@@ -125,8 +128,8 @@ internal fun PatternClipNode(
                     this.selected = selected
                     // What the menu and the handle offer, offered without them; nothing while a take runs (FR-013, FR-067).
                     if (canEdit) {
-                        customActions = listOf(
-                            CustomAccessibilityAction(TimelineCopy.editPattern) { true.also { onOpen() } },
+                        customActions = listOfNotNull(
+                            if (canOpen) CustomAccessibilityAction(TimelineCopy.editPattern) { true.also { onOpen() } } else null,
                             CustomAccessibilityAction(TimelineCopy.duplicate) { true.also { onDuplicate() } },
                             CustomAccessibilityAction(TimelineCopy.longerByOneBar) { true.also { onLonger() } },
                             CustomAccessibilityAction(TimelineCopy.shorterByOneBar) { true.also { onShorter() } },
@@ -160,8 +163,8 @@ internal fun PatternClipNode(
                 .clickable(interactionSource = interaction, indication = null, role = Role.Button) {
                     when {
                         // Enter on the selected clip opens it, as Enter does on Timeline while it is selected (FR-018).
-                        presses.takeKey() -> if (canEdit && selected) onOpen() else onSelect()
-                        canEdit && presses.takeSecond(doubleTapMillis) -> onOpen()
+                        presses.takeKey() -> if (canOpen && selected) onOpen() else onSelect()
+                        canOpen && presses.takeSecond(doubleTapMillis) -> onOpen()
                         else -> onSelect()
                     }
                 }

@@ -1,5 +1,7 @@
 package audio.tembra.ui.shortcuts
 
+import audio.tembra.ui.pads.IosDrumSequencerShown
+
 /**
  * One command of the iPad's menu bar (feature 011, spec FR-022; contracts/keyboard-shortcuts.md rule 5): the [action]'s
  * name for [IosShortcutBridge.dispatch], its [label], and its key equivalent: [input] (one character), with Command
@@ -16,9 +18,12 @@ class MenuSection(val title: String, val commands: List<MenuCommand>)
  * ([ShortcutRegistry]). The Compose handlers leave these chords alone on iPad, so each fires once.
  */
 object IosShortcutBridge {
-    /** Every scope that has a Command chord, in navigation order; Undo and Redo are left to [undoRedo]. */
+    /**
+     * Every scope that has a Command chord, in navigation order; Undo and Redo are left to [undoRedo]. Without the drum
+     * sequencer (release builds, 2026-12-25) the menus list what the shortcut sheet lists then, so ⌘4 is no command.
+     */
     val sections: List<MenuSection> = ShortcutScope.entries.mapNotNull { scope ->
-        val commands = ShortcutCatalogue.all
+        val commands = ShortcutCatalogue.shown(IosDrumSequencerShown)
             .filter { it.scope == scope && it.action !in UndoRedo }
             .mapNotNull { it.command() }
         if (commands.isEmpty()) null else MenuSection(ShortcutCopy.scopeTitle(scope), commands)

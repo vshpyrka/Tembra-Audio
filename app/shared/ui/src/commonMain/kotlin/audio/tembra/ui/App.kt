@@ -27,6 +27,7 @@ import audio.tembra.ui.navigation.NavigationShell
 import audio.tembra.ui.perf.AudioHealthTicker
 import audio.tembra.ui.perf.AudioHealthWriteButton
 import audio.tembra.ui.perf.anchorRoot
+import audio.tembra.ui.pads.LocalDrumSequencerShown
 import audio.tembra.ui.projects.ProjectsSeedRequest
 import audio.tembra.ui.projects.EffectsLoadProjectRequest
 import audio.tembra.ui.projects.PadsLoadProjectRequest
@@ -49,13 +50,15 @@ import kotlinx.coroutines.withContext
  * FR-037) and [projectsSeed] (feature 009, T121) are set only by debug builds from their launch arguments; [stressProject]
  * (feature 012, the stress journey's 24-track project), [effectsLoadProject] (feature 013, the effects journey's
  * 26-effect load project) and [padsLoadProject] (feature 014, the pads journey's load project with four drum tracks)
- * by debug and measurement builds. The root carries [anchorRoot] so the benchmark
+ * by debug and measurement builds. [drumSequencerShown] says whether the drum sequencer of feature 014 shows
+ * ([audio.tembra.ui.pads.drumSequencerShown]: hidden from release builds since 2026-12-25). The root carries [anchorRoot] so the benchmark
  * journeys can reach the perf anchors (feature 007). The first composition starts the project session once
  * ([AppStartup]) and installs the lifecycle observer that saves on backgrounding (feature 009, spec FR-046).
  */
 @Composable
 fun App(
     appGraph: AppGraph,
+    drumSequencerShown: Boolean,
     developerView: DeveloperViewRequest = DeveloperViewRequest(null),
     tunerTestSignal: TestSignal? = null,
     tunerNoiseGate: TunerNoiseGateRequest? = null,
@@ -78,6 +81,7 @@ fun App(
         LocalTunerNoiseGate provides tunerNoiseGate?.gate,
         LocalMetronomeDebug provides metronomeDebug,
         LocalDroppedFilesReader provides appGraph.droppedFilesReader,
+        LocalDrumSequencerShown provides drumSequencerShown,
     ) {
         // The objects the screens' ViewModels are built from, built off the main thread once the first frame is up, so
         // the frame that opens a screen does not build them (AppGraph.prebuiltForScreens).

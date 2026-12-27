@@ -34,13 +34,16 @@ import audio.tembra.ui.profile.PROFILE_SHORTCUTS_TAG
 import audio.tembra.ui.profile.ProfileScreen
 import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import audio.tembra.ui.pads.LocalDrumSequencerShown
 import kotlin.test.Test
+import kotlin.test.assertFails
 import kotlin.test.assertTrue
 
 /**
  * The shortcut sheet (feature 011, spec FR-022; contracts/keyboard-shortcuts.md "The shortcut sheet"): every catalogue
- * entry, grouped by scope in navigation order (Everywhere first); opened from Profile's "Keyboard shortcuts" row; open
- * across a window change (its state is saveable in the shell); it takes focus and Escape closes it; a wheel scroll over
+ * entry the build shows, grouped by scope in navigation order (Everywhere first); opened from Profile's "Keyboard
+ * shortcuts" row; open across a window change (its state is saveable in the shell); it takes focus and Escape closes it; a wheel scroll over
  * the list shows its scrollbar.
  */
 @OptIn(ExperimentalTestApi::class)
@@ -58,10 +61,29 @@ class ShortcutSheetTest {
                 assertTrue(onNodeWithTag(previous).getUnclippedBoundsInRoot().top < top, "$scope is above the group before it")
             }
         }
-        for (shortcut in ShortcutCatalogue.all) {
+        for (shortcut in ShortcutCatalogue.shown(drumSequencer = true)) {
             onNodeWithTag(SHORTCUT_LIST_TAG).performScrollToNode(hasText(shortcut.label))
             onNodeWithText(shortcut.label).assertExists()
         }
+        // Profile is hidden in every build (the owner's decision of 2026-12-27).
+        assertFails("Open Profile is listed") { onNodeWithTag(SHORTCUT_LIST_TAG).performScrollToNode(hasText(ShortcutCopy.openProfile)) }
+    }
+
+    /** The drum sequencer hidden (release builds, the owner's decision of 2026-12-25): no Pads group, no "Open Pads", no "Edit pattern". */
+    @Test
+    fun withTheDrumSequencerHiddenTheSheetListsNothingOfIt() = runComposeUiTest {
+        setContent { TembraTheme { CompositionLocalProvider(LocalDrumSequencerShown provides false) { ShortcutSheet(onDismiss = {}) } } }
+        val groups = ShortcutScope.entries - ShortcutScope.Pads
+        groups.forEachIndexed { index, scope ->
+            onNodeWithTag(SHORTCUT_LIST_TAG).performScrollToIndex(index)
+            onNodeWithTag(shortcutGroupTag(scope)).assertExists("group $index is not $scope")
+        }
+        onNodeWithTag(shortcutGroupTag(ShortcutScope.Pads)).assertDoesNotExist()
+        for (label in listOf(ShortcutCopy.openPads, ShortcutCopy.editPattern)) {
+            assertFails("$label is listed") { onNodeWithTag(SHORTCUT_LIST_TAG).performScrollToNode(hasText(label)) }
+        }
+        onNodeWithTag(SHORTCUT_LIST_TAG).performScrollToNode(hasText(ShortcutCopy.openProjects))
+        onNodeWithText(ShortcutCopy.openProjects).assertExists()
     }
 
     @Test
