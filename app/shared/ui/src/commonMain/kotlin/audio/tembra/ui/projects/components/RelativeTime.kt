@@ -2,6 +2,7 @@ package audio.tembra.ui.projects.components
 
 import audio.tembra.ui.projects.ProjectsCopy
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.number
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Instant
@@ -12,7 +13,7 @@ import kotlin.time.Instant
  * Calendar days are counted in [zone], the device's by default.
  */
 object RelativeTime {
-    fun format(epochMs: Long, nowMs: Long, zone: TimeZone = TimeZone.currentSystemDefault()): String {
+    fun format(epochMs: Long, nowMs: Long, zone: TimeZone = TimeZoneContext.System.currentTimeZone()): String {
         val elapsed = nowMs - epochMs
         if (elapsed < MINUTE_MS) return ProjectsCopy.justNow
         if (elapsed < HOUR_MS) return "${elapsed / MINUTE_MS} m ago"
