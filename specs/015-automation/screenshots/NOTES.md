@@ -425,6 +425,9 @@ the wrapper is given `./app/gradlew -p app …`.
 | 243 | 0030 | broad | Does the whole device lane pass on the Pixel 6 Pro with Phases 8 and 9 and their reviews' repairs, without a warning? | `tools/gradlew-device.sh <Pixel 6 Pro> checkAndroidDevice --continue --warning-mode all` | BUILD FAILED in 2 m 46 s, not in a test: `:shared:ui:compileAndroidDeviceTest` stopped in the Kotlin compiler's incremental state ("The following FqNames can't be derived from DirtyData.dirtyLookupSymbols: …Percent, …ControlAutomation"), the third time in this feature (rows 190 and 237), so the ui module's tests did not run. The other three modules' device tests passed on the Pixel: core 20, data 3, engine 5 |
 | 244 | 0031 | targeted | Does the new case (a finger on the list keeps it from the row to show, and the request is answered) pass on the iPhone 18 Pro simulator with the rest of the Timeline's automation screen tests? | `:shared:ui:iosSimulatorArm64Test --tests "audio.tembra.ui.automation.TimelineAutomationTest" "-Ptembra.iosSimulator=iPhone 18 Pro" --warning-mode all` | BUILD SUCCESSFUL in 48 s: 61 cases, none failed, none skipped; no compiler warning |
 | 245 | 0032 | targeted | With the follow's handler for a scroll taken by a finger removed on purpose, does the new case fail on the iPhone 18 Pro simulator for the reason it names? | `:shared:ui:iosSimulatorArm64Test --tests "…TimelineAutomationTest.aFingerOnTheList*" "-Ptembra.iosSimulator=iPhone 18 Pro" --warning-mode all` | BUILD FAILED as it should: 1 case, 1 failure, "the request was not answered once: []. Expected [revealed], actual []". The handler was put back before anything else ran |
+| 246 | 0033 | broad | With the ui module's device tests compiled anew, do they and the app's own tests pass on the Pixel 6 Pro with Phases 8 and 9 and their reviews' repairs, without a warning? | `tools/gradlew-device.sh <Pixel 6 Pro> :shared:ui:compileAndroidDeviceTest --rerun :shared:ui:connectedAndroidDeviceTest :androidApp:connectedDebugAndroidTest --continue --warning-mode all` | BUILD FAILED in 48 m 11 s on feature 014's two base failures alone, with their messages of the base (the table of T001): `ShellPadsTest.backOnPadsShowsTheTimelineWithItsScrollAndZoomAsTheyWere` and `PadsSizeMatrixTest.everyStepPadAndControlIsAtLeast44dp…`. The ui module: 3 297 cases, those 2 failed, 8 skipped. The app's own tests: 59 cases, none failed, 15 skipped. No compiler warning. No touch left held on the phone |
+| 247 | 0034 | broad | With main merged into the feature branch (`db46fee3`), do the host lane and the iOS lane on the iPhone 18 Pro simulator pass without a warning? | `checkAndroidHost checkIos "-Ptembra.iosSimulator=iPhone 18 Pro" --continue --warning-mode all` | BUILD SUCCESSFUL in 3 m 9 s. Host: ui 1 552 (main's six with this branch's 1 546), the other modules up to date. iPhone 18 Pro simulator: ui 3 324. No failure, none skipped, no compiler warning |
+| 248 | 0035 | broad | Does the iOS lane pass on the iPad Pro 13-inch (M5) simulator with Phases 7 to 9 and main merged in? | `checkIos "-Ptembra.iosSimulator=iPad Pro 13-inch (M5)" --continue --warning-mode all` (piped into a filter by mistake, against the wrapper's rule; its outcome is read from the result files and the wrapper's ledger, and the lanes after it are run alone again) | BUILD SUCCESSFUL in 2 m 23 s: core 1 032, data 249, engine 176, ui 3 324; no failure, none skipped, no compiler warning |
 
 ## Where the work stood when the session's usage limit was reached (2026-12-22, late)
 
@@ -1626,3 +1629,31 @@ walk before; left unanswered with Back, and Play pressed again.
   hands the volume over (R14).
 - **Noted, nothing done:** an edit that sets the master volume to the value it has, with the curve off, still makes
   an undo step in the project's editor; only the three callers' guards keep that from happening.
+
+### Main merged in (2026-12-28; rows 247 on)
+
+`main` had moved nine commits on since this branch was cut (the drum sequencer hidden from release builds, the
+Profile destination hidden, the tuner's instrument icons, feature 014's last records). It was merged into
+`015-automation` locally as `db46fee3`, after Phase 9's commit (`5cdb6049`): three conflicts, each where both sides
+had added lines at one place (the imports of `TimelineScreenContent.kt` and `TrackSettingsForm.kt`, the KDoc of
+`TrackMenu`), both sides kept. Nothing is pushed. The lanes on the merged tree are rows 247 on; the targets that had
+waited since Phase 7 ran on it, so their results hold for Phases 7 to 9 and for the merge together.
+
+### Targets of Phase 9 at its close (T107, T113)
+
+| Target | What ran | Result |
+|---|---|---|
+| JVM host | `checkAndroidHost` on Phase 9's commit (row 242) and on the merged tree (row 247) | Passed both times; ui 1 546, then 1 552 with main's cases |
+| C++ engine | `:shared:engine:engineHostTest --rerun` on Phase 9's commit (row 242) | 680 of 680 |
+| iPhone 18 Pro simulator | `checkIos` on Phase 9's commit and on the merged tree (rows 242, 247); the walk of quickstart §11 through the app | Passed; ui 3 301, then 3 324; every step of the walk as specified |
+| iPad Pro 13-inch (M5) simulator | `checkIos` on the merged tree (row 248) | Passed; ui 3 324 |
+| Pixel 6 Pro (USB) | The ui module's device lane and the app's own tests on Phase 9's commit (row 246); the walk of quickstart §11 by hand | Feature 014's two base failures alone; every step of the walk as specified |
+| iPhone Duo simulator | `checkIos` on the merged tree, started as run 0036 | Its outcome was not read before the session's usage limit ended the work; to be run again |
+| Pixel 7 Pro, Pixel Tablet, OPPO CPH2239 (tunnel) | Not run yet on Phases 8 and 9 | Run conditions applied on the two Pixels; the three packages wait for the next session |
+| Android 17 and Android 14 desktop emulators | Not run yet on Phases 8 and 9 | The Android 17 one was started and shut down again unused when the usage limit was reached |
+| iPad mini (A17 Pro) simulator | Not run yet on Phases 8 and 9 | Waits for the next session |
+| Pixel 9 Pro Fold emulator | Not run | The owner's running instance; no answer yet on using it |
+| Redmi Note 5 (tunnel) | Not run | Offline |
+| iPhone 14 (physical) | Not run | Its test runner timed out a third time enabling automation mode, with the phone unlocked; the owner is asked to check Settings, Developer, Enable UI Automation |
+
+The listening step of quickstart §11 was announced and not listened to (sound off, the owner's rule).
