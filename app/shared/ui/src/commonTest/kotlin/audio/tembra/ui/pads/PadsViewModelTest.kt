@@ -980,6 +980,18 @@ class PadsViewModelTest {
         assertEquals(before, sequencer().tempo, "the whole drag undoes as one step")
     }
 
+    /** "Done" on a dialog nothing was changed in leaves undo and redo as they were (feature 009, T150). */
+    @Test
+    fun theTempoDialogsDoneWithoutAChangeIsNoUndoStepAndKeepsRedo() = test(beat) { bed ->
+        val before = bed.session.state.value
+        viewModel.tempoCommit(sequencer().tempo)
+        assertEquals(before.canUndo, bed.session.state.value.canUndo, "nothing was changed, so there is no step more")
+        viewModel.tempoCommit(Tempo(92))
+        viewModel.undo()
+        viewModel.tempoCommit(sequencer().tempo)
+        assertTrue(bed.session.state.value.canRedo, "the undone tempo can still be redone")
+    }
+
     @Test
     fun aRunOfTapsBecomesTheTempoAndEndsAfterItsWindow() = test(beat) { bed ->
         val before = sequencer().tempo

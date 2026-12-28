@@ -58,7 +58,7 @@ object ProjectEditor {
         is SetFollowsTempo -> setFollowsTempo(project, edit)
         is MoveClip -> moveClip(project, edit)
         is DeleteClip -> deleteClip(project, edit)
-        is SetTempo -> EditResult.Applied(project.copy(tempo = edit.tempo))
+        is SetTempo -> EditResult.Applied(if (edit.tempo == project.tempo) project else project.copy(tempo = edit.tempo))
         is SetTimeSignature -> EditResult.Applied(project.copy(timeSignature = edit.timeSignature))
         is SetMasterVolume -> EditResult.Applied(project.copy(masterVolume = edit.volume))
         is RenameProject -> renameProject(project, edit)
