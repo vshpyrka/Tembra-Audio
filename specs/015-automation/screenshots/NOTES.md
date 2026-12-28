@@ -1648,7 +1648,7 @@ waited since Phase 7 ran on it, so their results hold for Phases 7 to 9 and for 
 | iPhone 18 Pro simulator | `checkIos` on Phase 9's commit and on the merged tree (rows 242, 247); the walk of quickstart §11 through the app | Passed; ui 3 301, then 3 324; every step of the walk as specified |
 | iPad Pro 13-inch (M5) simulator | `checkIos` on the merged tree (row 248) | Passed; ui 3 324 |
 | Pixel 6 Pro (USB) | The ui module's device lane and the app's own tests on Phase 9's commit (row 246); the walk of quickstart §11 by hand | Feature 014's two base failures alone; every step of the walk as specified |
-| iPhone Duo simulator | `checkIos` on the merged tree, started as run 0036 | Its outcome was not read before the session's usage limit ended the work; to be run again |
+| iPhone Duo simulator | `checkIos "-Ptembra.iosSimulator=iPhone Duo" --continue --warning-mode all` on the merged tree (run 0036) | BUILD SUCCESSFUL in 2 m 27 s: core 1 032, data 249, engine 176, ui 3 324; no failure |
 | Pixel 7 Pro, Pixel Tablet, OPPO CPH2239 (tunnel) | Not run yet on Phases 8 and 9 | Run conditions applied on the two Pixels; the three packages wait for the next session |
 | Android 17 and Android 14 desktop emulators | Not run yet on Phases 8 and 9 | The Android 17 one was started and shut down again unused when the usage limit was reached |
 | iPad mini (A17 Pro) simulator | Not run yet on Phases 8 and 9 | Waits for the next session |
