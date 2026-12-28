@@ -192,11 +192,13 @@ import kotlin.time.TimeSource
  * changed, and alone otherwise. The kits are loaded once, on the engine's blocking dispatcher, at the first of three
  * moments: a project with a drum track opens, Pads comes on show with a project open, or the first drum track is added.
  *
- * Automation (feature 015, contracts/document-and-session.md §5) adds no launch site, no scope, no flow and no channel.
- * [AutomationEngineSync] is a field called on the caller's thread, this one, for every edit and history step, each a
- * bounded store on the engine (`setAutomation`, `setAutomationTable`): never on the engine's blocking dispatcher. The
- * curves of the effects' knobs need the racks' handles, so the whole table follows the racks' bind, sent from this
- * thread once the bind has returned; while the bind runs the sync is given no handle and sends no knob's curve.
+ * Automation (feature 015, contracts/document-and-session.md §5) adds no scope, no flow and no channel, and no launch
+ * site but the one of measurement builds: the [AutomationAckWatcher]'s, `watchAutomationAck`, a bounded poll while its
+ * interval is open, as the drums' is. [AutomationEngineSync] is a field called on the caller's thread, this one, for
+ * every edit and history step, each a bounded store on the engine (`setAutomation`, `setAutomationTable`): never on
+ * the engine's blocking dispatcher. The curves of the effects' knobs need the racks' handles, so the whole table
+ * follows the racks' bind, sent from this thread once the bind has returned; while the bind runs the sync is given no
+ * handle and sends no knob's curve.
  */
 @Inject
 @SingleIn(AppScope::class)
@@ -369,11 +371,14 @@ class ProjectSession(
     // The automation (feature 015, contracts/document-and-session.md §5). The sync remembers the curve the open
     // transport holds for each setting and sends what differs. An effect's curve needs the effect's handle: while a
     // bind's creates run on the engine's dispatcher this thread does not read them, and the bind ends with the table.
+    // Measurement builds add the watcher of the interval that ends at the engine's word (`automation.editToSound`);
+    // its poll runs on the I/O dispatcher, never on this thread.
     private val automationSync = AutomationEngineSync(
         audio = automation,
         handles = { if (effectsBinding) emptyMap() else effectsSync.handles },
         sendPlain = ::pushPlain,
         held = { recorder.held },
+        acks = if (PerfBuild.PERF_ENABLED) AutomationAckWatcher(automation, scope, ioDispatcher) else null,
     )
     private val automationFrame = TransportSnapshot()
 

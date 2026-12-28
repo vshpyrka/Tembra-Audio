@@ -12,6 +12,7 @@ import audio.tembra.ui.platform.AudioRouteMonitor
 import audio.tembra.ui.platform.BackgroundPlaybackHost
 import audio.tembra.ui.platform.MicrophonePermission
 import audio.tembra.ui.platform.WindowControls
+import audio.tembra.ui.projects.AutomationLoadProjectSeeder
 import audio.tembra.ui.projects.EffectsLoadProjectSeeder
 import audio.tembra.ui.projects.PadsLoadProjectSeeder
 import audio.tembra.ui.projects.ProjectsSeeder
@@ -43,6 +44,7 @@ interface AppGraph : ViewModelGraph {
     val stressProjectSeeder: StressProjectSeeder
     val effectsLoadProjectSeeder: EffectsLoadProjectSeeder
     val padsLoadProjectSeeder: PadsLoadProjectSeeder
+    val automationLoadProjectSeeder: AutomationLoadProjectSeeder
 }
 
 /**

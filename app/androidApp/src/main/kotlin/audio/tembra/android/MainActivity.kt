@@ -13,6 +13,7 @@ import audio.tembra.ui.App
 import audio.tembra.ui.devtools.DeveloperViewRequest
 import audio.tembra.ui.metronome.MetronomeDebugRequest
 import audio.tembra.engine.perf.PerfBuild
+import audio.tembra.ui.projects.AutomationLoadProjectRequest
 import audio.tembra.ui.projects.EffectsLoadProjectRequest
 import audio.tembra.ui.projects.PadsLoadProjectRequest
 import audio.tembra.ui.projects.ProjectsSeedRequest
@@ -79,11 +80,13 @@ class MainActivity : ComponentActivity() {
         val effectsLoadProject = if (BuildConfig.DEBUG || PerfBuild.PERF_ENABLED) EffectsLoadProjectRequest.parse(effectsLoadExtra()) else null
         // "tembra.pads.load" builds the pads journey's load project, feature 013's with four full drum tracks (feature 014, SC-008).
         val padsLoadProject = if (BuildConfig.DEBUG || PerfBuild.PERF_ENABLED) PadsLoadProjectRequest.parse(numberExtra(PADS_LOAD_EXTRA)) else null
+        // "tembra.automation.load" builds the automation journey's load project, feature 013's with 33 curves (feature 015, SC-007).
+        val automationLoadProject = if (BuildConfig.DEBUG || PerfBuild.PERF_ENABLED) AutomationLoadProjectRequest.parse(numberExtra(AUTOMATION_LOAD_EXTRA)) else null
         setContent {
             // This activity rotates in place (configChanges), which leaves Compose's window size one rotation behind on some
             // devices (API 28 and 30 seen); the wrapper hands every adaptive layout the laid-out window instead.
             ProvideLaidOutWindowSize {
-                App(appGraph = appGraph, drumSequencerShown = AndroidDrumSequencerShown, developerView = request, tunerTestSignal = testSignal, tunerNoiseGate = noiseGate, metronomeDebug = metronomeDebug, projectsSeed = projectsSeed, stressProject = stressProject, effectsLoadProject = effectsLoadProject, padsLoadProject = padsLoadProject)
+                App(appGraph = appGraph, drumSequencerShown = AndroidDrumSequencerShown, developerView = request, tunerTestSignal = testSignal, tunerNoiseGate = noiseGate, metronomeDebug = metronomeDebug, projectsSeed = projectsSeed, stressProject = stressProject, effectsLoadProject = effectsLoadProject, padsLoadProject = padsLoadProject, automationLoadProject = automationLoadProject)
             }
         }
     }
@@ -142,5 +145,8 @@ class MainActivity : ComponentActivity() {
 
         /** The extra that asks a debug or measurement build for the pads journey's load project (feature 014). */
         const val PADS_LOAD_EXTRA = "tembra.pads.load"
+
+        /** The extra that asks a debug or measurement build for the automation journey's load project (feature 015). */
+        const val AUTOMATION_LOAD_EXTRA = "tembra.automation.load"
     }
 }

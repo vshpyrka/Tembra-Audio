@@ -28,6 +28,7 @@ import audio.tembra.ui.perf.AudioHealthTicker
 import audio.tembra.ui.perf.AudioHealthWriteButton
 import audio.tembra.ui.perf.anchorRoot
 import audio.tembra.ui.pads.LocalDrumSequencerShown
+import audio.tembra.ui.projects.AutomationLoadProjectRequest
 import audio.tembra.ui.projects.ProjectsSeedRequest
 import audio.tembra.ui.projects.EffectsLoadProjectRequest
 import audio.tembra.ui.projects.PadsLoadProjectRequest
@@ -49,8 +50,9 @@ import kotlinx.coroutines.withContext
  * (feature 003, spec FR-032), [tunerNoiseGate] (feature 006, spec FR-023) and [metronomeDebug] (feature 004, spec
  * FR-037) and [projectsSeed] (feature 009, T121) are set only by debug builds from their launch arguments; [stressProject]
  * (feature 012, the stress journey's 24-track project), [effectsLoadProject] (feature 013, the effects journey's
- * 26-effect load project) and [padsLoadProject] (feature 014, the pads journey's load project with four drum tracks)
- * by debug and measurement builds. [drumSequencerShown] says whether the drum sequencer of feature 014 shows
+ * 26-effect load project), [padsLoadProject] (feature 014, the pads journey's load project with four drum tracks) and
+ * [automationLoadProject] (feature 015, the automation journey's load project with 33 curves) by debug and
+ * measurement builds. [drumSequencerShown] says whether the drum sequencer of feature 014 shows
  * ([audio.tembra.ui.pads.drumSequencerShown]: hidden from release builds since 2026-12-25). The root carries [anchorRoot] so the benchmark
  * journeys can reach the perf anchors (feature 007). The first composition starts the project session once
  * ([AppStartup]) and installs the lifecycle observer that saves on backgrounding (feature 009, spec FR-046).
@@ -67,6 +69,7 @@ fun App(
     stressProject: StressProjectRequest? = null,
     effectsLoadProject: EffectsLoadProjectRequest? = null,
     padsLoadProject: PadsLoadProjectRequest? = null,
+    automationLoadProject: AutomationLoadProjectRequest? = null,
 ) {
     LaunchedEffect(appGraph) { appGraph.appStartup.start() }
     // A debug seed (T121) fills the library once; it runs on the session scope, so a recreated activity never repeats it.
@@ -74,6 +77,7 @@ fun App(
     LaunchedEffect(appGraph, stressProject) { if (stressProject != null) appGraph.stressProjectSeeder.seed(stressProject) }
     LaunchedEffect(appGraph, effectsLoadProject) { if (effectsLoadProject != null) appGraph.effectsLoadProjectSeeder.seed() }
     LaunchedEffect(appGraph, padsLoadProject) { if (padsLoadProject != null) appGraph.padsLoadProjectSeeder.seed() }
+    LaunchedEffect(appGraph, automationLoadProject) { if (automationLoadProject != null) appGraph.automationLoadProjectSeeder.seed() }
     AppLifecycleObserver(appGraph.projectSession)
     CompositionLocalProvider(
         LocalMetroViewModelFactory provides appGraph.metroViewModelFactory,

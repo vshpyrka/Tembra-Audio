@@ -28,6 +28,7 @@ import audio.tembra.engine.TunerAudio
 import audio.tembra.ui.automation.AutomationViewStore
 import audio.tembra.ui.drop.ProjectFromAudio
 import audio.tembra.ui.drop.SessionProjectFromAudio
+import audio.tembra.ui.projects.AutomationLoadProjectSeeder
 import audio.tembra.ui.projects.ComposeDrumKitSource
 import audio.tembra.ui.projects.EffectsLoadProjectSeeder
 import audio.tembra.ui.projects.PadsLoadProjectSeeder
@@ -192,6 +193,19 @@ object AppBindings {
         demoAudio: DemoAudioSource,
         @Named("session") scope: CoroutineScope,
     ): PadsLoadProjectSeeder = PadsLoadProjectSeeder(repository, demoAudio, scope, beforeStart = startup::awaitStarted)
+
+    /**
+     * The load project of feature 015 (contracts/perf-instrumentation.md, phase `automation-load`): feature 013's with
+     * 33 curves that move for its whole length, built after the startup and written to the library whole.
+     */
+    @Provides
+    @SingleIn(AppScope::class)
+    fun provideAutomationLoadProjectSeeder(
+        repository: ProjectRepository,
+        startup: AppStartup,
+        demoAudio: DemoAudioSource,
+        @Named("session") scope: CoroutineScope,
+    ): AutomationLoadProjectSeeder = AutomationLoadProjectSeeder(repository, demoAudio, scope, beforeStart = startup::awaitStarted)
 
     /** Files dropped on Projects or opened with the app become a new project (feature 011, spec FR-026, FR-026a). */
     @Provides

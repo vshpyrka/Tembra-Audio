@@ -83,9 +83,10 @@ import audio.tembra.engine.EnginePoints
  *
  * `kotlin-concurrency-and-flow`: a plain class with no coroutine of its own. Every call is synchronous and bounded on
  * the engine, which copies what it is given under a mutex its callback never takes. Not thread-safe: the session calls
- * one function at a time, on its thread.
+ * one function at a time, on its thread. In a measurement build the watcher it is given ([AutomationAckWatcher]) is
+ * told of every single curve sent and owns the poll that follows; no other build has one.
  */
-class AutomationEngineSync(
+internal class AutomationEngineSync(
     private val audio: AutomationAudio,
     /** The engine's handle of every effect it holds now: [EffectsEngineSync.handles]. */
     private val handles: () -> Map<EffectId, Int>,
@@ -93,6 +94,8 @@ class AutomationEngineSync(
     private val sendPlain: (Project, AutomationTarget) -> Unit,
     /** The settings a hand is writing now (the recorder's `held`): none of them follows a curve in the engine meanwhile. */
     private val held: () -> Set<AutomationTarget> = { emptySet() },
+    /** The interval that ends at the engine's word (spec FR-029): given in measurement builds only, null otherwise. */
+    private val acks: AutomationAckWatcher? = null,
 ) {
     private val mapper = AutomationMapper()
 
@@ -110,6 +113,7 @@ class AutomationEngineSync(
     fun unbind() {
         bound = false
         sent.clear()
+        acks?.close()
     }
 
     /** The project closed: the packed points of its curves are let go. */
@@ -217,13 +221,22 @@ class AutomationEngineSync(
 
     private fun send(target: AutomationTarget, now: EngineCurve, was: EngineCurve?) {
         if (now == was) return
-        audio.setAutomation(now)
+        publish(now)
         sent[target] = now
     }
 
     private fun remove(target: AutomationTarget, was: EngineCurve) {
-        audio.setAutomation(was.copy(points = EnginePoints.None))
+        publish(was.copy(points = EnginePoints.None))
         sent.remove(target)
+    }
+
+    /**
+     * One curve to the engine, which publishes its table before it returns; a measurement build's watcher times the
+     * way from there to the callback (`automation.editToSound`).
+     */
+    private fun publish(curve: EngineCurve) {
+        audio.setAutomation(curve)
+        acks?.curvePublished()
     }
 
 }
