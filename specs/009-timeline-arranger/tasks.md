@@ -448,11 +448,14 @@ every target with zero warnings.
   TimelineRuler.kt`): keep the chip inside the canvas when the playhead is within half a chip of either edge
 - [ ] T149 On Medium windows (600–839 dp) at twice the font size the full toolbar does not fit; FR-055's fallback to the
   compact toolbar "when it fits" is not built (`UI/timeline/components/TimelineToolbar.kt`, `TimelineLayout.kt`)
-- [ ] T150 Undo becomes available after the tempo dialog's Done without a change, or after the long press on the
+- [X] T150 Undo becomes available after the tempo dialog's Done without a change, or after the long press on the
   metronome toggle (seen on iOS while capturing D1; the tempo stays 124). Not iOS-only: the captures after the zoom verdict
   saw the tempo dialog's Done with no change light Undo on the Pixel Tablet too, while the two strip toggles leave it off.
   Find which of `tempoCommit` and the toggle's long press records an empty undo step (`UI/timeline/TimelineViewModel.kt`)
-  and cover it in `TimelineViewModelTest`
+  and cover it in `TimelineViewModelTest`. Cause: `tempoCommit`. `ProjectEditor` answered a `SetTempo` to the tempo the
+  project has with a new copy, which the session records as a step; it now hands the project back as it was given. The
+  long press only opened the metronome sheet (a tap since `6549498`), which edits nothing: its captures follow the tempo
+  dialog's in the matrix. Tests in `ProjectEditorTest`, `TimelineViewModelTest`, `PadsViewModelTest`
 - [ ] T154 At 360 dp the metronome sheet's "Standard" pill sits under the system's gesture handle at the bottom edge (seen
   in D1 and again in the captures after the zoom verdict): for the owner to decide whether the sheet clears the
   navigation-bar inset (`UI/timeline/components/MetronomeSettingsSheet.kt`)
