@@ -428,6 +428,9 @@ the wrapper is given `./app/gradlew -p app …`.
 | 246 | 0033 | broad | With the ui module's device tests compiled anew, do they and the app's own tests pass on the Pixel 6 Pro with Phases 8 and 9 and their reviews' repairs, without a warning? | `tools/gradlew-device.sh <Pixel 6 Pro> :shared:ui:compileAndroidDeviceTest --rerun :shared:ui:connectedAndroidDeviceTest :androidApp:connectedDebugAndroidTest --continue --warning-mode all` | BUILD FAILED in 48 m 11 s on feature 014's two base failures alone, with their messages of the base (the table of T001): `ShellPadsTest.backOnPadsShowsTheTimelineWithItsScrollAndZoomAsTheyWere` and `PadsSizeMatrixTest.everyStepPadAndControlIsAtLeast44dp…`. The ui module: 3 297 cases, those 2 failed, 8 skipped. The app's own tests: 59 cases, none failed, 15 skipped. No compiler warning. No touch left held on the phone |
 | 247 | 0034 | broad | With main merged into the feature branch (`db46fee3`), do the host lane and the iOS lane on the iPhone 18 Pro simulator pass without a warning? | `checkAndroidHost checkIos "-Ptembra.iosSimulator=iPhone 18 Pro" --continue --warning-mode all` | BUILD SUCCESSFUL in 3 m 9 s. Host: ui 1 552 (main's six with this branch's 1 546), the other modules up to date. iPhone 18 Pro simulator: ui 3 324. No failure, none skipped, no compiler warning |
 | 248 | 0035 | broad | Does the iOS lane pass on the iPad Pro 13-inch (M5) simulator with Phases 7 to 9 and main merged in? | `checkIos "-Ptembra.iosSimulator=iPad Pro 13-inch (M5)" --continue --warning-mode all` (piped into a filter by mistake, against the wrapper's rule; its outcome is read from the result files and the wrapper's ledger, and the lanes after it are run alone again) | BUILD SUCCESSFUL in 2 m 23 s: core 1 032, data 249, engine 176, ui 3 324; no failure, none skipped, no compiler warning |
+| 249 | 0036 | broad | Does the iOS lane pass on the iPhone Duo simulator with Phases 7 to 9 and main merged in? | `checkIos "-Ptembra.iosSimulator=iPhone Duo" --continue --warning-mode all` | BUILD SUCCESSFUL in 2 m 27 s: core 1 032, data 249, engine 176, ui 3 324; no failure, none skipped |
+| 250 | 0037 | broad | With main merged in, do the engine's C++ tests pass and does the iOS lane pass on the iPad mini (A17 Pro) simulator? | `:shared:engine:engineHostTest --rerun checkIos "-Ptembra.iosSimulator=iPad mini (A17 Pro)" --continue --warning-mode all` | BUILD SUCCESSFUL in 2 m 25 s: C++ 680 of 680; the simulator's core 1 032, data 249, engine 176, ui 3 324; no failure, none skipped, no compiler warning |
+| 251 | 0038 | targeted | Does the debug app of the merged tree install on the Pixel 6 Pro, whose copy the app's own tests removed? | `tools/gradlew-device.sh <Pixel 6 Pro> :androidApp:installDebug --warning-mode all` (the phone now attached through the tunnel as `127.0.0.1:7101`, no longer by USB) | BUILD SUCCESSFUL; the app is on the phone again |
 
 ## Where the work stood when the session's usage limit was reached (2026-12-22, late)
 
@@ -1382,7 +1385,7 @@ once. The three packages run whole on the OPPO with Phase 8, whose code holds th
 | Pixel 7 Pro (through the tunnel), `Tembra_Desktop_API37` and `Tembra_Desktop_API34` emulators, iPad Pro 13-inch (M5), iPhone Duo and iPad mini (A17 Pro) simulators | Not run on Phase 7's code alone | They run once with Phase 8, whose code holds this phase's, and are named there |
 | `Pixel_9_Pro_Fold` emulator | Not run | The owner's own instance of it has been running since 2026-12-26 with the app in front; I did not start it, so I neither use nor stop it, and a second cannot start beside it. It waits for the owner's word |
 | Redmi Note 5 (through the tunnel) | Not run | Offline in the tunnel |
-| iPhone 14 (physical) | Not run yet | Its walks of quickstart §9 and §10 run together once Phase 8 builds |
+| iPhone 14 (physical) | Not run then; run on 2026-12-28 ("The iPhone 14's three walks", below) | Its walks of quickstart §9 and §10 were to run together once Phase 8 built |
 
 No emulator or simulator of mine was left running: the simulator of the walk was shut down after it.
 
@@ -1506,7 +1509,7 @@ lane closed; no touch was left held.
 | Pixel 7 Pro, Pixel Tablet and OPPO CPH2239 (through the tunnel), `Tembra_Desktop_API37` and `Tembra_Desktop_API34` emulators, iPad Pro 13-inch (M5), iPhone Duo and iPad mini (A17 Pro) simulators | Not run on Phase 8's code alone | Promised here by Phase 7's table; they run with Phase 9's lanes for the same reason as the Pixel's whole lane, and are named there |
 | `Pixel_9_Pro_Fold` emulator | Not run | The owner's own instance is still running with the app in front; not mine to use or stop without the owner's word, and a second cannot start beside it |
 | Redmi Note 5 (through the tunnel) | Not run | Offline in the tunnel |
-| iPhone 14 (physical) | Not run | Its test runner did not start twice ("Timed out while enabling automation mode", cause not found yet); tried again with Phase 9's walk |
+| iPhone 14 (physical) | Not run then; run on 2026-12-28 ("The iPhone 14's three walks", below) | Its test runner did not start twice ("Timed out while enabling automation mode"); the cause was found on 2026-12-28 |
 
 No emulator or simulator of mine was left running: the simulator was shut down after each walk.
 
@@ -1654,6 +1657,33 @@ waited since Phase 7 ran on it, so their results hold for Phases 7 to 9 and for 
 | iPad mini (A17 Pro) simulator | Not run yet on Phases 8 and 9 | Waits for the next session |
 | Pixel 9 Pro Fold emulator | Not run | The owner's running instance; no answer yet on using it |
 | Redmi Note 5 (tunnel) | Not run | Offline |
-| iPhone 14 (physical) | Not run | Its test runner timed out a third time enabling automation mode, with the phone unlocked; the owner is asked to check Settings, Developer, Enable UI Automation |
+| iPhone 14 (physical) | The walks of quickstart §9, §10 and §11 through the app whole, on the merged tree, on 2026-12-28 ("The iPhone 14's three walks", below) | Every step done; the listening steps announced and not listened to |
 
 The listening step of quickstart §11 was announced and not listened to (sound off, the owner's rule).
+
+### The iPhone 14's three walks (physical, iOS 27.2.1; 2026-12-28)
+
+**Why its runner had not started since Phase 7.** Each time a UI test starts, the phone shows a sheet, "Enter iPhone
+Passcode for "XCTest" / Enable UI Automation", and waits a minute for the passcode; nobody answered it, and the runner
+gave up with "Timed out while enabling automation mode". The phone's lock state had been read as unlocked, which is
+true and beside the point: the sheet asks again whatever the lock. It was found by capturing the phone's screen
+(`xcrun devicectl device capture screenshot`) fifteen, thirty-five and fifty-five seconds into a start. The remedy
+first named to the owner (a switch under Settings, Developer) was a guess and wrong for this phone: no such row was
+there. The owner entered the passcode on the sheet once, and the three walks then ran one after another without the
+sheet coming back.
+
+The app and the runner were built from the merged tree (`db46fee3` with the two records after it), Debug, with the
+signing team read at run time and written nowhere. Each walk is one test of `ScreenshotMatrix` through the app whole;
+the saved project file is not read on a physical phone (the runner cannot reach the app's container there), so the
+walks' readings are what the screen says.
+
+| Walk | Test, time | What it read |
+|---|---|---|
+| Quickstart §9, the hand-over rules | `testAutomationWalkHandOver`, 207 s, passed | A hand on the fader: "−40.0dB, automation off", still so two seconds on, "Turn on" offered, the lane "2 points, off". After "Turn on": −13.6 dB just after, +0.1 dB a second on, "automated". A move while stopped: off; one Undo: "+4.1dB, automated", the lane on. The switch off and on again: "automation off", then "−9.8dB, automated". A preset that keeps the setting (Tape Glue) leaves the curve on with no offer; one that changes it (Warm Tube): "Mix 80 %", off, "Turn on" offered. "Clear automation": no points, Undo offered; after Undo "2 points, off" |
+| Quickstart §10, the shapes | `testAutomationWalkShape`, 172 s, passed | Two bends and the double tap that makes the line straight; a tap on the bent line: 3 points; a point dragged onto its neighbour: 3 points kept, played across from 00:22 to 00:29; a marked run: "Delete 3 points", two steps down −26.0 to −27.0 dB, deleted to no points, undone to 3; "Select all": four steps down to −29.0 dB; "−" held for ten seconds: −59.5 dB, one more step −59.5 dB (the group stops within a step of the foot, as on the simulator) |
+| Quickstart §11, the Master row | `testAutomationWalkMaster`, 134 s, passed | Row 4 "Master, Master volume automation, no points", in view; a fall drawn: "2 points, on"; the master's fader "80 percent, automated" stopped, 38 % at 00:27, 20 % at 00:28, 80 % after the end; "Show automation" from the master's fader with the mixer open: the mixer from 402 pt, the Master row's lane from 243 to 394 pt, clear of the sheet (Phase 9's repair, on the phone); closed, the row left; started again: no Master row, 28 % stopped at 00:27, 3 % two seconds of playing on; cleared at the end |
+
+Captures (a choice of the walks' 37): `phase7/iphone14-walk-9-*.png` (5), `phase8/iphone14-walk-10-*.png` (5),
+`phase9/iphone14-walk-11-*.png` (4). Read: the bowed line with its handle and the selected point's readout
+(`phase8/iphone14-walk-10-1-bowed-up.png`), the Master row whole above the mixer's half sheet
+(`phase9/iphone14-walk-11-3-shown.png`). The listening steps of the three sections were announced and not listened to.
