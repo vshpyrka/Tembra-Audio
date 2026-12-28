@@ -113,9 +113,9 @@ entry's frequency within 1 cent on the real engine of both platforms. Release bu
    and never restarts on return.
 5. Drop-in recording: put a WAV of the guitar low E at `shared/ui/src/commonMain/composeResources/files/tuner/guitar-E2.wav`
    (see [contracts/reference-sounds.md](contracts/reference-sounds.md) for the naming rule), rebuild:
-   auditioning E2 plays the recording, looping seamlessly; every other string still plays the synthesized
-   tone. `./gradlew engineHostTest` now checks that file's pitch and fails if it is more than 1 cent off.
-   Remove the file before committing unless it is meant to ship.
+   auditioning E2 plays the recording, looping seamlessly; a string without a file plays the synthesized
+   tone (since 2026-12-28 every string has a bundled recording, so this replaces the one that ships). `./gradlew engineHostTest` now checks that file's pitch and fails if it is more than 1 cent off.
+   Restore the bundled file before committing unless yours is meant to ship.
 
 ## 6. Microphone permission (User Story 5)
 
