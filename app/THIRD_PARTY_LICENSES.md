@@ -67,6 +67,15 @@ machine or product, and no kit is named after one.
 | Electro | Synthesised by the tool (the same generators, harder and shorter) | The project's own work | None: the tool is the provenance (`tools/kits/manifest.json`) |
 | Lo-Fi | Derived by the tool from the Studio kit's files (slowed, saturated, band-limited, a noise floor) | The project's own work on CC0 1.0 material | The Studio kit's recordings, sound for sound (`tools/kits/manifest.json`) |
 
+The tuner's 25 reference recordings: `shared/ui/src/commonMain/composeResources/files/tuner/<instrument>-<note>.wav`,
+written by `tools/make-tuner-sounds.py`. The record of every file is `tools/tuner/manifest.json`, and the `README.md`
+beside the files names the original of each.
+
+| Instrument | Origin | Licence | Source |
+|---|---|---|---|
+| Guitar | Recordings: Electric Guitar FSBS (clean) by the FreePats project, retuned, trimmed and levelled by the tool | CC0 1.0 Universal | https://github.com/freepats/electric-guitar-FSBS-clean at 192cf0d9bf2c4ba6ead8e3524ba3f78818e4fe91 |
+| Cello | Recordings: Karoryfer x bigcat cello by Karoryfer Lecolds and bigcat instruments, played by Kamila Borowiak; the same changes | CC0 1.0 Universal | https://github.com/sfzinstruments/karoryfer-bigcat.cello at 6fd75fbfc1dbb3109bf26220ba1adea46188a18b |
+
 ## Test-only
 
 | Dependency | Version | Licence | Source |

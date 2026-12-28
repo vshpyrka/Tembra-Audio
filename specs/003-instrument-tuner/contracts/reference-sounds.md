@@ -13,7 +13,11 @@
 | length | at least 1 s; looping crossfades the last 10 ms into the first |
 
 Examples: `guitar-E2.wav` replaces the low E of every guitar preset that contains E2; `cello-C2.wav`
-replaces the cello C string. A note without a file plays the synthesized tone. No file ships in this feature.
+replaces the cello C string. A note without a file plays the synthesized tone.
+
+No file shipped with feature 003. Since 2026-12-28 every note of every preset has one: 20 for the guitar (a clean electric
+guitar) and 5 for the cello (bowed), 3 s each, made from CC0 recordings by `app/tools/make-tuner-sounds.py`. Authors, links
+and licences are in the `README.md` beside the files.
 
 ```kotlin
 sealed interface ReferenceSound {
