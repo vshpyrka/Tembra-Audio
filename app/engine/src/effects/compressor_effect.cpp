@@ -94,12 +94,25 @@ void CompressorEffect::snapControls() {
 }
 
 void CompressorEffect::stepControls() {
-    // Feature 015 (rule 10): a setting a curve moves takes the curve's value for the end of this period in place of
-    // its step. The ratio's smoother runs along the slope 1/R - 1: the curve's ratio is turned into it.
+    // Feature 015 (rule 10): a setting a curve moves follows the curve's value for the end of this period in place of
+    // its step. The ratio's smoother runs along the slope 1/R - 1: the curve's ratio is turned into it, and a way to
+    // the curve is gone along the slope as a hand's is, within the slopes of the ratio's range.
     stepSetting(compressor::kThresholdDb, threshold_);
     float fed = 0.0f;
-    if (fedValue(compressor::kRatio, 1.0f / (slope_.value() + 1.0f), fed)) {
-        slope_.snap(slopeOf(fed));
+    automation::FedTick ratio;
+    if (fedTick(compressor::kRatio, ratio)) {
+        const bool onItsWay = ratio.anew ? slope_.follow(slopeOf(ratio.exact), slopeOf(ratio.against)) : slope_.follow(slopeOf(ratio.exact));
+        if (onItsWay) {
+            const ParamRange range = paramRange(TEMBRA_EFFECT_COMPRESSOR, compressor::kRatio);
+            const float steepest = slopeOf(range.max);
+            const float flattest = slopeOf(range.min);
+            if (slope_.value() < steepest) {
+                slope_.pin(steepest);
+            } else if (slope_.value() > flattest) {
+                slope_.pin(flattest);
+            }
+        }
+        fedTook(compressor::kRatio, onItsWay);
     } else {
         slope_.step();
     }

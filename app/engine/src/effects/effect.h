@@ -20,10 +20,12 @@
 //    zeros, calls reset() and skips the effect until sound returns.
 //  - Since feature 015 (contracts/engine-c-abi-v13.md, renderer rule 10) a setting can follow an automation curve. The
 //    rack gives the effect a feed (feedFrom) while one of its settings has an entry. At each control tick a setting the
-//    feed moves takes the feed's answer as its smoother's value in place of a step toward its target (stepSetting); a
-//    setting with a way of its own to a new value takes the answer as that way's target (fedTarget). What the effect
-//    does inside a control period does not change, and without a feed nothing here does: the helpers then are the
-//    smoother's own step. process() tells the feed how far it has come (rendered()).
+//    feed moves is given the curve's value for the period's end in place of a step toward its target (stepSetting):
+//    its smoother is there at once where the value continues the last one, and goes to it as it goes to a hand's
+//    value where it does not (SettingSmoother::follow). A setting with a way of its own to a new value takes the
+//    answer as that way's target (fedTarget). What the effect does inside a control period does not change, and
+//    without a feed nothing here does: the helpers then are the smoother's own step. process() tells the feed how far
+//    it has come (rendered()).
 #ifndef TEMBRA_EFFECTS_EFFECT_H
 #define TEMBRA_EFFECTS_EFFECT_H
 
@@ -116,16 +118,24 @@ protected:
     bool feedMoving() const { return feed_ != nullptr && feed_->moving(); }
 
     /**
-     * A control tick of a setting whose smoother holds [current] in the setting's own unit: true and the feed's answer
-     * (the exact value of the period's end plus the correction) when a curve moves it, false when it steps as before.
+     * A control tick of a setting a curve moves: true and what the feed gives it, the curve's value at the end of the
+     * tick's period and whether it continues the last one (rules 9 and 10); false when the setting steps as before.
+     * A smoother that runs along another quantity than the setting's own (the compressor's ratio, the reverb's decay)
+     * turns the values into it, follows, and tells the feed with fedTook().
      */
-    bool fedValue(uint32_t index, float current, float& value) {
+    bool fedTick(uint32_t index, automation::FedTick& tick) {
         if (feed_ == nullptr || !feed_->moves(index)) return false;
-        value = feed_->valueAt(index, current);
+        tick = feed_->tickOf(index);
         return true;
     }
 
-    /** The same for a setting that glides to a target or is taken as it comes: the exact value, with no correction. */
+    /** The smoother of setting [index] took its tick; [onItsWay] while a way is left to the curve. */
+    void fedTook(uint32_t index, bool onItsWay) { feed_->took(index, onItsWay); }
+
+    /** [value], in the setting's own unit, kept within the setting's range (called for a fed setting only). */
+    float fedWithin(uint32_t index, float value) const { return feed_->within(index, value); }
+
+    /** The same for a setting that glides to a target or is taken as it comes: the exact value, with no way to it. */
     bool fedTarget(uint32_t index, float& value) {
         if (feed_ == nullptr || !feed_->moves(index)) return false;
         value = feed_->targetAt(index);
@@ -133,27 +143,36 @@ protected:
     }
 
     /**
-     * One control period of setting [index]: the feed's answer taken as the smoother's value when a curve moves the
-     * setting (rule 10), a step toward the target otherwise. True when the value moved.
+     * One control period of setting [index]: the curve's value followed when a curve moves the setting (rule 10), a
+     * step toward the target otherwise. True when the value moved.
      */
     template <typename Smoother>
     bool stepSetting(uint32_t index, Smoother& smoother) {
-        float value = 0.0f;
+        automation::FedTick tick;
+        if (!fedTick(index, tick)) return smoother.step();
         const float before = smoother.value();
-        if (!fedValue(index, before, value)) return smoother.step();
-        smoother.snap(value);
-        return value != before;
+        const bool onItsWay = tick.anew ? smoother.follow(tick.exact, tick.against) : smoother.follow(tick.exact);
+        if (onItsWay) {
+            // The curve goes on under a way that is still left, and may take the value past the end of the range.
+            const float value = smoother.value();
+            const float within = fedWithin(index, value);
+            if (within != value) smoother.pin(within);
+        }
+        fedTook(index, onItsWay);
+        return smoother.value() != before;
     }
 
     /**
-     * The same where the setting is not in the sound and its smoother would land on its target at once: the feed's
-     * answer when a curve moves it, so that the setting is where the curve is when it comes into the sound.
+     * The same where the setting is not in the sound and its smoother would land on its target at once: the curve's
+     * value when a curve moves it, with no way to it, so that the setting is where the curve is when it comes into
+     * the sound.
      */
     template <typename Smoother>
     void landSetting(uint32_t index, Smoother& smoother) {
-        float value = 0.0f;
-        if (fedValue(index, smoother.value(), value)) {
-            smoother.snap(value);
+        automation::FedTick tick;
+        if (fedTick(index, tick)) {
+            smoother.snap(tick.exact);
+            fedTook(index, false);
         } else {
             smoother.finish();
         }

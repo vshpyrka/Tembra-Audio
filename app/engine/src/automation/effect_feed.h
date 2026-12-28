@@ -1,20 +1,23 @@
 // An effect's feed (feature 015; contracts/engine-c-abi-v13.md, renderer rules 2, 6, 9 to 13): for each of an
-// effect's 24 settings the entry that feeds it, or none, with its cursor and its correction. One lives in every slot
+// effect's 24 settings the entry that feeds it, or none, with its cursor and whether a way is left. One lives in every slot
 // of the effect pool, beside the effect, and is the callback's alone. The renderer fills it when it takes a table;
 // the rack gives it each stretch its effect is about to process; the effect asks it at its control ticks.
 //
 //  - At rest (the curve has one value over the stretch, or the transport stands): the setting's value is the curve's
 //    stored number, laid over the effect's plain settings and handed to apply() the way a setter's value is, and only
 //    when it differs from the last one given (rule 6).
-//  - Moving: at each control tick the effect asks valueAt(). The answer is the exact value at the end of the tick's
-//    period plus the correction, and the setting's smoother takes it as its value (rule 10). A delay's time and a
-//    reverb's pre-delay ask targetAt(): the exact value alone, which their 60 ms glide goes to; a compressor's attack
-//    and release take the same as a setter's value.
+//  - Moving: at each control tick the effect asks tickOf(). The answer is the exact value at the end of the tick's
+//    period, and whether it continues what the setting was given last; the setting's smoother follows it (rule 10,
+//    SettingSmoother::follow). A delay's time and a reverb's pre-delay ask targetAt(): the exact value alone, which
+//    their 60 ms glide goes to; a compressor's attack and release take the same as a setter's value.
 //  - Whatever is not continuous with what the smoother holds (another entry, a sudden change, a place that jumped, a
-//    curve that begins to move while the setting is still on its way) starts a correction: the value held minus the
-//    exact one, to zero over 10 ms (rule 9). The feed does not ask how the setting came to hold what it holds; it looks
-//    at the smoother's value at the tick, so an effect that sounded before its first entry came is taken up without a
-//    step and an effect that starts from reset() (it was given the exact value, and took it at once) needs none.
+//    curve that begins to move while the setting is still on its way) starts a way to the curve: what the smoother
+//    holds less the curve's value there, which the smoother loses as it loses the way to a hand's value, a part of
+//    it each period (rule 9: a sudden change by a curve steps no harder than the same change by hand, SC-005). The
+//    way is the smoother's, in the quantity it runs along; the feed keeps only that one is left. It does not ask how
+//    the setting came to hold what it holds: the smoother measures its own value at the tick, so an effect that
+//    sounded before its first entry came is taken up without a step and an effect that starts from reset() (it was
+//    given the exact value, and took it at once) has no way to go.
 //  - An effect its rack passed over is asleep, is given nothing, and starts from the exact value (rule 11).
 //  - Rule 13: wherever the feed gives a value it has read from a curve, it looks whether a sudden change lies between
 //    the stretch it gave last and this one, and counts the ones whose place is more than 48 frames behind the frame the
@@ -23,7 +26,7 @@
 //
 // Rest or move is asked over the stretch widened by one control period on each side: a tick's period reaches up to 32
 // frames beyond its stretch, and asked so, an effect is given the same values at the same frames whatever the block
-// size. A correction that is running when its curve comes to rest is finished where it is, for the same reason. A feed
+// size. A way that is still left when its curve comes to rest is finished at the ticks, for the same reason. A feed
 // belongs to the effect whose handle it was given last; the rack uses it only while that handle is the slot's own, so
 // a slot that was reused never follows its old effect's curves (rule 2). The 24 entries are written before they are
 // read and are not initialised when a slot is made.
@@ -39,12 +42,18 @@
 #include <limits>
 
 #include "automation/automation_curve.h"
-#include "automation/correction.h"
 #include "automation/curve_eval.h"
 #include "automation/span.h"
 #include "effects/effect_kinds.h"
 
 namespace tembra::automation {
+
+/** What a setting a curve moves is given at a control tick (rules 9 and 10), in the setting's own unit and range. */
+struct FedTick {
+    float exact = 0.0f;    // the curve's value at the end of the tick's period
+    float against = 0.0f;  // where [anew]: the curve's value where the smoother's own stands, which the way is measured from
+    bool anew = false;     // [exact] does not continue what the setting was given last: a way to the curve starts
+};
 
 class EffectFeed {
 public:
@@ -54,8 +63,6 @@ public:
 
     EffectFeed(const EffectFeed&) = delete;
     EffectFeed& operator=(const EffectFeed&) = delete;
-
-    void setRate(uint32_t rate) { correctionFrames_ = correctionFrames(rate); }
 
     // --- The block prologue: a table is taken -------------------------------------------------------------------------
 
@@ -67,7 +74,7 @@ public:
         Entry& entry = entries_[param];
         if ((fed_ & bit) != 0 && entry.curve == curve) return;
         if ((fed_ & bit) == 0) {
-            entry.correction.clear();
+            entry.onItsWay = false;
             entry.given = kNothing;
             valued_ &= ~bit;  // nothing was given for it yet: until then the effect keeps its plain value
         }
@@ -155,9 +162,9 @@ public:
             Entry& entry = entries_[param];
             const bool moved = (moving_ & bit) != 0 && !woke;
             bool moves = !span.still && movesIn(*entry.curve, entry.cursor, from, to);
-            // A correction that is running when the curve comes to rest is finished where it is: the same 10 ms at
-            // every block size, where a setter's value would begin another way from the middle of it.
-            if (!moves && !span.still && moved && !jumped && (check_ & bit) == 0 && entry.correction.running()) moves = true;
+            // A way that is still left when the curve comes to rest is finished at the ticks: the same values at
+            // every block size, where a setter's value would be stepped to from the middle of it.
+            if (!moves && !span.still && moved && !jumped && (check_ & bit) == 0 && entry.onItsWay) moves = true;
             if (moves) {
                 moving |= bit;
                 if (!moved || jumped) check_ |= bit;
@@ -165,7 +172,7 @@ public:
                     // What the effect is given before its first tick: the exact value of its first frame. An effect
                     // that starts from reset() takes it at once, and the tick then finds nothing to correct; one that
                     // sounds takes it as a setter's value, and the tick takes it up from wherever it has come to.
-                    if (woke) entry.correction.clear();
+                    if (woke) entry.onItsWay = false;
                     entry.cursor.written = clamped(param, valueAtFrame(*entry.curve, entry.cursor, span.frame, span.framesPerBeat));
                     wrote(entry, span.frame);
                     valued_ |= bit;
@@ -174,7 +181,7 @@ public:
             }
             // Rule 6: at rest, the stored number of the point the cursor stands at; stopped, the value of the place.
             const float value = clamped(param, span.still ? valueAtFrame(*entry.curve, entry.cursor, span.frame, span.framesPerBeat) : entry.curve->points()[entry.cursor.stretch].value);
-            entry.correction.clear();
+            entry.onItsWay = false;
             entry.cursor.written = value;
             valued_ |= bit;
             if (!(value == entry.given) || woke) {
@@ -191,8 +198,8 @@ public:
 
     /**
      * The settings to hand to apply(): the plain ones with every fed setting's value laid over (rule 6), at rest the
-     * resting value and moving the last one written. A setting whose entry is new keeps its plain value until begin()
-     * has seen it.
+     * resting value and moving the curve's value it was given last, which is its smoother's target. A setting whose
+     * entry is new keeps its plain value until begin() has seen it.
      */
     void overlay(float* values) const {
         std::memcpy(values, plain_, sizeof(plain_));
@@ -210,41 +217,47 @@ public:
     bool moving() const { return moving_ != 0 && !heldBack(); }
 
     /**
-     * Rule 10, at a control tick, for a setting whose smoother holds [current]: the exact value at the end of the
-     * tick's period plus the correction. The smoother takes the answer as its value.
+     * Rules 9 and 10, at a control tick of a moving setting: the exact value at the end of the tick's period, and
+     * whether the setting's smoother can take it as the continuation of what it holds. The effect follows it and
+     * answers with took().
      */
-    float valueAt(uint32_t index, float current) {
+    FedTick tickOf(uint32_t index) {
         Entry& entry = entries_[index];
         const uint32_t bit = 1u << index;
         const int64_t end = frame_ + kStride;
+        FedTick tick;
         if ((check_ & bit) != 0) {
             // Rule 9: the setting began to move, its entry is another object or its place jumped. What its smoother
-            // holds is taken up from where it is, unless it is already on the curve.
+            // holds is taken up from where it is: it stands against the curve's value of this frame, and a smoother
+            // that is already on the curve has no way to go.
             check_ &= ~bit;
-            const float now = clamped(index, valueAtFrame(*entry.curve, entry.cursor, frame_, framesPerBeat_));
+            tick.against = clamped(index, valueAtFrame(*entry.curve, entry.cursor, frame_, framesPerBeat_));
+            tick.anew = true;
             wrote(entry, frame_);  // rule 13: a setting that begins to move is given what its curve did since its rest
-            if (near(current, now)) {
-                entry.correction.clear();
-            } else {
-                entry.correction.start(current - now, correctionFrames_);
-            }
         }
-        // A sudden change inside the period is not continuous with what was written last.
+        // A sudden change inside the period is not continuous with what was given last: the way starts at the change.
         const bool sudden = nextJump(*entry.curve, entry.cursor, edgeOf(frame_, framesPerBeat_), edgeOf(end, framesPerBeat_)) != kNoJump;
-        const float exact = valueAtFrame(*entry.curve, entry.cursor, end, framesPerBeat_);
+        tick.exact = clamped(index, valueAtFrame(*entry.curve, entry.cursor, end, framesPerBeat_));
         wrote(entry, frame_);
-        if (sudden) entry.correction.start(current - exact, correctionFrames_);
-        entry.correction.advance(static_cast<uint32_t>(kStride));
-        const float value = clamped(index, exact + entry.correction.value);
-        entry.cursor.written = value;
+        if (sudden) {
+            tick.against = tick.exact;
+            tick.anew = true;
+        }
+        entry.cursor.written = tick.exact;
         valued_ |= bit;
         entry.given = kNothing;  // at its next rest it is given the resting value again
-        return value;
+        return tick;
     }
+
+    /** The smoother of setting [index] followed its tick; [onItsWay] while a way to the curve is left (rule 9). */
+    void took(uint32_t index, bool onItsWay) { entries_[index].onItsWay = onItsWay; }
+
+    /** [value] within the range of setting [index]. */
+    float within(uint32_t index, float value) const { return clamped(index, value); }
 
     /**
      * The same for a setting that has a way of its own to a new value (a delay's time, a reverb's pre-delay: a glide of
-     * 60 ms) or that is taken as it comes (a compressor's attack and release): the exact value, with no correction.
+     * 60 ms) or that is taken as it comes (a compressor's attack and release): the exact value, with no way to it.
      */
     float targetAt(uint32_t index) {
         Entry& entry = entries_[index];
@@ -287,8 +300,8 @@ public:
 private:
     struct Entry {
         const AutomationCurve* curve;
-        CurveCursor cursor;     // cursor.written: the value the setting was given last, at rest or at a tick
-        Correction correction;
+        CurveCursor cursor;     // cursor.written: the curve's value the setting was given last, at rest or at a tick
+        bool onItsWay;          // rule 9: its smoother has not yet lost the way it took up at a value that did not continue
         float given;            // the resting value last handed to apply(); kNothing after a tick or before the first
     };
 
@@ -309,15 +322,6 @@ private:
         return index;
     }
 
-    /**
-     * True when a smoother that holds [current] is on [value]: to the distance under which a smoother lands on its
-     * target (SettingSmoother::kSnap), which is also more than a setting loses on the way into its smoother's unit and back.
-     */
-    static bool near(float current, float value) {
-        const float scale = std::fabs(value) > 1.0f ? std::fabs(value) : 1.0f;
-        return std::fabs(current - value) <= 1e-5f * scale;
-    }
-
     float clamped(uint32_t index, float value) const { return fx::paramCount(kind_) != 0 ? fx::clampParam(kind_, index, value) : value; }
 
     void adopt(uint32_t handle) {
@@ -336,10 +340,9 @@ private:
     uint32_t handle_ = 0;
     uint32_t fed_ = 0;       // bit n: setting n has an entry
     uint32_t moving_ = 0;    // bit n: its curve moves in the stretch being processed
-    uint32_t check_ = 0;     // bit n: at its next tick, what the smoother holds is compared with the curve (rule 9)
+    uint32_t check_ = 0;     // bit n: at its next tick, what the smoother holds is measured against the curve (rule 9)
     uint32_t valued_ = 0;    // bit n: its entry's cursor.written holds a value the effect was given or is about to be
     uint32_t kind_ = 0;
-    uint32_t correctionFrames_ = 480;
     uint32_t late_ = 0;      // rule 13: counted since takeLate()
 #ifdef TEMBRA_BUILD_TESTS
     uint32_t heldBack_ = 0;  // the seam: frames the effect still renders without being fed

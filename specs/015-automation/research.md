@@ -360,6 +360,16 @@ strips, master and effects, and it reuses what the effects already do inside a c
 move in a straight line from the last value to the new one). The correction is the hand's own
 smoothing (10 ms, as `GainRamp`), so a jump sounds as a control moved by hand does.
 
+**Amended while implementing (T131, 2026-12-28)**: for an effect's parameter the hand's own
+smoothing is not a line of 10 ms but the parameter's `SettingSmoother` (one pole, 5 ms, along the
+quantity the parameter is smoothed in). T126's test of a sudden change across the whole range of
+every knob found the 10 ms line in the parameter's unit stepping harder than the same change by
+hand on 22 of the 30 knobs (up to seventeen times: a level in dB rising in a straight line makes
+its largest steps at the top, where the smoother has almost arrived). An effect's correction now
+falls as its smoother's way does (`SettingSmoother::follow`), so a curve's sudden change is the
+hand's, tick for tick; a strip's and the master's stay the 10 ms line, which is their hand's.
+contracts/engine-c-abi-v13.md rules 9 and 10 say it as built.
+
 **Alternatives**: targets sent to the smoothers from a look-ahead place (exact only on a steady
 ramp, early at every corner, and a sudden change would start early by the look-ahead); the whole
 graph rendered in 32-frame pieces (fifteen times the per-call work of every track for a 480-frame

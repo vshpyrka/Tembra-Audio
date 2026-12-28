@@ -25,7 +25,8 @@ its control point, so splitting it is exact; the value of a curve at a place is 
 definition held three times (Kotlin, C++, a Python oracle) by generated fixtures. The engine (C ABI
 revision 13) receives the curves that play as immutable objects behind one table by value,
 evaluates them by place inside the callback, and writes the exact value at every 32-frame control
-step plus a correction that falls to zero in 10 ms after any discontinuity: ramps are heard where
+step plus a correction that falls to zero after any discontinuity as the control's own smoothing
+does under a hand (10 ms on a strip and the master, the setting's smoother in an effect): ramps are heard where
 they are drawn, sudden changes begin on their sample without a click, playback from any place
 starts right, and a flat curve costs one comparison. Controls draw their curve's value at the
 audible position in the draw phase; nothing is read back from the engine. The curve toolkit of

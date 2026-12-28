@@ -87,9 +87,9 @@ compiled at `-O2` as `src/effects` is; the files the callback runs are listed in
 | `automation_host.{h,cpp}` | The host's map from a setting to its live object, validation, the table's rebuild and publish, the retire list |
 | `curve_eval.h` | `valueAt`, `movesIn`, `nextJump` and the cursor |
 | `travel_laws.h` | The four laws |
-| `correction.h` | The offset that falls to zero over 10 ms |
+| `correction.h` | A strip's and the master's offset that falls to zero over 10 ms |
 | `strip_automation.{h,cpp}` | A strip's or the master's two curves, stepped on the 32-frame grid |
-| `effect_feed.h` | An effect's fed parameters and their corrections |
+| `effect_feed.h` | An effect's fed parameters, and for each whether a way to its curve is left |
 | `automation_abi.cpp` | The three functions |
 
 Changed: `mixer/gain_ramp.h` (`rampTo(target, frames)`), `mixer/track_strip.{h,cpp}` and
@@ -142,14 +142,24 @@ fields).
    not continuous with what it was given last (its entry changed, its curve has a sudden change,
    the place jumped while it sounds, its plain value or its audibility changed beside a moving
    curve), the correction becomes the last value written minus the exact value now, and falls to
-   zero in a straight line over 480 frames at 48 kHz (10 ms). A correction that is still running is
+   zero as the same control does under a hand. For a strip and the master that is a straight line
+   over 480 frames at 48 kHz (10 ms, `GainRamp`). For an effect's parameter it is the way of the
+   parameter's own smoother (`SettingSmoother`, a time constant of 5 ms): at each control tick the
+   correction loses the part a step towards a target covers, in the quantity the smoother runs
+   along (the logarithm of a frequency or a width, the slope of a ratio, the inverse of a decay),
+   and it lands as a step does. So a sudden change by a curve is the sound of the same change by
+   hand, within 2 % of its way after 20 ms (FR-047), and no step of it is larger than a hand's
+   (SC-005; a straight line of 10 ms in the parameter's own unit steps up to seventeen times
+   harder on a change across the whole range, T131). A correction that is still running is
    replaced the same way, so the written value never jumps.
 10. **An effect that moves.** Before each call of an effect's `process` the renderer gives its feed
     the place of the call's first frame and the beats per frame. At each of its control ticks
     (013's `ControlClock`, every 32 frames) the effect asks the feed for each fed parameter: the
-    answer is the exact value at the end of the tick's period plus the correction, and the
-    parameter's smoother takes it as its value (`SettingSmoother::snap`) in place of a step towards
-    a target. What an effect does inside a period is 013's and does not change. A delay's time and
+    answer is the exact value at the end of the tick's period and whether it continues what the
+    parameter was given last. The parameter's smoother follows it (`SettingSmoother::follow`) in
+    place of a step towards a target: its value is the exact value plus what is left of its
+    correction (rule 9), kept within the parameter's range, and its target is the exact value, as
+    a hand's would be. What an effect does inside a period is 013's and does not change. A delay's time and
     a reverb's pre-delay take the answer as the target of their 60 ms glide. A compressor's attack
     and release, which have no smoother, take it as they take a setter's value. A parameter that is
     not fed steps as before.
@@ -198,7 +208,7 @@ fields).
 | `automation_abi_test.cpp` | Revision 13, the struct sizes (32, 24, 16, health 80), every refusal, `set` and `replace`, the state |
 | `automation_table_test.cpp` | A table paired with the next arrangement is applied with it and not before; a stale handle is passed over; a retired curve is freed two rendered blocks later and never earlier |
 | `automation_strip_test.cpp` | A ramp's gain at every step boundary equals the fixture's; a sudden change begins on its frame; the correction lasts 480 frames; pan and volume together; audibility beside a moving curve; no step larger than a hand's |
-| `automation_effect_test.cpp` | For one setting of each effect: the fed value at each tick; a sudden change within one tick and complete in 10 ms; the two glides keep 60 ms; a band at rest on 0 dB keeps its stage out |
+| `automation_effect_test.cpp` | For one setting of each effect: the fed value at each tick; a sudden change within one tick and reached tick for tick as the same change by hand; the two glides keep 60 ms; a band at rest on 0 dB keeps its stage out; every knob of the five effects across its range by a curve steps no harder than by hand |
 | `automation_timing_test.cpp` | The same project rendered at block sizes 96, 256, 1 024 and 4 096 gives the same strip output sample for sample and effect output within 013's bound; chase at a start inside a ramp, at a seek while playing, at the repeat's wrap; stopped values; a tempo change keeps the beats; `automation_late` stays zero |
 | `automation_realtime_test.cpp` | No allocation on the callback with a full table (`alloc_hook.h`); a flat curve costs no stepped strip and no feed |
 | `automation_render_timing_test.cpp` | `engine.automationRender`: one block of a track with curves on volume, pan and eight effect settings (the pattern of `effect_timing_test.cpp`) |

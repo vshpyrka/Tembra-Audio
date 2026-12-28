@@ -37,6 +37,21 @@ public:
     /** One control period toward the target. True when the value moved. */
     bool step() { return smoother_.step(); }
 
+    /** A curve's value at a control period (feature 015; SettingSmoother::follow), along the logarithm as a step is. */
+    bool follow(float exact) {
+        target_ = exact;
+        return smoother_.follow(std::log(exact));
+    }
+
+    /** The same where [exact] does not continue the last value given: the way starts anew, against [against]. */
+    bool follow(float exact, float against) {
+        target_ = exact;
+        return smoother_.follow(std::log(exact), std::log(against));
+    }
+
+    /** Holds the value at [bound] for this period (SettingSmoother::pin). */
+    void pin(float bound) { smoother_.pin(std::log(bound)); }
+
     float value() const { return smoother_.settled() ? target_ : std::exp(smoother_.value()); }
     float target() const { return target_; }
     bool settled() const { return smoother_.settled(); }

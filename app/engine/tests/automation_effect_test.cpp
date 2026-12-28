@@ -1,8 +1,9 @@
 // An effect that follows its curves (feature 015; contracts/engine-c-abi-v13.md, renderer rules 6, 10 and 11;
 // contracts/automation-sound-and-timing.md §4): the feed a rack gives an effect before each process(). At rest the
 // effect is given the resting values laid over its plain ones, as a setter gives them and only when they differ. A
-// setting that moves is asked for at every control tick: the exact value at the end of the tick's period plus the
-// correction, which the setting's smoother takes as its value. A delay's time and a reverb's pre-delay take the
+// setting that moves is asked for at every control tick: the exact value at the end of the tick's period, which the
+// setting's smoother takes at once where it continues the last one and goes to as it goes to a hand's value where
+// it does not (rule 9). A delay's time and a reverb's pre-delay take the
 // answer as the target of their glide, a compressor's attack and release as a setter's value. A setting without an
 // entry steps as it always did, and a flat curve is the plain setting at that value, bit for bit.
 #include <catch2/catch_test_macros.hpp>
@@ -203,6 +204,26 @@ float exactAt(const AutomationCurve& entry, int64_t frame, double framesPerBeat 
     return valueAt(entry, cursor, static_cast<double>(frame) / framesPerBeat);
 }
 
+/** The part of what is left that a setting's smoother covers in one control period at 48 kHz (SettingSmoother, 5 ms). */
+const float kPart = static_cast<float>(1.0 - std::exp(-32.0 / (0.005 * 48000.0)));
+
+/**
+ * Rule 9 for an effect: what is left of a way of [way] to a curve after [periods] control periods. It loses the part
+ * a step toward a target covers, and lands as a step does once it is within a hundred-thousandth of the larger of 1
+ * and the curve's value [at].
+ */
+float wayLeft(float way, uint32_t periods, float at = 1.0f) {
+    const float scale = std::fabs(at) > 1.0f ? std::fabs(at) : 1.0f;
+    for (uint32_t k = 0; k < periods && way != 0.0f; ++k) {
+        if (std::fabs(way) <= 1e-5f * scale) {
+            way = 0.0f;
+        } else {
+            way -= way * kPart;
+        }
+    }
+    return way;
+}
+
 /** Deterministic noise in -0.25 to 0.25. */
 float noiseAt(uint64_t frame) {
     uint32_t state = static_cast<uint32_t>(frame) * 2654435761u + 12345u;
@@ -218,6 +239,182 @@ std::vector<float> settingsOf(uint32_t kind, std::initializer_list<std::pair<uin
     for (uint32_t i = 0; i < values.size(); ++i) values[i] = tembra::fx::paramRange(kind, i).fallback;
     for (const auto& change : changes) values[change.first] = change.second;
     return values;
+}
+
+// --- A knob moved across its whole range (SC-005): by a curve, and by a hand through the pool's setter ----------------
+
+constexpr double kTwoPi = 6.28318530717958647692;
+/** 120 BPM: a beat is half a second. */
+constexpr double kBeatFrames = 24000.0;
+/** A hand moves a control as often as the display reads the finger: sixty times a second, every 800 frames. */
+constexpr uint32_t kHandFrames = 800;
+/**
+ * A curve's value for a frame reaches its effect at the control tick whose period ends on the frame (rule 10). The
+ * hand's value for a frame is sent that one period before the frame too, so both moves reach the effect at the same
+ * ticks and their steps fall on the same samples of the sound.
+ */
+constexpr uint32_t kTickFrames = 32;
+/**
+ * The move, the same for every knob: a second at the bottom of the range, one second in a straight line of the
+ * control's travel to the top (beats 2 to 4), half a second there, a sudden change to the bottom (beat 5) and half a
+ * second later a sudden change to the top (beat 6). Each part is read from two control periods before its place, so
+ * that the tick whose period holds a sudden change is in the part the change belongs to.
+ */
+constexpr uint32_t kRampFrom = 48000 - 64;
+constexpr uint32_t kDownFrom = 120000 - 64;
+constexpr uint32_t kUpFrom = 144000 - 64;
+constexpr uint32_t kMoveFrames = 168000;
+/** A sound comes up from nothing over its first quarter of a second: nothing but the knob's move rings in an effect's lines. */
+constexpr uint32_t kComeUpFrames = 12000;
+/**
+ * A largest step is read to a twentieth: the two renders are not one sound (the hand's is some milliseconds behind
+ * and arrives in the display's stretches), and their largest steps fall on other samples of the sound.
+ */
+constexpr float kSlack = 1.05f;
+/** What the samples' own 32 bits leave in a difference of three of them. */
+constexpr float kFloor = 2e-6f;
+
+/** The sound a knob is tried on: a steady level, a steady tone, or a level that swells four times a second. */
+struct Sound {
+    double hz;  // of the tone; 0: a level
+    float level;
+    bool swells;
+};
+
+Sound steadyLevel(float level) { return Sound{0.0, level, false}; }
+Sound steadyTone(double hz, float level = 0.1f) { return Sound{hz, level, false}; }
+Sound swellingLevel(float level) { return Sound{0.0, level, true}; }
+
+/** [sound] by the frames put out so far. */
+std::function<float(uint64_t)> inputOf(const Sound& sound) {
+    return [sound](uint64_t frame) {
+        const double seconds = static_cast<double>(frame) / 48000.0;
+        double value = static_cast<double>(sound.level);
+        if (sound.hz > 0.0) value *= std::sin(kTwoPi * sound.hz * seconds);
+        if (sound.swells) value *= 0.6 + 0.4 * std::sin(kTwoPi * 4.0 * seconds);
+        if (frame < kComeUpFrames) value *= 0.5 - 0.5 * std::cos(0.5 * kTwoPi * static_cast<double>(frame) / kComeUpFrames);
+        return static_cast<float>(value);
+    };
+}
+
+/**
+ * The largest step in [samples] from [from] up to [to] that the sound itself does not make. Against a level a
+ * sample's step is its distance from the sample before. Against a steady tone of [hz] it is its distance from where
+ * the tone alone would put it, which is 2 cos(w) times the sample before less the one before that: nothing while the
+ * tone holds its level and its phase, and what a change of either puts between two samples when it does not. A plain
+ * difference of neighbours would read the tone's own slope there and hide a step in its level under it.
+ */
+float largestStepBeside(const std::vector<float>& samples, double hz, size_t from, size_t to) {
+    float most = 0.0f;
+    if (hz <= 0.0) {
+        for (size_t i = std::max<size_t>(from, 1); i < to; ++i) most = std::max(most, std::fabs(samples[i] - samples[i - 1]));
+        return most;
+    }
+    const double turn = 2.0 * std::cos(kTwoPi * hz / 48000.0);
+    for (size_t i = std::max<size_t>(from, 2); i < to; ++i) {
+        const double beside = static_cast<double>(samples[i]) - turn * static_cast<double>(samples[i - 1]) + static_cast<double>(samples[i - 2]);
+        most = std::max(most, static_cast<float>(std::fabs(beside)));
+    }
+    return most;
+}
+
+/** One knob of an effect: its place, the law of its control's travel, the settings that put it in the sound, and the sound. */
+struct Knob {
+    std::string name;
+    uint32_t kind;
+    uint32_t param;
+    uint32_t law;
+    std::vector<std::pair<uint32_t, float>> beside;
+    Sound sound;
+};
+
+/** The largest steps of the move's three parts. */
+struct Steps {
+    float ramp;
+    float down;
+    float up;
+};
+
+Steps stepsOf(const std::vector<float>& out, double hz) {
+    return Steps{largestStepBeside(out, hz, kRampFrom, kDownFrom), largestStepBeside(out, hz, kDownFrom, kUpFrom), largestStepBeside(out, hz, kUpFrom, kMoveFrames)};
+}
+
+/** A knob's move by its curve against the hand's: the curve's largest step over the hand's, for the ramp and for the harder of the two sudden changes. */
+struct Against {
+    std::string name;
+    float ramp = 0.0f;
+    float sudden = 0.0f;
+};
+
+/** The knobs of one effect, tried one after another: the worst of each comparison, told with the case. */
+struct Worst {
+    Against ramp;
+    Against sudden;
+    void take(const Against& one) {
+        if (one.ramp >= ramp.ramp) ramp = one;
+        if (one.sudden >= sudden.sudden) sudden = one;
+    }
+};
+
+/** [rig] with the effect of [knob] at the bottom of the knob's range, on the knob's sound, at 120 BPM. */
+void seat(FeedRig& rig, const Knob& knob) {
+    std::vector<float> values(tembra::fx::paramCount(knob.kind));
+    for (uint32_t i = 0; i < values.size(); ++i) values[i] = tembra::fx::paramRange(knob.kind, i).fallback;
+    for (const auto& other : knob.beside) values[other.first] = other.second;
+    values[knob.param] = tembra::fx::paramRange(knob.kind, knob.param).min;
+    rig.framesPerBeat = kBeatFrames;
+    rig.input = inputOf(knob.sound);
+    rig.addReal(knob.kind, values);
+}
+
+/**
+ * SC-005 for one knob. Three renders of the same sound through the same effect: the move by the knob's curve; the same
+ * move by hand, the pool's setter given every kHandFrames the value the curve has at that frame, one control period
+ * before the frame, so a sudden change is one call that reaches the effect at the tick the curve's change does; and
+ * the knob left at the bottom of its range. Each part of the curve's move, the ramp, the
+ * sudden change down and the one up, makes no step larger than the same part by hand. The third render says that the
+ * move was in the sound at all.
+ */
+Against smoothAsByHand(const Knob& knob) {
+    INFO(knob.name);
+    const tembra::fx::ParamRange range = tembra::fx::paramRange(knob.kind, knob.param);
+    const AutomationCurve across = curveOf(knob.param, knob.law, range.min, range.max,
+                                           {point(2.0, range.min, 0.0f), point(4.0, range.max, 1.0f), point(5.0, range.max, 1.0f), point(5.0, range.min, 0.0f), point(6.0, range.min, 0.0f),
+                                            point(6.0, range.max, 1.0f)});
+
+    FeedRig followed;
+    seat(followed, knob);
+    followed.follow(knob.param, &across);
+    followed.run(kMoveFrames, 256);
+
+    FeedRig hand;
+    seat(hand, knob);
+    CurveCursor cursor;
+    float sent = range.min;
+    hand.block(kHandFrames - kTickFrames);
+    for (uint32_t done = kHandFrames; done <= kMoveFrames; done += kHandFrames) {
+        const float value = valueAtFrame(across, cursor, done, kBeatFrames);
+        if (value != sent) {
+            REQUIRE(hand.pool->setParam(hand.handle, knob.param, value) == TEMBRA_OK);
+            sent = value;
+        }
+        hand.block(done < kMoveFrames ? kHandFrames : kTickFrames);
+    }
+
+    FeedRig resting;
+    seat(resting, knob);
+    resting.run(kDownFrom, 256);
+
+    float heard = 0.0f;
+    for (size_t i = kRampFrom; i < kDownFrom; ++i) heard = std::max(heard, std::fabs(followed.left[i] - resting.left[i]));
+    const Steps byCurve = stepsOf(followed.left, knob.sound.hz);
+    const Steps byHand = stepsOf(hand.left, knob.sound.hz);
+    CAPTURE(heard, byCurve.ramp, byHand.ramp, byCurve.down, byHand.down, byCurve.up, byHand.up);
+    CHECK(heard > 1e-3f);  // the move is in the sound: the bounds would hold for an effect that ignored its curve
+    CHECK(byCurve.ramp <= byHand.ramp * kSlack + kFloor);
+    CHECK(byCurve.down <= byHand.down * kSlack + kFloor);
+    CHECK(byCurve.up <= byHand.up * kSlack + kFloor);
+    return Against{knob.name, byCurve.ramp / (byHand.ramp + kFloor), std::max(byCurve.down / (byHand.down + kFloor), byCurve.up / (byHand.up + kFloor))};
 }
 
 }  // namespace
@@ -287,7 +484,7 @@ TEST_CASE("a setting that is not fed steps as before, beside one that is", "[aut
     CHECK(log.ticks[128].gain > 0.5f);  // on its way, not there at once
 }
 
-TEST_CASE("a sudden change is begun within one tick and complete in 10 ms", "[automation][effect][feed][jump]") {
+TEST_CASE("a sudden change is begun within one tick and reached as a hand's change is", "[automation][effect][feed][jump]") {
     const double place = 1000.0 / kFpb;
     const AutomationCurve stepped = plainCurve(0, {linearPoint(0.0, 0.25f), linearPoint(place, 0.25f), linearPoint(place, 0.75f)});
     std::vector<float> reference;
@@ -302,10 +499,23 @@ TEST_CASE("a sudden change is begun within one tick and complete in 10 ms", "[au
         if (reference.empty()) reference = gains;
         REQUIRE(gains == reference);
     }
-    // The tick at frame 992 is the first whose period holds the change: up to it the value before, from it the way.
+    // The tick at frame 992 is the first whose period holds the change: up to it the value before, from it the way,
+    // which loses the smoother's part each period (FR-047: spread over a few milliseconds, within 2 % in 20 ms).
     for (size_t k = 0; k < 31; ++k) REQUIRE(reference[k] == 0.25f);
-    for (size_t k = 0; k < 15; ++k) REQUIRE(std::fabs(reference[31 + k] - (0.25f + 0.5f * static_cast<float>(k + 1) / 15.0f)) < 1e-6f);
-    for (size_t k = 31 + 14; k < reference.size(); ++k) REQUIRE(reference[k] == 0.75f);  // 15 periods of 32 frames: 480 frames
+    for (uint32_t k = 0; 31 + k < reference.size(); ++k) REQUIRE(std::fabs(reference[31 + k] - (0.75f + wayLeft(-0.5f, k + 1))) < 1e-6f);
+    for (size_t k = 32; k < reference.size(); ++k) REQUIRE(std::fabs(reference[k] - reference[k - 1]) <= 0.5f * kPart + 1e-6f);  // no period carries more than the first
+    CHECK(std::fabs(reference[31 + 29] - 0.75f) < 0.5f * 0.02f);  // 30 periods of 32 frames: 20 ms
+    CHECK(reference.back() == 0.75f);                             // and it lands on the curve
+
+    // The same change by hand: the setter's value given so that it reaches the effect at the same tick.
+    TickEffect::Log byHand;
+    FeedRig hand;
+    hand.add(std::make_unique<TickEffect>(&byHand), {0.25f, 0.1f, 0.3f});
+    hand.run(992, 32);
+    REQUIRE(hand.pool->setParam(hand.handle, 0, 0.75f) == TEMBRA_OK);
+    hand.run(4096 - 992, 32);
+    REQUIRE(byHand.ticks.size() == reference.size());
+    for (size_t k = 0; k < reference.size(); ++k) REQUIRE(std::fabs(byHand.ticks[k].gain - reference[k]) < 1e-6f);
 }
 
 TEST_CASE("a place that jumps while the effect sounds is taken up, and a new entry too", "[automation][effect][feed][jump]") {
@@ -320,26 +530,28 @@ TEST_CASE("a place that jumps while the effect sounds is taken up, and a new ent
     const float before = log.ticks.back().gain;
     CHECK(before == exactAt(ramp, 3072 + 512));
     rig.frame = 512;  // a seek while playing, the wrap of the repeat
-    rig.run(1024, 256);
-    // No step: what the smoother held minus the curve at the new place is the correction, and it loses a fifteenth in
-    // each period; after fifteen the setting is on the curve.
+    rig.run(3072, 256);
+    // No step: what the smoother held minus the curve at the new place is the way to the curve, which loses the
+    // smoother's part in each period while the curve goes on under it; once it has landed the setting is on the curve.
     const float offset = before - exactAt(ramp, 512);
-    CHECK(std::fabs(log.ticks[16].gain - (exactAt(ramp, 512 + 32) + offset * 14.0f / 15.0f)) < 1e-6f);
-    CHECK(std::fabs(log.ticks[16 + 6].gain - (exactAt(ramp, 512 + 7 * 32) + offset * 8.0f / 15.0f)) < 1e-6f);
-    for (size_t k = 16 + 14; k < log.ticks.size(); ++k) REQUIRE(log.ticks[k].gain == exactAt(ramp, 512 + static_cast<int64_t>(k - 16 + 1) * 32));
-    for (size_t k = 17; k < log.ticks.size(); ++k) REQUIRE(std::fabs(log.ticks[k].gain - log.ticks[k - 1].gain) < 0.6f / 15.0f);
+    CHECK(std::fabs(log.ticks[16].gain - (exactAt(ramp, 512 + 32) + wayLeft(offset, 1))) < 1e-6f);
+    CHECK(std::fabs(log.ticks[16 + 6].gain - (exactAt(ramp, 512 + 7 * 32) + wayLeft(offset, 7))) < 1e-6f);
+    CHECK(std::fabs(log.ticks[16 + 29].gain - exactAt(ramp, 512 + 30 * 32)) < 0.02f * offset);  // within 2 % of the way in 20 ms
+    for (size_t k = 16 + 90; k < log.ticks.size(); ++k) REQUIRE(log.ticks[k].gain == exactAt(ramp, 512 + static_cast<int64_t>(k - 16 + 1) * 32));
+    for (size_t k = 17; k < log.ticks.size(); ++k) REQUIRE(std::fabs(log.ticks[k].gain - log.ticks[k - 1].gain) <= offset * kPart + 1e-6f);  // a hand's first step at most
     // Another object for the same setting (the user dragged a point): the same.
     const size_t at = log.ticks.size();
     const float held = log.ticks.back().gain;
     rig.follow(0, &other);
-    rig.run(1024, 256);
-    CHECK(std::fabs(log.ticks[at].gain - held) < 0.6f / 15.0f + 0.01f);
+    rig.run(3072, 256);
+    const float away = held - exactAt(other, 512 + 3072);
+    CHECK(std::fabs(log.ticks[at].gain - (exactAt(other, 512 + 3072 + 32) + wayLeft(away, 1))) < 1e-6f);
     CHECK(log.ticks.back().gain == exactAt(other, rig.frame));
 }
 
 TEST_CASE("an entry that arrives while its effect sounds is taken up from where the setting is", "[automation][effect][feed][jump]") {
-    // Rule 9 for an effect that sounded before it had a curve: its smoother holds the plain value, which is the
-    // correction's start. It is never given a number its curve does not hold, in any block before or after.
+    // Rule 9 for an effect that sounded before it had a curve: its smoother holds the plain value, which is where the
+    // way to the curve starts. It is never given a number its curve does not hold, in any block before or after.
     const AutomationCurve ramp = plainCurve(0, {linearPoint(0.0, 0.1f), linearPoint(4.0, 0.9f)});
     const AutomationCurve other = plainCurve(2, {linearPoint(0.0, 0.6f)});
     TickEffect::Log log;
@@ -350,17 +562,17 @@ TEST_CASE("an entry that arrives while its effect sounds is taken up from where 
     CHECK(log.ticks.back().gain == 0.5f);
     rig.follow(0, &ramp);
     REQUIRE(rig.pool->setParam(rig.handle, 1, 0.15f) == TEMBRA_OK);  // a setter's change in the same block: the settings are applied again
-    rig.run(1024, 256);
+    rig.run(3072, 256);
     for (const float applied : log.applied0) REQUIRE((applied == 0.5f || (applied >= 0.1f && applied <= 0.9f)));
     const float offset = 0.5f - exactAt(ramp, 1024);
-    CHECK(std::fabs(log.ticks[32].gain - (exactAt(ramp, 1024 + 32) + offset * 14.0f / 15.0f)) < 1e-6f);
-    for (size_t k = 33; k < log.ticks.size(); ++k) REQUIRE(std::fabs(log.ticks[k].gain - log.ticks[k - 1].gain) < 0.3f / 15.0f);
-    for (size_t k = 32 + 14; k < log.ticks.size(); ++k) REQUIRE(log.ticks[k].gain == exactAt(ramp, static_cast<int64_t>(k + 1) * 32));
+    CHECK(std::fabs(log.ticks[32].gain - (exactAt(ramp, 1024 + 32) + wayLeft(offset, 1))) < 1e-6f);
+    for (size_t k = 33; k < log.ticks.size(); ++k) REQUIRE(std::fabs(log.ticks[k].gain - log.ticks[k - 1].gain) <= offset * kPart + 1e-6f);
+    for (size_t k = 32 + 90; k < log.ticks.size(); ++k) REQUIRE(log.ticks[k].gain == exactAt(ramp, static_cast<int64_t>(k + 1) * 32));
     CHECK(log.ticks.back().other == 0.6f);
     CHECK(log.ticks.back().glide > 0.1f);  // the setter's change went through beside the curves
 }
 
-TEST_CASE("the target of a glide takes the exact value and no correction, also at a sudden change and a jump", "[automation][effect][feed][glide]") {
+TEST_CASE("the target of a glide takes the exact value and no way to it, also at a sudden change and a jump", "[automation][effect][feed][glide]") {
     const double place = 1000.0 / kFpb;
     const AutomationCurve time = plainCurve(1, {linearPoint(0.0, 0.2f), linearPoint(place, 0.4f), linearPoint(place, 0.9f), linearPoint(4.0, 0.5f)});
     TickEffect::Log log;
@@ -374,7 +586,7 @@ TEST_CASE("the target of a glide takes the exact value and no correction, also a
     // The sudden change moves the target at once, and the glide goes there in its own time (60 ms, FR-047's exception).
     CHECK(log.ticks[31].glideTarget > 0.85f);
     CHECK(log.ticks[31].glide < 0.45f);
-    CHECK(log.ticks[45].glide < 0.6f);  // 10 ms later a correction would be done; the glide is not
+    CHECK(log.ticks[45].glide < 0.6f);  // 10 ms later a smoother's way would be all but gone; the glide is not
     CHECK(log.ticks[63].glide < 0.75f);
     // A seek while playing: the target at once, the glide in its own time (FR-048 as clarified).
     const float glided = log.ticks.back().glide;
@@ -583,7 +795,7 @@ TEST_CASE("the delay's time takes its curve as the glide's target, exact when pl
     rig.run(24000, 256);
     CHECK(timeAt(24000 + 16) > 9400.0);                              // not at once
     CHECK(std::fabs(timeAt(24000 + 2880) - (4800.0 + 4812.0 / 2.718281828)) < 150.0);  // a third of the way left after 60 ms
-    CHECK(timeAt(24000 + 2880) > 6000.0);                            // where a 10 ms correction would long be done
+    CHECK(timeAt(24000 + 2880) > 6000.0);                            // where a smoother's way would long be gone
     CHECK(std::fabs(timeAt(47999) - 4822.0) < 3.0);                  // and there in the end (4 824 frames at beat 1, as above)
 }
 
@@ -657,4 +869,84 @@ TEST_CASE("a moving curve on a setting of each effect gives the same sound at ev
             CHECK(std::memcmp(rig.left.data(), reference.data(), reference.size() * sizeof(float)) == 0);
         }
     }
+}
+
+TEST_CASE("the distortion's four knobs across their ranges by a curve step no harder than by hand", "[automation][effect][smooth][distortion]") {
+    using namespace tembra::fx;
+    // Tape has no blocker of offsets, so a level shows what Drive and Mix do to it; with Drive at 0 the wet side is
+    // Tone alone, heard on a tone above its lowest corner; with Mix at 0 the effect is its output level.
+    const uint32_t kind = TEMBRA_EFFECT_DISTORTION;
+    const float tape = static_cast<float>(distortion::kTape);
+    Worst worst;
+    worst.take(smoothAsByHand({"drive", kind, distortion::kDrive, TEMBRA_LAW_LINEAR, {{distortion::kCharacter, tape}, {distortion::kToneHz, 20000.0f}}, steadyLevel(0.1f)}));
+    worst.take(smoothAsByHand({"tone", kind, distortion::kToneHz, TEMBRA_LAW_LOGARITHMIC, {{distortion::kCharacter, tape}, {distortion::kDrive, 0.0f}}, steadyTone(3000.0)}));
+    worst.take(smoothAsByHand(
+        {"mix", kind, distortion::kMix, TEMBRA_LAW_LINEAR, {{distortion::kCharacter, tape}, {distortion::kDrive, 0.6f}, {distortion::kToneHz, 20000.0f}}, steadyLevel(0.1f)}));
+    worst.take(smoothAsByHand(
+        {"output", kind, distortion::kOutputDb, TEMBRA_LAW_LINEAR, {{distortion::kDrive, 0.0f}, {distortion::kToneHz, 20000.0f}, {distortion::kMix, 0.0f}}, steadyLevel(0.1f)}));
+    WARN("distortion, a curve's largest step over a hand's: a one-second ramp at most " << worst.ramp.ramp << " (" << worst.ramp.name << "), a sudden change at most "
+                                                                                       << worst.sudden.sudden << " (" << worst.sudden.name << "); the bound is " << kSlack);
+}
+
+TEST_CASE("the equaliser's twelve knobs across their ranges by a curve step no harder than by hand", "[automation][effect][smooth][eq]") {
+    using namespace tembra::fx;
+    // Each band on a tone at its own frequency, where its gain is heard and its frequency passes; its width as a Bell
+    // (the one of a band's first types that reads the width) on a tone half an octave above, on the Bell's flank.
+    const uint32_t kind = TEMBRA_EFFECT_EQ;
+    const float bell = static_cast<float>(eq::kBell);
+    Worst worst;
+    for (uint32_t band = 0; band < eq::kBands; ++band) {
+        const uint32_t base = eq::kPerBand * band;
+        const double hz = static_cast<double>(paramRange(kind, base + eq::kFrequencyHz).fallback);
+        const std::string name = "band " + std::to_string(band + 1);
+        worst.take(smoothAsByHand({name + ", gain", kind, base + eq::kGainDb, TEMBRA_LAW_LINEAR, {}, steadyTone(hz)}));
+        worst.take(smoothAsByHand({name + ", frequency", kind, base + eq::kFrequencyHz, TEMBRA_LAW_LOGARITHMIC, {{base + eq::kGainDb, -12.0f}}, steadyTone(hz)}));
+        worst.take(smoothAsByHand({name + ", width", kind, base + eq::kWidth, TEMBRA_LAW_LOGARITHMIC, {{base + eq::kType, bell}, {base + eq::kGainDb, -12.0f}}, steadyTone(1.5 * hz)}));
+    }
+    WARN("equaliser, a curve's largest step over a hand's: a one-second ramp at most " << worst.ramp.ramp << " (" << worst.ramp.name << "), a sudden change at most "
+                                                                                      << worst.sudden.sudden << " (" << worst.sudden.name << "); the bound is " << kSlack);
+}
+
+TEST_CASE("the compressor's six knobs across their ranges by a curve step no harder than by hand", "[automation][effect][smooth][compressor]") {
+    using namespace tembra::fx;
+    // A level above the threshold shows the reduction as it is; attack and release are heard on a level that swells;
+    // the make-up on a level far under the threshold, where it is all the gain there is.
+    const uint32_t kind = TEMBRA_EFFECT_COMPRESSOR;
+    Worst worst;
+    worst.take(smoothAsByHand({"threshold", kind, compressor::kThresholdDb, TEMBRA_LAW_LINEAR, {}, steadyLevel(0.5f)}));
+    worst.take(smoothAsByHand({"ratio", kind, compressor::kRatio, TEMBRA_LAW_RATIO_CUBIC, {{compressor::kThresholdDb, -30.0f}}, steadyLevel(0.5f)}));
+    worst.take(smoothAsByHand({"attack", kind, compressor::kAttackMs, TEMBRA_LAW_LOGARITHMIC, {{compressor::kThresholdDb, -30.0f}}, swellingLevel(0.5f)}));
+    worst.take(smoothAsByHand({"release", kind, compressor::kReleaseMs, TEMBRA_LAW_LOGARITHMIC, {{compressor::kThresholdDb, -30.0f}}, swellingLevel(0.5f)}));
+    worst.take(smoothAsByHand({"knee", kind, compressor::kKneeDb, TEMBRA_LAW_LINEAR, {{compressor::kThresholdDb, -12.0f}}, steadyLevel(0.5f)}));
+    worst.take(smoothAsByHand({"make-up", kind, compressor::kMakeupDb, TEMBRA_LAW_LINEAR, {{compressor::kThresholdDb, 0.0f}, {compressor::kKneeDb, 0.0f}}, steadyLevel(0.05f)}));
+    WARN("compressor, a curve's largest step over a hand's: a one-second ramp at most " << worst.ramp.ramp << " (" << worst.ramp.name << "), a sudden change at most "
+                                                                                       << worst.sudden.sudden << " (" << worst.sudden.name << "); the bound is " << kSlack);
+}
+
+TEST_CASE("the reverb's four knobs across their ranges by a curve step no harder than by hand", "[automation][effect][smooth][reverb]") {
+    using namespace tembra::fx;
+    // A tone through the ring: the damping on one at 6 kHz, the pitch whose decay it shortens.
+    const uint32_t kind = TEMBRA_EFFECT_REVERB;
+    Worst worst;
+    worst.take(smoothAsByHand({"decay", kind, reverb::kDecaySeconds, TEMBRA_LAW_LOGARITHMIC, {{reverb::kMix, 1.0f}}, steadyTone(440.0)}));
+    worst.take(smoothAsByHand({"pre-delay", kind, reverb::kPreDelayMs, TEMBRA_LAW_LINEAR, {{reverb::kMix, 0.5f}}, steadyTone(440.0)}));
+    worst.take(smoothAsByHand({"damping", kind, reverb::kDamping, TEMBRA_LAW_LINEAR, {{reverb::kMix, 1.0f}}, steadyTone(6000.0)}));
+    worst.take(smoothAsByHand({"mix", kind, reverb::kMix, TEMBRA_LAW_LINEAR, {}, steadyTone(440.0)}));
+    WARN("reverb, a curve's largest step over a hand's: a one-second ramp at most " << worst.ramp.ramp << " (" << worst.ramp.name << "), a sudden change at most "
+                                                                                   << worst.sudden.sudden << " (" << worst.sudden.name << "); the bound is " << kSlack);
+}
+
+TEST_CASE("the delay's four knobs across their ranges by a curve step no harder than by hand", "[automation][effect][smooth][delay]") {
+    using namespace tembra::fx;
+    // The free time, which only sounds with Sync off; the other three on echoes 20 ms apart, which have reached their
+    // level long before the knob moves; the damping on a tone at 6 kHz, the pitch it is measured at.
+    const uint32_t kind = TEMBRA_EFFECT_DELAY;
+    Worst worst;
+    worst.take(smoothAsByHand({"time", kind, delay::kTimeMs, TEMBRA_LAW_LOGARITHMIC, {{delay::kSync, 0.0f}, {delay::kMix, 0.5f}}, steadyTone(440.0)}));
+    worst.take(smoothAsByHand({"feedback", kind, delay::kFeedback, TEMBRA_LAW_LINEAR, {{delay::kSync, 0.0f}, {delay::kTimeMs, 20.0f}, {delay::kMix, 0.5f}}, steadyTone(440.0)}));
+    worst.take(smoothAsByHand(
+        {"damping", kind, delay::kDamping, TEMBRA_LAW_LINEAR, {{delay::kSync, 0.0f}, {delay::kTimeMs, 20.0f}, {delay::kFeedback, 0.8f}, {delay::kMix, 0.5f}}, steadyTone(6000.0)}));
+    worst.take(smoothAsByHand({"mix", kind, delay::kMix, TEMBRA_LAW_LINEAR, {{delay::kSync, 0.0f}, {delay::kTimeMs, 20.0f}}, steadyTone(440.0)}));
+    WARN("delay, a curve's largest step over a hand's: a one-second ramp at most " << worst.ramp.ramp << " (" << worst.ramp.name << "), a sudden change at most "
+                                                                                  << worst.sudden.sudden << " (" << worst.sudden.name << "); the bound is " << kSlack);
 }

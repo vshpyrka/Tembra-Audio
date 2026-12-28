@@ -230,14 +230,25 @@ void ReverbEffect::stepControls() {
     preNow_ = preEnd_;
     mixNow_ = mixEnd_;
 
-    // Feature 015 (rule 10): a setting a curve moves takes the curve's value for the end of this period in place of
-    // its step. Decay's smoother runs along 1 / decay: the curve's seconds are turned into it.
+    // Feature 015 (rule 10): a setting a curve moves follows the curve's value for the end of this period in place of
+    // its step. Decay's smoother runs along 1 / decay: the curve's seconds are turned into it, and a way to the curve
+    // is gone along it as a hand's is, within the range's own. The decay the effect answers for is the curve's.
     bool fallMoved = false;
     float fed = 0.0f;
-    if (fedValue(reverb::kDecaySeconds, 1.0f / fall_.value(), fed)) {
+    automation::FedTick decay;
+    if (fedTick(reverb::kDecaySeconds, decay)) {
         const float before = fall_.value();
-        decaySeconds_ = fed;
-        fall_.snap(1.0f / fed);
+        decaySeconds_ = decay.exact;
+        const bool onItsWay = decay.anew ? fall_.follow(1.0f / decay.exact, 1.0f / decay.against) : fall_.follow(1.0f / decay.exact);
+        if (onItsWay) {
+            const ParamRange range = paramRange(TEMBRA_EFFECT_REVERB, reverb::kDecaySeconds);
+            if (fall_.value() < 1.0f / range.max) {
+                fall_.pin(1.0f / range.max);
+            } else if (fall_.value() > 1.0f / range.min) {
+                fall_.pin(1.0f / range.min);
+            }
+        }
+        fedTook(reverb::kDecaySeconds, onItsWay);
         fallMoved = fall_.value() != before;
     } else {
         fallMoved = fall_.step();

@@ -21,6 +21,7 @@
 #include "fixtures/automation_fixtures.h"
 #include "mixer/gain_ramp.h"
 #include "mixer/master_bus.h"
+#include "mixer/pan_law.h"
 #include "mixer/track_strip.h"
 #include "tembra_engine.h"
 
@@ -118,6 +119,150 @@ bool same(const std::vector<float>& a, const std::vector<float>& b) {
 std::vector<tembra_automation_point> suddenAt1000() {
     const double place = 1000.0 / kFpb;
     return {linearPoint(0.0, 0.25f), linearPoint(place, 0.25f), linearPoint(place, 0.75f), linearPoint(20.0, 0.75f)};
+}
+
+// --- The moves across a whole range (SC-005): by a curve, and by a hand through the setter -------------------------
+
+/** 120 BPM: a beat is half a second, and a ramp of two beats lasts the second SC-005 names. */
+constexpr double kBeatFrames = 24000.0;
+/** A hand moves a control as often as the display reads the finger: sixty times a second, every 800 frames. */
+constexpr uint32_t kHandFrames = 800;
+/** The fader's top, +6 dB, as a linear gain. */
+constexpr float kFaderTop = 1.99526231f;
+/** What a 32-bit sum of a step's 32 samples loses before the step lands, allowed on top of every bound. */
+constexpr float kRounding = 1e-6f;
+
+/** A value of a curve with the travel of its control there. */
+struct End {
+    float value;
+    float travel;
+};
+
+/** One second in a straight line from [from] at beat 1 to [to] at beat 3, at rest before and after. */
+std::vector<tembra_automation_point> secondFrom(End from, End to) { return {point(1.0, from.value, from.travel), point(3.0, to.value, to.travel)}; }
+
+/** A sudden change from [from] to [to] at beat 1, frame 24 000, at rest before and after. */
+std::vector<tembra_automation_point> suddenFrom(End from, End to) {
+    return {point(0.0, from.value, from.travel), point(1.0, from.value, from.travel), point(1.0, to.value, to.travel), point(4.0, to.value, to.travel)};
+}
+
+/** What a strip wrote on its two sides. */
+struct Written {
+    std::vector<float> left;
+    std::vector<float> right;
+    float largest() const { return std::max(largestStep(left), largestStep(right)); }
+};
+
+/** A strip over an input of ones under [volume] and [pan] (null: unity, the centre) for [frames], in blocks of 256. */
+Written byCurve(const AutomationCurve* volume, const AutomationCurve* pan, uint32_t frames) {
+    StripRig rig;
+    rig.framesPerBeat = kBeatFrames;
+    if (volume != nullptr) rig.follower.setVolume(volume);
+    if (pan != nullptr) rig.follower.setPan(pan);
+    rig.run(frames, 256);
+    return Written{rig.left, rig.right};
+}
+
+/**
+ * The same move by hand: a strip over an input of ones whose setter is given, every kHandFrames, the values the
+ * curves have at that frame. A sudden change is one call on its frame. The first values are taken at once, as the
+ * followed strip takes its own. [frames] is a whole number of the hand's stretches.
+ */
+Written byHand(const AutomationCurve* volume, const AutomationCurve* pan, uint32_t frames) {
+    tembra::TrackStrip hand(48000);
+    CurveCursor volumeCursor;
+    CurveCursor panCursor;
+    const auto gainAt = [&](uint32_t frame) { return volume != nullptr ? valueAtFrame(*volume, volumeCursor, frame, kBeatFrames) : 1.0f; };
+    const auto panAt = [&](uint32_t frame) { return pan != nullptr ? valueAtFrame(*pan, panCursor, frame, kBeatFrames) : 0.0f; };
+    hand.snap(gainAt(0), panAt(0), true, false);
+    const std::vector<float> ones(kHandFrames, 1.0f);
+    std::vector<float> out(static_cast<size_t>(kHandFrames) * 2);
+    Written written;
+    for (uint32_t done = 0; done < frames; done += kHandFrames) {
+        hand.setTarget(gainAt(done), panAt(done), true);
+        hand.process(ones.data(), 1, out.data(), kHandFrames);
+        for (uint32_t i = 0; i < kHandFrames; ++i) {
+            written.left.push_back(out[2 * i]);
+            written.right.push_back(out[2 * i + 1]);
+        }
+    }
+    return written;
+}
+
+/** The master's bus over an input of ones under [volume] for [frames], in blocks of 256: what it writes on the left. */
+std::vector<float> masterByCurve(const AutomationCurve& volume, uint32_t frames) {
+    tembra::MasterBus bus(48000);
+    StripAutomation follower;
+    follower.setRate(48000);
+    follower.setVolume(&volume);
+    const std::vector<float> ones(512, 1.0f);
+    std::vector<float> out(512);
+    std::vector<float> left;
+    uint64_t clock = 0;
+    for (uint32_t done = 0; done < frames;) {
+        const uint32_t n = std::min<uint32_t>(256, frames - done);
+        bus.begin(n);
+        bus.add(ones.data(), n);
+        bus.finish(out.data(), n, follower, Span{static_cast<int64_t>(clock), kBeatFrames, clock, false});
+        for (uint32_t i = 0; i < n; ++i) left.push_back(out[2 * i]);
+        clock += n;
+        done += n;
+    }
+    return left;
+}
+
+/**
+ * The master by hand, as byHand: a bus whose setter is given the curve's value every kHandFrames. A bus has no first
+ * value to take at once, so it goes to the curve's first value in a stretch that is not kept.
+ */
+std::vector<float> masterByHand(const AutomationCurve& volume, uint32_t frames) {
+    tembra::MasterBus bus(48000);
+    CurveCursor cursor;
+    const std::vector<float> ones(static_cast<size_t>(kHandFrames) * 2, 1.0f);
+    std::vector<float> out(static_cast<size_t>(kHandFrames) * 2);
+    const auto stretch = [&](float gain) {
+        bus.setMaster(gain);
+        bus.begin(kHandFrames);
+        bus.add(ones.data(), kHandFrames);
+        bus.finish(out.data(), kHandFrames);
+    };
+    stretch(valueAtFrame(volume, cursor, 0, kBeatFrames));
+    std::vector<float> left;
+    for (uint32_t done = 0; done < frames; done += kHandFrames) {
+        stretch(valueAtFrame(volume, cursor, done, kBeatFrames));
+        for (uint32_t i = 0; i < kHandFrames; ++i) left.push_back(out[2 * i]);
+    }
+    return left;
+}
+
+/**
+ * The steepest that either side of a strip under [volume] and [pan] goes in one 32-frame step of [frames]: a step
+ * runs in a straight line between the exact side gains of its two ends, so this is the move's own slope, sample by
+ * sample, and what a strip may step by and no more.
+ */
+float steepestStep(const AutomationCurve* volume, const AutomationCurve* pan, uint32_t frames) {
+    CurveCursor volumeCursor;
+    CurveCursor panCursor;
+    const auto sidesAt = [&](uint32_t frame, float& left, float& right) {
+        const float gain = volume != nullptr ? valueAtFrame(*volume, volumeCursor, frame, kBeatFrames) : 1.0f;
+        const float position = pan != nullptr ? valueAtFrame(*pan, panCursor, frame, kBeatFrames) : 0.0f;
+        tembra::PanLaw::gains(position, false, left, right);
+        left *= gain;
+        right *= gain;
+    };
+    float left = 0.0f;
+    float right = 0.0f;
+    sidesAt(0, left, right);
+    float steepest = 0.0f;
+    for (uint32_t end = 32; end <= frames; end += 32) {
+        float nextLeft = 0.0f;
+        float nextRight = 0.0f;
+        sidesAt(end, nextLeft, nextRight);
+        steepest = std::max({steepest, std::fabs(nextLeft - left) / 32.0f, std::fabs(nextRight - right) / 32.0f});
+        left = nextLeft;
+        right = nextRight;
+    }
+    return steepest;
 }
 
 }  // namespace
@@ -432,6 +577,125 @@ TEST_CASE("a curve's sweep makes no step larger than a hand's on the same sweep"
     CHECK(rig.left[11999] == 0.1f);
     CHECK(rig.left[36000 - 1] == 0.9f);
     CHECK(rig.left.back() == 0.9f);
+}
+
+TEST_CASE("a one-second ramp across the whole range of a volume, a pan and the master's volume steps no harder than its own slope, nor than a hand on the same move", "[automation][strip][smooth]") {
+    // SC-005 on what a strip writes: half a second at rest, the ramp from beat 1 to beat 3, half a second at rest.
+    // Two bounds. The move's own slope, which a ramp cannot be gentler than: nothing is added to it, so no zipper. And
+    // the hand that pushes the control the same way in the same second, whose setter is called at the display's rate
+    // and reaches each value by the strip's 10 ms ramp.
+    const uint32_t frames = 96000;
+    const End silent{0.0f, 0.0f};
+    const End top{kFaderTop, 1.0f};
+    const End hardLeft{-1.0f, 0.0f};
+    const End hardRight{1.0f, 1.0f};
+    const End nothing{0.0f, 0.0f};
+    const End full{1.0f, 1.0f};
+    const auto held = [](float curveStep, float handStep, float steepest) {
+        CAPTURE(curveStep, handStep, steepest);
+        CHECK(curveStep <= steepest * 1.01f + kRounding);
+        CHECK(curveStep <= handStep * 1.01f + kRounding);
+        CHECK(curveStep >= steepest * 0.9f);  // and it did move: the bounds would hold for a strip that stood still
+    };
+
+    SECTION("a track's volume, from silence to +6 dB and back") {
+        for (const bool up : {true, false}) {
+            INFO((up ? "up" : "down"));
+            const AutomationCurve fade = curveOf(volume(0, 0), up ? secondFrom(silent, top) : secondFrom(top, silent));
+            const Written strip = byCurve(&fade, nullptr, frames);
+            held(strip.largest(), byHand(&fade, nullptr, frames).largest(), steepestStep(&fade, nullptr, frames));
+            CHECK(strip.left.front() == (up ? 0.0f : kFaderTop));
+            CHECK(strip.left.back() == (up ? kFaderTop : 0.0f));
+        }
+    }
+    SECTION("a track's pan, from hard left to hard right and back") {
+        for (const bool rightwards : {true, false}) {
+            INFO((rightwards ? "to the right" : "to the left"));
+            const AutomationCurve sweep = curveOf(pan(0, 0), rightwards ? secondFrom(hardLeft, hardRight) : secondFrom(hardRight, hardLeft));
+            const Written strip = byCurve(nullptr, &sweep, frames);
+            held(strip.largest(), byHand(nullptr, &sweep, frames).largest(), steepestStep(nullptr, &sweep, frames));
+            // One side from the mono law's root of two to nothing, the other from nothing to it.
+            CHECK(strip.left.front() == (rightwards ? tembra::PanLaw::kRoot2 : 0.0f));
+            CHECK(strip.right.front() == (rightwards ? 0.0f : tembra::PanLaw::kRoot2));
+            CHECK(strip.left.back() == (rightwards ? 0.0f : tembra::PanLaw::kRoot2));
+            CHECK(strip.right.back() == (rightwards ? tembra::PanLaw::kRoot2 : 0.0f));
+        }
+    }
+    SECTION("the master's volume, from nothing to full and back") {
+        for (const bool up : {true, false}) {
+            INFO((up ? "up" : "down"));
+            const AutomationCurve fade = curveOf(masterVolume(0), up ? secondFrom(nothing, full) : secondFrom(full, nothing));
+            const std::vector<float> bus = masterByCurve(fade, frames);
+            held(largestStep(bus), largestStep(masterByHand(fade, frames)), steepestStep(&fade, nullptr, frames));
+            CHECK(bus.front() == (up ? 0.0f : 1.0f));
+            CHECK(bus.back() == (up ? 1.0f : 0.0f));
+        }
+    }
+}
+
+TEST_CASE("a sudden change across the whole range of a volume, a pan and the master's volume steps no harder than a hand's one move", "[automation][strip][smooth][jump]") {
+    // SC-005 and FR-047: the change is at beat 1, frame 24 000. By hand it is one call of the setter on that frame, and
+    // the strip's ramp takes the 10 ms. By a curve it begins on that frame and is there 10 ms later, with no sample
+    // further from the one before it than the hand's.
+    const uint32_t frames = 48000;
+    const size_t at = 24000;
+    const End silent{0.0f, 0.0f};
+    const End top{kFaderTop, 1.0f};
+    const End hardLeft{-1.0f, 0.0f};
+    const End hardRight{1.0f, 1.0f};
+    const End nothing{0.0f, 0.0f};
+    const End full{1.0f, 1.0f};
+    const auto held = [](float curveStep, float handStep, float range) {
+        CAPTURE(curveStep, handStep, range);
+        CHECK(curveStep <= handStep * 1.01f + kRounding);
+        // The hand's is the whole range over its ramp's 480 samples, and the curve's is that same line and no click.
+        CHECK(handStep <= range / 480.0f * 1.01f + kRounding);
+        CHECK(curveStep >= range / 480.0f * 0.9f);
+    };
+
+    SECTION("a track's volume, from silence to +6 dB and back") {
+        for (const bool up : {true, false}) {
+            INFO((up ? "up" : "down"));
+            const End from = up ? silent : top;
+            const End to = up ? top : silent;
+            const AutomationCurve jump = curveOf(volume(0, 0), suddenFrom(from, to));
+            const Written strip = byCurve(&jump, nullptr, frames);
+            held(strip.largest(), byHand(&jump, nullptr, frames).largest(), kFaderTop);
+            CHECK(strip.left[at - 1] == from.value);
+            CHECK(strip.left[at] != from.value);  // on its frame
+            CHECK(strip.left[at + kCorrection - 1] == to.value);
+            CHECK(strip.left.back() == to.value);
+        }
+    }
+    SECTION("a track's pan, from hard left to hard right and back") {
+        for (const bool rightwards : {true, false}) {
+            INFO((rightwards ? "to the right" : "to the left"));
+            const AutomationCurve jump = curveOf(pan(0, 0), rightwards ? suddenFrom(hardLeft, hardRight) : suddenFrom(hardRight, hardLeft));
+            const Written strip = byCurve(nullptr, &jump, frames);
+            held(strip.largest(), byHand(nullptr, &jump, frames).largest(), tembra::PanLaw::kRoot2);
+            const std::vector<float>& leaving = rightwards ? strip.left : strip.right;
+            const std::vector<float>& coming = rightwards ? strip.right : strip.left;
+            CHECK(leaving[at - 1] == tembra::PanLaw::kRoot2);
+            CHECK(coming[at - 1] == 0.0f);
+            CHECK(coming[at] > 0.0f);
+            CHECK(leaving[at + kCorrection - 1] == 0.0f);
+            CHECK(coming[at + kCorrection - 1] == tembra::PanLaw::kRoot2);
+        }
+    }
+    SECTION("the master's volume, from nothing to full and back") {
+        for (const bool up : {true, false}) {
+            INFO((up ? "up" : "down"));
+            const End from = up ? nothing : full;
+            const End to = up ? full : nothing;
+            const AutomationCurve jump = curveOf(masterVolume(0), suddenFrom(from, to));
+            const std::vector<float> bus = masterByCurve(jump, frames);
+            held(largestStep(bus), largestStep(masterByHand(jump, frames)), 1.0f);
+            CHECK(bus[at - 1] == from.value);
+            CHECK(bus[at] != from.value);
+            CHECK(bus[at + kCorrection - 1] == to.value);
+            CHECK(bus.back() == to.value);
+        }
+    }
 }
 
 TEST_CASE("a strip that slept starts from the exact value, and a place that jumps while it sounds is taken up", "[automation][strip]") {

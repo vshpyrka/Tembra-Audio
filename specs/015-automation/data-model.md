@@ -216,9 +216,9 @@ test can ask what plays, and serves a scripted `AutomationSnapshot`.
 | `AutomationTable` (by value, about 102 KB) | `count`, `serial` (the arrangement it belongs to), up to 6 400 entries of 16 bytes (`target`, `kind`, `effect`, `param`, pointer), sorted by target then kind then effect; the first entry and the count of each of the 65 targets | Host writes into a `TripleBuffer`; the callback reads its own copy |
 | `AutomationHost` | The host's map from (target, kind, effect, param) to the live curve object; the retire list (objects freed two rendered blocks after the table without them was published); the host mutex | Host only |
 | `CurveCursor` (one per table entry, callback-owned, 16 bytes) | The index of the stretch the playhead is in, and the last value written | Callback |
-| `Correction` (one per follower) | `value`, `step`, `left`: an offset that falls to zero in a straight line over 10 ms | Callback |
+| `Correction` (two per strip follower) | `value`, `step`, `left`: an offset that falls to zero in a straight line over 10 ms | Callback |
 | `StripAutomation` (one per strip, and the master) | The entries of its volume and pan curves, their corrections, whether either moves in this segment | Callback |
-| `EffectFeed` (one per effect instance) | For each of the 24 parameters: the entry feeding it or none, its correction | Callback |
+| `EffectFeed` (one per effect instance) | For each of the 24 parameters: the entry feeding it or none, and whether its smoother still has a way to the curve (the offset itself is the smoother's, `SettingSmoother::follow`) | Callback |
 | `TravelLaws` | `valueAt(law, travel, low, high)`; the fader's knots | Pure functions |
 | `CurveEval` | `valueAt(curve, cursor, beats)`, `movesIn(curve, cursor, from, to)`, `nextJump(curve, cursor, from, to)` | Pure functions, callback-safe |
 

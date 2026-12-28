@@ -72,14 +72,14 @@ stretch a removed point leaves (FR-027).
 | Event | What the listener hears | Bound |
 |---|---|---|
 | A stretch that moves | The setting passes every value where the lane draws it | Within 1 ms (FR-046): exact at every 32-frame step boundary for a strip and the master; within one control period (0.67 ms) for an effect |
-| A sudden change | It begins at its place and is complete without a click | Begins on its sample (strip, master) or within 0.67 ms (effect); complete in 10 ms (FR-047's 20 ms) |
+| A sudden change | It begins at its place and is complete without a click, as the same change by hand is | Begins on its sample (strip, master) or within 0.67 ms (effect); complete in 10 ms on a strip and the master, within 2 % of its way in 20 ms on an effect's setting, whose smoother goes there as under a hand (FR-047's 20 ms); no step larger than a hand's (SC-005) |
 | A delay's time, a reverb's pre-delay | 013's 60 ms glide towards the curve's value, as under a hand | FR-047's exception |
 | Play from a stopped playhead | Every setting has its curve's value from the first sample, also inside a ramp | SC-005: within 0.5 dB in the first 10 ms |
-| A seek while playing, the wrap of the repeat | Every sounding setting reaches the new place's value in 10 ms without a click; one that was silent has it at once | FR-048 |
+| A seek while playing, the wrap of the repeat | Every sounding setting reaches the new place's value as after a sudden change (10 ms; an effect's setting within 2 % in 20 ms) without a click; one that was silent has it at once | FR-048 |
 | Stopped | The monitored input and pad taps sound with the values the controls show | FR-040 |
-| Automation switched off, a curve cleared, a hand taking over | The setting goes from the curve's value to its plain value in 10 ms; they are the same value unless a hand moved it | FR-041, FR-042, FR-044 |
-| Automation switched on | The setting reaches the curve in 10 ms | FR-042's 50 ms |
-| A point dragged while the project plays | The curve under the playhead is the new one from the next block; a change of value arrives in 10 ms | FR-029 |
+| Automation switched off, a curve cleared, a hand taking over | The setting goes from the curve's value to its plain value as a hand's change does (10 ms; an effect's setting within 2 % in 20 ms); they are the same value unless a hand moved it | FR-041, FR-042, FR-044 |
+| Automation switched on | The setting reaches the curve as after a sudden change (10 ms; an effect's setting within 2 % in 20 ms) | FR-042's 50 ms |
+| A point dragged while the project plays | The curve under the playhead is the new one from the next block; a change of value arrives as after a sudden change (10 ms; an effect's setting within 2 % in 20 ms) | FR-029 |
 | A curve on a muted track, a switched-off effect or rack | Nothing, and the right value at once when the sound returns | FR-050 |
 | A tempo change | Every point stays on its beat | FR-049, SC-011 |
 | A flat curve | The same as the plain setting at that value, bit for bit, at the same cost | FR-052 |

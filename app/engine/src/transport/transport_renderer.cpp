@@ -346,7 +346,6 @@ void TransportRenderer::followEntry(const automation::AutomationEntry& entry, co
         } else if (effects_->resolve(entry.effect) == static_cast<int32_t>(index)) {
             // Rule 2: a handle that is unknown or stale is passed over. One that lives is given its entry, also when
             // the entry is the same object as before: its effect may have been made since.
-            feed.setRate(rate_);
             feed.set(entry.effect, entry.param, curve);
         }
         return;

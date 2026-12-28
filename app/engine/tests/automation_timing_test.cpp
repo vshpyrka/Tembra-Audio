@@ -243,7 +243,10 @@ using tembra::autofx::volume;
 /** A beat at the rig's 120 BPM. */
 constexpr double kBeat = AutomationRig::kFramesPerBeat;
 constexpr uint32_t kStep = 32;         // the transport's grid
-constexpr uint32_t kCorrection = 480;  // 10 ms
+constexpr uint32_t kCorrection = 480;  // 10 ms: a strip's and the master's correction (rule 9)
+constexpr uint32_t kSettled = 960;     // 20 ms: an effect's setting is within 2 % of a sudden change by then (FR-047)
+/** The part of what is left that an effect's setting covers in one control period (SettingSmoother: 5 ms at 48 kHz). */
+const double kSmootherPart = 1.0 - std::exp(-32.0 / (0.005 * 48000.0));
 
 /** A curve as the test sent it, to ask the engine's own definition (curve_eval.h, held to the fixtures by its own test) for the value at a place. */
 struct Told {
@@ -415,15 +418,19 @@ TEST_CASE("an effect's curve is heard within one control period of its place at 
         }
         CHECK(within);
         // The sudden change: untouched until one control period before its place, begun one period after it at the
-        // latest, complete 10 ms later, and never a step on the way.
+        // latest, reached as a hand's change of the setting is (rule 9: the smoother's part of what is left in each
+        // control period, so within 2 % of the 12 dB after 20 ms and on the curve in the end), and never a step on
+        // the way: no sample carries more than its share of the first period's part.
         const double before = gainOf(6.0f);
         const double after = gainOf(-6.0f);
         CHECK(std::fabs(out[static_cast<size_t>(place - kStep - 1)] / 0.25 / before - 1.0) < 1e-3);
         CHECK(out[static_cast<size_t>(place + kStep)] / 0.25 < before * 0.999);
-        CHECK(std::fabs(out[static_cast<size_t>(place + kStep + kCorrection)] / 0.25 / after - 1.0) < 5e-3);
+        CHECK(std::fabs(20.0 * std::log10(out[static_cast<size_t>(place + kStep + kSettled)] / 0.25 / after)) < 0.02 * 12.0);
+        CHECK(std::fabs(out[static_cast<size_t>(place + 4000)] / 0.25 / after - 1.0) < 1e-3);
         float largest = 0.0f;
-        for (int64_t i = place - kStep; i < place + 2 * kStep + kCorrection; ++i) largest = std::max(largest, std::fabs(out[static_cast<size_t>(i)] - out[static_cast<size_t>(i - 1)]));
-        CHECK(largest < 0.25f * static_cast<float>(before - after) * 3.0f / static_cast<float>(kCorrection));
+        for (int64_t i = place - kStep; i < place + 4000; ++i) largest = std::max(largest, std::fabs(out[static_cast<size_t>(i)] - out[static_cast<size_t>(i - 1)]));
+        const double firstPart = before * (1.0 - gainOf(static_cast<float>(-12.0 * kSmootherPart)));
+        CHECK(largest < 0.25f * static_cast<float>(firstPart) * 1.02f / static_cast<float>(kStep));
         CHECK(rig.renderer().automationLate() == 0);
     }
 }
@@ -925,8 +932,8 @@ TEST_CASE("a sudden change on a frame whose own place rounds to just before it i
     // At 130 BPM a beat is 22 153.846... frames. Beat 3.25 is frame 72 000 to the last bit, but the place of frame
     // 72 000, 72 000 / 22 153.846..., comes out one step of a double below 3.25: the frame the change is on lies
     // before the change by its own place. (So it is for a point on a quarter of a beat in every eighth bar or so at
-    // 84, 124, 130, 170 and 174 BPM.) The change still belongs to that frame (rule 8) and is still a correction of
-    // 480 frames (rule 9), on a strip and in an effect (rule 10).
+    // 84, 124, 130, 170 and 174 BPM.) The change still belongs to that frame (rule 8): a strip's correction of 480
+    // frames starts on it (rule 9), and an effect's way to the new value at the tick before it (rule 10).
     const tembra::TempoMap tempo = tempoOf(130.0);
     const int64_t place = 72000;
     REQUIRE(3.25 * tempo.framesPerBeat() == 72000.0);
@@ -956,18 +963,23 @@ TEST_CASE("a sudden change on a frame whose own place rounds to just before it i
         const auto db = [&range](double beats, float value) { return linearPoint(beats, value, range.min, range.max); };
         rig.set(curve(0, TEMBRA_AUTOMATION_EFFECT, 0, handle, distortion::kOutputDb, TEMBRA_LAW_LINEAR, range.min, range.max), {db(0.0, -12.0f), db(3.25, -12.0f), db(3.25, -6.0f)});
         rig.h.play(tempo);
-        const std::vector<float> out = rig.render(73000, 250);
+        const std::vector<float> out = rig.render(76000, 250);
         REQUIRE(rig.renderer().starvation() == 0);
         const auto levelAt = [&out](int64_t frame) { return 20.0 * std::log10(static_cast<double>(out[static_cast<size_t>(frame)]) / 0.25); };
         CHECK(std::fabs(levelAt(place - 40) + 12.0) < 0.01);
-        // Frame 72 000 is a control tick (2 250 x 32). The level goes from -12 dB to -6 dB in a straight line over the
-        // 480 frames that begin with the tick before it, and no control period carries more than its share.
-        CHECK(std::fabs(levelAt(place - 32 + 240) + 9.0) < 0.5);
-        for (int64_t frame = place - 32; frame < place + 600; frame += 32) {
+        // Frame 72 000 is a control tick (2 250 x 32). The level goes from -12 dB to -6 dB as it does under a hand,
+        // from the tick before it: each control period carries the smoother's part of what is left, none more than
+        // the first, and the level is on the curve in the end.
+        double left = 6.0;
+        for (int64_t frame = place - 32; frame < place + 960; frame += 32) {
             const double step = levelAt(frame + 32) - levelAt(frame);
-            if (step > 6.0 / 15.0 * 1.25) FAIL("the level rose by " << step << " dB in the control period from frame " << frame);
+            if (step > 6.0 * kSmootherPart * 1.02) FAIL("the level rose by " << step << " dB in the control period from frame " << frame);
+            left -= left * kSmootherPart;
+            // A period's value is reached on the period's last sample: the next one is already on its way.
+            if (std::fabs(levelAt(frame + 31) + 6.0 + left) > 0.01) FAIL("the level is " << levelAt(frame + 31) << " dB at frame " << frame + 31 << ", " << left << " dB of the way are left");
         }
-        CHECK(std::fabs(levelAt(place - 32 + 480 + 32) + 6.0) < 0.01);
+        CHECK(std::fabs(levelAt(place - 32 + kSettled) + 6.0) < 0.02 * 6.0);
+        CHECK(std::fabs(levelAt(place + 3900) + 6.0) < 0.001);
         CHECK(rig.renderer().automationLate() == 0);
     }
     SECTION("a playhead that stands on that frame, and play from it") {
