@@ -431,6 +431,9 @@ the wrapper is given `./app/gradlew -p app …`.
 | 249 | 0036 | broad | Does the iOS lane pass on the iPhone Duo simulator with Phases 7 to 9 and main merged in? | `checkIos "-Ptembra.iosSimulator=iPhone Duo" --continue --warning-mode all` | BUILD SUCCESSFUL in 2 m 27 s: core 1 032, data 249, engine 176, ui 3 324; no failure, none skipped |
 | 250 | 0037 | broad | With main merged in, do the engine's C++ tests pass and does the iOS lane pass on the iPad mini (A17 Pro) simulator? | `:shared:engine:engineHostTest --rerun checkIos "-Ptembra.iosSimulator=iPad mini (A17 Pro)" --continue --warning-mode all` | BUILD SUCCESSFUL in 2 m 25 s: C++ 680 of 680; the simulator's core 1 032, data 249, engine 176, ui 3 324; no failure, none skipped, no compiler warning |
 | 251 | 0038 | targeted | Does the debug app of the merged tree install on the Pixel 6 Pro, whose copy the app's own tests removed? | `tools/gradlew-device.sh <Pixel 6 Pro> :androidApp:installDebug --warning-mode all` (the phone now attached through the tunnel as `127.0.0.1:7101`, no longer by USB) | BUILD SUCCESSFUL; the app is on the phone again |
+| 252 | 0039 | targeted | Do the automation, effects and track-settings screen tests pass on the Pixel 7 Pro with Phases 8 and 9 and main merged in? | `tools/gradlew-device.sh 127.0.0.1:7102 :shared:ui:connectedAndroidDeviceTest` with the three packages, `--continue --warning-mode all` (the run conditions first) | BUILD SUCCESSFUL in 21 m 23 s: 1 028 cases, no failure, none skipped, no compiler warning; no touch left held |
+| 253 | 0040 | targeted | Do the automation, effects and track-settings screen tests pass on the Pixel Tablet with Phases 8 and 9 and main merged in? | `tools/gradlew-device.sh 127.0.0.1:7103 :shared:ui:connectedAndroidDeviceTest` with the three packages, `--continue --warning-mode all` (the run conditions first) | BUILD SUCCESSFUL in 18 m 46 s: 1 028 cases, no failure, none skipped, no compiler warning; no touch left held |
+| 254 | 0041 | targeted | Do the automation, effects and track-settings screen tests pass on the OPPO CPH2239 (Android 11) with Phases 7 to 9 and main merged in? | `tools/gradlew-device.sh 127.0.0.1:7104 :shared:ui:connectedAndroidDeviceTest` with the three packages, `--continue --warning-mode all` (the run conditions first; the brightness setting refused as always) | BUILD SUCCESSFUL in 16 m 58 s: 1 028 cases, no failure, none skipped, no compiler warning; the tunnel held this time; no touch left held |
 
 ## Where the work stood when the session's usage limit was reached (2026-12-22, late)
 
@@ -1687,3 +1690,10 @@ Captures (a choice of the walks' 37): `phase7/iphone14-walk-9-*.png` (5), `phase
 `phase9/iphone14-walk-11-*.png` (4). Read: the bowed line with its handle and the selected point's readout
 (`phase8/iphone14-walk-10-1-bowed-up.png`), the Master row whole above the mixer's half sheet
 (`phase9/iphone14-walk-11-3-shown.png`). The listening steps of the three sections were announced and not listened to.
+
+### Targets of Phases 7 to 9 on the merged tree (2026-12-28, rows 247 to 254)
+
+Run and passed: the JVM host, the engine's C++ tests, the iPhone 18 Pro, iPad Pro 13-inch (M5), iPad mini (A17 Pro)
+and iPhone Duo simulators, the Pixel 7 Pro, the Pixel Tablet and the OPPO CPH2239 (the three packages each), and the
+iPhone 14's three walks. Still to run: the two desktop emulators (five packages each). Not run: the Pixel 9 Pro Fold
+emulator (the owner's running instance, no answer yet on using it) and the Redmi Note 5 (offline).
