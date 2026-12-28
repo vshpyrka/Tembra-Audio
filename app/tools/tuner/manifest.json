@@ -4,67 +4,67 @@
   "sounds": [
     {
       "file": "shared/ui/src/commonMain/composeResources/files/tuner/guitar-A1.wav",
-      "sha256": "83f30cf95c187eee0a0414c5d2b67933d2c2a666cbaaa267ffb9f882692d71a8",
+      "sha256": "bda8f12c94455fa7ec515c7c1d3f84ac500ee982bd007978269a56c1df2d834c",
       "licence": "CC0-1.0",
       "source": {
         "repository": "https://github.com/freepats/electric-guitar-FSBS-clean",
         "commit": "192cf0d9bf2c4ba6ead8e3524ba3f78818e4fe91",
-        "path": "samples/bridge/E2_s1_01.flac",
-        "sha256": "0b354f559b0e8065830d2c5f02c4fed33edab67d928adf5e6bc458a9dc1d97cf"
+        "path": "samples/bridge/E2_s1_02.flac",
+        "sha256": "03f25b1aacaead5941e6a57849ba89357225bcd0a4265f91771eb8b3d93841e6"
       },
       "transposedSemitones": -7
     },
     {
       "file": "shared/ui/src/commonMain/composeResources/files/tuner/guitar-B1.wav",
-      "sha256": "b3251e8bd4391a1eba36056983dd0cbc2afc36bc490abc708ecf4d58e24b204b",
+      "sha256": "9d5855fd96261072d4a9dac3d64043c0adf5d303b923b944d2fa3bf3b9d026ad",
       "licence": "CC0-1.0",
       "source": {
         "repository": "https://github.com/freepats/electric-guitar-FSBS-clean",
         "commit": "192cf0d9bf2c4ba6ead8e3524ba3f78818e4fe91",
-        "path": "samples/bridge/E2_s1_01.flac",
-        "sha256": "0b354f559b0e8065830d2c5f02c4fed33edab67d928adf5e6bc458a9dc1d97cf"
+        "path": "samples/bridge/E2_s1_02.flac",
+        "sha256": "03f25b1aacaead5941e6a57849ba89357225bcd0a4265f91771eb8b3d93841e6"
       },
       "transposedSemitones": -5
     },
     {
       "file": "shared/ui/src/commonMain/composeResources/files/tuner/guitar-D2.wav",
-      "sha256": "04c2dab461678c92e5930d27d8db5dd2e9177b9c9d9730a865fc80238cad1a34",
+      "sha256": "31cc535bde8e3d33b3efc5d3db52e089e842154192cec2b331557825a7e6abf5",
       "licence": "CC0-1.0",
       "source": {
         "repository": "https://github.com/freepats/electric-guitar-FSBS-clean",
         "commit": "192cf0d9bf2c4ba6ead8e3524ba3f78818e4fe91",
-        "path": "samples/bridge/E2_s1_01.flac",
-        "sha256": "0b354f559b0e8065830d2c5f02c4fed33edab67d928adf5e6bc458a9dc1d97cf"
+        "path": "samples/bridge/E2_s1_02.flac",
+        "sha256": "03f25b1aacaead5941e6a57849ba89357225bcd0a4265f91771eb8b3d93841e6"
       },
       "transposedSemitones": -2
     },
     {
       "file": "shared/ui/src/commonMain/composeResources/files/tuner/guitar-Dsharp2.wav",
-      "sha256": "801c3fb1d3db4b2045aa2203a9abda5485469fb91dbcfd65759e569bd049b532",
+      "sha256": "1c73441472897eb417350ae0b1db0e3a491fab26eac94435584a0596b64deeb5",
       "licence": "CC0-1.0",
       "source": {
         "repository": "https://github.com/freepats/electric-guitar-FSBS-clean",
         "commit": "192cf0d9bf2c4ba6ead8e3524ba3f78818e4fe91",
-        "path": "samples/bridge/E2_s1_01.flac",
-        "sha256": "0b354f559b0e8065830d2c5f02c4fed33edab67d928adf5e6bc458a9dc1d97cf"
+        "path": "samples/bridge/E2_s1_02.flac",
+        "sha256": "03f25b1aacaead5941e6a57849ba89357225bcd0a4265f91771eb8b3d93841e6"
       },
       "transposedSemitones": -1
     },
     {
       "file": "shared/ui/src/commonMain/composeResources/files/tuner/guitar-E2.wav",
-      "sha256": "86cae69947933ba7bf64d879174c236bf88be37047bec17e10dad3abbda6be6d",
+      "sha256": "efde90311b89d1cbf3cdb464ecd5da6117b7468ee8a589769ddaa60d0acb2cad",
       "licence": "CC0-1.0",
       "source": {
         "repository": "https://github.com/freepats/electric-guitar-FSBS-clean",
         "commit": "192cf0d9bf2c4ba6ead8e3524ba3f78818e4fe91",
-        "path": "samples/bridge/E2_s1_01.flac",
-        "sha256": "0b354f559b0e8065830d2c5f02c4fed33edab67d928adf5e6bc458a9dc1d97cf"
+        "path": "samples/bridge/E2_s1_02.flac",
+        "sha256": "03f25b1aacaead5941e6a57849ba89357225bcd0a4265f91771eb8b3d93841e6"
       },
       "transposedSemitones": 0
     },
     {
       "file": "shared/ui/src/commonMain/composeResources/files/tuner/guitar-G2.wav",
-      "sha256": "bf5d3629ae931238f1148ec3b059a58e79bce17e2bd6fe31db0289e4896c7f0b",
+      "sha256": "ffb448c66876b8ca9d2a66c58770f2b027638a8153aaa1b64f7a4fc73172f72c",
       "licence": "CC0-1.0",
       "source": {
         "repository": "https://github.com/freepats/electric-guitar-FSBS-clean",
@@ -76,7 +76,7 @@
     },
     {
       "file": "shared/ui/src/commonMain/composeResources/files/tuner/guitar-Gsharp2.wav",
-      "sha256": "f33c428e019763cda2f44496ff50f4fc84461be4b8e538a0a055b0a7b5fca209",
+      "sha256": "8a118b604e19c6c4afc2add9e26bb1c91e25747ed93788c11dc8e28cc6b1a94f",
       "licence": "CC0-1.0",
       "source": {
         "repository": "https://github.com/freepats/electric-guitar-FSBS-clean",
@@ -88,7 +88,7 @@
     },
     {
       "file": "shared/ui/src/commonMain/composeResources/files/tuner/guitar-A2.wav",
-      "sha256": "648f0b842fe9eb459b41334a413feac7fd5cff8bcefe52904ae3bdbf82fcafc3",
+      "sha256": "6db2d9b4f04531b89cccdca6d51978d3085a5e0bcc2aeab3732d098f518a8b7a",
       "licence": "CC0-1.0",
       "source": {
         "repository": "https://github.com/freepats/electric-guitar-FSBS-clean",
@@ -100,151 +100,151 @@
     },
     {
       "file": "shared/ui/src/commonMain/composeResources/files/tuner/guitar-C3.wav",
-      "sha256": "9238073e595fd4257e7fde839491f9d399cbf67ecc510dc022637979e56057b6",
+      "sha256": "8c495e60c3958b46dab4ea818f190d0c4d93e6bd52519033c3de3f120cd398da",
       "licence": "CC0-1.0",
       "source": {
         "repository": "https://github.com/freepats/electric-guitar-FSBS-clean",
         "commit": "192cf0d9bf2c4ba6ead8e3524ba3f78818e4fe91",
-        "path": "samples/bridge/C3_s2_04.flac",
-        "sha256": "30d45b3f964b71b2be26bb483fa5a5284425f016af0c3b420aaf535a4768f786"
+        "path": "samples/bridge/C3_s2_03.flac",
+        "sha256": "476d3c413f5514ca823a3b225a2bf7ed3177f58fb5ad5edee3ef1e6fa4a51fff"
       },
       "transposedSemitones": 0
     },
     {
       "file": "shared/ui/src/commonMain/composeResources/files/tuner/guitar-Csharp3.wav",
-      "sha256": "12bf8e84c36023237dc3182eedd113601faa465c4d22ad543de654db9ba518fe",
+      "sha256": "69ed41254cf2ca0448bfc63dcaede6816dfebe9cf8cd8677efb9a158b953472d",
       "licence": "CC0-1.0",
       "source": {
         "repository": "https://github.com/freepats/electric-guitar-FSBS-clean",
         "commit": "192cf0d9bf2c4ba6ead8e3524ba3f78818e4fe91",
-        "path": "samples/bridge/D3_s3_01.flac",
-        "sha256": "f0acdcabb29151675b13e75f7df6694a7353f423fed6a13c78e2b043bc4b4c3b"
+        "path": "samples/bridge/D3_s3_04.flac",
+        "sha256": "6a4ef45083dbff119607788cf679078ed058a175d6344f2d1a2663f28af32d5e"
       },
       "transposedSemitones": -1
     },
     {
       "file": "shared/ui/src/commonMain/composeResources/files/tuner/guitar-D3.wav",
-      "sha256": "f1d9aaf9158b8db3c49e744d6414a3acb345d7255f7cd4cebd000735e01c1130",
+      "sha256": "04d951ee7fb3c47a7212482214e3d1bf23d5b092177fdc70b6abd360aba41cd7",
       "licence": "CC0-1.0",
       "source": {
         "repository": "https://github.com/freepats/electric-guitar-FSBS-clean",
         "commit": "192cf0d9bf2c4ba6ead8e3524ba3f78818e4fe91",
-        "path": "samples/bridge/D3_s3_01.flac",
-        "sha256": "f0acdcabb29151675b13e75f7df6694a7353f423fed6a13c78e2b043bc4b4c3b"
+        "path": "samples/bridge/D3_s3_04.flac",
+        "sha256": "6a4ef45083dbff119607788cf679078ed058a175d6344f2d1a2663f28af32d5e"
       },
       "transposedSemitones": 0
     },
     {
       "file": "shared/ui/src/commonMain/composeResources/files/tuner/guitar-F3.wav",
-      "sha256": "1003952fcd4f88b6da2a3787ff7c736934c6a835f6732703bd9b576878822e85",
+      "sha256": "1b5d1e3f5aff0eb4101b22eb3c1370e4b2baf1c363367ded29084ae3d114eea9",
       "licence": "CC0-1.0",
       "source": {
         "repository": "https://github.com/freepats/electric-guitar-FSBS-clean",
         "commit": "192cf0d9bf2c4ba6ead8e3524ba3f78818e4fe91",
-        "path": "samples/bridge/G3_s4_01.flac",
-        "sha256": "2d9f6edeb90387b2ada70009c7b83c04cd2c03b464d6e1a6826577891d1be4b3"
+        "path": "samples/bridge/G3_s4_02.flac",
+        "sha256": "61a8a0180034e64186f68a3e364f69e5da7306fc34410d298133f2bf4b9e53c7"
       },
       "transposedSemitones": -2
     },
     {
       "file": "shared/ui/src/commonMain/composeResources/files/tuner/guitar-Fsharp3.wav",
-      "sha256": "e4e65f4284d889c7df6968cb5475307427cbe16545427d5b2f57e3823ed38bb6",
+      "sha256": "6bb3e5c3206ff24c6f9922f22d648959e5661ff7d5dc2397c41dc6745cf09011",
       "licence": "CC0-1.0",
       "source": {
         "repository": "https://github.com/freepats/electric-guitar-FSBS-clean",
         "commit": "192cf0d9bf2c4ba6ead8e3524ba3f78818e4fe91",
-        "path": "samples/bridge/G3_s4_01.flac",
-        "sha256": "2d9f6edeb90387b2ada70009c7b83c04cd2c03b464d6e1a6826577891d1be4b3"
+        "path": "samples/bridge/G3_s4_02.flac",
+        "sha256": "61a8a0180034e64186f68a3e364f69e5da7306fc34410d298133f2bf4b9e53c7"
       },
       "transposedSemitones": -1
     },
     {
       "file": "shared/ui/src/commonMain/composeResources/files/tuner/guitar-G3.wav",
-      "sha256": "2527b2f73aff3c82df1565afec33443663cd4e8d2eb7ca026905a71b2203e152",
+      "sha256": "08746900223217a8676b7531f11c101dbf2f15eece090181cec1475a85bf1d1e",
       "licence": "CC0-1.0",
       "source": {
         "repository": "https://github.com/freepats/electric-guitar-FSBS-clean",
         "commit": "192cf0d9bf2c4ba6ead8e3524ba3f78818e4fe91",
-        "path": "samples/bridge/G3_s4_01.flac",
-        "sha256": "2d9f6edeb90387b2ada70009c7b83c04cd2c03b464d6e1a6826577891d1be4b3"
+        "path": "samples/bridge/G3_s4_02.flac",
+        "sha256": "61a8a0180034e64186f68a3e364f69e5da7306fc34410d298133f2bf4b9e53c7"
       },
       "transposedSemitones": 0
     },
     {
       "file": "shared/ui/src/commonMain/composeResources/files/tuner/guitar-A3.wav",
-      "sha256": "f2535f80f67a36418c9334ddbc51266e20472bfe80118067e98b1e984b7f88f8",
+      "sha256": "b524f10ca3662a2974bc27d174dfdd06e2f364c2890d65aa0cdde262eae2ea5a",
       "licence": "CC0-1.0",
       "source": {
         "repository": "https://github.com/freepats/electric-guitar-FSBS-clean",
         "commit": "192cf0d9bf2c4ba6ead8e3524ba3f78818e4fe91",
-        "path": "samples/bridge/B3_s5_04.flac",
-        "sha256": "fcc498ab910c6dada5f3b8be429a6fb40b056d2c625752b8bd845cbff1978c0a"
+        "path": "samples/bridge/B3_s5_soft_02.flac",
+        "sha256": "25b6264823db98c72e7e65cf9ad81e054beed59ff1b21336cbf3728157ee1cb3"
       },
       "transposedSemitones": -2
     },
     {
       "file": "shared/ui/src/commonMain/composeResources/files/tuner/guitar-Asharp3.wav",
-      "sha256": "2eb3cd2eee38e9f017a1f00521db7598e44bff6406ae2d4b5f02b6f18ffe141f",
+      "sha256": "52bd2359a9b0b73eeda118a900137757c47426d4ba5f7dd089bb2e2f8a784833",
       "licence": "CC0-1.0",
       "source": {
         "repository": "https://github.com/freepats/electric-guitar-FSBS-clean",
         "commit": "192cf0d9bf2c4ba6ead8e3524ba3f78818e4fe91",
-        "path": "samples/bridge/B3_s5_04.flac",
-        "sha256": "fcc498ab910c6dada5f3b8be429a6fb40b056d2c625752b8bd845cbff1978c0a"
+        "path": "samples/bridge/B3_s5_soft_02.flac",
+        "sha256": "25b6264823db98c72e7e65cf9ad81e054beed59ff1b21336cbf3728157ee1cb3"
       },
       "transposedSemitones": -1
     },
     {
       "file": "shared/ui/src/commonMain/composeResources/files/tuner/guitar-B3.wav",
-      "sha256": "b1ecd262b80395e0c1e1e320a5311c08436e0087a618d7f01d402926dcdb0bd6",
+      "sha256": "3a4e9afa769353c9d57222117f6075bbbd50985a601c0bd59d5c114d8d0c7faf",
       "licence": "CC0-1.0",
       "source": {
         "repository": "https://github.com/freepats/electric-guitar-FSBS-clean",
         "commit": "192cf0d9bf2c4ba6ead8e3524ba3f78818e4fe91",
-        "path": "samples/bridge/B3_s5_04.flac",
-        "sha256": "fcc498ab910c6dada5f3b8be429a6fb40b056d2c625752b8bd845cbff1978c0a"
+        "path": "samples/bridge/B3_s5_soft_02.flac",
+        "sha256": "25b6264823db98c72e7e65cf9ad81e054beed59ff1b21336cbf3728157ee1cb3"
       },
       "transposedSemitones": 0
     },
     {
       "file": "shared/ui/src/commonMain/composeResources/files/tuner/guitar-D4.wav",
-      "sha256": "eb4e046ec9d39bc60bd740b603a78284fdd70a0a12f5b20055bbe3c99a2714bd",
+      "sha256": "f6ebd57d73fec6668812dd47f3cd81e90e8e6012daa24b4a3c3bf0318c75133e",
       "licence": "CC0-1.0",
       "source": {
         "repository": "https://github.com/freepats/electric-guitar-FSBS-clean",
         "commit": "192cf0d9bf2c4ba6ead8e3524ba3f78818e4fe91",
-        "path": "samples/bridge/E4_s6_03.flac",
-        "sha256": "e19d98b5d473a4cabfeaf6153c92a6d904a6ecd1d94ec769de23710cafd46ecb"
+        "path": "samples/bridge/E4_s6_soft_01.flac",
+        "sha256": "ad29c42900cf3fa5b5dcbca6253f55f4d9619cca557c7cff0d4d908775fd63bd"
       },
       "transposedSemitones": -2
     },
     {
       "file": "shared/ui/src/commonMain/composeResources/files/tuner/guitar-Dsharp4.wav",
-      "sha256": "01eb005e096e95a89c4e19688186436c33f7fc5eda6d0d84b94871a6274e015e",
+      "sha256": "94a0311baa126baeb3a48de8bbd4bfbb838ca0d9b2841bec3d82ed95eaa0c54d",
       "licence": "CC0-1.0",
       "source": {
         "repository": "https://github.com/freepats/electric-guitar-FSBS-clean",
         "commit": "192cf0d9bf2c4ba6ead8e3524ba3f78818e4fe91",
-        "path": "samples/bridge/E4_s6_03.flac",
-        "sha256": "e19d98b5d473a4cabfeaf6153c92a6d904a6ecd1d94ec769de23710cafd46ecb"
+        "path": "samples/bridge/E4_s6_soft_01.flac",
+        "sha256": "ad29c42900cf3fa5b5dcbca6253f55f4d9619cca557c7cff0d4d908775fd63bd"
       },
       "transposedSemitones": -1
     },
     {
       "file": "shared/ui/src/commonMain/composeResources/files/tuner/guitar-E4.wav",
-      "sha256": "4254f996fa6adc5a96eb594b1f4320f1b75d8e772d4a11d0198100367b7492ec",
+      "sha256": "ca419532dc21c0e6fd45e5957e01f8545ef24dc2324b945d88d3ec563cf9d657",
       "licence": "CC0-1.0",
       "source": {
         "repository": "https://github.com/freepats/electric-guitar-FSBS-clean",
         "commit": "192cf0d9bf2c4ba6ead8e3524ba3f78818e4fe91",
-        "path": "samples/bridge/E4_s6_03.flac",
-        "sha256": "e19d98b5d473a4cabfeaf6153c92a6d904a6ecd1d94ec769de23710cafd46ecb"
+        "path": "samples/bridge/E4_s6_soft_01.flac",
+        "sha256": "ad29c42900cf3fa5b5dcbca6253f55f4d9619cca557c7cff0d4d908775fd63bd"
       },
       "transposedSemitones": 0
     },
     {
       "file": "shared/ui/src/commonMain/composeResources/files/tuner/cello-C2.wav",
-      "sha256": "2fa8775c4a6254c9d3d874d883fc926e71ef8e681667512e8bafd8cb7a63f9ba",
+      "sha256": "72ebca8d93726ce0123ed895fb416540f85605e231e242c5d3f0c501943e0b64",
       "licence": "CC0-1.0",
       "source": {
         "repository": "https://github.com/sfzinstruments/karoryfer-bigcat.cello",
@@ -256,7 +256,7 @@
     },
     {
       "file": "shared/ui/src/commonMain/composeResources/files/tuner/cello-G2.wav",
-      "sha256": "4d12544a74b2925a5cfa23e4ff99e9db8ee5a47b03d6fee79387f273d5c9101b",
+      "sha256": "1b49e1dc4378b99f0bf91f2c0b2a9f240542059fa0967c9605b14a97c31e243a",
       "licence": "CC0-1.0",
       "source": {
         "repository": "https://github.com/sfzinstruments/karoryfer-bigcat.cello",
@@ -268,7 +268,7 @@
     },
     {
       "file": "shared/ui/src/commonMain/composeResources/files/tuner/cello-D3.wav",
-      "sha256": "6a82f0cec024d1651f6e168afd8bf0dd0c89e6104f91597a3a668cd9b8ebdcd6",
+      "sha256": "e382ad66f886c57f34683cb5f4274a10054e5543d03d29384198403fad86666e",
       "licence": "CC0-1.0",
       "source": {
         "repository": "https://github.com/sfzinstruments/karoryfer-bigcat.cello",
@@ -280,7 +280,7 @@
     },
     {
       "file": "shared/ui/src/commonMain/composeResources/files/tuner/cello-G3.wav",
-      "sha256": "49e1a94dcc21beda95ada1c481bc952061fb9c55989ab458f3f0198871efeb93",
+      "sha256": "3869470d270928796fc963fe12a69cc8a172422893c976a37ee60fbaed06ac9e",
       "licence": "CC0-1.0",
       "source": {
         "repository": "https://github.com/sfzinstruments/karoryfer-bigcat.cello",
@@ -292,15 +292,15 @@
     },
     {
       "file": "shared/ui/src/commonMain/composeResources/files/tuner/cello-A3.wav",
-      "sha256": "2befffbcf54920d50f8732a9515f35e692cf401aa9d5374690d7103a23033d81",
+      "sha256": "16dffef56ebe3faa532c515d443d17a9ef9ca10d46290bb15ae028f6838c6936",
       "licence": "CC0-1.0",
       "source": {
         "repository": "https://github.com/sfzinstruments/karoryfer-bigcat.cello",
         "commit": "6fd75fbfc1dbb3109bf26220ba1adea46188a18b",
-        "path": "Samples/sus/A2_mp_g.wav",
-        "sha256": "420400b74766917d55164132b8ebc6b159084e81656aab358a798afb8f858a68"
+        "path": "Samples/sus/Gb2_mp_g.wav",
+        "sha256": "9acc9253b7574583e90ba35139f5da30428006819aa9b0185a12dc9eaa989862"
       },
-      "transposedSemitones": 0
+      "transposedSemitones": 3
     }
   ]
 }

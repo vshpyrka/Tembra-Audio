@@ -16,7 +16,8 @@ Examples: `guitar-E2.wav` replaces the low E of every guitar preset that contain
 replaces the cello C string. A note without a file plays the synthesized tone.
 
 No file shipped with feature 003. Since 2026-12-28 every note of every preset has one: 20 for the guitar (a clean electric
-guitar) and 5 for the cello (bowed), 3 s each, made from CC0 recordings by `app/tools/make-tuner-sounds.py`. Authors, links
+guitar) and 5 for the cello (bowed), 3 s each, made from CC0 recordings by `app/tools/make-tuner-sounds.py`, which sets
+them all to one loudness. Authors, links
 and licences are in the `README.md` beside the files.
 
 ```kotlin

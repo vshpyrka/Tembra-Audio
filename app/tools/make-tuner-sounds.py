@@ -10,11 +10,12 @@ The files are shared/ui/src/commonMain/composeResources/files/tuner/<instrument>
 16 bit, 3 s) with README.md beside them; the manifest is tools/tuner/manifest.json.
 
 Every source is a recording dedicated to the public domain (CC0 1.0), pinned below by commit and SHA-256. A note takes
-one recording: the note itself where the pack has it, else a neighbour at most two semitones away. The 7-string's A1 and
-B1 come from E2, seven and five semitones down: in the pack's own low C the second harmonic is some 25 dB above the
+one recording: the note itself where the pack has it, else a neighbour one or two semitones away. Three go further. The
+cello's A3 comes from F#3, three semitones up: the pack's own A is nearly all fundamental and sounds hollow beside the
+other strings. The 7-string's A1 and B1 come from E2, seven and five semitones down: in the pack's own low C the second harmonic is some 25 dB above the
 fundamental, so it reads, and sounds, an octave high. The tool mixes a recording to mono, trims to the attack, retunes
-it by resampling (the transposition and the few cents the player was off), cuts it to length, fades and levels it.
-Nothing else.
+it by resampling (the transposition and the few cents the player was off), cuts it to length, fades and levels it;
+a bow stroke is also held at an even level.
 
 --fetch downloads the pinned files and each repository's licence into <dir>, a new directory outside the repository.
 --check exits 1 when a committed file is not what a run would write. `python3 -m unittest discover -s tools/tests`
@@ -44,8 +45,9 @@ README_PATH = f"{SOUNDS_PATH}/README.md"
 
 RATE = 48000
 SECONDS = 3.0
-LEVEL = 0.1  # RMS of the first two seconds (−20 dBFS)
+LOUDNESS = -18.0  # of every file, as loudness() hears it
 PEAK = 0.89  # never above −1 dBFS
+SMALL_SPEAKER_HZ = 300.0  # about where a phone's speaker gives out
 
 
 class Pack(NamedTuple):
@@ -90,18 +92,17 @@ class Take(NamedTuple):
     sha256: str
 
 
-E2 = Take("E2_s1_01.flac", 40, 2.47, "0b354f559b0e8065830d2c5f02c4fed33edab67d928adf5e6bc458a9dc1d97cf")
-A2 = Take("A2_s2_04.flac", 45, 1.74, "a40dbfdb868937defae2d4e6f398d52cb36adc6255e1eaf04b5d6e3409738a2c")
-C3 = Take("C3_s2_04.flac", 48, -1.45, "30d45b3f964b71b2be26bb483fa5a5284425f016af0c3b420aaf535a4768f786")
-D3 = Take("D3_s3_01.flac", 50, -1.42, "f0acdcabb29151675b13e75f7df6694a7353f423fed6a13c78e2b043bc4b4c3b")
-G3 = Take("G3_s4_01.flac", 55, -3.5, "2d9f6edeb90387b2ada70009c7b83c04cd2c03b464d6e1a6826577891d1be4b3")
-B3 = Take("B3_s5_04.flac", 59, 2.23, "fcc498ab910c6dada5f3b8be429a6fb40b056d2c625752b8bd845cbff1978c0a")
-E4 = Take("E4_s6_03.flac", 64, 1.49, "e19d98b5d473a4cabfeaf6153c92a6d904a6ecd1d94ec769de23710cafd46ecb")
+E2 = Take("E2_s1_02.flac", 40, 2.89, "03f25b1aacaead5941e6a57849ba89357225bcd0a4265f91771eb8b3d93841e6")
+A2 = Take("A2_s2_04.flac", 45, 2.29, "a40dbfdb868937defae2d4e6f398d52cb36adc6255e1eaf04b5d6e3409738a2c")
+C3 = Take("C3_s2_03.flac", 48, 1.65, "476d3c413f5514ca823a3b225a2bf7ed3177f58fb5ad5edee3ef1e6fa4a51fff")
+D3 = Take("D3_s3_04.flac", 50, 1.43, "6a4ef45083dbff119607788cf679078ed058a175d6344f2d1a2663f28af32d5e")
+G3 = Take("G3_s4_02.flac", 55, 2.43, "61a8a0180034e64186f68a3e364f69e5da7306fc34410d298133f2bf4b9e53c7")
+B3 = Take("B3_s5_soft_02.flac", 59, 3.73, "25b6264823db98c72e7e65cf9ad81e054beed59ff1b21336cbf3728157ee1cb3")
+E4 = Take("E4_s6_soft_01.flac", 64, -1.21, "ad29c42900cf3fa5b5dcbca6253f55f4d9619cca557c7cff0d4d908775fd63bd")
 CELLO_C2 = Take("C1_mp_g.wav", 36, 4.97, "206f70162c473c06174aa502192a2c760c8f02a4259d02de3a7cfc62ab42e895")
 CELLO_FSHARP2 = Take("Gb1_mp_d.wav", 42, -4.92, "67f96fe3e1588cbbb69e59609cc82dfab9919cf383a70181b111e0d24b874d78")
 CELLO_DSHARP3 = Take("Eb2_mp_d.wav", 51, 0.94, "17ee99a5d4f8211f0829d8dca0cefdda9d2a98206ae7912c1e768c7818e9d969")
 CELLO_FSHARP3 = Take("Gb2_mp_g.wav", 54, 0.63, "9acc9253b7574583e90ba35139f5da30428006819aa9b0185a12dc9eaa989862")
-CELLO_A3 = Take("A2_mp_g.wav", 57, 3.72, "420400b74766917d55164132b8ebc6b159084e81656aab358a798afb8f858a68")
 
 SOUNDS = {
     "guitar": {
@@ -110,7 +111,7 @@ SOUNDS = {
         "D4": E4, "Dsharp4": E4, "E4": E4,
     },
     "cello": {
-        "C2": CELLO_C2, "G2": CELLO_FSHARP2, "D3": CELLO_DSHARP3, "G3": CELLO_FSHARP3, "A3": CELLO_A3,
+        "C2": CELLO_C2, "G2": CELLO_FSHARP2, "D3": CELLO_DSHARP3, "G3": CELLO_FSHARP3, "A3": CELLO_FSHARP3,
     },
 }
 
@@ -142,6 +143,29 @@ def resample(signal: np.ndarray, step: float, count: int) -> np.ndarray:
     return out
 
 
+def evening(sound: np.ndarray) -> np.ndarray:
+    """The gain that holds a bow stroke, which swells as it goes, at its median level; 9 dB at most, over 300 ms."""
+    centres = np.arange(0, len(sound), RATE // 10)
+    half = RATE * 3 // 20
+    levels = np.array([np.sqrt(np.mean(sound[max(0, centre - half) : centre + half] ** 2)) for centre in centres])
+    gains = np.clip(np.median(levels) / levels, 10.0 ** (-9.0 / 20.0), 10.0 ** (9.0 / 20.0))
+    return np.interp(np.arange(len(sound)), centres, gains)
+
+
+def loudness(sound: np.ndarray) -> float:
+    """How loud the loudest 400 ms sound, in dB: the K-weighting of ITU-R BS.1770, halfway between a full-range speaker
+    and a phone's, which drops most of a low string's fundamental. Plain RMS made the high strings far too loud."""
+    z = np.exp(-2j * np.pi * np.fft.rfftfreq(19200))
+    shelf = (1.53512485958697 - 2.69169618940638 * z + 1.19839281085285 * z**2) / (1 - 1.69065929318241 * z + 0.73248077421585 * z**2)
+    high_pass = (1 - 2 * z + z**2) / (1 - 1.99004745483398 * z + 0.99007225036621 * z**2)
+    full = np.abs(shelf * high_pass) ** 2
+    ratio = (np.fft.rfftfreq(19200, 1.0 / RATE) / SMALL_SPEAKER_HZ) ** 4
+    blocks = np.stack([sound[first : first + 19200] for first in range(0, len(sound) - 19200, 4800)])
+    power = np.abs(np.fft.rfft(blocks)) ** 2 * 2.0 / 19200**2
+    levels = [10.0 * np.log10((power * weight).sum(axis=1).max()) for weight in (full, full * ratio / (1.0 + ratio))]
+    return -0.691 + sum(levels) / 2.0
+
+
 def make(instrument: str, note: str, take: Take, path: Path) -> bytes:
     import soundfile
 
@@ -156,12 +180,15 @@ def make(instrument: str, note: str, take: Take, path: Path) -> bytes:
         raise SystemExit(f"{path.name} is too short for {instrument}-{note}")
     sound = resample(signal, step, count)
     sound -= sound.mean()
+    if instrument == "cello":
+        sound *= evening(sound)
     frames = int(fade_in * RATE)
     sound[:frames] *= np.linspace(0.0, 1.0, frames)
     frames = int(fade_out * RATE)
     sound[-frames:] *= np.cos(np.linspace(0.0, np.pi / 2.0, frames)) ** 2
-    sound *= LEVEL / np.sqrt(np.mean(sound[: 2 * RATE] ** 2))
-    sound *= min(1.0, PEAK / np.abs(sound).max())
+    sound *= 10.0 ** ((LOUDNESS - loudness(sound)) / 20.0)
+    if np.abs(sound).max() > PEAK:
+        raise SystemExit(f"{instrument}-{note} cannot be this loud without clipping: lower LOUDNESS")
     data = np.round(sound * 32767.0).astype("<i2").tobytes()
     return (
         b"RIFF" + struct.pack("<I", 36 + len(data)) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, RATE, RATE * 2, 2, 16)
@@ -252,7 +279,8 @@ def readme() -> str:
         "## What was changed",
         "",
         "Each recording was mixed to mono, trimmed to its start, tuned to its note at A4 = 440 Hz, cut to 3 seconds, faded",
-        "and levelled. A note the pack does not have was made from a neighbouring note, shifted by the semitones shown.",
+        "and set to one loudness; the cello's bow strokes were also evened out. A note that the pack lacks, or holds in a",
+        "tone unlike its neighbours, was made from a neighbouring note, shifted by the semitones shown.",
         "",
         "| File | Original recording | Shifted by |",
         "|---|---|---|",
