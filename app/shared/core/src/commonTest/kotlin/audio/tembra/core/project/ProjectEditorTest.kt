@@ -16,6 +16,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /** Every `ProjectEdit` and every rejection of data-model.md section 1 (spec FR-019 to FR-027, FR-031 to FR-037, FR-044, FR-052). */
@@ -255,6 +256,13 @@ class ProjectEditorTest {
         val sixEight = applied(ProjectEditor.apply(project, SetTimeSignature(TimeSignature.SixEight)))
         assertEquals(TimeSignature.SixEight, sixEight.timeSignature)
         assertEquals(Beats(8.0), sixEight.findClip(clipId(1))!!.startBeats)
+    }
+
+    /** The project comes back as it was given, which the session takes as "no step" (feature 009, T150). */
+    @Test
+    fun theTempoTheProjectHasIsNoChange() {
+        val project = project(track(1, clip(1, 8.0)))
+        assertSame(project, applied(ProjectEditor.apply(project, SetTempo(project.tempo))))
     }
 
     @Test

@@ -528,6 +528,34 @@ class TimelineViewModelTest {
         assertTrue(state.lengthSeconds > ui().lengthSeconds, "at 92 BPM the same beats last longer than at 124")
     }
 
+    /** "Done" on a dialog nothing was changed in leaves undo and redo as they were (T150). */
+    @Test
+    fun theTempoDialogsDoneWithoutAChangeIsNoUndoStepAndKeepsRedo() = test {
+        openDemo()
+        viewModel.openSheet(TimelineSheet.TempoDialog)
+        viewModel.tempoCommit(ui().tempo)
+        assertFalse(ui().canUndo, "nothing was changed, so there is nothing to undo")
+        viewModel.tempoCommit(Tempo(92))
+        viewModel.undo()
+        assertTrue(ui().canRedo)
+        viewModel.tempoCommit(ui().tempo)
+        assertFalse(ui().canUndo)
+        assertTrue(ui().canRedo, "the undone tempo can still be redone")
+        viewModel.redo()
+        assertEquals(Tempo(92), ui().tempo)
+    }
+
+    /** The other suspect of T150: the metronome button opens the sheet, and its switch is no undo step. */
+    @Test
+    fun theMetronomeSheetAndItsSwitchAreNoUndoStep() = test {
+        openDemo()
+        viewModel.openSheet(TimelineSheet.MetronomeSettings)
+        assertFalse(ui().canUndo, "opening the sheet edits nothing")
+        viewModel.toggleMetronome()
+        viewModel.openSheet(null)
+        assertFalse(ui().canUndo, "the click's switch is stored with the project but is no step")
+    }
+
     @Test
     fun tapTempoAveragesTheTapsAndEndsAfterTheWindow() = test {
         openDemo()
