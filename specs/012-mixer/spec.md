@@ -401,11 +401,21 @@ windows close.
 - **FR-001**: The mixer MUST show one strip per track in the project's order, followed by the
   master strip, and MUST update the set of strips when tracks are added or removed; the strips
   are one row that scrolls sideways while the master strip stays pinned at the row's right edge.
-- **FR-002**: Each strip MUST show, top to bottom: the track's number (its position in the
+- **FR-002** (amended 2026-12-28, feature 015): Each strip MUST show, top to bottom: the track's
+  number (its position in the
   project, never skipped), its level meter, its VU reading (where room allows, FR-025), its pan
   knob, its Solo and Mute toggles, its fader with the gain readout and dB scale, and its name;
   the strip MUST be tinted with the track's colour in the places the design shows (the base
-  band and the lit meter).
+  band and the lit meter). Since feature 015 (its FR-008, FR-039) the strip's fader and its pan
+  knob each offer a menu, opened by a touch held still, by a secondary click and by the
+  keyboard's menu key where the keyboard has one, with "Show automation", "Record moves" and,
+  when the setting has an automation curve, "Turn automation off" or "Turn automation on" and
+  "Clear automation"; and each shows the state of its setting's automation by a mark that
+  differs in shape and not in colour alone: a filled dot beside the control's name or value
+  while the curve is on, a ring while the curve is off, and a ring in the record colour around
+  the control while its moves are armed for recording. A control whose setting has no curve and
+  is not armed shows no mark and looks as it did, and the strip's layout does not change for a
+  mark. Until then no mixer value could be automated.
 - **FR-003**: The fader MUST set the track's gain over feature 009's range (silence to +6 dB,
   default 0 dB) with a unity mark at 0 dB, and MUST show the value as feature 009's readout
   does ("+0.8dB", "−2.4dB", "−∞"). The throw MUST be console-like: 0 dB at about 70 % of
@@ -442,7 +452,8 @@ windows close.
   (feature 009 FR-024: several tracks may be soloed, a track both muted and soloed is silent,
   each toggle applies within 20 ms with a short fade), lit with the design's active colour, and
   the two surfaces MUST never disagree.
-- **FR-011**: The master strip MUST show the master volume as a fader over feature 009's range
+- **FR-011** (amended 2026-12-28, feature 015): The master strip MUST show the master volume as
+  a fader over feature 009's range
   (0 to 100 %, default 80 %) with a percentage readout (confirmed in the clarification session
   of 2026-11-03: no decibel master), and the summed output's level meter
   (FR-012) with its own clip indicator; it MUST have no pan, Solo or Mute. The transport bar's
@@ -452,7 +463,9 @@ windows close.
   shows the number of effects in the master's rack when the rack is not empty and is lit while
   at least one of them sounds; from the mixer's own window it brings the main window to the
   front on that screen. Until then that row of the master strip was empty. The track strips are
-  unchanged.)
+  unchanged.) Since feature 015 (its FR-008, FR-039) the master's fader offers the same menu and
+  shows the same mark as a track strip's fader does (FR-002), for the master volume, with no
+  change to the master strip's layout.
 
 **Meters**
 
@@ -565,7 +578,8 @@ windows close.
 
 **Scope**
 
-- **FR-033**: This feature MUST NOT include: inserts, sends, EQ or any effect (feature 013, the
+- **FR-033** (amended 2026-12-28, feature 015): This feature MUST NOT include: inserts, sends,
+  EQ or any effect (feature 013, the
   "FX" dial of the design); automation of any mixer value; a limiter or any processing on the
   master beyond its volume; input gain or trim; a per-strip speaker or listen control; track
   reordering, grouping, buses or stereo width; a mixer destination in the navigation; pan on the
@@ -573,7 +587,11 @@ windows close.
   ended with that feature, which gives every track and the master a rack of effects, the
   master's opened from the master strip (FR-011), and so puts processing on the master before
   its volume. Sends, buses, a limiter and automation stay excluded, by feature 013's own
-  FR-072; the rest of this list stands.)
+  FR-072; the rest of this list stands.) Since feature 015 (its FR-002) the exclusion of
+  "automation of any mixer value" has ended for the values that have a fader or a knob: a
+  track's volume and pan and the master volume can each carry an automation curve. Solo and Mute
+  are not automated (its FR-003), and the mixer changes by no more than the marks and the
+  controls' menu (FR-002 and FR-011 here; its FR-065).
 - **FR-034**: The feature MUST deliver screenshots of the sheet at half and full height on a
   360 dp phone, the full-height sheet in phone landscape, the sheet at both heights on a tablet,
   a foldable and a desktop window, and the separate window on the desktop emulator where it is

@@ -442,11 +442,13 @@ the tests of Google's desktop app quality guidelines in scope (SC-010).
 - **FR-020**: Escape MUST close the topmost sheet, dialog or menu and return focus to the control that opened it.
 - **FR-021**: In Projects, the platform's find shortcut MUST focus the search field and its new shortcut MUST start a
   new project.
-- **FR-022** (amended 2026-12-15, feature 014): The app MUST list every shortcut it offers, grouped by destination, in
+- **FR-022** (amended 2026-12-15, feature 014; amended 2026-12-28, feature 015): The app MUST list every shortcut it
+  offers, grouped by destination, in
   the system's keyboard shortcut overview and in a shortcut sheet that the help shortcut (Ctrl+/ on Android and
   ChromeOS, Command+/ on iPad) opens from any destination and that a "Keyboard shortcuts" entry in Profile opens. Since
   feature 014 (its FR-069) both hold a "Pads" group with the drum sequencer's keys (its FR-066), and Timeline's group
-  gains the keys for pattern clips (its FR-018, FR-020, FR-023).
+  gains the keys for pattern clips (its FR-018, FR-020, FR-023). Since feature 015 (its FR-055) the shortcut sheet
+  lists that feature's keys in an "Automation" group under Timeline.
 - **FR-023**: No shortcut except Escape MUST fire while focus is in a text field; shortcuts MUST follow the character
   on the key, not its position, and MUST use the platform's usual modifier (Ctrl on Android and ChromeOS, Command on
   iPad).

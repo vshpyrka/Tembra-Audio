@@ -564,7 +564,8 @@ and the growing clip with the screen reader.
 
 **During a count-in or a take**
 
-- **FR-018** (amended 2026-12-15, feature 014): While a count-in or a take runs the following
+- **FR-018** (amended 2026-12-15, feature 014; amended 2026-12-28, feature 015): While a
+  count-in or a take runs the following
   MUST be unavailable: undo, redo, the scissors, clip move and delete, "+ Track", "Add audio…",
   "Add audio as new track", a track's Move up, Move down and Delete track, the tempo control,
   the time signature, the count-in setting, "Restore demo project", opening another project and
@@ -574,7 +575,12 @@ and the growing clip with the screen reader.
   the dialog of FR-022). Since feature 014 (its FR-013) the ways into the drum sequencer from
   Timeline (a drum track's sequencer button, its menu's "Drum sequencer", opening a pattern
   clip), "Drum track" in "+ Track", "Add pattern" and every edit of a pattern clip are
-  unavailable too.
+  unavailable too. Since feature 015 (its FR-038) adding, moving, bending and removing the
+  points of an automation curve, the point bar, "Select all", "Clear automation" and "Record
+  moves" are unavailable too, and the start of a count-in disarms every setting armed with
+  "Record moves"; opening and closing automation lanes, choosing the setting a lane shows, the
+  automation switch and a change by hand of an automated setting keep working, as mute and solo
+  do. Automation plays during a take as at any other time.
 
 **Microphone permission**
 

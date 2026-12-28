@@ -800,14 +800,23 @@ clips, overlaps or hides behind the transport bar.
 - **FR-006**: Skip-to-start MUST move the playhead to the beginning; step-back and step-forward
   MUST move it by one bar (to the previous or next bar line); all three MUST work while
   playing, continuing from the new position within 100 ms with no artefact.
-- **FR-007**: The master volume MUST range from silence to full with a default of 80 %, shown
+- **FR-007** (amended 2026-12-28, feature 015): The master volume MUST range from silence to
+  full with a default of 80 %, shown
   as a percentage, applied to the sum of all tracks, smoothed so that dragging it produces no
   steps or crackle, and remembered per project. In windows narrower than 600 dp the transport
   bar MUST show it as a speaker button whose state is the percentage; tapping the button MUST
   open a popup above the bar holding the same slider and the percentage, closed by a tap
   outside, Escape or Back; from 600 dp the slider MUST be inline in the bar (D1, 2026-10-26).
   The slider's track MUST be filled in `primary` from its start to the handle, in both forms
-  (amended 2026-12-03).
+  (amended 2026-12-03). Since feature 015 (its FR-008, FR-039) the transport bar's master volume
+  also offers a menu, opened by a touch held still, by a secondary click and by the keyboard's
+  menu key where the keyboard has one, with "Show automation", "Record moves" and, when the
+  master volume has an automation curve, "Turn automation off" or "Turn automation on" and
+  "Clear automation"; and it shows the state of that automation by a mark that differs in shape
+  and not in colour alone: a filled dot beside its name or value while the curve is on, a ring
+  while the curve is off, and a ring in the record colour around the control while its moves are
+  armed for recording. Without a curve and unarmed it shows no mark and looks as it did; until
+  then no setting could be automated.
 - **FR-008**: Playback MUST continue while the screen is locked or another app is in front until
   the user pauses it, a call or another app takes the audio, or the output route is lost
   (headphones unplugged); after an interruption it MUST NOT resume by itself. Connecting a new
@@ -926,10 +935,16 @@ clips, overlaps or hides behind the transport bar.
   shows) in creation order, cycling when the palette is exhausted; the colour MUST tint the
   header dot, the header's mute and solo buttons in compact windows and the track's clips. No
   colour picker is included.
-- **FR-023**: Each track MUST have a gain from silence to +6 dB, default 0 dB, shown in dB with
+- **FR-023** (amended 2026-12-28, feature 015): Each track MUST have a gain from silence to +6
+  dB, default 0 dB, shown in dB with
   one decimal and a sign ("+0.8dB", "−2.4dB", "−∞" at silence), editable from the header in
   expanded windows (a drag on the readout or its slider) and from the settings; changes MUST
-  apply smoothly during playback; a double tap MUST return it to 0 dB.
+  apply smoothly during playback; a double tap MUST return it to 0 dB. Since feature 015 (its
+  FR-008, FR-039) the gain controls of the expanded header and of the settings offer the same
+  menu and show the same mark as the master volume does (FR-007), for the track's gain, which
+  that feature's lanes and lists name "Volume"; a control whose setting has no automation curve
+  and is not armed looks as it did, and no header changes its layout for a mark. Until then no
+  setting could be automated.
 - **FR-024**: Each track MUST have mute and solo toggles ("M", "S") in its header: a muted track
   is silent; when any track is soloed only soloed tracks sound; a track both muted and soloed is
   silent; several tracks may be soloed; mute and solo MUST apply within 20 ms with a short fade
@@ -937,7 +952,8 @@ clips, overlaps or hides behind the transport bar.
 - **FR-025**: A tap on a track header MUST select the track (highlighted); the selected track is
   where imported audio lands and whose settings the toolbar menu opens; exactly one track or
   none is selected.
-- **FR-026** (amended 2026-11-23, feature 013; amended 2026-12-15, feature 014): Each header
+- **FR-026** (amended 2026-11-23, feature 013; amended 2026-12-15, feature 014; amended
+  2026-12-28, feature 015): Each header
   MUST have a "…" menu; an audio track's holds: Track settings, Effects, Add audio…, Move up,
   Move down, Delete track (confirmed; undoable). Move up and Move down MUST be unavailable at
   the ends of the list. "Effects" is feature 013's entry (its FR-057, FR-058): it opens the
@@ -945,7 +961,12 @@ clips, overlaps or hides behind the transport bar.
   holds N effects. Until then the menu had no such entry, because a track had no effects. Since
   feature 014 (its FR-011) a drum track's menu holds Track settings, Effects, Drum sequencer,
   Add pattern, Move up, Move down and Delete track, and no "Add audio…"; until then every track
-  was an audio track.
+  was an audio track. Since feature 015 (its FR-007) the menu of every track, audio or drum,
+  holds "Automation" after "Effects": it opens the track's automation lane on the setting the
+  lane showed last, or on Volume the first time; while the lane is open the entry reads "Hide
+  automation" and closes it. With the lane closed it reads "Automation · N" when N of the
+  track's settings have a curve, and the header's "…" button then carries a small dot. Until
+  then the menu had no such entry.
 
 **Clips and waveforms**
 
@@ -992,28 +1013,40 @@ clips, overlaps or hides behind the transport bar.
 
 **Editing and undo**
 
-- **FR-031**: Tapping a clip MUST select it; one clip is selected at a time; tapping empty track
+- **FR-031** (amended 2026-12-28, feature 015): Tapping a clip MUST select it; one clip is
+  selected at a time; tapping empty track
   area clears the selection. On touch, a plain one-finger drag that starts on a clip MUST scroll
   the timeline exactly as a drag on empty track area does; a long press on a clip MUST select it
   and, if the finger then moves without lifting, start the clip move of FR-033 (a lifted long
   press only selects), with a brief visual lift of the clip to show that the move has begun.
   With a pointer, a press-and-drag on a clip MUST move it and scrolling is the wheel's or the
-  trackpad's (confirmed 2026-10-13).
-- **FR-032**: The scissors (toolbar; "S" key) MUST split the selected clip at the playhead
+  trackpad's (confirmed 2026-10-13). Since feature 015 (its FR-017) the clips of a track whose
+  automation lane is open are drawn dimmed behind the curve and are not selected until the lane
+  is closed; the clips of the other tracks are selected as before. Until then a track had no
+  automation lane.
+- **FR-032** (amended 2026-12-28, feature 015): The scissors (toolbar; "S" key) MUST split the
+  selected clip at the playhead
   (snapped when the grid is on) into two clips that together play exactly as the original,
   each keeping the name; it MUST be unavailable when no clip is selected, when the playhead
   lies outside the selected clip or when it lies within one hundredth of a second of a clip
-  edge.
-- **FR-033**: A clip move (begun as FR-031 defines) MUST drag the clip along its track (start
+  edge. Since feature 015 (its FR-017) a clip of a track whose automation lane is open is not
+  split until the lane is closed.
+- **FR-033** (amended 2026-12-28, feature 015): A clip move (begun as FR-031 defines) MUST drag
+  the clip along its track (start
   snapped to the grid when on, never before the beginning, stopping against neighbouring clips)
   and onto another track at the same position when the span is free (otherwise it returns); the
   move MUST be applied on release and MUST be reflected in playback at once, including during
   playback. While a move is in progress the timeline MUST NOT scroll under the finger except to
-  follow the clip when it is dragged past an edge.
-- **FR-034**: "Delete clip" (clip menu, delete key, backspace) MUST remove the selected clip
+  follow the clip when it is dragged past an edge. Since feature 015 (its FR-017) a clip of a
+  track whose automation lane is open is not moved until the lane is closed.
+- **FR-034** (amended 2026-12-28, feature 015): "Delete clip" (clip menu, delete key, backspace)
+  MUST remove the selected clip
   without touching the audio copy while other clips still use it; an audio copy no clip uses
-  MUST be removed from the device once the deletion has left the undo history.
-- **FR-035** (amended 2026-11-23, feature 013; amended 2026-12-15, feature 014): Undo and redo
+  MUST be removed from the device once the deletion has left the undo history. Since feature 015
+  (its FR-017) a clip of a track whose automation lane is open is not deleted until the lane is
+  closed.
+- **FR-035** (amended 2026-11-23, feature 013; amended 2026-12-15, feature 014; amended
+  2026-12-28, feature 015): Undo and redo
   MUST be available from the toolbar and the platform's shortcuts for every project edit (track
   add, rename, label, order, gain, mute, solo, delete; clip import, split, move, delete, "Follow
   tempo" (D2); tempo; time signature; master volume; project rename, description and key),
@@ -1029,7 +1062,14 @@ clips, overlaps or hides behind the transport bar.
   length, split, duplication and deletion; a tap, a paint, a level, a fill, a clear, a beat, a
   pattern length; a kit, a completed swing change, a sound's level, mute and solo. Undo and redo
   are also on the sequencer's toolbar; the bar on show, the selected sound, the mode, Loop and
-  Follow are not undo steps.
+  Follow are not undo steps. Since feature 015 (its FR-030, FR-036) every change of automation
+  is a project edit of the same history as well: a point added; one completed drag of a point,
+  of a selection of points or of a bend handle, from touch to release; one run of the point
+  bar's or the keys' steps on one selection; a removal; a bend made straight; "Clear
+  automation"; a change of the automation switch; a change by hand that switches a setting's
+  automation off, together with that change; and one recorded pass, with everything it wrote on
+  every setting as one step. A step that changes a curve that is not on show is named in a short
+  message, as feature 013's are.
 
 **Tempo, time signature and metronome**
 
@@ -1137,7 +1177,8 @@ clips, overlaps or hides behind the transport bar.
   project; waveform overviews and any playback cache MUST be kept apart from the copies, MUST be
   rebuildable from them, MUST NOT count toward the project's size shown on its card, and MUST be
   removed with the project.
-- **FR-049** (amended 2026-12-15, feature 014): The project document MUST be portable and
+- **FR-049** (amended 2026-12-15, feature 014; amended 2026-12-28, feature 015): The project
+  document MUST be portable and
   self-describing: one text document
   carrying its format version, a stable identifier for the project and for every track, clip
   and audio copy, every position in beats, every setting of FR-003 and of the tracks and clips,
@@ -1162,7 +1203,16 @@ clips, overlaps or hides behind the transport bar.
   every hit with its sound, its bar, its step and its level. A document without a drum track is
   written at format version 1 exactly as before, one with a drum track at version 2
   (`contracts/project-document.md`, rule 7). The pattern on show, the selected sound, the bar on
-  show, Loop and Follow are device conveniences and stay outside the document.
+  show, Loop and Follow are device conveniences and stay outside the document. Since feature 015
+  (its FR-060) the document also carries, for every track and for the master, its automation
+  curves: for each, the setting it belongs to (the volume, the pan, or an effect by its stable
+  identifier with the setting's name), its automation switch and its points in order, each with
+  its place in beats, its value in the setting's own unit, never as a fraction of a control's
+  travel, and the bend of the stretch that follows it. A document written before feature 015
+  opens without curves; the format's version and its migration follow FR-046. A curve for a
+  setting the reading version does not know is kept as it was read and written back unchanged,
+  as an unknown effect is. Which lanes are open, the setting each shows, the selected points and
+  the armed settings are not part of the project and stay outside the document.
 - **FR-050**: The Projects destination MUST replace its placeholder with the library: a title
   with the project count ("N projects"), a search field, the filter chips "All" and "Recent"
   (edited in the last seven days), a sort menu ("Last edited", the default, and "Name"), a
@@ -1194,7 +1244,8 @@ clips, overlaps or hides behind the transport bar.
 
 **Layout, input and accessibility**
 
-- **FR-055**: In windows narrower than 600 dp the toolbar MUST show "+ Track", the scissors,
+- **FR-055** (amended 2026-12-28, feature 015): In windows narrower than 600 dp the toolbar MUST
+  show "+ Track", the scissors,
   undo, redo, the tempo pill (D1) and an overflow menu holding "Add audio…", "Add audio as new
   track", the "Snap" picker, the "Overview strip" entry (D1; "Metronome settings" left the menu
   on 2026-12-03, the transport bar's metronome button opens the sheet, FR-039); headers MUST be compact (colour dot, name,
@@ -1207,13 +1258,18 @@ clips, overlaps or hides behind the transport bar.
   toolbar when it fits. In windows at least 600 dp wide and shorter than 480 dp the ruler, at
   least two tracks and the transport bar MUST be visible. Nothing MUST clip, overlap, hide
   behind the transport bar or scroll the frame horizontally at any width, including at the
-  largest system font size.
+  largest system font size. Since feature 015 (its FR-009) the overflow menu also holds "Master
+  automation", at every width as the "Snap" picker is: it opens the Master row (a row titled
+  "Master" after the last track, with the master's automation lane), reads "Hide master
+  automation" while the row is open and "Master automation · N" when N of the master's settings
+  have a curve. Until then the menu had no such entry.
 - **FR-056**: Every toolbar button, transport button, header toggle, menu entry, settings
   control, project card, card button and the ruler's tempo and signature MUST show a hover
   state under a pointer and a visible focus indicator, MUST measure at least 44 dp, and
   icon-only controls MUST show a tooltip. Clips MUST show a hover state and the ruler MUST show
   the time under a hovering pointer.
-- **FR-057** (amended 2026-12-15, feature 014): Keyboard: space toggles play, home skips to
+- **FR-057** (amended 2026-12-15, feature 014; amended 2026-12-28, feature 015): Keyboard: space
+  toggles play, home skips to
   start, left and right arrows move the playhead by one grid step (one bar with the grid off),
   shift with the arrows by one bar, "S" splits, delete and backspace delete the selected clip,
   the platform's undo and redo shortcuts undo and redo, "+" and "−" zoom, "M" and "O" toggle
@@ -1225,6 +1281,15 @@ clips, overlaps or hides behind the transport bar.
   sequencer, "]" and "[" move a selected pattern clip's end to the next and the previous bar
   line, and the platform's duplicate shortcut duplicates it (its FR-023); on Pads, space and the
   undo and redo shortcuts work as on Timeline, beside the sequencer's own keys of its FR-066.
+  Since feature 015 (its FR-055) "U" opens or closes the automation lane of the selected track
+  and "N" adds a point at the playhead in that lane; tab goes from a lane's header to the lane,
+  which is one stop. With a point of a lane in focus, left and right move the focus to the point
+  before and after, enter and space select it and with shift extend the selection to it, up and
+  down change its value by one step and Page Up and Page Down by one page, shift with left and
+  right moves it one grid step earlier or later, delete and backspace remove it, the platform's
+  select-all selects every point, and escape clears the selection and, with nothing selected,
+  closes the lane; a bend handle in focus answers up and down. The keyboard's menu key, where
+  the keyboard has one, opens the menu of a focused fader, slider or knob (its FR-008).
 - **FR-058**: Every control MUST expose its label, value or state and a stable test identifier
   to accessibility services; a track announces its name, label, gain, mute and solo; a clip its
   name, track, start bar and beat and its length; the playhead its position; the readout the
@@ -1275,7 +1340,8 @@ clips, overlaps or hides behind the transport bar.
 - **FR-063**: Any dependency added for this feature (audio file decoding, resampling or
   otherwise) MUST carry a permissive licence, MUST be recorded in the licence inventory with its
   version and source, and MUST NOT be one of the libraries the constitution forbids.
-- **FR-064** (amended 2026-12-15, feature 014): The feature MUST NOT include: the mixer sheet or
+- **FR-064** (amended 2026-12-15, feature 014; amended 2026-12-28, feature 015): The feature
+  MUST NOT include: the mixer sheet or
   panel with faders, pan, meters
   and a master strip (feature 010); pan on tracks (feature 010); recording or input monitoring
   (feature 011); a loop or cycle region; playback speed; pitch change of clips (time-stretch of clips to the project tempo
@@ -1290,7 +1356,10 @@ clips, overlaps or hides behind the transport bar.
   Since feature 014 (its FR-001, FR-003) the pads and a transport bar on Pads are no longer
   excluded: Pads is the drum sequencer of the open project and carries this bar. A pattern clip
   can be duplicated (its FR-023); an audio clip still cannot. A loop or cycle region on Timeline
-  stays excluded.
+  stays excluded. Since feature 015 (its FR-001, FR-002) automation is no longer excluded: a
+  track's volume and pan, the master volume and every setting of an effect that has a knob can
+  carry an automation curve, shown and edited in a lane on Timeline, within the bounds of its
+  FR-065. Nothing else of this list is changed by that feature.
 
 ### Performance instrumentation declared by this feature
 

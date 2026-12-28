@@ -1085,7 +1085,8 @@ performance journey.
 
 **What this feature does not include**
 
-- **FR-075**: This feature MUST NOT include: recording taps into a pattern or any other live
+- **FR-075** (amended 2026-12-28, feature 015): This feature MUST NOT include: recording taps
+  into a pattern or any other live
   entry (finger drumming is heard, not written); step sizes other than a sixteenth (eighths,
   thirty-seconds, triplets); note repeat, flams, chance, per-step pitch, pan or timing; a length
   or a rate of its own for one sound; playback directions; a dice or a humanise control;
@@ -1098,7 +1099,11 @@ performance journey.
   the sequencer inline under its track on Timeline; the concept's "Sound Pads" categories and
   the loop library; renaming a pattern; a handle, "Duplicate" or any new edit for audio clips; a
   change to the demo project; or a change to Tuner, Metronome, Projects or Profile beyond the
-  navigation item.
+  navigation item. Since feature 015 (its FR-002) the exclusion of "automation of any setting
+  here" has ended for what a drum track shares with every track: its volume, its pan and the
+  settings of its rack's effects can each carry an automation curve. Its kit, its swing and its
+  sounds' levels stay without automation (its FR-003), automation is not shown or edited on Pads
+  (its FR-065), and the Pads destination is not changed.
 
 ### Performance instrumentation declared by this feature
 

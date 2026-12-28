@@ -706,10 +706,15 @@ until the sound breaks up and read the notice; run the automated random-settings
   the sound as echoes"). Choosing one MUST add that effect at the end of the rack, switched on,
   at its default settings, with its card open and in view. At eight effects "Add effect" MUST be
   unavailable and MUST say that a rack holds eight effects.
-- **FR-012**: Every card MUST have a menu with: Presets (FR-061), Move up, Move down, Reset to
+- **FR-012** (amended 2026-12-28, feature 015): Every card MUST have a menu with: Presets
+  (FR-061), Move up, Move down, Reset to
   default (every setting of that effect at once) and Remove. Move up MUST be unavailable on the
   first card and Move down on the last. Remove MUST take effect at once, without a confirmation,
-  and MUST show a short message with an Undo action.
+  and MUST show a short message with an Undo action. Since feature 015 (its FR-041, FR-061)
+  "Reset to default" and a preset are changes by hand for the settings they change: where such
+  settings have automation curves that are on, their automation is switched off in the same undo
+  step with the curves kept, and a message names them, or their number when there are more than
+  two, and offers "Turn on". Until then no setting could be automated.
 - **FR-013**: Every card MUST have a switch that turns its effect on and off; an effect that is
   off passes the sound unchanged and keeps its settings. The rack's switch (FR-003) MUST turn
   the whole rack off and on without changing any effect's own switch: while the rack is off the
@@ -741,10 +746,25 @@ until the sound breaks up and read the notice; run the automated random-settings
   form. In a window narrower than 600 dp or shorter than 480 dp at most one card is open:
   opening one collapses the other (confirmed in the clarification session of 2026-11-11). In
   larger windows any number may be open. The forms are kept as FR-007 says.
-- **FR-018**: Every continuous setting MUST have a knob of the design system's knob part
+- **FR-018** (amended 2026-12-28, feature 015): Every continuous setting MUST have a knob of the
+  design system's knob part
   (feature 012's pan knob) with the setting's name and its value under it. A vertical drag turns
   it, the whole range in 200 dp of travel; a double tap returns it to its default; two knobs MAY
   be turned at once with two fingers. The knob's touch area MUST be at least 44 dp.
+  Since feature 015 (its FR-008, FR-039) every knob also offers a menu, opened by a touch held
+  still, by a secondary click and by the keyboard's menu key where the keyboard has one, with
+  "Show automation", "Record moves" and, when the setting has an automation curve, "Turn
+  automation off" or "Turn automation on" and "Clear automation"; and it shows the state of its
+  setting's automation by a mark that differs in shape and not in colour alone: a filled dot
+  beside the knob's name or value while the curve is on, a ring while the curve is off, and a
+  ring in the record colour around the control while its moves are armed for recording. A knob
+  whose setting has no curve and is not armed shows no mark and looks as it did, and no card
+  changes its layout for a mark. While a setting follows its curve, its knob and the handle and
+  the curve of its effect's plot show the curve's value at the playhead and move with it during
+  playback (its FR-040); a turn of the knob or a drag of the plot's handle, while the setting's
+  moves are not being recorded, is then a change by hand, which applies and stays and switches
+  that setting's automation off with its curve kept (its FR-041). Until then no setting could be
+  automated.
 - **FR-019**: Frequencies and times MUST be set and drawn on proportional scales (equal travel
   for every doubling), so that low values are as settable as high ones. One step of a control
   (an arrow key, one wheel notch) MUST be 0.5 dB for decibel values, 1 % for percentages, one
@@ -868,11 +888,18 @@ until the sound breaks up and read the notice; run the automated random-settings
 
 **The curve toolkit**
 
-- **FR-039**: Curves MUST be made, measured, changed and drawn by one self-contained toolkit that
+- **FR-039** (amended 2026-12-28, feature 015): Curves MUST be made, measured, changed and drawn
+  by one self-contained toolkit that
   knows points, handles and curves and nothing about sound, effects or projects. Every curve,
   handle, reference line and small curve picture of this feature MUST be drawn through it, and it
   MUST be usable by a later feature (automation lanes) without change to what it offers.
-- **FR-040**: The toolkit MUST be able to: (a) build a curve from straight, quadratic and cubic
+  Since feature 015 (its FR-015) automation lanes are that later feature: everything a lane
+  draws and everything it measures (the curve, the points, the bend handles, the reference
+  lines, the curve that grows during a recording, the point nearest a touch, the value at a
+  place, the split of a stretch) is made through the toolkit, and an ability the lanes need and
+  the toolkit lacks is added to the toolkit under the same rules, never built beside it.
+- **FR-040** (amended 2026-12-28, feature 015): The toolkit MUST be able to: (a) build a curve
+  from straight, quadratic and cubic
   Bézier segments joined end to end, each join smooth or a corner as asked; (b) build a smooth
   curve that passes exactly through a given row of points, in a form that never bulges past its
   points when asked (a falling row stays falling); (c) give the point at any fraction of a
@@ -885,14 +912,21 @@ until the sound breaks up and read the notice; run the automated random-settings
   for any progress from 0 to 1, also when the two differ in the number or kind of their
   segments; (i) move a point or a handle under limits the caller states (inside a rectangle,
   left-to-right order kept, one axis only, snapping to given values) and move a point lying on
-  the curve so that the curve passes under the finger.
-- **FR-041**: The toolkit MUST be exact where the mathematics is exact and bounded where it is
+  the curve so that the curve passes under the finger. Since feature 015 (its FR-015) these
+  abilities serve the automation lanes as well: a bent stretch of a lane stays between its two
+  points' values and never turns back, as (b) provides (its FR-027), and a recorded pass that
+  cuts through a bent stretch leaves the remaining parts their shape through the exact split of
+  (d) (its FR-034).
+- **FR-041** (amended 2026-12-28, feature 015): The toolkit MUST be exact where the mathematics
+  is exact and bounded where it is
   not: a quarter circle built from one cubic segment stays within 0.03 % of its radius; a curve
   split anywhere and joined again, a curve through given points, and a height read at a position
   agree with the original within one ten-thousandth of the curve's size; straight pieces never
   exceed the stated tolerance; the curve between two curves equals the first at 0 and the second
   at 1 exactly and changes without a jump in between. The same points MUST give the same curve
-  on both platforms within the same ten-thousandth.
+  on both platforms within the same ten-thousandth. Since feature 015 (its FR-015, SC-014) what
+  that feature adds to the toolkit for its automation lanes keeps these figures, and the
+  toolkit's own tests still pass with them on both platforms.
 - **FR-042**: A developer-only gallery, reached as the design-token preview is (002 FR-022) and
   absent from release builds, MUST show the toolkit without any effect or sound: a free curve
   whose points and handles are dragged, with its bounding box, its nearest point to the touch and
@@ -982,14 +1016,19 @@ until the sound breaks up and read the notice; run the automated random-settings
 
 **Presets**
 
-- **FR-061**: Every effect MUST offer these built-in presets, "Default" first. Distortion: Warm
+- **FR-061** (amended 2026-12-28, feature 015): Every effect MUST offer these built-in presets,
+  "Default" first. Distortion: Warm
   Tube, Tape Glue, Crunch, Hard Clip. Parametric EQ: Vocal Presence, Guitar Cut, Bass Boost,
   Low Cut, Air. Compressor: Gentle Glue, Vocal Leveller, Punchy, Limit Peaks. Reverb: Small
   Room, Plate, Large Hall, Dreamy Space. Delay: Slapback, Quarter Echo, Dotted Eighth,
   Ping-Pong. Every preset MUST differ from Default visibly on the curve and audibly; the plan
   records each preset's values. Presets are built in and fixed: the user's own presets and
   whole-rack presets are not part of this feature (confirmed in the clarification session of
-  2026-11-11).
+  2026-11-11). Since feature 015 (its FR-041, FR-061) choosing a preset is a change by hand for
+  the settings it changes: where such settings have automation curves that are on, their
+  automation is switched off in the same undo step with the curves kept, and a message names
+  them, or their number when there are more than two, and offers "Turn on". A preset never
+  carries or changes a curve.
 - **FR-062**: Choosing a preset MUST set every setting of that effect in one undo step, keep the
   effect's switch as it is, and move the curve as FR-044 says. The card's caption MUST read the
   name of the preset whose values the effect holds, "Default" for a new or reset effect, and
@@ -1057,7 +1096,8 @@ until the sound breaks up and read the notice; run the automated random-settings
   and adds the effects components to `DESIGN.md`, as the earlier features did.
 - **FR-071**: The effects' sound processing MUST be the project's own work or carry a permissive
   licence recorded in the licence inventory (constitution, Principle VI).
-- **FR-072**: This feature MUST NOT include: an Effects destination or any change to the
+- **FR-072** (amended 2026-12-28, feature 015): This feature MUST NOT include: an Effects
+  destination or any change to the
   navigation; automation of any setting (the next feature); sends, returns, groups or buses;
   side-chain inputs; plugins of other makers; whole-rack presets, user-saved presets, A/B
   states, copying effects between racks, or reordering by drag; further effect types (a limiter,
@@ -1067,7 +1107,10 @@ until the sound breaks up and read the notice; run the automated random-settings
   destination; any change to the mixer beyond the master strip's "FX" button, to the track
   headers, or to Timeline beyond the menu entry, the key and the settings' "Effects" section.
   (A live spectrum behind the equaliser stood in this list until 2026-11-24, when the owner
-  asked for it: FR-073.)
+  asked for it: FR-073.) Since feature 015 (its FR-002) the exclusion of "automation of any
+  setting" has ended for every setting that FR-018 gives a knob: each can carry an automation
+  curve. An effect's switches and choices are not automated (its FR-003), and the racks, the
+  mixer, the track headers and Timeline change by no more than its FR-065 allows.
 
 **The playing sound on the plots** (added 2026-11-24 at the owner's request, Clarifications)
 
