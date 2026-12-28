@@ -13,6 +13,7 @@ import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isUnspecified
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -33,12 +34,16 @@ import audio.tembra.engine.perf.PerfSection
 import audio.tembra.engine.perf.PerfTrace
 import audio.tembra.ui.curve.HandlePlaces
 import audio.tembra.ui.curve.PlotTransform
+import audio.tembra.ui.designsystem.MenuItemSpec
+import audio.tembra.ui.designsystem.TembraMenu
+import audio.tembra.ui.designsystem.menuOffsetAt
 import audio.tembra.ui.designsystem.rememberFrameTick
 import audio.tembra.ui.effects.PlotCanvas
 import audio.tembra.ui.effects.PlotReadout
 import audio.tembra.ui.pads.rememberStepHaptics
 import audio.tembra.ui.perf.traceFirstDraw
 import audio.tembra.ui.session.LiveValue
+import audio.tembra.ui.shortcuts.RegisterOverlay
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.components.EDGE_DP
 import kotlin.math.max
@@ -46,9 +51,9 @@ import kotlin.math.roundToInt
 
 /**
  * The automation lane of one row (feature 015, contracts/automation-ui.md §1, §3, §4, §7, §13; spec FR-013 to FR-015,
- * FR-019 to FR-023, FR-059; research R22, R23): the line of one setting on the timeline's own time scale, with its
- * height the control's travel. Stateless: [lane] in, [callbacks] out. One draw node and one pointer handler, whatever
- * the number of points, and everything it draws and measures goes through the curve toolkit (spec FR-015).
+ * FR-019 to FR-023, FR-056, FR-059; research R22, R23): the line of one setting on the timeline's own time scale, with
+ * its height the control's travel. Stateless: [lane] in, [callbacks] out. One draw node and one pointer handler,
+ * whatever the number of points, and everything it draws and measures goes through the curve toolkit (spec FR-015).
  *
  * **What it draws**, from the back ([drawLaneReference], [drawLaneLine], [drawLaneSelection]): the default's line and
  * the scale's labels at the leading edge; the setting's line, dashed at its value while it has no curve, with the
@@ -70,6 +75,13 @@ import kotlin.math.roundToInt
  * feels 014's light tick, given through the composition's `LocalHapticFeedback` (spec FR-022). The caller lays the
  * lane over the row's dimmed clips inside the box that carries `viewportGestures`, gives it its height through
  * [modifier] and takes the edge scroll of a drag through [onScrollBy].
+ *
+ * **Under a mouse** (spec FR-056; [laneGestures] says what a press does): a pointer that hovers reads the value and
+ * the place under it beside it, or the readout of the point it is over, and that point is drawn at a selected point's
+ * size ([LaneHoverReadout], [drawLaneHover]); a secondary click opens a menu at the pointer, a point's with "Delete"
+ * or the lane's led by "Add point here" ([LanePointerMenu]); and a drag that is under way stands among what the
+ * shell's close-overlay action ends, so that Escape, and on an iPad the menu bar's cancel, gives it up and the points
+ * go back ([LaneDragEscape]). Hovering calls nothing.
  *
  * The lane's tag is [AutomationTestTags.lane] of [row], the Master row's [AutomationTestTags.LANE_MASTER]; a screen
  * reader hears it as "Track 1, Volume automation, 4 points, on". Its first draw is the draw slice of
@@ -190,6 +202,9 @@ internal fun AutomationLane(
                 testTag = remember(tag) { "$tag.readout" },
             )
         }
+        LaneHoverReadout(frame, lane, viewport, signature, selection, testTag = remember(tag) { "$tag.hover" })
+        LanePointerMenu(frame.menu, lane, callbacks, Modifier.matchParentSize())
+        LaneDragEscape(frame.drag)
     }
 }
 
@@ -214,11 +229,120 @@ private fun DrawScope.drawLane(
     drawLaneWriting(frame, canvas, style)
     drawLaneBends(frame, style)
     if (selection != null) drawLaneSelection(frame, style, selection, mark.value)
+    drawLaneHover(frame, style, selection)
 }
 
 /** A selected point's readout: its value in the setting's own unit, then its place as bar and beat (spec FR-023). */
 private fun readoutText(point: AutomationPoint, scale: SettingScale, signature: TimeSignature): String =
     AutomationCopy.pointReadout(PointReadout.of(point.beats, point.value, scale, signature))
+
+/**
+ * What a pointer hovering over the lane reads (spec FR-056; contracts/automation-ui.md §3, §4), the one composable of
+ * the lane that follows the pointer. Over a point it is that point's readout, placed by the point as a selected
+ * point's is; anywhere else the value at the pointer's height, in the setting's own unit, and the place in time under
+ * the pointer, as a point put there would read, placed by the pointer. Nothing over the one selected point, whose own
+ * readout stands by it already, and nothing while no pointer hovers. Like every readout it takes no room and no
+ * pointer and is kept from screen readers.
+ */
+@Composable
+private fun LaneHoverReadout(
+    frame: LaneFrame,
+    lane: LaneUi,
+    viewport: TimelineViewport,
+    signature: TimeSignature,
+    selection: PointSelection?,
+    testTag: String,
+) {
+    val hover = frame.hover
+    val at = hover.at
+    if (at.isUnspecified) return
+    val spacing = TembraTheme.spacing
+    val over = lane.curve?.points?.getOrNull(hover.point)
+    if (over == null) {
+        // Inside the lead-in there is no time before the project's start, as for a point added there.
+        val place = viewport.beatsAt(at.x.toDouble()).coerceAtLeastZero()
+        val value = lane.scale.valueAt(frame.plot.unitY(at.y).coerceIn(0f, 1f))
+        PlotReadout(
+            text = AutomationCopy.pointReadout(PointReadout.of(place, value, lane.scale, signature)),
+            anchor = { at },
+            transform = frame.plot,
+            reach = spacing.md,
+            testTag = testTag,
+        )
+    } else if (selection == null || selection.count != 1 || selection.first != hover.point) {
+        val point = Offset(viewport.xOf(over.beats).toFloat().coerceIn(0f, frame.width), frame.rowOf(lane.scale.travelOf(over.value)))
+        PlotReadout(
+            text = readoutText(over, lane.scale, signature),
+            anchor = { point },
+            transform = frame.plot,
+            // As a selected point's readout stands by it: the handle's half and a little air away.
+            reach = spacing.touchTargetMin / 2 + spacing.xs,
+            testTag = testTag,
+        )
+    }
+}
+
+/**
+ * The menu a secondary click opens over the lane (spec FR-056; contracts/automation-ui.md §4, §5, §12), a
+ * `TembraMenu` with a corner at the pointer, as every menu opened so has (feature 011 FR-012). On a point it is the
+ * point's, with "Delete", which removes that point as a double click does. Anywhere else, on the line or away from
+ * it, it is the lane's own: led by "Add point here", which adds a point on the line at the pointer's place in time,
+ * with "Select all" and "Clear automation" after it, as they are in the header's menu and available as they are
+ * there. A point that has come or gone behind an open menu leaves its "Delete" unavailable: the place would name
+ * another point. Nothing is composed before the first secondary click, and a closed menu takes no room and no pointer.
+ */
+@Composable
+private fun LanePointerMenu(menu: LaneMenuState, lane: LaneUi, callbacks: AutomationCallbacks, modifier: Modifier = Modifier) {
+    val asked = menu.asked ?: return
+    val onPoint = asked.point != LaneTouch.NONE
+    val editable = !lane.locked && !lane.written
+    val canDelete = editable && lane.pointCount == asked.of
+    val canSelectAll = editable && lane.pointCount > 0
+    val canClear = lane.curve != null && !lane.locked
+    val items = remember(onPoint, editable, canDelete, canSelectAll, canClear) {
+        if (onPoint) {
+            listOf(MenuItemSpec(ENTRY_DELETE, AutomationCopy.delete, enabled = canDelete))
+        } else {
+            listOf(
+                MenuItemSpec(ENTRY_ADD_POINT, AutomationCopy.addPointHere, enabled = editable),
+                MenuItemSpec(ENTRY_SELECT_ALL, AutomationCopy.selectAll, enabled = canSelectAll),
+                MenuItemSpec(ENTRY_CLEAR, AutomationCopy.clearAutomation, enabled = canClear),
+            )
+        }
+    }
+    TembraMenu(
+        expanded = menu.open,
+        onDismiss = menu::dismiss,
+        items = items,
+        onSelect = { entry ->
+            when (entry) {
+                ENTRY_DELETE -> callbacks.onDeletePoint(lane.target, asked.point)
+                ENTRY_ADD_POINT -> callbacks.onAddPoint(lane.target, asked.place)
+                ENTRY_SELECT_ALL -> callbacks.onSelectAll(lane.target)
+                ENTRY_CLEAR -> callbacks.onClear(lane.target)
+            }
+        },
+        modifier = modifier,
+        testTag = if (onPoint) AutomationTestTags.POINT_MENU else AutomationTestTags.LANE_MENU,
+        offset = with(LocalDensity.current) { menuOffsetAt(asked.at, asked.height) },
+    ) {}
+}
+
+/**
+ * Escape during a drag (spec FR-056): while a drag of the lane is under way it stands among the overlays the shell's
+ * close-overlay action closes, newest first, so that Escape, and on an iPad the menu bar's cancel, which is all of
+ * Escape that reaches the app there, gives the drag up ([LaneDrag.cancel]). Nothing without a shell, as in a preview.
+ */
+@Composable
+private fun LaneDragEscape(drag: LaneDrag) {
+    if (drag.active) RegisterOverlay { drag.cancel() }
+}
+
+/** The entries of the menus a secondary click opens; the lane's are the header's menu's, led by `addPoint`. */
+private const val ENTRY_ADD_POINT = "addPoint"
+private const val ENTRY_SELECT_ALL = "selectAll"
+private const val ENTRY_CLEAR = "clear"
+private const val ENTRY_DELETE = "delete"
 
 /**
  * The one line of help of a lane whose setting has no curve (spec FR-059), by the dashed line at [travel]: centred

@@ -3,15 +3,24 @@ package audio.tembra.ui.automation
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChangedIgnoreConsumed
 import audio.tembra.core.automation.AutomationPoint
@@ -32,12 +41,13 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /**
- * The lane's one pointer handler (feature 015, contracts/automation-ui.md §4, the touch column; spec FR-019 to FR-023,
- * FR-025 to FR-028; research R23). It follows `viewportGestures`' protocol: it owns a gesture only by consuming, which
- * it does for a tap, for the drag of a selected point or of a bend handle at the touch slop, before the timeline's own
- * slop decides, and for what follows a touch held still; every other move is left as it came, so a one-finger drag
- * anywhere else in the lane, an unselected point included, scrolls the timeline or the track list and two fingers zoom
- * (spec FR-021).
+ * The lane's one pointer handler (feature 015, contracts/automation-ui.md §4, both columns; spec FR-019 to FR-023,
+ * FR-025 to FR-028, FR-056; research R23). It follows `viewportGestures`' protocol: it owns a gesture only by
+ * consuming, which it does for a tap, for the drag of a selected point or of a bend handle at the touch slop, before
+ * the timeline's own slop decides, and for what follows a touch held still; every other move of a finger is left as it
+ * came, so a one-finger drag anywhere else in the lane, an unselected point included, scrolls the timeline or the
+ * track list and two fingers zoom (spec FR-021). A mouse is told from a finger by its pointer's type and has a column
+ * of its own, set out after the touch's.
  *
  * What a touch came down on is found once, at the touch, against the lane's line and the bend handles of its selection
  * as [frame] writes them for the view of that moment ([LaneTouch]): of a point and a bend handle the nearer one, the
@@ -94,6 +104,43 @@ import kotlinx.coroutines.launch
  * - **Two fingers** are the timeline's: a gesture that has had a second finger down before its drag or its marking
  *   began, for however short a time, adds, selects, clears and moves nothing. A drag or a marking that is under way
  *   stays the lane's when a second finger comes down, as a clip's drag does (`dragByPointer`).
+ * - **A window that changes under a drag** (a resize, a fold, a rotation; spec FR-054) leaves the drag one step. Where
+ *   the lane keeps its place in its row (the row's strip arrangements, across 600 dp and between a window's two
+ *   ways up) the handler goes on: every move is made from the curve of the touch with the view and the lane's size of
+ *   that moment, so the point follows the finger in the new window. Where the lane is made anew (the row changes
+ *   between its strip and the header column across 840 dp) or the handler starts again (a change of density changes
+ *   [reach] and [edge]), the gesture is taken away and the drag ends as any drag that is: with its one `onSettle`,
+ *   the point where its last move put it, no rest on a default and no tick. What the finger does after that, until
+ *   it lifts, starts nothing.
+ *
+ * **With a mouse** (a trackpad's pointer is one; spec FR-056) nothing needs a held press. What is said above of a tap
+ * holds for a click, a double click is a double tap, and a selected point and a bend handle answer a drag as they do
+ * under a finger; the rest is the mouse's own:
+ *
+ * - **A press and a drag** begin with the pointer's first move, since a mouse has no slop to pass
+ *   ([awaitMouseDrag]), and every move of the pressed pointer is the lane's, so the timeline never scrolls under it.
+ *   On a point that is not selected the drag selects that point alone (`onSelect`) and moves it at once. On the
+ *   line, away from every point and every bend handle, the first move adds a point at the place of the press, as a
+ *   click there does, and the moves that follow move it ([addAndDrag]): the point added and its drag are a step each
+ *   (spec FR-030). Anywhere else the drag marks a stretch from the place of the press, as a held touch's does, and
+ *   the release selects the points in it.
+ * - **A click on a point with Shift held** extends the selection to that point (`onSelect` with the run from the
+ *   earlier of the two to the later); with nothing selected it selects the point. It is no click for a second one to
+ *   follow as a double click, and elsewhere in the lane Shift changes nothing.
+ * - **A secondary press**, a stylus's button included, opens a menu at the pointer ([LaneFrame.menu], which the lane
+ *   composes): on a point the point's own, with "Delete", and anywhere else, on the line or away from it, the lane's,
+ *   led by "Add point here". The press is taken, as every secondary press that opens a menu is, and it selects, adds
+ *   and clears nothing.
+ * - **A pointer that hovers**, over the lane with nothing pressed, is kept in [LaneFrame.hover] with the point within
+ *   [reach] of it, for the lane to read out and to draw that point larger. Hovering reports nothing. A finger never
+ *   hovers, and neither does a pointer over a lane that is locked or written, or while one of the lane's menus is open.
+ * - **The wheel and a trackpad's scroll and pinch** are not pressed pointers: the handler never sees them as its own,
+ *   and they scroll and zoom the timeline as everywhere.
+ *
+ * **Escape during a drag** (spec FR-056), whatever began it: while points or a bend handle are dragged or a stretch is
+ * marked, the drag stands in [LaneFrame.drag], and giving it up there puts the points back (`onCancelDrag`, which
+ * leaves no undo step) or ends the marking. What the pointer does after that, until it lifts, moves, bends, marks and
+ * selects nothing, and the drag still ends with its one `onSettle`.
  *
  * A touch that came down consumed (one that stops the track list's fling) starts nothing. [lane], [viewport],
  * [callbacks], [onScrollBy] and [haptics] are read at every event, so new ones never restart the handler.
@@ -119,8 +166,18 @@ internal fun Modifier.laneGestures(
     var tapBend = LaneTouch.NONE
     coroutineScope {
         launch(start = CoroutineStart.UNDISPATCHED) {
-            awaitPointerEventScope {
-                while (true) fingers = max(fingers, awaitPointerEvent(PointerEventPass.Initial).changes.count { it.pressed })
+            try {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        fingers = max(fingers, event.changes.count { it.pressed })
+                        // What a pointer that is not pressed is over is kept for the lane to show (spec FR-056).
+                        hovers(event, touch, lane.value, viewport.value, frame, reach)
+                    }
+                }
+            } finally {
+                // A handler that ends, with its lane or for a new reach, leaves no pointer hovering.
+                frame.hover.leave()
             }
         }
         awaitEachGesture {
@@ -132,18 +189,55 @@ internal fun Modifier.laneGestures(
             val afterTap = tapUp != NO_TAP && down.uptimeMillis - tapUp in 0..viewConfiguration.doubleTapTimeoutMillis
             tapUp = NO_TAP
             val touched = lane.value
-            // A secondary press is a menu's, which a later story opens.
-            if (touched.locked || touched.written || currentEvent.buttons.isSecondaryPressed) return@awaitEachGesture
+            if (touched.locked || touched.written) return@awaitEachGesture
             val port = viewport.value
             frame.write(touched.curve, touched.plain, touched.scale, port)
             // The selection the curve has, as the lane shows it: its points' bend handles are the ones a touch finds.
             val selection = touched.selection?.takeIf { it.first >= 0 && it.last < touched.pointCount }
             frame.writeBends(touched.curve, touched.scale, selection)
             touch.find(down.position.x, down.position.y, reach, selection)
+            if (currentEvent.buttons.isSecondaryPressed) {
+                // A secondary press opens a menu where it is (spec FR-056): on a point the point's, anywhere else the
+                // lane's. The press is the menu's alone, as `onSecondaryClick` takes it elsewhere.
+                down.consume()
+                val place = port.beatsAt(down.position.x.toDouble()).coerceAtLeastZero()
+                frame.menu.openAt(LaneMenuAt(down.position, size.height, touch.point, touched.pointCount, place))
+                return@awaitEachGesture
+            }
             val again = afterTap && touch.point == tapPoint && touch.bend == tapBend
+            val mouse = down.type == PointerType.Mouse
+            // Shift held as a mouse comes down on a point: its click extends the selection to the point (spec FR-056).
+            val extends = mouse && touch.point != LaneTouch.NONE && currentEvent.keyboardModifiers.isShiftPressed
 
             var moved = false
-            if (selection != null && touch.held != LaneTouch.NONE) {
+            if (mouse) {
+                // A mouse needs no held press (spec FR-056): the first move of the pressed pointer begins the drag of
+                // what it came down on, and is the lane's as every move after it.
+                val start = awaitMouseDrag(down.id)
+                if (start != null) {
+                    when {
+                        // A selected point takes its selection with it, also where an unselected point is nearer, as under a finger.
+                        selection != null && touch.held != LaneTouch.NONE ->
+                            dragSelection(start, lane, touched, selection, touch.held, frame, viewport, callbacks, onScrollBy, haptics, edge)
+                        // Any other point is selected by its drag, alone, and moves at once.
+                        touch.point != LaneTouch.NONE -> {
+                            callbacks.value.onSelect(touched.target, touch.point, 1)
+                            val pressed = PointSelection(touched.target, touch.point)
+                            dragSelection(start, lane, touched, pressed, touch.point, frame, viewport, callbacks, onScrollBy, haptics, edge)
+                        }
+                        touch.bend != LaneTouch.NONE -> dragBend(start, lane, touched, touch.bend, frame, callbacks)
+                        // On the line the drag adds a point where the press was and moves it; inside the lead-in there
+                        // is no time before the project's start, as for a tap.
+                        touch.onLine -> {
+                            val place = port.beatsAt(down.position.x.toDouble()).coerceAtLeastZero()
+                            addAndDrag(start, place, lane, touched, frame, viewport, callbacks, onScrollBy, haptics, edge)
+                        }
+                        // Anywhere else it marks a stretch from the place of the press.
+                        else -> markStretch(down, start, touch, lane, frame, viewport, callbacks, onScrollBy, edge) { fingers }
+                    }
+                    return@awaitEachGesture
+                }
+            } else if (selection != null && touch.held != LaneTouch.NONE) {
                 // A selected point answers a drag: the move that passes the slop is the lane's, unless a second finger has come down.
                 val start = awaitTouchSlopOrCancellation(down.id) { change, _ ->
                     if (fingers > 1) moved = true else change.consume()
@@ -176,7 +270,7 @@ internal fun Modifier.laneGestures(
                     if (moved || fingers > 1 || later.locked || later.written) return@awaitEachGesture
                     if (touch.point == LaneTouch.NONE) {
                         // Away from every point and every bend handle the held touch marks a stretch.
-                        markStretch(down, touch, lane, frame.marking, viewport, callbacks, onScrollBy, edge) { fingers }
+                        markStretch(down, null, touch, lane, frame, viewport, callbacks, onScrollBy, edge) { fingers }
                     } else if (later.pointCount == touched.pointCount) {
                         // The held touch selects the point, which was found on the curve of the touch: when a point has
                         // come or gone since, its place may name another, and nothing is selected.
@@ -203,15 +297,22 @@ internal fun Modifier.laneGestures(
             if (named && lifted.pointCount != touched.pointCount) return@awaitEachGesture
             val now = callbacks.value
             // The second tap of a double tap removes the selected point it is on and makes the stretch of the bend handle
-            // it is on straight. Every other tap is kept as the one the next may follow.
-            val removes = again && selection != null && touch.point in selection
+            // it is on straight. Every other tap is kept as the one the next may follow, save a click that extends
+            // the selection, which is the first of nothing.
+            val removes = again && !extends && selection != null && touch.point in selection
             val straightens = again && touch.bend != LaneTouch.NONE
-            if (!removes && !straightens) {
+            if (!removes && !straightens && !extends) {
                 tapUp = release.firstOrNull()?.uptimeMillis ?: down.uptimeMillis
                 tapPoint = touch.point
                 tapBend = touch.bend
             }
             when {
+                // The run from the earlier of the selection and the clicked point to the later; the point alone with nothing selected.
+                extends -> {
+                    val first = if (selection == null) touch.point else min(selection.first, touch.point)
+                    val last = if (selection == null) touch.point else max(selection.last, touch.point)
+                    now.onSelect(touched.target, first, last - first + 1)
+                }
                 removes -> now.onDeletePoint(touched.target, touch.point)
                 touch.point != LaneTouch.NONE -> now.onSelect(touched.target, touch.point, 1)
                 // A stretch made straight is a step of its own (spec FR-030), which the controller closes: no release
@@ -224,6 +325,22 @@ internal fun Modifier.laneGestures(
                 touch.onLine -> now.onAddPoint(touched.target, port.beatsAt(down.position.x.toDouble()).coerceAtLeastZero())
                 else -> now.onClearSelection()
             }
+        }
+    }
+}
+
+/**
+ * The first move of the pressed mouse [pointer], which begins its drag (spec FR-056: a press and a drag move a point
+ * at once): a mouse has no slop to pass, as a finger has, and the move is the lane's. Null when the button lifts
+ * first, which makes the press a click, and when another handler has taken the pointer's move.
+ */
+private suspend fun AwaitPointerEventScope.awaitMouseDrag(pointer: PointerId): PointerInputChange? {
+    while (true) {
+        val change = awaitPointerEvent().changes.firstOrNull { it.id == pointer } ?: return null
+        if (change.changedToUpIgnoreConsumed() || change.isConsumed) return null
+        if (change.positionChangedIgnoreConsumed()) {
+            change.consume()
+            return change
         }
     }
 }
@@ -258,6 +375,10 @@ private suspend fun AwaitPointerEventScope.awaitDragAfterHold(pointer: PointerId
  * the curve): from the move [start] that began it until the finger lifts or the gesture is taken away. One point that
  * the finger lets go by the default of a scale that settles rests on the default (spec FR-022), with a tick for a
  * touch; not one whose value is the default already, and not in a [lane] a take has locked since the touch.
+ *
+ * While it lasts the drag stands in [LaneFrame.drag] (spec FR-056). Given up there, the points are asked back to where
+ * the drag found them (`onCancelDrag`), and the rest of the drag moves nothing, scrolls nothing and rests nowhere; its
+ * `onSettle` follows as for any drag.
  */
 private suspend fun AwaitPointerEventScope.dragSelection(
     start: PointerInputChange,
@@ -293,9 +414,12 @@ private suspend fun AwaitPointerEventScope.dragSelection(
     // Where the last move left the held point: how far along the lane from its place at the touch, and at which travel.
     var shift = 0.0
     var travel = heldTravel
+    // Escape has given the drag up: the pointer's moves stay the lane's until it lifts, and move nothing.
+    var givenUp = false
 
     fun move(change: PointerInputChange) {
         change.consume()
+        if (givenUp) return
         val at = change.position
         shift = viewport.value.beatsAt(at.x.toDouble()).value - heldPoint.beats.value
         travel = frame.plot.unitY(at.y).coerceIn(low, high)
@@ -314,13 +438,17 @@ private suspend fun AwaitPointerEventScope.dragSelection(
         if (at.x < edge) onScrollBy.value(-EDGE_SCROLL_PX) else if (at.x > size.width - edge) onScrollBy.value(EDGE_SCROLL_PX)
     }
 
+    frame.drag.begin {
+        givenUp = true
+        callbacks.value.onCancelDrag(touched.target)
+    }
     try {
         move(start)
         val released = dragByPointer(start.id) { move(it) }
         val near = abs(travel - scale.travelOf(scale.default)) <= REST_TRAVEL
         // A value that is the default already has nowhere to go, and a lane a take has locked meanwhile takes no move:
-        // neither is a rest, and neither ticks.
-        if (released && count == 1 && scale.settlesOnDefault && near && scale.valueAt(travel) != scale.default && !lane.value.locked) {
+        // neither is a rest, and neither ticks. A drag that was given up has put its point back and rests nowhere.
+        if (released && !givenUp && count == 1 && scale.settlesOnDefault && near && scale.valueAt(travel) != scale.default && !lane.value.locked) {
             // The value rests on the default itself, at the place the finger left; the step it closes is the drag's own.
             val rest = AutomationPoint(Beats(heldPoint.beats.value + shift), scale.default, heldPoint.bend)
             callbacks.value.onMovePoints(touched.target, first, listOf(rest))
@@ -328,7 +456,47 @@ private suspend fun AwaitPointerEventScope.dragSelection(
             if (start.type != PointerType.Mouse) haptics.value.tick()
         }
     } finally {
+        frame.drag.end()
         callbacks.value.onSettle()
+    }
+}
+
+/**
+ * A mouse's press on the line and its drag (spec FR-056: "a press on the line and a drag MUST add one and move it in
+ * the same movement"). The move [start] that began the drag adds a point at [place], the place of the press, as a
+ * click there does (`onAddPoint`, which places it by Snap and selects it), and the moves that follow move that point
+ * as a selected point's drag does ([dragSelection]), from the first at which [lane] shows the curve with the new
+ * point, the one point selected. Until then the pointer's moves are the lane's and move nothing, so that the timeline
+ * stays where it is under them. A point that was not added (a curve that is full, a take that has begun) leaves the
+ * rest of the movement without effect. The point added and its drag are a step each (spec FR-030), so Escape during
+ * the drag puts the point back where it was added and leaves it on the curve.
+ */
+private suspend fun AwaitPointerEventScope.addAndDrag(
+    start: PointerInputChange,
+    place: Beats,
+    lane: State<LaneUi>,
+    touched: LaneUi,
+    frame: LaneFrame,
+    viewport: State<TimelineViewport>,
+    callbacks: State<AutomationCallbacks>,
+    onScrollBy: State<(Double) -> Unit>,
+    haptics: State<StepHaptics>,
+    edge: Float,
+) {
+    callbacks.value.onAddPoint(touched.target, place)
+    var change = start
+    while (true) {
+        val now = lane.value
+        // The curve of the press with one point more and that point selected, as `onAddPoint` leaves it.
+        val added = now.selection?.takeIf { it.count == 1 && it.first >= 0 && it.first < now.pointCount }
+        if (added != null && now.pointCount == touched.pointCount + 1 && !now.locked && !now.written) {
+            dragSelection(change, lane, now, added, added.first, frame, viewport, callbacks, onScrollBy, haptics, edge)
+            return
+        }
+        change = awaitPointerEvent().changes.firstOrNull { it.id == start.id } ?: return
+        // The lift ends the movement, and so does a move that another handler has taken.
+        if (change.changedToUpIgnoreConsumed() || change.isConsumed) return
+        change.consume()
     }
 }
 
@@ -343,6 +511,9 @@ private suspend fun AwaitPointerEventScope.dragSelection(
  * number of points since (Delete in the point bar under another finger, an undo), the handle is no longer shown and
  * that place may name another stretch: the rest of the drag bends nothing, as the rest of a point's drag moves
  * nothing then.
+ *
+ * While it lasts the drag stands in [LaneFrame.drag] (spec FR-056): given up there, the stretch is asked back to the
+ * bend the drag found (`onCancelDrag`), and the rest of the drag bends nothing.
  */
 private suspend fun AwaitPointerEventScope.dragBend(
     start: PointerInputChange,
@@ -360,19 +531,27 @@ private suspend fun AwaitPointerEventScope.dragBend(
     val rise = scale.travelOf(points[index + 1].value) - first
     if (rise == 0f) return
     val bend = points[index].bend ?: Bend.Straight
+    // Escape has given the drag up: the pointer's moves stay the lane's until it lifts, and bend nothing.
+    var givenUp = false
 
     fun move(change: PointerInputChange) {
         change.consume()
+        if (givenUp) return
         val now = lane.value
         if (now.selection != touched.selection || now.pointCount != touched.pointCount) return
         val height = ((frame.plot.unitY(change.position.y) - first) / rise).coerceIn(0f, 1f)
         callbacks.value.onSetBend(touched.target, index, bend.moulded(height))
     }
 
+    frame.drag.begin {
+        givenUp = true
+        callbacks.value.onCancelDrag(touched.target)
+    }
     try {
         move(start)
         dragByPointer(start.id) { move(it) }
     } finally {
+        frame.drag.end()
         callbacks.value.onSettle()
     }
 }
@@ -380,29 +559,38 @@ private suspend fun AwaitPointerEventScope.dragBend(
 /**
  * The stretch that a touch held still away from every point and every bend handle marks (spec FR-028): from the place
  * the finger [down] is held at, as the view shows it when the long-press time has passed, to the place of the finger's
- * last move, both kept in [marking] in beats for the lane to draw, so that the stretch stays on the music while the
- * view scrolls. The drag begins as a held point's does ([awaitDragAfterHold]); within [edge] of the lane's leading or
- * trailing edge each move scrolls the timeline on; and the release selects the run of points of [lane] whose places
- * lie between the two ends, whichever is the earlier. Nothing is selected when no point lies there, when the finger
- * lifts before its drag has begun, when the gesture is taken away and when a take has locked the lane meanwhile. The
- * marking ends however the gesture ends.
+ * last move, both kept in [LaneFrame.marking] in beats for the lane to draw, so that the stretch stays on the music
+ * while the view scrolls. The drag begins as a held point's does ([awaitDragAfterHold]); within [edge] of the lane's
+ * leading or trailing edge each move scrolls the timeline on; and the release selects the run of points of [lane]
+ * whose places lie between the two ends, whichever is the earlier. Nothing is selected when no point lies there, when
+ * the finger lifts before its drag has begun, when the gesture is taken away and when a take has locked the lane
+ * meanwhile. The marking ends however the gesture ends.
+ *
+ * A mouse marks without a hold (spec FR-056): its stretch runs from the place of its press, and [begun] is the move
+ * that began its drag; null for a held touch, whose drag is waited for here. Either stands in [LaneFrame.drag] while
+ * it lasts: given up there, nothing is marked any more and the release selects nothing.
  */
 private suspend fun AwaitPointerEventScope.markStretch(
     down: PointerInputChange,
+    begun: PointerInputChange?,
     touch: LaneTouch,
     lane: State<LaneUi>,
-    marking: LaneMarking,
+    frame: LaneFrame,
     viewport: State<TimelineViewport>,
     callbacks: State<AutomationCallbacks>,
     onScrollBy: State<(Double) -> Unit>,
     edge: Float,
     fingers: () -> Int,
 ) {
+    val marking = frame.marking
     val from = viewport.value.beatsAt(down.position.x.toDouble()).value
     var to = from
+    // Escape has given the marking up: the pointer's moves stay the lane's until it lifts, and mark nothing.
+    var givenUp = false
 
     fun move(change: PointerInputChange) {
         change.consume()
+        if (givenUp) return
         val x = change.position.x
         to = viewport.value.beatsAt(x.toDouble()).value
         marking.moveTo(to)
@@ -411,15 +599,20 @@ private suspend fun AwaitPointerEventScope.markStretch(
     }
 
     marking.begin(from)
+    frame.drag.begin {
+        givenUp = true
+        marking.end()
+    }
     val released = try {
-        val start = awaitDragAfterHold(down.id, touch, fingers) ?: return
+        val start = begun ?: awaitDragAfterHold(down.id, touch, fingers) ?: return
         move(start)
         dragByPointer(start.id) { move(it) }
     } finally {
+        frame.drag.end()
         marking.end()
     }
     val lifted = lane.value
-    if (!released || lifted.locked || lifted.written) return
+    if (!released || givenUp || lifted.locked || lifted.written) return
     val points = lifted.curve?.points ?: return
     val earlier = min(from, to)
     val later = max(from, to)
@@ -428,6 +621,106 @@ private suspend fun AwaitPointerEventScope.markStretch(
     var count = 0
     while (first + count < points.size && points[first + count].beats.value <= later) count++
     if (count > 0) callbacks.value.onSelect(lifted.target, first, count)
+}
+
+/**
+ * What one event says of a pointer that hovers (spec FR-056; contracts/automation-ui.md §4), kept in
+ * [LaneFrame.hover]: while a pointer other than a finger is over [lane] with nothing pressed, each of its moves gives
+ * its place and the point within [reach] of it, measured against the line as [viewport] shows it now, as a touch is
+ * measured. Any other event of such a pointer (a wheel's notch, a trackpad's scroll or pinch) may move the view under
+ * it: the place stays and the point is forgotten until the pointer's next move finds it again. A press, the pointer
+ * leaving the lane, a finger, a lane that is locked or written and an open menu of the lane end the hover, and so does
+ * a move to a place outside the lane: Android gives a control one more move of a pointer that has left it when the
+ * layout changed under the pointer at rest. Nothing is reported: hovering changes nothing.
+ */
+private fun hovers(event: PointerEvent, touch: LaneTouch, lane: LaneUi, viewport: TimelineViewport, frame: LaneFrame, reach: Float) {
+    val hover = frame.hover
+    val change = event.changes.firstOrNull()
+    val pressed = event.changes.any { it.pressed }
+    if (change == null || change.type == PointerType.Touch || event.type == PointerEventType.Exit || pressed || lane.locked || lane.written || frame.menu.open) {
+        hover.leave()
+        return
+    }
+    if (event.type != PointerEventType.Move && event.type != PointerEventType.Enter) {
+        // The view may move under a pointer that stays where it is; a lift is no hover until the pointer moves.
+        if (hover.at.isSpecified) hover.moveTo(hover.at, LaneTouch.NONE)
+        return
+    }
+    val at = change.position
+    if (at.x < 0f || at.x > frame.width || at.y < 0f || at.y > frame.height) {
+        hover.leave()
+        return
+    }
+    frame.write(lane.curve, lane.plain, lane.scale, viewport)
+    frame.writeBends(lane.curve, lane.scale, lane.selection?.takeIf { it.first >= 0 && it.last < lane.pointCount })
+    hover.moveTo(at, touch.pointUnder(at.x, at.y, reach))
+}
+
+/**
+ * One opening of a menu over the lane by a secondary press (spec FR-056): where the pointer was, [at] in the lane's
+ * pixels with the lane [height] pixels high, which place a corner of the menu; the [point] it was on, by its place on
+ * the curve of [of] points, or [LaneTouch.NONE] for the lane's own menu; and the [place] in time under the pointer,
+ * held at the project's start, where "Add point here" adds.
+ */
+internal class LaneMenuAt(val at: Offset, val height: Int, val point: Int, val of: Int, val place: Beats)
+
+/**
+ * The menu a secondary press has opened over the lane (spec FR-056; contracts/automation-ui.md §4). Snapshot state:
+ * the lane's handler opens it and the lane composes it and dismisses it. What was [asked] stays when the menu closes,
+ * so that the list keeps its rows and its place while it leaves.
+ */
+@Stable
+internal class LaneMenuState {
+    /** The last opening; null before the first. */
+    var asked: LaneMenuAt? by mutableStateOf(null)
+        private set
+
+    var open: Boolean by mutableStateOf(false)
+        private set
+
+    fun openAt(asked: LaneMenuAt) {
+        this.asked = asked
+        open = true
+    }
+
+    /** The menu closes: by a row chosen, a press outside it, or Escape. */
+    fun dismiss() {
+        open = false
+    }
+}
+
+/**
+ * The drag that is under way in the lane, for what ends it from outside the pointer handler (spec FR-056: Escape
+ * during a drag puts the point back). The handler says when a drag of points, of a bend handle or of a marked stretch
+ * begins, with what gives it up, and when it ends; [cancel] gives it up, once. [active] is snapshot state, so that the
+ * lane can stand among what Escape closes for as long as a drag lasts.
+ */
+@Stable
+internal class LaneDrag {
+    private var giveUp: (() -> Unit)? = null
+
+    /** A drag is under way and has not been given up. */
+    var active: Boolean by mutableStateOf(false)
+        private set
+
+    fun begin(giveUp: () -> Unit) {
+        this.giveUp = giveUp
+        active = true
+    }
+
+    fun end() {
+        giveUp = null
+        active = false
+    }
+
+    /** Gives up the drag that is under way; false when there is none, so that the key that asked goes on to whoever else wants it. */
+    fun cancel(): Boolean {
+        val run = giveUp ?: return false
+        giveUp = null
+        active = false
+        run()
+        return true
+    }
 }
 
 /** How near the default's travel a value that is let go rests on it: 2 % of the travel (spec FR-022). */
@@ -529,6 +822,33 @@ internal class LaneTouch(private val frame: LaneFrame) {
     fun strayed(x: Float, y: Float): Float {
         down.nearest(x, y, nearest)
         return nearest.distance
+    }
+
+    /**
+     * The point a pointer that hovers at the lane's pixel ([x], [y]) is over (spec FR-056): the place on the curve of
+     * the nearest point within [reach], as [find] names it for a touch there, and [NONE] where there is none and
+     * where a bend handle on show is nearer. Measured against [frame] as it is written. Nothing of the last touch is
+     * changed by it, so a pointer may hover between two taps; the one finished curve it makes is its only allocation.
+     */
+    fun pointUnder(x: Float, y: Float, reach: Float): Int {
+        place.reset()
+        place.moveTo(x, y)
+        val pointer = place.toCurve()
+        var found = NONE
+        var pointAt = reach
+        for (index in 0 until frame.pointCount) {
+            pointer.nearest(frame.pointX(index), frame.pointY(index), nearest)
+            if (nearest.distance <= pointAt) {
+                pointAt = nearest.distance
+                found = frame.firstPoint + index
+            }
+        }
+        if (found == NONE) return NONE
+        for (handle in 0 until frame.bendCount) {
+            pointer.nearest(frame.bendX(handle), frame.bendY(handle), nearest)
+            if (nearest.distance < pointAt) return NONE
+        }
+        return found
     }
 
     companion object {

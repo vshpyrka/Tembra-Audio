@@ -56,7 +56,8 @@ import audio.tembra.ui.timeline.TrackUi
  *
  * While the track's automation lane is open (feature 015, spec FR-004, FR-053; contracts/automation-ui.md §2) the row
  * is as tall as `RowGeometry` says for [laneLayout]: under the header strip the lane's own strip of controls and a
- * 168 dp lane; beside the header column a lane of the row's whole height with the controls under the track's header;
+ * 168 dp lane; beside the header column a lane of the row's whole height with the controls under the track's header
+ * and, while points are selected, the point bar in two rows under the controls;
  * and in a window shorter than 480 dp ([LaneLayout.Short]) the lane's strip in the place of the track's header strip,
  * led by the track's colour and name, over a lane of 112 dp, so that the ruler, the strip, the lane and the transport
  * bar are in view together on a phone held sideways. The clips are drawn dimmed under the [AutomationLane] and take no
@@ -173,8 +174,19 @@ internal fun TrackRow(
                     onMenuOpen = { trackMenuOpen = it },
                     modifier = Modifier.height(spacing.laneHeightExpanded),
                 )
-                // The lane's controls stand under the track's header, in the column's own arrangement of them.
-                if (header != null) LaneColumn(lane = header, row = index, live = live, callbacks = laneCallbacks, modifier = Modifier.fillMaxWidth(), playing = state.isPlaying)
+                // The lane's controls stand under the track's header, in the column's own arrangement of them, and the
+                // point bar under those while points are selected.
+                if (header != null) {
+                    LaneColumn(
+                        lane = header,
+                        row = index,
+                        live = live,
+                        callbacks = laneCallbacks,
+                        modifier = Modifier.fillMaxWidth(),
+                        playing = state.isPlaying,
+                        signature = state.timeSignature,
+                    )
+                }
             }
             LaneArea(
                 track = track,

@@ -1,5 +1,6 @@
 package audio.tembra.ui.automation
 
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollScope
@@ -13,18 +14,38 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PixelMap
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.ScrollWheel
 import androidx.compose.ui.test.TouchInjectionScope
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.performTrackpadInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -47,7 +68,15 @@ import audio.tembra.core.project.Beats
 import audio.tembra.core.project.GridSize
 import audio.tembra.core.project.TrackId
 import audio.tembra.core.timeline.TimelineViewport
+import audio.tembra.ui.designsystem.enterKeyboardMode
+import audio.tembra.ui.navigation.Destination
 import audio.tembra.ui.pads.testInputCancelsPointers
+import audio.tembra.ui.shortcuts.LocalOverlayStack
+import audio.tembra.ui.shortcuts.LocalShortcutPlatform
+import audio.tembra.ui.shortcuts.OverlayStack
+import audio.tembra.ui.shortcuts.ShellShortcuts
+import audio.tembra.ui.shortcuts.TextInputFocus
+import audio.tembra.ui.shortcuts.shellKeyHandling
 import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.components.EDGE_SCROLL_PX
@@ -97,6 +126,18 @@ import kotlinx.coroutines.delay
  * place them: the middle of a stretch in time, on the curve. What holds a dragged point at its neighbour's place is
  * the controller's `PointPlacement`, so the test's answer to a move places the points by that rule, as the controller
  * does, and the cases state what the lane asks for.
+ *
+ * With a mouse (spec FR-056; contracts/automation-ui.md §4, the pointer column): a press on a point and a drag move it
+ * at once, without a long press, and a press on the line and a drag add a point and move it in the same movement; a
+ * press away from the line and a drag mark a stretch; a click on a point with Shift held extends the selection to it;
+ * a double click on a point removes it; a secondary click opens a menu at the pointer, a point's with "Delete" and
+ * anywhere else the lane's, led by "Add point here"; the wheel and a trackpad's pinch and swipe are left to the
+ * timeline; Escape during a drag puts the points back; and a pointer that hovers reads the value and the place under
+ * it, has the point under it drawn larger and reports nothing. The mouse is the test's injected one, whose every move
+ * with its button held is one event: a mouse has no slop to pass. Escape is pressed as the app's user presses it, on
+ * a row that stands under the shell's key map with an overlay stack, as the mixer's Escape is tested; and the test's
+ * answer to a drag that is given up puts the curve back as the drag's first move found it, as the controller takes
+ * the drag's moves back.
  */
 @OptIn(ExperimentalTestApi::class)
 class AutomationLaneGestureTest {
@@ -194,6 +235,32 @@ class AutomationLaneGestureTest {
      */
     private var addsPoints = false
 
+    /** What the lane's menu at the pointer asked for, by the lane's setting, and the drags that were given up. */
+    private val selectedAll = mutableListOf<AutomationTarget>()
+    private val clearedCurves = mutableListOf<AutomationTarget>()
+    private val cancelled = mutableListOf<AutomationTarget>()
+
+    /**
+     * The curve as the first move of the drag that is under way found it, until the drag settles: what a drag that is
+     * given up goes back to, as the controller takes its moves back.
+     */
+    private var beforeDrag: AutomationCurve? = null
+
+    /**
+     * Whether the row stands under the shell's key map with an overlay stack, as the Timeline's root hosts a row: for
+     * the cases that press Escape. Set before the content.
+     */
+    private var shellKeys = false
+    private val overlays = OverlayStack()
+    private var inputMode: InputModeManager? = null
+
+    /** The shell as far as Escape needs it: its close-overlay action closes the newest overlay. */
+    private val shell = object : ShellShortcuts {
+        override fun open(destination: Destination): Boolean = false
+        override fun showShortcuts(): Boolean = false
+        override fun closeOverlay(): Boolean = overlays.closeTop()
+    }
+
     private val callbacks = AutomationCallbacks.None.copy(
         onAddPoint = { target, beats ->
             added += target to beats
@@ -220,17 +287,27 @@ class AutomationLaneGestureTest {
             moves += Move(target, first, points)
             order += "move"
             val curve = checkNotNull(lane.value.curve)
+            if (beforeDrag == null) beforeDrag = curve
             val held = placed(curve.points, first, points)
             lane.value = lane.value.copy(curve = curve.copy(points = curve.points.toMutableList().also { all -> held.forEachIndexed { index, point -> all[first + index] = point } }.toPersistentList()))
         },
         onSettle = {
             settled++
             order += "settle"
+            beforeDrag = null
+        },
+        onCancelDrag = { target ->
+            cancelled += target
+            order += "cancel"
+            beforeDrag?.let { lane.value = lane.value.copy(curve = it) }
+            beforeDrag = null
         },
         onSetBend = { target, index, bend ->
             bends += BendSet(target, index, bend)
             order += "bend"
             val curve = checkNotNull(lane.value.curve)
+            // A stretch made straight is a step of its own, which no release follows: only a drag's bend begins a drag.
+            if (bend != null && beforeDrag == null) beforeDrag = curve
             lane.value = lane.value.copy(curve = curve.copy(points = curve.points.replacingAt(index, curve.points[index].copy(bend = stored(bend)))))
         },
         onDeletePoint = { target, index ->
@@ -239,6 +316,8 @@ class AutomationLaneGestureTest {
             val curve = checkNotNull(lane.value.curve)
             lane.value = lane.value.copy(curve = curve.copy(points = curve.points.removingAt(index)), selection = null)
         },
+        onSelectAll = { target -> selectedAll += target },
+        onClear = { target -> clearedCurves += target },
     )
 
     /**
@@ -319,19 +398,26 @@ class AutomationLaneGestureTest {
         leadInPx = LEAD_IN.value * pixels,
     ).scrollToStart()
 
-    /** The row with [shown] in its lane; [inList] puts the row in the track list's stand-in, as the list scrolls its rows. */
+    /**
+     * The row with [shown] in its lane; [inList] puts the row in the track list's stand-in, as the list scrolls its rows.
+     * With [shellKeys] the row can hold the focus and stands under the shell's key map, with the overlay stack the
+     * shell gives its content.
+     */
     private fun ComposeUiTest.setLane(shown: LaneUi = lane.value, inList: Boolean = false) {
         lane.value = shown
         setContent {
             TembraTheme {
-                CompositionLocalProvider(LocalHapticFeedback provides haptics) {
+                CompositionLocalProvider(LocalHapticFeedback provides haptics, LocalOverlayStack provides overlays.takeIf { shellKeys }) {
                     val density = LocalDensity.current
                     val view = remember(density) { viewportAt(density.density.toDouble()) }
                     pixelDensity = density
                     viewport = view
                     longPress = LocalViewConfiguration.current.longPressTimeoutMillis
                     doubleTap = LocalViewConfiguration.current.doubleTapTimeoutMillis
-                    val row = Modifier.size(WIDTH, HEIGHT).testTag(ROW_TAG)
+                    inputMode = LocalInputModeManager.current
+                    val textInput = remember { TextInputFocus() }
+                    val sized = Modifier.size(WIDTH, HEIGHT).testTag(ROW_TAG)
+                    val row = if (shellKeys) sized.focusable().shellKeyHandling(shell, textInput, LocalShortcutPlatform.current) else sized
                     Box(
                         (if (inList) row.scrollable(list, Orientation.Vertical, flingBehavior = coast) else row)
                             .viewportGestures(dragScrolls = true, onZoomAround = { x, factor -> zooms += x to factor }, onScrollBy = { timelineScrolls += it }),
@@ -2005,9 +2091,727 @@ class AutomationLaneGestureTest {
         assertSameReports(listScrolls, listScrolled, "the track list's scroll")
     }
 
+    // ---- With a mouse (spec FR-056) ----
+
+    /** The mouse comes to [from] with no button held, is pressed there, goes to each of [through] in turn and is let go. */
+    private fun ComposeUiTest.mouseDrag(from: Offset, through: List<Offset>) {
+        onNodeWithTag(TAG).performMouseInput {
+            moveTo(from)
+            press()
+            for (place in through) moveTo(place)
+            release()
+        }
+        waitForIdle()
+    }
+
+    private fun ComposeUiTest.mouseClick(at: Offset) {
+        onNodeWithTag(TAG).performMouseInput { click(at) }
+        waitForIdle()
+    }
+
+    /** A click at [at] whose button goes down [after] milliseconds after the event before it. */
+    private fun ComposeUiTest.mouseClickAfter(after: Long, at: Offset) {
+        onNodeWithTag(TAG).performMouseInput {
+            advanceEventTime(after)
+            click(at)
+        }
+        waitForIdle()
+    }
+
+    /** Two clicks at [at] in one injection, the second's button going down [gap] milliseconds after the first's was let go. */
+    private fun ComposeUiTest.mouseClickTwice(at: Offset, gap: Long) {
+        onNodeWithTag(TAG).performMouseInput {
+            click(at)
+            advanceEventTime(gap)
+            click(at)
+        }
+        waitForIdle()
+    }
+
+    /** [clicks] clicks at [at] with Shift held, each [TAP_GAP_MS] after the one before it. */
+    private fun ComposeUiTest.shiftClick(at: Offset, clicks: Int = 1) {
+        val node = onNodeWithTag(TAG)
+        node.performKeyInput { keyDown(Key.ShiftLeft) }
+        node.performMouseInput {
+            repeat(clicks) { index ->
+                if (index > 0) advanceEventTime(TAP_GAP_MS)
+                click(at)
+            }
+        }
+        node.performKeyInput { keyUp(Key.ShiftLeft) }
+        waitForIdle()
+    }
+
+    private fun ComposeUiTest.secondaryClick(at: Offset) {
+        onNodeWithTag(TAG).performMouseInput { rightClick(at) }
+        waitForIdle()
+    }
+
+    /** The pointer goes to [at] over the lane with no button held. */
+    private fun ComposeUiTest.hoverAt(at: Offset) {
+        onNodeWithTag(TAG).performMouseInput { moveTo(at) }
+        waitForIdle()
+    }
+
+    /** How many nodes carry [tag]: a menu's rows are there only while the menu is open. */
+    private fun ComposeUiTest.count(tag: String): Int = onAllNodesWithTag(tag).fetchSemanticsNodes().size
+
+    /** What a readout says of [db] at beat [beats], as a point there reads. */
+    private fun readout(beats: Double, db: Float): String = AutomationCopy.pointReadout(PointReadout.of(Beats(beats), db, VolumeScale, TimeSignature.Default))
+
+    /** The lane as it is drawn now, and the colour of the pixel that holds a place of it. */
+    private fun ComposeUiTest.picture(): PixelMap = onNodeWithTag(TAG).captureToImage().toPixelMap()
+
+    private fun PixelMap.at(place: Offset): Color = this[place.x.toInt().coerceIn(0, width - 1), place.y.toInt().coerceIn(0, height - 1)]
+
+    /** Whether a pixel has another colour in one picture than in the other. */
+    private fun differs(one: Color, other: Color): Boolean = abs(one.red - other.red) + abs(one.green - other.green) + abs(one.blue - other.blue) > DRAWN
+
+    /**
+     * The list tagged [menu] has a corner within 24 dp of the lane's place [at], where the pointer opened it (feature
+     * 011 FR-012). Both are read on the screen: a menu is a pop-up, a window of its own on Android.
+     */
+    private fun ComposeUiTest.assertMenuAt(menu: String, at: Offset, what: String) {
+        val pointer = onNodeWithTag(TAG).fetchSemanticsNode().positionOnScreen + at
+        val opened = onNodeWithTag(menu).fetchSemanticsNode()
+        val topLeft = opened.positionOnScreen
+        val bottomRight = topLeft + Offset(opened.size.width.toFloat(), opened.size.height.toFloat())
+        val slack = px(AT_THE_POINTER)
+        val across = abs(topLeft.x - pointer.x) <= slack || abs(bottomRight.x - pointer.x) <= slack
+        val down = abs(topLeft.y - pointer.y) <= slack || abs(bottomRight.y - pointer.y) <= slack
+        assertTrue(across && down, "the menu $what, from $topLeft to $bottomRight, has no corner at the pointer, $pointer")
+    }
+
+    /** The row can hold the focus, and holds it: the keys the test presses go through the shell's key map above it. */
+    private fun ComposeUiTest.focusTheRow() {
+        // The row is a plain focus target, which takes the focus in touch mode too: the mode a lane cannot enter is not needed.
+        enterKeyboardMode(inputMode)
+        onNodeWithTag(ROW_TAG).requestFocus()
+        waitForIdle()
+    }
+
+    private fun ComposeUiTest.pressEscape() {
+        onNodeWithTag(ROW_TAG).performKeyInput { pressKey(Key.Escape) }
+        waitForIdle()
+    }
+
+    /**
+     * Spec FR-056: with a mouse a press on a point and a drag move the point at once. The point need not be selected
+     * and the press need not be held: the first move, here 2 dp long, which is shorter than a finger's slop on either
+     * platform, selects the point and moves it; every move is one report with the point under the pointer; the release
+     * closes one step; and the timeline does not scroll under any of it.
+     */
+    @Test
+    fun aMousePressOnAPointAndADragMovesItAtOnceWithoutALongPress() = runComposeUiTest {
+        setLane()
+        // Pressed 5 dp beside the first point, which is not selected: 2 dp along, then right and up, then right and far down.
+        val from = Offset(xOf(4.0) + px(5.dp), rowOf(-12f))
+        val through = listOf(from + Offset(px(2.dp), 0f), from + Offset(px(30.dp), -px(40.dp)), from + Offset(px(50.dp), px(40.dp)))
+        mouseDrag(from, through)
+
+        assertEquals(listOf(Triple<AutomationTarget, Int, Int>(volume, 0, 1)), selected, "the drag selects the point it began on, and that point alone")
+        assertEquals(through.size, moves.size, "one report for every move, the first of 2 dp among them")
+        for ((index, move) in moves.withIndex()) {
+            assertEquals(volume, move.target)
+            assertEquals(0, move.first, "the point that was pressed is the one that moves")
+            assertEquals(1, move.points.size)
+            assertUnder(through[index], move.points[0], "move $index puts the point under the pointer")
+        }
+        assertEquals(listOf("move", "move", "move", "settle"), order, "the moves, then the step closes")
+        assertEquals(1, settled, "the release closes the step once")
+        assertEquals(emptyList(), ticks, "a mouse felt a tick")
+        assertEquals(emptyList(), added)
+        assertEquals(emptyList(), deleted)
+        assertEquals(0, cleared)
+        assertEquals(emptyList(), timelineScrolls, "the timeline scrolled under a mouse's drag of a point")
+        assertEquals(emptyList(), edgeScrolls, "a drag in the open lane scrolled the view")
+        // The second point, which was not pressed, is as it was.
+        assertEquals(fade.points[1], lane.value.curve?.points?.get(1))
+    }
+
+    /** Spec FR-056, FR-028: a mouse's drag from one of several selected points takes them all with it at once, as a finger's does, and selects nothing anew. */
+    @Test
+    fun aMouseDragFromASelectedPointTakesTheSelectionWithIt() = runComposeUiTest {
+        setLane(volumeLane(ridge).copy(selection = PointSelection(volume, 1, 2)))
+        val run = ridge.points.subList(1, 3).toList()
+        // By the first of the two, at beat 5 and −6 dB: 3 dp off, then right and down.
+        val from = Offset(xOf(5.0), rowOf(-6f))
+        val through = listOf(from + Offset(px(3.dp), px(3.dp)), from + Offset(px(10.dp), px(30.dp)))
+        mouseDrag(from, through)
+
+        assertEquals(emptyList(), selected, "a drag of the selection selected")
+        assertEquals(through.size, moves.size, "one report for every move")
+        for ((index, move) in moves.withIndex()) {
+            assertEquals(1, move.first, "move $index: the run that is selected")
+            assertEquals(2, move.points.size, "move $index: every selected point")
+            assertUnder(through[index], move.points[0], "move $index puts the pressed point under the pointer")
+            assertMovedAsOne(run, move.points, "move $index")
+        }
+        assertEquals(1, settled, "the release closes the step once")
+        assertEquals(emptyList(), timelineScrolls, "the timeline scrolled under a mouse's drag of the selection")
+        assertEquals(0, cleared)
+    }
+
+    /**
+     * Spec FR-056, FR-019: a click on the line adds a point, as a tap does, and a press on the line and a drag add one
+     * and move it in the same movement. The first move adds the point at the place of the press; from the moment the
+     * lane shows the point, selected as the controller leaves it, every move puts it under the pointer, and the
+     * release closes one step. Where no point comes, the rest of the movement moves nothing, and the timeline stays
+     * where it is all the same.
+     */
+    @Test
+    fun aClickOnTheLineAddsAPointAndAPressOnTheLineAndADragAddsOneAndMovesIt() = runComposeUiTest {
+        setLane()
+        // Beat 7 is half way up the fade: the line passes half way between 84 and 55.2 dp there.
+        val from = Offset(xOf(7.0), (rowOf(-12f) + rowOf(0f)) / 2)
+        mouseClick(from)
+        assertEquals(1, added.size, "a click on the line")
+        assertEquals(volume, added[0].first)
+        assertBeats(7.0, added[0].second, "the point is added under the pointer")
+        assertEquals(emptyList(), moves)
+        assertEquals(0, settled)
+
+        // The test's answer adds no point yet, as the controller's does for a curve that is full.
+        added.clear()
+        mouseDrag(from, listOf(from + Offset(px(2.dp), 0f), from + Offset(px(30.dp), 0f), from + Offset(px(60.dp), 0f)))
+        assertEquals(1, added.size, "the first move of a drag from the line asks for one point")
+        assertBeats(7.0, added[0].second, "the point is asked for at the place of the press")
+        assertEquals(emptyList(), moves, "a drag whose point did not come moved something")
+        assertEquals(0, settled)
+        assertEquals(emptyList(), timelineScrolls, "the timeline scrolled under a mouse's drag from the line")
+
+        // Now the answer adds the point and selects it, as the controller does.
+        added.clear()
+        addsPoints = true
+        onNodeWithTag(TAG).performMouseInput {
+            moveTo(from)
+            press()
+            moveTo(from + Offset(px(2.dp), 0f))
+        }
+        waitForIdle()
+        assertEquals(1, added.size, "the first move adds the point")
+        assertBeats(7.0, added[0].second, "the point is added at the place of the press")
+        assertEquals(PointSelection(volume, 1), lane.value.selection, "the case's own ground: the added point is selected")
+        assertEquals(emptyList(), moves, "the move that added the point moved it")
+        val through = listOf(from + Offset(px(20.dp), -px(30.dp)), from + Offset(px(30.dp), px(40.dp)))
+        onNodeWithTag(TAG).performMouseInput {
+            for (place in through) moveTo(place)
+            release()
+        }
+        waitForIdle()
+        assertEquals(1, added.size, "the movement added more than one point")
+        assertEquals(through.size, moves.size, "one report for every move after the point came")
+        for ((index, move) in moves.withIndex()) {
+            assertEquals(volume, move.target)
+            assertEquals(1, move.first, "the added point is the one that moves")
+            assertEquals(1, move.points.size)
+            assertUnder(through[index], move.points[0], "move $index puts the added point under the pointer")
+        }
+        assertEquals(1, settled, "the release closes the drag's step once")
+        assertEquals(emptyList(), selected, "the lane selects nothing itself: the controller selects what it adds")
+        assertEquals(0, cleared)
+        assertEquals(emptyList(), timelineScrolls, "the timeline scrolled under a point that was added and dragged")
+        assertEquals(3, lane.value.curve?.points?.size, "the fade's two points and the one added")
+    }
+
+    /**
+     * Spec FR-056, FR-028: a press on the lane away from the line and a drag mark a stretch, with no hold before it:
+     * nothing is selected while it is marked, the release selects the run of points between the place of the press and
+     * the place of the release, whichever is the earlier, and the timeline does not scroll. A stretch without a point
+     * selects nothing and leaves the selection there was.
+     */
+    @Test
+    fun aMousePressAwayFromTheLineAndADragMarksAStretch() = runComposeUiTest {
+        setLane(volumeLane(ridge))
+        val foot = laneHeight() - px(8.dp)
+        // From beat 4, between the first point and the second: 2 dp, then on to beat 8, over the points at beats 5 and 7.
+        val from = Offset(xOf(4.0), foot)
+        onNodeWithTag(TAG).performMouseInput {
+            moveTo(from)
+            press()
+            moveTo(from + Offset(px(2.dp), 0f))
+            moveTo(Offset(xOf(8.0), foot - px(10.dp)))
+        }
+        waitForIdle()
+        assertEquals(emptyList(), selected, "a stretch that is still being marked selected")
+        // And on to beat 9.5, past the point at beat 9, where the button is let go.
+        onNodeWithTag(TAG).performMouseInput {
+            moveTo(Offset(xOf(9.5), foot))
+            release()
+        }
+        waitForIdle()
+        assertEquals(listOf(Triple<AutomationTarget, Int, Int>(volume, 1, 3)), selected, "the release selects every point in the stretch")
+        assertEquals(PointSelection(volume, 1, 3), lane.value.selection)
+        assertNothingChanged("a stretch marked with a mouse")
+        assertEquals(0, cleared, "a stretch marked with a mouse cleared the selection")
+        assertEquals(emptyList(), timelineScrolls, "the timeline scrolled under a stretch that a mouse marked")
+        assertEquals(emptyList(), edgeScrolls, "a stretch marked in the open lane scrolled the view")
+
+        // Between the points at beats 9 and 13 there is none: nothing is selected, and the three stay selected.
+        selected.clear()
+        mouseDrag(Offset(xOf(10.0), foot), listOf(Offset(xOf(10.5), foot), Offset(xOf(12.0), foot)))
+        assertEquals(emptyList(), selected, "a stretch without a point selected")
+        assertEquals(0, cleared, "a stretch without a point cleared the selection")
+        assertEquals(PointSelection(volume, 1, 3), lane.value.selection)
+
+        // To the left, from beat 8 as far as beat 4.5: the points at beats 7 and 5.
+        mouseDrag(Offset(xOf(8.0), foot), listOf(Offset(xOf(6.0), foot), Offset(xOf(4.5), foot)))
+        assertEquals(listOf(Triple<AutomationTarget, Int, Int>(volume, 1, 2)), selected, "a stretch marked to the left")
+        assertNothingChanged("three marked stretches")
+        assertEquals(emptyList(), timelineScrolls)
+    }
+
+    /**
+     * Spec FR-056: a click on a point with Shift held extends the selection to that point: the run from the earlier of
+     * the selection and the point to the later. With nothing selected it selects the point. Such a click is no first
+     * click of a double click, so two of them remove nothing, and away from a point Shift changes nothing.
+     */
+    @Test
+    fun aClickOnAPointWithShiftHeldExtendsTheSelectionToIt() = runComposeUiTest {
+        setLane(volumeLane(ridge, selection = 1))
+        // The second point is selected: on to the fourth, at beat 9.
+        shiftClick(Offset(xOf(9.0), rowOf(-6f)))
+        assertEquals(listOf(Triple<AutomationTarget, Int, Int>(volume, 1, 3)), selected, "from the selected point to the one clicked after it")
+        // And back to the first, at beat 2.
+        shiftClick(Offset(xOf(2.0), rowOf(-12f)))
+        assertEquals(Triple<AutomationTarget, Int, Int>(volume, 0, 4), selected.last(), "from the point clicked before the selection to the selection's end")
+        assertEquals(PointSelection(volume, 0, 4), lane.value.selection)
+
+        // Two such clicks at once on a selected point are no double click.
+        shiftClick(Offset(xOf(7.0), rowOf(-12f)), clicks = 2)
+        assertEquals(emptyList(), deleted, "two clicks with Shift held removed a point")
+        assertEquals(PointSelection(volume, 0, 4), lane.value.selection, "a click with Shift held inside the selection changed it")
+
+        // With nothing selected the point is selected alone.
+        show(volumeLane(ridge))
+        selected.clear()
+        shiftClick(Offset(xOf(9.0), rowOf(-6f)))
+        assertEquals(listOf(Triple<AutomationTarget, Int, Int>(volume, 3, 1)), selected, "with nothing selected")
+
+        // On the line where it lies flat before its first point, Shift or not, a click adds a point.
+        shiftClick(Offset(xOf(0.5), rowOf(-12f)))
+        assertEquals(1, added.size, "a click on the line with Shift held")
+        assertEquals(1, selected.size, "a click on the line with Shift held selected")
+        assertEquals(emptyList(), moves)
+        assertEquals(0, cleared)
+        assertEquals(0, settled)
+    }
+
+    /**
+     * Spec FR-056, FR-025: a double click on a point removes it. The first click selects the point, as every click on
+     * a point does, and the second, within the double-tap time, finds it selected and removes it.
+     */
+    @Test
+    fun aDoubleClickOnAPointRemovesIt() = runComposeUiTest {
+        setLane()
+        mainClock.autoAdvance = false
+        val second = Offset(xOf(10.0) + px(4.dp), rowOf(0f))
+        mouseClick(second)
+        assertEquals(listOf(Triple<AutomationTarget, Int, Int>(volume, 1, 1)), selected, "the first click selects, as a click does")
+        assertEquals(emptyList(), deleted, "one click removed the point")
+        compose()
+        mouseClickAfter(TAP_GAP_MS, second)
+        assertEquals(listOf<Pair<AutomationTarget, Int>>(volume to 1), deleted, "the second click removes the point")
+        assertEquals(1, selected.size, "the click that removed the point selected it again")
+        assertEquals(fade.points.take(1), lane.value.curve?.points?.toList(), "the first point is left")
+
+        // A point that is selected already goes with the two clicks of one injection.
+        show(volumeLane(fade, selection = 0))
+        deleted.clear()
+        mouseClickTwice(Offset(xOf(4.0), rowOf(-12f)), TAP_GAP_MS)
+        assertEquals(listOf<Pair<AutomationTarget, Int>>(volume to 0), deleted, "a double click on a selected point")
+        assertEquals(emptyList(), added)
+        assertEquals(emptyList(), moves)
+        assertEquals(emptyList(), bends)
+        assertEquals(0, cleared)
+        assertEquals(0, settled, "a removal is a step of its own: the lane closes none for it")
+    }
+
+    /**
+     * Spec FR-056: a secondary click on a point opens a menu with "Delete" at the pointer, and "Delete" removes that
+     * point, selected or not. The click itself selects, clears and changes nothing.
+     */
+    @Test
+    fun aSecondaryClickOnAPointOpensAMenuWithDeleteWhichRemovesThatPoint() = runComposeUiTest {
+        // The climb's second point is selected; the click is by its first, in the lane's lower half.
+        setLane(volumeLane(climb, selection = 1))
+        val at = Offset(xOf(4.0) + px(3.dp), rowOf(climb.points[0].value) + px(3.dp))
+        assertEquals(0, count(DELETE), "a point's menu is open before any click")
+        secondaryClick(at)
+        onNodeWithTag(DELETE).assertTextEquals(AutomationCopy.delete).assertIsEnabled()
+        assertEquals(0, count(ADD_POINT), "the lane's menu opened on a point")
+        assertMenuAt(AutomationTestTags.POINT_MENU, at, "of a point")
+        assertNothingChanged("a secondary click on a point")
+        assertEquals(emptyList(), selected, "a secondary click on a point selected it")
+        assertEquals(0, cleared, "a secondary click on a point cleared the selection")
+        assertEquals(PointSelection(volume, 1), lane.value.selection)
+
+        onNodeWithTag(DELETE).performClick()
+        waitForIdle()
+        assertEquals(listOf<Pair<AutomationTarget, Int>>(volume to 0), deleted, "\"Delete\" removes the point its menu was opened on")
+        assertEquals(0, count(DELETE), "the menu stayed open after \"Delete\"")
+        assertEquals(emptyList(), added)
+        assertEquals(emptyList(), moves)
+        assertEquals(climb.points.drop(1), lane.value.curve?.points?.toList(), "the second point is left")
+    }
+
+    /**
+     * Spec FR-056 (contracts/automation-ui.md §4, §13): a secondary click anywhere else on the lane, on the line or
+     * away from it, opens the lane's menu at the pointer: "Add point here" under `automation.lane.menu.addPoint`
+     * leads it, with "Select all" and "Clear automation" after it as in the header's menu. "Add point here" adds a
+     * point on the line at the pointer's place in time, and the click itself adds, selects and clears nothing.
+     */
+    @Test
+    fun aSecondaryClickElsewhereOnTheLaneOpensTheLanesMenuLedByAddPointHere() = runComposeUiTest {
+        setLane(volumeLane(climb))
+        assertEquals("automation.lane.menu.addPoint", ADD_POINT, "the entry's tag, as the contract spells it")
+        val places = listOf(
+            // Where the line lies flat before its first point, 60 dp from that point.
+            "on the line" to Offset(xOf(1.0), rowOf(climb.points[0].value)),
+            // At the lane's foot under beat 12, where the line runs flat near the lane's top.
+            "away from the line" to Offset(xOf(12.0), laneHeight() - px(8.dp)),
+        )
+        for ((what, at) in places) {
+            assertEquals(0, count(ADD_POINT), "the lane's menu is open before the click $what")
+            secondaryClick(at)
+            onNodeWithTag(ADD_POINT).assertTextEquals(AutomationCopy.addPointHere).assertIsEnabled()
+            onNodeWithTag(SELECT_ALL).assertTextEquals(AutomationCopy.selectAll).assertIsEnabled()
+            onNodeWithTag(CLEAR).assertTextEquals(AutomationCopy.clearAutomation).assertIsEnabled()
+            val add = onNodeWithTag(ADD_POINT).getUnclippedBoundsInRoot()
+            val all = onNodeWithTag(SELECT_ALL).getUnclippedBoundsInRoot()
+            val clear = onNodeWithTag(CLEAR).getUnclippedBoundsInRoot()
+            assertTrue(
+                add.bottom <= all.top + ROW_EDGE && all.bottom <= clear.top + ROW_EDGE,
+                "the menu opened $what is not led by \"Add point here\", then \"Select all\", then \"Clear automation\": $add, $all, $clear",
+            )
+            assertEquals(0, count(DELETE), "a point's menu opened $what")
+            assertMenuAt(AutomationTestTags.LANE_MENU, at, "opened $what")
+            assertNothingChanged("a secondary click $what")
+            assertEquals(emptyList(), selected, "a secondary click $what selected")
+            assertEquals(0, cleared, "a secondary click $what cleared the selection")
+
+            onNodeWithTag(ADD_POINT).performClick()
+            waitForIdle()
+            assertEquals(1, added.size, "\"Add point here\" of the menu opened $what")
+            assertEquals(volume, added[0].first)
+            assertBeats(beatsAt(at.x), added[0].second, "the point is added at the pointer's place in time, $what")
+            assertEquals(0, count(ADD_POINT), "the menu opened $what stayed open after \"Add point here\"")
+            added.clear()
+        }
+        assertEquals(emptyList(), moves)
+        assertEquals(emptyList(), deleted)
+        assertEquals(emptyList(), selectedAll)
+        assertEquals(emptyList(), clearedCurves)
+    }
+
+    /**
+     * Contracts/automation-ui.md §4, §5: the two entries after "Add point here" are the header's menu's. "Select all"
+     * and "Clear automation" report with the lane's setting, and a setting without a curve, which has no point to
+     * select and nothing to clear, offers neither, while a point can still be added to it.
+     */
+    @Test
+    fun theLanesMenuAtThePointerSelectsAllAndClearsAsTheHeadersMenuDoes() = runComposeUiTest {
+        setLane(volumeLane(climb))
+        val at = Offset(xOf(12.0), laneHeight() - px(8.dp))
+        secondaryClick(at)
+        onNodeWithTag(SELECT_ALL).performClick()
+        waitForIdle()
+        assertEquals(listOf<AutomationTarget>(volume), selectedAll, "\"Select all\" of the menu at the pointer")
+        assertEquals(0, count(SELECT_ALL), "the menu stayed open after \"Select all\"")
+        assertEquals(emptyList(), clearedCurves)
+
+        secondaryClick(at)
+        onNodeWithTag(CLEAR).performClick()
+        waitForIdle()
+        assertEquals(listOf<AutomationTarget>(volume), clearedCurves, "\"Clear automation\" of the menu at the pointer")
+        assertEquals(1, selectedAll.size)
+        assertNothingChanged("the menu's two last entries")
+        assertEquals(emptyList(), selected)
+        assertEquals(0, cleared)
+
+        show(volumeLane(curve = null))
+        secondaryClick(at)
+        onNodeWithTag(SELECT_ALL).assertIsNotEnabled()
+        onNodeWithTag(CLEAR).assertIsNotEnabled()
+        onNodeWithTag(ADD_POINT).assertIsEnabled().performClick()
+        waitForIdle()
+        assertEquals(1, added.size, "\"Add point here\" on a setting without a curve")
+        assertBeats(beatsAt(at.x), added[0].second, "the first point's place")
+    }
+
+    /**
+     * Spec FR-056, feature 011 FR-014: over a lane the wheel is the timeline's, as it is everywhere. A plain notch is
+     * left to the track list, a notch with Shift and a horizontal swipe scroll time, a notch with Control zooms around
+     * the pointer, here over a selected point, and the lane reports nothing for any of them.
+     */
+    @Test
+    fun theWheelOverALaneIsTheTimelinesAndTheLaneReportsNothing() = runComposeUiTest {
+        setLane(volumeLane(ridge, selection = 2))
+        val node = onNodeWithTag(TAG)
+        val at = Offset(xOf(7.0), rowOf(-12f))
+        node.performMouseInput {
+            moveTo(at)
+            scroll(1f)
+        }
+        assertTrue(timelineScrolls.isEmpty() && zooms.isEmpty(), "a plain notch over a lane moved the timeline: scrolls $timelineScrolls, zooms $zooms")
+        node.performKeyInput { keyDown(Key.ShiftLeft) }
+        node.performMouseInput { scroll(1f) }
+        node.performKeyInput { keyUp(Key.ShiftLeft) }
+        assertEquals(1, timelineScrolls.size, "Shift and a notch over a lane scroll time")
+        node.performMouseInput { scroll(-1f, ScrollWheel.Horizontal) }
+        assertEquals(2, timelineScrolls.size, "a horizontal swipe over a lane scrolls time")
+        node.performKeyInput { keyDown(Key.CtrlLeft) }
+        node.performMouseInput { scroll(-1f) }
+        node.performKeyInput { keyUp(Key.CtrlLeft) }
+        assertEquals(1, zooms.size, "a notch with Control over a lane zooms")
+        assertTrue(abs(zooms.single().first - at.x) <= A_PIXEL, "the zoom is not centred on the pointer at ${at.x}: $zooms")
+        assertEquals(2, timelineScrolls.size)
+        waitForIdle()
+        assertNothingChanged("the wheel over a lane")
+        assertEquals(emptyList(), selected, "the wheel over a lane selected")
+        assertEquals(0, cleared, "the wheel over a lane cleared the selection")
+        assertEquals(emptyList(), edgeScrolls, "the lane scrolled the view for the wheel")
+        assertEquals(volumeLane(ridge, selection = 2), lane.value, "the lane is not as it was")
+    }
+
+    /**
+     * Spec FR-056, feature 011 FR-014: a trackpad's pinch and its two-finger swipe over a lane are the timeline's too.
+     * The pinch zooms around the pointer and the swipe scrolls time, as they do over a track's clips, and the lane
+     * reports nothing for either. Where this lane's test input has no such gestures the case is skipped, and says so.
+     */
+    @Test
+    fun aTrackpadsPinchAndSwipeOverALaneAreTheTimelines() = runComposeUiTest {
+        assumeTrackpadGestures()
+        setLane(volumeLane(ridge, selection = 2))
+        val at = Offset(xOf(7.0), rowOf(-12f))
+        onNodeWithTag(TAG).performTrackpadInput {
+            moveTo(at)
+            scaleStart()
+            scaleChangeBy(1.5f)
+            scaleChangeBy(1.5f)
+            scaleEnd()
+        }
+        assertTrue(zooms.fold(1.0) { product, zoom -> product * zoom.second } > 2.0, "a pinch over a lane did not zoom the timeline: $zooms")
+        assertTrue(zooms.all { abs(it.first - at.x) <= A_PIXEL }, "the zoom is not centred on the pointer at ${at.x}: $zooms")
+        assertEquals(emptyList(), timelineScrolls, "a pinch over a lane scrolled time")
+        onNodeWithTag(TAG).performTrackpadInput {
+            moveTo(at)
+            panStart()
+            panMoveBy(Offset(-px(60.dp), 0f))
+            panEnd()
+        }
+        assertTrue(timelineScrolls.isNotEmpty(), "a two-finger swipe over a lane did not scroll time")
+        waitForIdle()
+        assertNothingChanged("a trackpad over a lane")
+        assertEquals(emptyList(), selected, "a trackpad over a lane selected")
+        assertEquals(0, cleared, "a trackpad over a lane cleared the selection")
+        assertEquals(emptyList(), edgeScrolls, "the lane scrolled the view for a trackpad")
+        assertEquals(volumeLane(ridge, selection = 2), lane.value, "the lane is not as it was")
+    }
+
+    /**
+     * Spec FR-056: Escape during a drag puts the points back. The drag is given up once, with the lane's setting; the
+     * controller's answer leaves the curve as the drag found it; what the pointer does after that, until its button is
+     * let go, moves nothing and still is the lane's, so the timeline does not scroll; and the drag ends with its one
+     * `onSettle`. A bend handle's drag is given up the same way. Escape without a drag is not the lane's.
+     */
+    @Test
+    fun escapeDuringADragPutsThePointsBackAndTheRestOfTheDragMovesNothing() = runComposeUiTest {
+        shellKeys = true
+        setLane(volumeLane(fade, selection = 1))
+        focusTheRow()
+        // By the selected point, at beat 10 and 0 dB: right and up.
+        val from = Offset(xOf(10.0), rowOf(0f))
+        val first = from + Offset(px(20.dp), -px(20.dp))
+        onNodeWithTag(TAG).performMouseInput {
+            moveTo(from)
+            press()
+            moveTo(first)
+        }
+        waitForIdle()
+        assertEquals(1, moves.size, "the case's own ground: the drag has moved the point")
+        assertTrue(lane.value.curve != fade, "the case's own ground: the point stands elsewhere")
+
+        pressEscape()
+        assertEquals(listOf<AutomationTarget>(volume), cancelled, "Escape gives the drag up once, with the lane's setting")
+        assertEquals(fade, lane.value.curve, "the points are back where the drag found them")
+        assertEquals(PointSelection(volume, 1), lane.value.selection, "the selection stays")
+
+        onNodeWithTag(TAG).performMouseInput {
+            moveTo(first + Offset(px(30.dp), px(10.dp)))
+            moveTo(first + Offset(px(40.dp), px(40.dp)))
+            release()
+        }
+        waitForIdle()
+        assertEquals(1, moves.size, "a move after Escape moved the point")
+        assertEquals(listOf("move", "cancel", "settle"), order, "the drag still ends with its one settle")
+        assertEquals(fade, lane.value.curve)
+        assertEquals(emptyList(), timelineScrolls, "the timeline scrolled under the rest of a drag that was given up")
+        assertEquals(emptyList(), ticks)
+
+        // Without a drag Escape is not the lane's: nothing is given up.
+        pressEscape()
+        assertEquals(1, cancelled.size, "Escape without a drag gave one up")
+
+        // The bend handle of the climb's one stretch, beside its selected second point: up, Escape, down.
+        show(volumeLane(climb, selection = 1))
+        forgetReports()
+        cancelled.clear()
+        val handle = handleOf(0)
+        onNodeWithTag(TAG).performMouseInput {
+            moveTo(handle)
+            press()
+            moveTo(handle + Offset(0f, -px(20.dp)))
+        }
+        waitForIdle()
+        assertEquals(1, bends.size, "the case's own ground: the drag has bent the stretch")
+        pressEscape()
+        assertEquals(listOf<AutomationTarget>(volume), cancelled, "Escape gives a bend handle's drag up")
+        assertEquals(climb, lane.value.curve, "the stretch has the bend the drag found")
+        onNodeWithTag(TAG).performMouseInput {
+            moveTo(handle + Offset(0f, px(30.dp)))
+            release()
+        }
+        waitForIdle()
+        assertEquals(1, bends.size, "a move after Escape bent the stretch")
+        assertEquals(listOf("bend", "cancel", "settle"), order)
+        assertEquals(emptyList(), moves)
+        assertEquals(emptyList(), added)
+        assertEquals(emptyList(), deleted)
+    }
+
+    /** Spec FR-056, FR-028: Escape while a stretch is being marked ends the marking: the release selects nothing, and nothing was moved that could be put back. */
+    @Test
+    fun escapeWhileAStretchIsMarkedSelectsNothing() = runComposeUiTest {
+        shellKeys = true
+        setLane(volumeLane(ridge, selection = 4))
+        focusTheRow()
+        val foot = laneHeight() - px(8.dp)
+        // From beat 4 to beat 8, over the points at beats 5 and 7; Escape; and on to beat 9.5, past the point at beat 9.
+        onNodeWithTag(TAG).performMouseInput {
+            moveTo(Offset(xOf(4.0), foot))
+            press()
+            moveTo(Offset(xOf(8.0), foot))
+        }
+        waitForIdle()
+        pressEscape()
+        onNodeWithTag(TAG).performMouseInput {
+            moveTo(Offset(xOf(9.5), foot))
+            release()
+        }
+        waitForIdle()
+        assertEquals(emptyList(), selected, "a marking that was given up selected")
+        assertEquals(PointSelection(volume, 4), lane.value.selection, "the selection there was stays")
+        assertEquals(emptyList(), cancelled, "a marking moves nothing: there is nothing to put back")
+        assertNothingChanged("a marking that was given up")
+        assertEquals(0, cleared)
+        assertEquals(emptyList(), timelineScrolls, "the timeline scrolled under the rest of a marking that was given up")
+    }
+
+    /**
+     * Spec FR-056 (contracts/automation-ui.md §3, §4): a pointer that hovers over the lane reads the value and the
+     * place under it, in a readout beside it. Over a point it reads that point's own value and place, and the point is
+     * drawn larger: the handle a selected point is, whose rim lies where a point at rest has nothing. A pressed pointer
+     * reads nothing, the readout and the larger point leave with the pointer, and hovering reports nothing.
+     */
+    @Test
+    fun aHoveringPointerReadsTheValueAndThePlaceUnderItAndThePointUnderItIsDrawnLarger() = runComposeUiTest {
+        setLane()
+        assertEquals(0, count(HOVER), "a readout follows a pointer that is not there")
+        val atRest = picture()
+        // Under the fade at −20 dB, in the second sixteenth after beat 7: bar 2, beat 4. No point is within reach.
+        val bare = Offset(xOf(7.375), rowOf(-20f))
+        hoverAt(bare)
+        onNodeWithTag(HOVER).assertTextEquals(readout(7.375, -20f))
+        // Elsewhere it reads that place: at 0 dB in the fourth sixteenth after beat 1.
+        hoverAt(Offset(xOf(1.875), rowOf(0f)))
+        onNodeWithTag(HOVER).assertTextEquals(readout(1.875, 0f))
+
+        // By the first point, 5 dp to its right and 4 dp under it: the point's own readout, and the point as a handle.
+        val point = Offset(xOf(4.0), rowOf(-12f))
+        hoverAt(point + Offset(px(5.dp), px(4.dp)))
+        onNodeWithTag(HOVER).assertTextEquals(readout(4.0, -12f))
+        val over = picture()
+        val rim = listOf(point + Offset(0f, -px(IN_THE_RIM)), point + Offset(0f, px(IN_THE_RIM)))
+        for (place in rim) assertTrue(differs(atRest.at(place), over.at(place)), "nothing of the point under the pointer is drawn 10.5 dp from its centre, at $place: it is not drawn larger")
+        // The other point, which the pointer is not over, is drawn as it was.
+        val other = Offset(xOf(10.0), rowOf(0f) - px(IN_THE_RIM))
+        assertFalse(differs(atRest.at(other), over.at(other)), "a point the pointer is not over is drawn larger")
+        assertNothingChanged("a hovering pointer")
+        assertEquals(emptyList(), selected, "a hovering pointer selected")
+        assertEquals(0, cleared, "a hovering pointer cleared the selection")
+        assertEquals(volumeLane(fade), lane.value, "the lane is not as it was")
+
+        // Pressed, the pointer reads nothing; it reads again when it moves with no button held.
+        hoverAt(bare)
+        onNodeWithTag(TAG).performMouseInput { press() }
+        waitForIdle()
+        assertEquals(0, count(HOVER), "a pressed pointer reads a value")
+        onNodeWithTag(TAG).performMouseInput { release() }
+        hoverAt(bare + Offset(px(4.dp), 0f))
+        assertEquals(1, count(HOVER), "the pointer reads nothing after its button was let go")
+
+        // Over the point again, and then away from the lane, under its foot: the readout goes and the point is a disc again.
+        hoverAt(point + Offset(px(5.dp), px(4.dp)))
+        onNodeWithTag(TAG).performMouseInput {
+            moveTo(Offset(width / 2f, height + px(AWAY)))
+            moveTo(Offset(width / 2f, height + px(AWAY) + px(AWAY_STEP)))
+        }
+        waitForIdle()
+        assertEquals(0, count(HOVER), "the readout stays after the pointer left the lane")
+        val left = picture()
+        for (place in rim) assertFalse(differs(atRest.at(place), left.at(place)), "the point is still drawn larger after the pointer left the lane")
+    }
+
+    /**
+     * Contracts/automation-ui.md §4 (feature 010 FR-018): while a take or a count-in runs, and while the pass that is
+     * being recorded has written the lane's setting, a mouse adds, selects, moves and removes nothing, opens no menu
+     * and reads nothing, and its drag is the timeline's.
+     */
+    @Test
+    fun aMouseDoesNothingToALaneWhileATakeRunsOrThePassHasWrittenIt() = runComposeUiTest {
+        val states = listOf(
+            "a lane under a running take" to volumeLane(fade, selection = 1).copy(locked = true),
+            "a lane the pass has written" to volumeLane(fade, selection = 1).copy(written = true),
+        )
+        setLane(states[0].second)
+        val point = Offset(xOf(10.0), rowOf(0f))
+        // A quarter of the way up the fade, clear of the first point and of the bend handle at the fade's middle.
+        val onTheLine = Offset(xOf(5.5), rowOf(-12f) + (rowOf(0f) - rowOf(-12f)) / 4)
+        for ((what, shown) in states) {
+            show(shown)
+            timelineScrolls.clear()
+            mouseClick(onTheLine)
+            mouseClick(point)
+            mouseClickTwice(point, TAP_GAP_MS)
+            secondaryClick(point)
+            secondaryClick(onTheLine)
+            assertEquals(0, count(DELETE) + count(ADD_POINT), "a menu opened over $what")
+            hoverAt(Offset(xOf(7.375), rowOf(-20f)))
+            assertEquals(0, count(HOVER), "a pointer over $what reads a value")
+            mouseDrag(point, listOf(point + Offset(-px(30.dp), 0f), point + Offset(-px(60.dp), 0f)))
+            assertNothingChanged("a mouse over $what")
+            assertEquals(emptyList(), selected, "a mouse over $what selected")
+            assertEquals(0, cleared, "a mouse over $what cleared the selection")
+            assertEquals(emptyList(), cancelled)
+            assertTrue(timelineScrolls.sum() > 0.0, "the timeline does not scroll under a mouse's drag over $what: $timelineScrolls")
+        }
+        assertEquals(fade, lane.value.curve)
+        assertEquals(PointSelection(volume, 1), lane.value.selection)
+    }
+
     private companion object {
         const val ROW = 0
         val TAG = AutomationTestTags.lane(ROW)
+
+        /** The readout that follows a pointer hovering over the lane. */
+        val HOVER = "$TAG.hover"
+
+        /** The rows of the two menus a secondary click opens over the lane: the lane's own three, and a point's one. */
+        val ADD_POINT = AutomationTestTags.laneMenuEntry("addPoint")
+        val SELECT_ALL = AutomationTestTags.laneMenuEntry("selectAll")
+        val CLEAR = AutomationTestTags.laneMenuEntry("clear")
+        val DELETE = AutomationTestTags.pointMenuEntry("delete")
 
         /** The row the lane lies in, which stays when its lane is closed. */
         const val ROW_TAG = "test.row"
@@ -2031,6 +2835,20 @@ class AutomationLaneGestureTest {
 
         /** What the points of a run may differ by in how far they moved: a value goes through its unit and back. */
         const val HALF_A_PIXEL = 0.5f
+
+        /** How far a corner of a menu may lie from the pointer that opened it, and what one row of a menu may lie over the next by. */
+        val AT_THE_POINTER = 24.dp
+        val ROW_EDGE = 1.dp
+
+        /** A pixel whose colour differs by more than this between two pictures, its red, green and blue together, is drawn anew. */
+        const val DRAWN = 0.15f
+
+        /** A handle's rim at its marked size lies from 9 dp to 12 dp around its centre; a point at rest is a disc 4 dp around. */
+        val IN_THE_RIM = 10.5.dp
+
+        /** How far under the lane's foot a pointer that leaves the lane goes, and how far on with its second move. */
+        val AWAY = 40.dp
+        val AWAY_STEP = 20.dp
 
         /** The seed of the scripted gestures, their number, and how many go into one injection. */
         const val SEED = 15_002

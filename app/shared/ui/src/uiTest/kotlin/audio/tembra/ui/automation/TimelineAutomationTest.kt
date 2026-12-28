@@ -38,6 +38,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
@@ -159,6 +160,15 @@ import kotlinx.coroutines.CompletableDeferred
  * three arrangements; the entry's words while the row is open and afterwards; the row brought into view; its growth
  * from no height and its way back; that it is no track for a clip's drag, a dropped file or the selection; and that
  * a small window counts it as a lane. The entry's command does to the store what the controller's `showMaster` does.
+ *
+ * And of a wide window and of one that changes (§2, §5; spec FR-005, FR-024, FR-053, FR-054): three lanes open at once
+ * beside the pinned headers; a lane's controls in the header column under its track's header, with the point bar
+ * under them while a point is selected, and the Master row's likewise; a window that is wide and short, which has the
+ * short strip and no column; the open lane scrolling and zooming with the clips; a point's drag under which the
+ * window is resized across 600 dp and across 840 dp, folded and turned, which goes on or ends as one step while the
+ * lane stays open on its setting with its selection; and the lanes a window closes when it drops under 600 dp. A
+ * dragged point stands in the state where its drag puts it, and the view scrolls and zooms there, as the controller
+ * and the ViewModel have them.
  */
 @OptIn(ExperimentalTestApi::class)
 class TimelineAutomationTest {
@@ -199,6 +209,17 @@ class TimelineAutomationTest {
 
     /** The lanes box's height as the screen measured it, which the mixer sheet's heights come from. */
     private var lanesHeight = 0.dp
+
+    /** What a point's drag asked for, in its order: each move ([MOVE]) and each end of a step ([SETTLE]); and the points of each move. */
+    private val order = mutableListOf<String>()
+    private val dragged = mutableListOf<List<AutomationPoint>>()
+
+    /** What a gesture asked of the timeline's view: the pixels it scrolled by and the factors it zoomed by. */
+    private val scrolled = mutableListOf<Double>()
+    private val zoomed = mutableListOf<Double>()
+
+    /** The density a case asks its windows to be shown at ([setWindow]); null for the device's own, lowered where a window does not fit its screen. */
+    private var askedDensity: Float? = null
 
     /** The drums' row, the reverb on its rack, and the settings of the row that the cases choose among. */
     private val drumsRow = RackTarget.Track(drumsId)
@@ -248,6 +269,15 @@ class TimelineAutomationTest {
 
     private val callbacks = TimelineCallbacks.None.copy(
         onViewportMeasured = { width, density, leadIn -> screen.value = screen.value.copy(viewport = screen.value.viewport.remeasured(width, density, leadIn)) },
+        // The view scrolls and zooms as the ViewModel has it, and what a gesture asked for is counted.
+        onScrollBy = { px ->
+            scrolled += px
+            screen.value = screen.value.copy(viewport = screen.value.viewport.scrollBy(px))
+        },
+        onZoomAround = { centreX, factor ->
+            zoomed += factor
+            screen.value = screen.value.copy(viewport = screen.value.viewport.zoomAround(centreX, factor))
+        },
         // Counted apart from the rest, as the transport's commands are.
         onSelectTrack = { selected += it.value },
         onSelectClip = { _, clip -> calls += "select(${clip.value})" },
@@ -308,6 +338,14 @@ class TimelineAutomationTest {
         onAddPoint = { target, beats -> addPoint(target, beats) },
         onSelect = { target, first, count -> setSelection(PointSelection(target, first, count)) },
         onClearSelection = { setSelection(null) },
+        // A dragged point stands where its drag puts it, and the drag's moves and the end of its step are counted in
+        // their order; what holds a point by its neighbours and by Snap is the controller's own, and its test's.
+        onMovePoints = { target, first, points ->
+            order += MOVE
+            dragged += points
+            movePoints(target, first, points)
+        },
+        onSettle = { order += SETTLE },
         onArm = { _, armed -> calls += "arm($armed)" },
         onSetOn = { target, on -> switched += target to on },
         onClear = { cleared += it },
@@ -395,6 +433,19 @@ class TimelineAutomationTest {
         )
     }
 
+    /** The points from [first] on of the line of [target] replaced by [points], in the lane that shows the setting, among rows that are made by hand. */
+    private fun movePoints(target: AutomationTarget, first: Int, points: List<AutomationPoint>) {
+        fun moved(lane: LaneUi): LaneUi {
+            val line = lane.curve
+            if (lane.target != target || line == null) return lane
+            return lane.copy(curve = line.copy(points = line.points.mapIndexed { index, point -> points.getOrNull(index - first) ?: point }.toPersistentList()))
+        }
+        screen.value = screen.value.copy(
+            tracks = screen.value.tracks.map { track -> track.copy(lane = track.lane?.let { moved(it) }) }.toPersistentList(),
+            masterLane = screen.value.masterLane?.let { moved(it) },
+        )
+    }
+
     /** A lane on the track's volume, which has no curve yet. */
     private fun laneOf(track: TrackUi) = LaneUi(
         owner = RackTarget.Track(track.id),
@@ -418,6 +469,16 @@ class TimelineAutomationTest {
         scale = MasterVolumeScale,
         plain = MasterVolumeScale.default,
         on = false,
+    )
+
+    /** The drums' lane on the pan, whose one point stands half left and is selected. */
+    private fun panLane(): LaneUi = laneOf(drums).copy(
+        target = drumsPan,
+        title = AutomationCopy.pan,
+        curve = curveOf(DRAG_BEAT to HALF_LEFT.toFloat()),
+        scale = PanScale,
+        on = true,
+        selection = PointSelection(drumsPan, 0),
     )
 
     /** Other tracks in the screen as it stands, its measured view kept. */
@@ -556,7 +617,9 @@ class TimelineAutomationTest {
      * width and height, and the arrangement of a row with a lane from that layout and the height. Where the device's
      * screen is smaller than the window (a phone's upright screen under a window that lies sideways) the host lowers the
      * density until the window fits, so that everything in it is on the screen and takes a touch; the sizes in dp, which
-     * the layout's rules count with, stay what they are. [window] and [fonts] change it afterwards.
+     * the layout's rules count with, stay what they are. [window] and [fonts] change it afterwards. A case that has
+     * asked for a density ([askedDensity]) has every window that fits at it shown at it, so that a change of window
+     * is no change of density.
      */
     private fun ComposeUiTest.setWindow(state: TimelineUiState, size: DpSize, fontScale: Float = 1f) {
         screen.value = state
@@ -568,7 +631,7 @@ class TimelineAutomationTest {
                 primary = TembraTheme.colors.primary
                 val snackbars = remember { SnackbarHostState() }
                 val shown = window.value
-                PadsHost(shown, fontScale = fonts.value, onDensity = { densityScale = it }) {
+                PadsHost(shown, fontScale = fonts.value, density = askedDensity, onDensity = { densityScale = it }) {
                     // The frame's form decides the layout on the iPhone Duo's end rail only.
                     val layout = TimelineLayout.from(shown.width, shown.height, LayoutMode.BottomBar)
                     Box(Modifier.fillMaxSize().testTag(WINDOW)) {
@@ -613,6 +676,18 @@ class TimelineAutomationTest {
     private fun ComposeUiTest.firstRowHeight(): Dp = top(TimelineTestTags.header(1)) - top(TimelineTestTags.TRACK_LIST)
 
     private fun assertDp(expected: Dp, actual: Dp, what: String) = assertTrue(abs((expected - actual).value) <= 1f, "$what: expected $expected, was $actual")
+
+    /** A dp, or [pixels] of the window's pixels where that is more: in a window whose density is under 1 a pixel is more than a dp. */
+    private fun slack(pixels: Int = 1): Dp = maxOf(1f, pixels / densityScale).dp
+
+    /**
+     * As [assertDp], in a window of any density and for a place that is the sum of parts rounded to whole pixels each:
+     * off by no more than [slack] of [pixels].
+     */
+    private fun assertNear(expected: Dp, actual: Dp, what: String, pixels: Int = 1) {
+        val most = slack(pixels)
+        assertTrue(abs((expected - actual).value) <= most.value, "$what: expected $expected, was $actual, to within $most")
+    }
 
     private fun ComposeUiTest.openMenu(index: Int) {
         onNodeWithTag(TimelineTestTags.trackMenu(index)).performClick()
@@ -732,6 +807,95 @@ class TimelineAutomationTest {
             click(Offset(xOf(beats).value * densityScale, foot - travel * (foot - inset)))
         }
         settle()
+    }
+
+    /**
+     * A finger comes down on the point at [beats] and [travel] in the open lane of row [row] and takes it toward the
+     * lane's start: one move past the touch slop of either platform, which is counted in the screen's own pixels
+     * whatever the window's density is, and one more. The finger stays down.
+     */
+    private fun ComposeUiTest.beginDrag(row: Int, beats: Double, travel: Float) {
+        onNodeWithTag(AutomationTestTags.lane(row)).performTouchInput {
+            val inset = LANE_INSET.value * densityScale
+            val foot = height - inset
+            down(Offset(xOf(beats).value * densityScale, foot - travel * (foot - inset)))
+            moveBy(Offset(-(viewConfiguration.touchSlop + 2f), 0f))
+            moveBy(Offset(-1f, 0f))
+        }
+        mainClock.advanceTimeByFrame()
+        waitForIdle()
+    }
+
+    /**
+     * Spec FR-054: the drums' lane, open on the pan with its one point selected, in a window of [from]; a finger takes
+     * the point along the lane and is still down when the window becomes [to]. Whatever the window does to the row,
+     * the lane stays open on the pan with its point selected, the point stands where the finger's last move put it,
+     * and the drag is one step: its moves, with those that follow where the drag goes on, then one end of the step,
+     * and no move after it. With [beside] the bass's lane is open too, opened before the drums'.
+     *
+     * Both windows are shown at one density, lower than any device's own, so that the window alone changes. At the
+     * device's density a window that does not fit the screen is shown at a lower one, and a change of density lays
+     * everything out anew and ends a drag by itself.
+     */
+    private fun ComposeUiTest.assertTheLaneAndItsDragOutliveTheWindow(from: DpSize, to: DpSize, beside: Boolean = false) {
+        askedDensity = ONE_DENSITY
+        val bassRow = RackTarget.Track(bassId)
+        // The store holds what the screen shows, as the controller leaves it: the lanes in the order they were opened,
+        // the drums' on the pan, and the pan's point selected.
+        store.update { view -> (if (beside) view.opened(bassRow) else view).opened(drumsRow).showing(drumsRow, drumsPan).copy(selection = PointSelection(drumsPan, 0)) }
+        setWindow(state(drums.copy(automationCount = 1, lane = panLane()), if (beside) bass.copy(lane = laneOf(bass)) else bass), from)
+        val density = densityScale
+        onNodeWithTag(AutomationTestTags.BAR_DELETE).assertExists()
+
+        beginDrag(0, DRAG_BEAT, PanScale.travelOf(HALF_LEFT.toFloat()))
+        assertTrue(dragged.size >= 2 && SETTLE !in order, "the case's own ground: a drag of the point is under way in $from, was $order")
+        val held = checkNotNull(screen.value.tracks[0].lane?.curve).points.single()
+        assertTrue(held.beats.value < DRAG_BEAT, "the case's own ground: the drag has taken the point toward the lane's start, to $held")
+
+        window.value = to
+        settle()
+
+        assertEquals(density, densityScale, "the case's own ground: $from and $to are shown at one density")
+        // The lane is open on its setting with its selection, in the store and on the screen.
+        assertTrue(drumsRow in store.states.value.lanes, "the window closed the lane of the drag: ${store.states.value.lanes}")
+        assertEquals(drumsPan, store.states.value.settingOf(drumsRow), "the setting the store has the lane show")
+        assertEquals(PointSelection(drumsPan, 0), store.states.value.selection, "the selection the store holds after the window changed")
+        onNodeWithTag(AutomationTestTags.lane(0)).assertContentDescriptionContains(AutomationCopy.lane("Drums", AutomationCopy.pan, points = 1, on = true, unused = false), substring = true)
+        onNodeWithTag(AutomationTestTags.setting(0)).assertContentDescriptionContains(AutomationCopy.pan, substring = true)
+        assertEquals(PointSelection(drumsPan, 0), screen.value.tracks[0].lane?.selection, "the selection after the window changed")
+        onNodeWithTag(AutomationTestTags.BAR_DELETE).assertExists()
+        // The window moved no point, and closed the step once at the most.
+        assertEquals(held, screen.value.tracks[0].lane?.curve?.points?.single(), "the point's value and its place after the window changed")
+        assertTrue(order.count { it == SETTLE } <= 1, "the window closed the drag's step more than once: $order")
+
+        // The finger moves on and lifts. Where the drag went on these are its last move and its end; where the window
+        // ended it they are nothing: either way the step was closed once, and no point moved after it.
+        onNodeWithTag(WINDOW).performTouchInput {
+            moveBy(Offset(-1f, 0f))
+            up()
+        }
+        mainClock.advanceTimeByFrame()
+        waitForIdle()
+        assertEquals(1, order.count { it == SETTLE }, "the drag is one step, closed once: $order")
+        assertEquals(SETTLE, order.last(), "a point moved after its step was closed: $order")
+        assertTrue(calls.isEmpty(), "a command opened or closed a lane, or selected a clip: $calls")
+    }
+
+    /**
+     * The open lane of the first row and the clip of the second stand where the view of now has them: the readout of
+     * the lane's selected point over its point at [FAR_BEAT], and the clip from the project's start over its eight
+     * beats, both counted from the lanes' common start. The readout is laid out by its point and the clip by its
+     * beats, so each says where its row draws the view.
+     */
+    private fun ComposeUiTest.assertTheLaneAndTheClipsStandByTheView(at: String) {
+        val lane = bounds(AutomationTestTags.lane(0))
+        val clips = bounds(TimelineTestTags.lane(1))
+        assertNear(clips.left, lane.left, "$at: the automation lane and the clips' lane begin at one place")
+        val readout = onNodeWithTag(LANE_READOUT).assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertNear(xOf(FAR_BEAT), (readout.left + readout.right) / 2 - lane.left, "$at: the middle of the selected point's readout, over its point", pixels = 2)
+        val clip = bounds(TimelineTestTags.clip(1))
+        assertNear(xOf(0.0), clip.left - clips.left, "$at: the second row's clip, from the project's start", pixels = 2)
+        assertNear(xOf(8.0) - xOf(0.0), clip.right - clip.left, "$at: the clip's eight beats", pixels = 2)
     }
 
     /**
@@ -1336,6 +1500,350 @@ class TimelineAutomationTest {
         onNodeWithTag(AutomationTestTags.lane(1)).assertDoesNotExist()
         assertDp(OPEN_ROW, rowHeight(0), "the lane opened last keeps its row")
         assertDp(CLOSED_ROW, rowHeight(1), "the other row is closed")
+    }
+
+    /**
+     * Spec FR-005, FR-054: three lanes that are open beside the pinned headers stay open while the window is 600 dp
+     * wide or more, and when it drops under 600 dp all but the one opened last close. What the small window closed
+     * stays closed when the window is wide again.
+     */
+    @Test
+    fun whenAWideWindowDropsUnder600DpAllLanesButTheOneOpenedLastClose() = runComposeUiTest {
+        setWindow(state(drums, bass, beat), HIGH_DESK)
+        chooseAutomation(1)
+        chooseAutomation(2)
+        chooseAutomation(0)
+        for (row in 0..2) onNodeWithTag(AutomationTestTags.lane(row)).assertExists()
+
+        // Narrower, and still 600 dp: the lanes leave the header column for their strips, and every one stays.
+        window.value = NARROWEST_ROOMY
+        settle()
+        assertEquals(3, store.states.value.lanes.size, "a window of $NARROWEST_ROOMY closed a lane: ${store.states.value.lanes}")
+        for (row in 0..2) onNodeWithTag(AutomationTestTags.lane(row)).assertExists()
+
+        window.value = PHONE
+        settle()
+
+        assertEquals(listOf("open", "open", "open"), calls, "the window closed the lanes, no command did")
+        assertEquals(listOf<RackTarget>(drumsRow), store.states.value.lanes.toList(), "the lanes the small window leaves open")
+        onNodeWithTag(AutomationTestTags.lane(0)).assertExists()
+        onNodeWithTag(AutomationTestTags.lane(1)).assertDoesNotExist()
+        onNodeWithTag(AutomationTestTags.lane(2)).assertDoesNotExist()
+        assertNear(OPEN_ROW, rowHeight(0), "the lane opened last keeps its row")
+        assertNear(CLOSED_ROW, rowHeight(1), "the second row is closed")
+
+        window.value = HIGH_DESK
+        settle()
+        onNodeWithTag(AutomationTestTags.lane(0)).assertExists()
+        onNodeWithTag(AutomationTestTags.lane(1)).assertDoesNotExist()
+        onNodeWithTag(AutomationTestTags.lane(2)).assertDoesNotExist()
+    }
+
+    // --- The header column (FR-005, FR-024, FR-053; contracts/automation-ui.md §2) ---------------------------------------
+
+    /** Spec FR-005: in a window at least 840 dp wide and 480 dp tall three tracks have their lanes open at once, each beside the header column and as tall as its row. */
+    @Test
+    fun besideThePinnedHeadersThreeTracksHaveTheirLanesOpenAtOnce() = runComposeUiTest {
+        setWindow(state(drums, bass, beat), HIGH_DESK)
+
+        for (row in 0..2) chooseAutomation(row)
+
+        assertEquals(listOf("open", "open", "open"), calls, "a lane was closed for another")
+        assertEquals(3, store.states.value.lanes.size, "the lanes the store holds open: ${store.states.value.lanes}")
+        val frame = bounds(WINDOW)
+        for (row in 0..2) {
+            val header = bounds(TimelineTestTags.header(row))
+            val lane = onNodeWithTag(AutomationTestTags.lane(row)).assertIsDisplayed().getUnclippedBoundsInRoot()
+            assertNear(OPEN_ROW, lane.bottom - lane.top, "row $row: the lane, as tall as the row")
+            assertNear(header.top, lane.top, "row $row: the lane begins at the row's top")
+            assertNear(HEADER_COLUMN, lane.left - frame.left, "row $row: the lane begins where the header column ends")
+            onNodeWithTag(AutomationTestTags.setting(row)).assertIsDisplayed()
+            onNodeWithTag(AutomationTestTags.close(row)).assertIsDisplayed()
+        }
+        assertNear(OPEN_ROW, rowHeight(0), "the first row")
+        assertNear(OPEN_ROW, rowHeight(1), "the second row")
+        assertTrue(bottom(AutomationTestTags.lane(2)) <= top(ROOT_TAG) + slack(), "the third lane ends above the transport bar")
+    }
+
+    /**
+     * contracts/automation-ui.md §2, spec FR-024, FR-053: beside the pinned headers the lane's controls stand in the
+     * header column of 200 dp under the track's header of 96 dp, the setting button in a row of 44 dp and the controls
+     * in another, beside a lane of 272 dp. While a point is selected the point bar stands under the controls in two
+     * rows of 44 dp and takes the place of none of them, and the row is as tall with the bar as without it.
+     */
+    @Test
+    fun besideThePinnedHeadersTheLanesControlsStandUnderTheTracksHeaderAndThePointBarUnderThem() = runComposeUiTest {
+        val lane = laneOf(drums).copy(curve = curveOf(POINT_BEAT to QUIET_DB), on = true)
+        setWindow(state(drums.copy(automationCount = 1, lane = lane), bass), DESK)
+        val controls = listOf(AutomationTestTags.setting(0), AutomationTestTags.switch(0), AutomationTestTags.record(0), AutomationTestTags.menu(0), AutomationTestTags.close(0))
+        val bar = listOf(AutomationTestTags.BAR_LOWER, AutomationTestTags.BAR_RAISE, AutomationTestTags.BAR_EARLIER, AutomationTestTags.BAR_LATER, AutomationTestTags.BAR_DELETE)
+        val frame = bounds(WINDOW)
+        val header = bounds(TimelineTestTags.header(0))
+        val plot = bounds(AutomationTestTags.lane(0))
+        // The column's rows are rounded to whole pixels each, so a part's place may be off by a pixel for each row above it.
+        val most = slack(COLUMN_ROUNDING)
+
+        // A whole touch target in the column's row [row] under the track's header, the rows counted from 0.
+        fun assertStandsInRow(tag: String, row: Int) {
+            val at = onNodeWithTag(tag).assertIsDisplayed().getUnclippedBoundsInRoot()
+            assertTrue(at.right - at.left >= TARGET - slack() && at.bottom - at.top >= TARGET - slack(), "$tag is ${at.right - at.left} × ${at.bottom - at.top}")
+            assertTrue(at.left >= header.left - most && at.right <= header.right + most, "$tag ($at) leaves the header column, ${header.left} to ${header.right}")
+            assertTrue(
+                at.top >= header.bottom + TARGET * row - most && at.bottom <= header.bottom + TARGET * (row + 1) + most,
+                "$tag ($at) leaves row $row of the column under the track's header, which ends at ${header.bottom}",
+            )
+        }
+
+        assertNear(frame.left, header.left, "the track's header begins at the window's edge")
+        assertNear(HEADER_COLUMN, header.right - header.left, "the track's header, as wide as the column")
+        assertNear(RowGeometry.ROW_COLUMN.dp, header.bottom - header.top, "the track's header")
+        assertNear(header.right, plot.left, "the lane begins where the header column ends")
+        assertNear(header.top, plot.top, "the lane begins at the row's top")
+        assertNear(OPEN_ROW, plot.bottom - plot.top, "the lane, as tall as the row")
+        assertNear(OPEN_ROW, rowHeight(0), "the row with its lane")
+        assertStandsInRow(controls.first(), 0)
+        for (tag in controls.drop(1)) assertStandsInRow(tag, 1)
+        for ((before, after) in controls.drop(1).zipWithNext()) {
+            assertTrue(bounds(before).right <= bounds(after).left + slack(), "$before (${bounds(before)}) runs under $after (${bounds(after)})")
+        }
+        for (tag in bar + AutomationTestTags.BAR_READOUT) onNodeWithTag(tag).assertDoesNotExist()
+        val places = controls.map { bounds(it).edges() }
+        val nextRow = top(TimelineTestTags.header(1))
+
+        // A tap on the curve's one point selects it: the bar stands under the controls, which stay where they are.
+        tapLane(0, POINT_BEAT, VolumeScale.travelOf(QUIET_DB))
+
+        assertEquals(PointSelection(lane.target, 0), screen.value.tracks[0].lane?.selection, "the tap selected the point")
+        assertEquals(places, controls.map { bounds(it).edges() }, "the setting button or a control moved for the point bar")
+        assertStandsInRow(AutomationTestTags.BAR_LOWER, 2)
+        assertStandsInRow(AutomationTestTags.BAR_RAISE, 2)
+        assertStandsInRow(AutomationTestTags.BAR_EARLIER, 3)
+        assertStandsInRow(AutomationTestTags.BAR_LATER, 3)
+        assertStandsInRow(AutomationTestTags.BAR_DELETE, 3)
+        val lower = bounds(AutomationTestTags.BAR_LOWER)
+        val raise = bounds(AutomationTestTags.BAR_RAISE)
+        val earlier = bounds(AutomationTestTags.BAR_EARLIER)
+        val later = bounds(AutomationTestTags.BAR_LATER)
+        val delete = bounds(AutomationTestTags.BAR_DELETE)
+        // "−" and "+" at the column's two edges with the readout between them; "Earlier" and "Later" from its start, Delete at its end.
+        assertNear(header.left, lower.left, "\"−\" stands at the column's start")
+        assertNear(header.right, raise.right, "\"+\" stands at the column's end")
+        val readout = bounds(AutomationTestTags.BAR_READOUT)
+        assertTrue(readout.right - readout.left > 0.dp, "the readout of a volume's point is left out of the column's bar")
+        assertTrue(
+            readout.left >= lower.right - slack() && readout.right <= raise.left + slack() && readout.top >= lower.top - slack() && readout.bottom <= lower.bottom + slack(),
+            "the readout ($readout) leaves its place between \"−\" ($lower) and \"+\" ($raise)",
+        )
+        assertNear(header.left, earlier.left, "\"Earlier\" stands at the column's start")
+        assertNear(earlier.right, later.left, "\"Later\" stands beside \"Earlier\"")
+        assertNear(header.right, delete.right, "Delete stands at the column's end")
+        assertTrue(later.right <= delete.left + slack(), "\"Later\" ($later) runs under Delete ($delete)")
+        // The row is as tall with the bar as without it: the bar ends inside the row, and nothing beside it has moved.
+        assertEquals(nextRow, top(TimelineTestTags.header(1)), "the next row moved for the point bar")
+        for (tag in listOf(AutomationTestTags.BAR_EARLIER, AutomationTestTags.BAR_LATER, AutomationTestTags.BAR_DELETE)) {
+            assertTrue(bottom(tag) <= nextRow + slack(), "$tag (${bounds(tag)}) runs under the next row, which begins at $nextRow")
+        }
+        assertEquals(plot.edges(), bounds(AutomationTestTags.lane(0)).edges(), "the lane moved or changed its size for the point bar")
+
+        // A tap away from the line and its point clears the selection: the bar leaves, and nothing else moves.
+        tapLane(0, AWAY_BEAT, NEAR_THE_TOP)
+
+        assertNull(screen.value.tracks[0].lane?.selection, "the tap cleared the selection")
+        for (tag in bar + AutomationTestTags.BAR_READOUT) onNodeWithTag(tag).assertDoesNotExist()
+        assertEquals(places, controls.map { bounds(it).edges() }, "the setting button or a control moved when the point bar left")
+        assertEquals(nextRow, top(TimelineTestTags.header(1)), "the next row moved when the point bar left")
+    }
+
+    /**
+     * The Master row holds to a track's arrangement (contracts/automation-ui.md §2; spec FR-006, FR-024): beside the
+     * pinned headers its point bar stands in the header column under its lane's controls, inside the row, and the row
+     * is as tall without the bar.
+     */
+    @Test
+    fun besideThePinnedHeadersTheMasterRowsPointBarStandsUnderItsLanesControls() = runComposeUiTest {
+        val lane = masterLane().copy(curve = curveOf(POINT_BEAT to MasterVolumeScale.default), on = true, selection = PointSelection(AutomationTarget.MasterVolume, 0))
+        store.update { it.opened(RackTarget.Master) }
+        setWindow(state(drums).copy(masterLane = lane), DESK)
+        val controls = listOf(AutomationTestTags.setting(1), AutomationTestTags.switch(1), AutomationTestTags.record(1), AutomationTestTags.menu(1), AutomationTestTags.close(1))
+        val bar = listOf(AutomationTestTags.BAR_LOWER, AutomationTestTags.BAR_RAISE, AutomationTestTags.BAR_EARLIER, AutomationTestTags.BAR_LATER, AutomationTestTags.BAR_DELETE)
+        val most = slack(COLUMN_ROUNDING)
+        val row = bounds(MASTER_ROW_TAG)
+        val plot = bounds(AutomationTestTags.LANE_MASTER)
+        val title = row.top + RowGeometry.ROW_COLUMN.dp
+        assertNear(RowGeometry.height(RowKind.MasterLane, LaneLayout.Column).dp, row.bottom - row.top, "the Master row")
+        assertNear(HEADER_COLUMN, plot.left - row.left, "the lane begins where the header column ends")
+        assertTheMasterRowIsInView()
+        for (tag in controls) {
+            val at = onNodeWithTag(tag).assertIsDisplayed().getUnclippedBoundsInRoot()
+            assertTrue(at.right <= plot.left + most && at.top >= title - most && at.bottom <= title + TARGET * 2 + most, "$tag ($at) is not in the two rows under the title, from $title")
+        }
+        for (tag in bar) {
+            val at = onNodeWithTag(tag).assertIsDisplayed().getUnclippedBoundsInRoot()
+            assertTrue(at.right - at.left >= TARGET - slack() && at.bottom - at.top >= TARGET - slack(), "$tag is ${at.right - at.left} × ${at.bottom - at.top}")
+            assertTrue(at.left >= row.left - most && at.right <= plot.left + most, "$tag ($at) leaves the header column, which ends at ${plot.left}")
+            assertTrue(at.top >= title + TARGET * 2 - most && at.bottom <= row.bottom + slack(), "$tag ($at) is not under the controls and inside the row ($row)")
+        }
+        val places = controls.map { bounds(it).edges() }
+        val height = masterRowHeight()
+
+        // Without the selection the bar leaves, and the row and its controls are as they were.
+        screen.value = screen.value.copy(masterLane = lane.copy(selection = null))
+        settle()
+        for (tag in bar) onNodeWithTag(tag).assertDoesNotExist()
+        assertEquals(places, controls.map { bounds(it).edges() }, "the Master row's setting button or a control moved when the point bar left")
+        assertEquals(height, masterRowHeight(), "the Master row's height without the point bar")
+    }
+
+    // --- A window that is wide and short (FR-053) ----------------------------------------------------------------------
+
+    /**
+     * Spec FR-053: the header column is for a window at least 840 dp wide and 480 dp tall. A window 900 dp wide and
+     * 420 dp tall has the short arrangement: the lane's strip in the place of the track's, led by the track's name,
+     * over a lane of 112 dp that begins at the window's edge, and a point bar that takes the controls' place in the
+     * strip and does not stand under them.
+     */
+    @Test
+    fun aWindowThatIsWideAndShorterThan480DpHasTheShortStripAndNoHeaderColumn() = runComposeUiTest {
+        val lane = laneOf(drums).copy(curve = curveOf(POINT_BEAT to QUIET_DB), on = true)
+        setWindow(state(drums.copy(automationCount = 1, lane = lane), bass), WIDE_AND_SHORT)
+        val controls = listOf(AutomationTestTags.switch(0), AutomationTestTags.record(0), AutomationTestTags.menu(0), AutomationTestTags.close(0))
+        val bar = listOf(AutomationTestTags.BAR_LOWER, AutomationTestTags.BAR_RAISE, AutomationTestTags.BAR_EARLIER, AutomationTestTags.BAR_LATER, AutomationTestTags.BAR_DELETE)
+        val frame = bounds(WINDOW)
+        val row = RowGeometry.height(RowKind.TrackWithLane, LaneLayout.Short).dp
+        assertEquals(48.dp + 112.dp, row)
+        assertNear(row, firstRowHeight(), "the row with its lane, 48 + 112 dp")
+        val plot = bounds(AutomationTestTags.lane(0))
+        assertNear(112.dp, plot.bottom - plot.top, "the lane")
+        assertNear(top(TimelineTestTags.TRACK_LIST) + 48.dp, plot.top, "the lane's strip alone lies above the lane")
+        // No header column stands before the lane, and none of its parts under a header.
+        assertNear(frame.left, plot.left, "the lane begins at the window's edge")
+        assertNear(frame.right - frame.left, plot.right - plot.left, "the lane, as wide as the window")
+        onNodeWithTag(TimelineTestTags.header(0)).assertDoesNotExist()
+        assertTrue(shows(AutomationTestTags.track(0)), "the lane's strip does not lead with the track's name")
+        for (tag in controls + AutomationTestTags.setting(0)) {
+            val at = onNodeWithTag(tag).assertIsDisplayed().getUnclippedBoundsInRoot()
+            assertTrue(at.bottom <= plot.top + slack(), "$tag ($at) is not in the strip above the lane, which begins at ${plot.top}")
+        }
+        assertTrue(plot.bottom <= top(ROOT_TAG) + slack(), "the lane ($plot) ends above the transport bar")
+
+        tapLane(0, POINT_BEAT, VolumeScale.travelOf(QUIET_DB))
+
+        assertEquals(PointSelection(lane.target, 0), screen.value.tracks[0].lane?.selection, "the tap selected the point")
+        for (tag in controls) onNodeWithTag(tag).assertDoesNotExist()
+        for (tag in bar) {
+            val at = onNodeWithTag(tag).assertIsDisplayed().getUnclippedBoundsInRoot()
+            assertTrue(at.bottom <= plot.top + slack(), "$tag ($at) is not in the strip above the lane, which begins at ${plot.top}")
+        }
+        assertNear(row, firstRowHeight(), "the row with the point bar in its strip")
+    }
+
+    /** The Master row holds to it (spec FR-006, FR-053): in a window 900 dp wide and 420 dp tall it is its lane's strip, led by "Master", over a lane of 112 dp from the window's edge. */
+    @Test
+    fun aWindowThatIsWideAndShorterThan480DpGivesTheMasterRowTheShortStripToo() = runComposeUiTest {
+        store.update { it.opened(RackTarget.Master) }
+        setWindow(state().copy(masterLane = masterLane()), WIDE_AND_SHORT)
+        val row = bounds(MASTER_ROW_TAG)
+        val plot = bounds(AutomationTestTags.LANE_MASTER)
+        assertNear(RowGeometry.height(RowKind.MasterLane, LaneLayout.Short).dp, row.bottom - row.top, "the Master row, 48 + 112 dp")
+        assertNear(112.dp, plot.bottom - plot.top, "the lane")
+        assertNear(row.top + 48.dp, plot.top, "the lane's strip alone lies above the lane")
+        assertNear(row.left, plot.left, "the lane begins at the row's start: no header column stands before it")
+        // The name is the text under the strip's tag for it; the row's number is the one after the last track's, which is 0 in a project without tracks.
+        val tagged = hasTestTag(AutomationTestTags.track(0))
+        val name = onNode(hasText(MASTER) and (tagged or hasAnyAncestor(tagged)), useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val setting = onNodeWithTag(AutomationTestTags.setting(0)).assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue(name.right <= setting.left + slack(), "\"Master\" ($name) stands before the setting's name ($setting)")
+        assertTrue(setting.bottom <= plot.top + slack(), "the setting button ($setting) is not in the strip above the lane, which begins at ${plot.top}")
+        assertTheMasterRowIsInView()
+    }
+
+    // --- The view under an open lane (FR-017, FR-053) ------------------------------------------------------------------
+
+    /**
+     * Beside the pinned headers the open lane scrolls with the clips: a finger that drags the lane along, away from
+     * its line and its point, scrolls the timeline, and the lane's point and the next row's clip stand where the
+     * scrolled view has them.
+     */
+    @Test
+    fun besideThePinnedHeadersTheOpenLaneScrollsWithTheClips() = runComposeUiTest {
+        val lane = laneOf(drums).copy(curve = curveOf(FAR_BEAT to QUIET_DB), on = true, selection = PointSelection(drumsVolume, 0))
+        setWindow(state(drums.copy(automationCount = 1, lane = lane), bass), DESK)
+        assertTheLaneAndTheClipsStandByTheView("at rest")
+        val rest = screen.value.viewport.scrollBeats.value
+
+        // Toward the lane's start at the lane's mid-height: the first move passes the touch slop, the second scrolls.
+        onNodeWithTag(AutomationTestTags.lane(0)).performTouchInput {
+            down(Offset(width * 0.8f, height * 0.5f))
+            moveBy(Offset(-(viewConfiguration.touchSlop + 2f), 0f))
+            moveBy(Offset(-SCROLLED.value * densityScale, 0f))
+            up()
+        }
+        settle()
+
+        assertTrue(scrolled.sum() > 0.0, "the drag on the open lane scrolled nothing: $scrolled")
+        assertTrue(screen.value.viewport.scrollBeats.value > rest, "the view stands at ${screen.value.viewport.scrollBeats}, where it stood at rest")
+        assertTrue(dragged.isEmpty() && calls.isEmpty(), "the scroll moved a point or gave a command: $order, $calls")
+        assertEquals(PointSelection(drumsVolume, 0), screen.value.tracks[0].lane?.selection, "the selection after the scroll")
+        assertTheLaneAndTheClipsStandByTheView("after the scroll")
+    }
+
+    /**
+     * Beside the pinned headers the open lane zooms with the clips: two fingers that close on the lane zoom the
+     * timeline out, and the lane's point and the next row's clip stand where the zoomed view has them. The fingers
+     * begin near the lane's two ends, so that their closing passes the touch slop of either platform also where the
+     * window is shown at a low density.
+     */
+    @Test
+    fun besideThePinnedHeadersTheOpenLaneZoomsWithTheClips() = runComposeUiTest {
+        val lane = laneOf(drums).copy(curve = curveOf(FAR_BEAT to QUIET_DB), on = true, selection = PointSelection(drumsVolume, 0))
+        setWindow(state(drums.copy(automationCount = 1, lane = lane), bass), DESK)
+        assertTheLaneAndTheClipsStandByTheView("at rest")
+        val rest = screen.value.viewport.pixelsPerBeat
+
+        onNodeWithTag(AutomationTestTags.lane(0)).performTouchInput {
+            val y = height * 0.5f
+            pinch(start0 = Offset(width * 0.05f, y), end0 = Offset(width * 0.35f, y), start1 = Offset(width * 0.95f, y), end1 = Offset(width * 0.65f, y))
+        }
+        settle()
+
+        assertTrue(zoomed.isNotEmpty(), "the pinch on the open lane zoomed nothing")
+        assertTrue(screen.value.viewport.pixelsPerBeat < rest, "the view has ${screen.value.viewport.pixelsPerBeat} dp a beat, and had $rest before the fingers closed")
+        assertTrue(dragged.isEmpty() && calls.isEmpty(), "the pinch moved a point or gave a command: $order, $calls")
+        assertEquals(PointSelection(drumsVolume, 0), screen.value.tracks[0].lane?.selection, "the selection after the pinch")
+        assertTheLaneAndTheClipsStandByTheView("after the pinch")
+    }
+
+    // --- A window that changes under a drag (FR-054) -------------------------------------------------------------------
+
+    /** Across 600 dp: both windows have the lane's strip under the track's, and the smaller takes one lane at a time. */
+    @Test
+    fun aDragUnderWhichTheWindowIsResizedAcross600DpIsOneStepAndTheLaneStaysAsItWas() = runComposeUiTest {
+        assertTheLaneAndItsDragOutliveTheWindow(from = ROOMY, to = PHONE)
+    }
+
+    /** Across 840 dp: the lane's controls go from their strip into the header column, and the lane to the column's side. */
+    @Test
+    fun aDragUnderWhichTheWindowIsResizedAcross840DpIsOneStepAndTheLaneStaysAsItWas() = runComposeUiTest {
+        assertTheLaneAndItsDragOutliveTheWindow(from = ROOMY, to = UNFOLDED)
+    }
+
+    /**
+     * A fold: from the inner screen, with its header column and two lanes open, to the outer one, which takes one
+     * lane at a time. The lane of the drag was opened last and stays; the other closes.
+     */
+    @Test
+    fun aDragUnderWhichTheDeviceIsFoldedIsOneStepAndItsLaneIsTheOneThatStays() = runComposeUiTest {
+        assertTheLaneAndItsDragOutliveTheWindow(from = UNFOLDED, to = PHONE, beside = true)
+
+        assertEquals(listOf<RackTarget>(drumsRow), store.states.value.lanes.toList(), "the lanes the outer screen leaves open")
+        onNodeWithTag(AutomationTestTags.lane(1)).assertDoesNotExist()
+        assertNear(CLOSED_ROW, bottom(TimelineTestTags.lane(1)) - top(TimelineTestTags.header(1)), "the other row is closed")
+    }
+
+    /** A rotation: from the short arrangement of a phone held sideways to the strips of the phone held upright. */
+    @Test
+    fun aDragUnderWhichThePhoneIsTurnedIsOneStepAndTheLaneStaysAsItWas() = runComposeUiTest {
+        assertTheLaneAndItsDragOutliveTheWindow(from = SIDEWAYS, to = PHONE)
     }
 
     // --- The point bar in the strip (§2) -------------------------------------------------------------------------------
@@ -2377,6 +2885,42 @@ class TimelineAutomationTest {
         val SIDEWAYS = DpSize(740.dp, 360.dp)
         val ROOMY = DpSize(700.dp, 740.dp)
         val DESK = DpSize(900.dp, 600.dp)
+
+        /**
+         * And the windows of the header column's cases: one tall enough for three rows with their lanes, the narrowest
+         * that still takes any number of lanes, as tall, one that is wide enough for the column and too short for it,
+         * and a fold's inner screen, as tall as its outer one ([PHONE]).
+         */
+        val HIGH_DESK = DpSize(900.dp, 1100.dp)
+        val NARROWEST_ROOMY = DpSize(600.dp, 1100.dp)
+        val WIDE_AND_SHORT = DpSize(900.dp, 420.dp)
+        val UNFOLDED = DpSize(900.dp, 740.dp)
+
+        /**
+         * The density of the cases whose window changes under a finger: under that of every device's screen at the
+         * widest of their windows, and one at which each side of each of those windows is a whole number of pixels, so
+         * that the host keeps it for all of them.
+         */
+        const val ONE_DENSITY = 0.4f
+
+        /** A drag's move and the end of its step, as the cases count them. */
+        const val MOVE = "move"
+        const val SETTLE = "settle"
+
+        /** Where the dragged point stands: far enough into the lane for a move of the touch slop toward its start, and in a phone's window after any lead-in. */
+        const val DRAG_BEAT = 5.0
+
+        /** A point past the next row's clip, far enough from the lane's edges for its readout to stand over it while the view scrolls and zooms. */
+        const val FAR_BEAT = 12.0
+
+        /** How far the finger goes on after the touch slop in the case that scrolls: three beats at the view's 20 dp a beat. */
+        val SCROLLED = 60.dp
+
+        /** What a place under the header column's four rows may be off by, in pixels: each row is rounded to whole pixels by itself. */
+        const val COLUMN_ROUNDING = 3
+
+        /** The readout of the selected point in the first row's lane. */
+        val LANE_READOUT = "${AutomationTestTags.lane(0)}.readout"
 
         /** A track's strip and its lane; and with the lane's strip and the automation lane in the lane's place. */
         val CLOSED_ROW = 56.dp + 88.dp

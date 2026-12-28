@@ -67,10 +67,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.max
 
-// The point bar and its parts (feature 015, contracts/automation-ui.md §5; spec FR-011, FR-023, FR-024): what steps,
-// moves and removes the selected points without a drag. The button and the readout are stateless and stand by
-// themselves, as the parts of a lane's header do (`LaneHeader.kt`): the bar here arranges them in one row, and the
-// lane's strip (`LaneStrip`) gives that row its width.
+// The point bar and its parts (feature 015, contracts/automation-ui.md §2, §5; spec FR-011, FR-023, FR-024): what
+// steps, moves and removes the selected points without a drag. The button and the readout are stateless and stand by
+// themselves, as the parts of a lane's header do (`LaneHeader.kt`). The bar has two arrangements of them: one row
+// (`PointBar`), to which the lane's strip (`LaneStrip`) gives its width, and two rows (`PointBarRows`) for the header
+// column (`LaneColumn`), which is narrower than the five buttons.
 
 /**
  * The point bar in one row (spec FR-024), from the leading edge: "−", the readout, "+", "Earlier", "Later" and Delete.
@@ -104,23 +105,67 @@ internal fun PointBar(
     val target = TembraTheme.spacing.touchTargetMin
     val air = readoutAir()
     Layout(
-        content = {
-            PointBarButton(icon = TembraIcon.Remove, name = AutomationCopy.lower, onPress = { onStep(-1) }, enabled = enabled, testTag = AutomationTestTags.BAR_LOWER)
-            PointBarReadout(readout = readout, enabled = enabled, testTag = AutomationTestTags.BAR_READOUT)
-            PointBarButton(icon = TembraIcon.Add, name = AutomationCopy.raise, onPress = { onStep(1) }, enabled = enabled, testTag = AutomationTestTags.BAR_RAISE)
-            PointBarButton(icon = TembraIcon.ArrowLeft, name = AutomationCopy.earlier, onPress = { onNudge(-1) }, enabled = enabled, testTag = AutomationTestTags.BAR_EARLIER)
-            PointBarButton(icon = TembraIcon.ArrowRight, name = AutomationCopy.later, onPress = { onNudge(1) }, enabled = enabled, testTag = AutomationTestTags.BAR_LATER)
-            PointBarButton(
-                icon = TembraIcon.Delete,
-                name = AutomationCopy.deletePoints(count),
-                onPress = onDelete,
-                enabled = enabled,
-                repeats = false,
-                testTag = AutomationTestTags.BAR_DELETE,
-            )
-        },
+        content = { PointBarParts(readout, count, onStep, onNudge, onDelete, enabled) },
         modifier = modifier,
         measurePolicy = remember(target, air) { PointBarPolicy(target, air) },
+    )
+}
+
+/**
+ * The point bar in two rows (spec FR-024; contracts/automation-ui.md §2), for the header column, whose 200 dp are
+ * narrower than the five buttons of [PointBar]'s one row: "−", the readout and "+" in the first row, around the value
+ * as they are there, and "Earlier", "Later" and Delete in the second. The parts are [PointBar]'s own: what each asks
+ * for, how it is named, how it repeats while it is held, and how the bar looks and answers while it is not [enabled].
+ *
+ * **Its size.** Each row is a touch target high, so the bar is two of them, which is what the row's geometry keeps
+ * under the lane's controls (`RowGeometry.ROW_COLUMN_OPEN`). "−" and "Earlier" stand at the leading edge, "+" and
+ * Delete at the trailing one, so that the steppers keep their places whatever the readout says and Delete stands
+ * clear of the buttons that repeat. Between "−" and "+" the readout has what they leave, less its air, and stands in
+ * the middle of it: on one line where the room holds it, else its value over its place where the row is high enough,
+ * else it is left out, never cut. "Earlier" stands to the left of "Later" in every reading order, as the lane's time
+ * runs. A bar that is given no width is as wide as the wider of its rows. One that is given a pixel or two less than
+ * its two rows, where the rows above it in the column were rounded up to whole pixels each, ends its second row at
+ * its own foot, so that nothing of the bar stands outside the track's row.
+ */
+@Composable
+internal fun PointBarRows(
+    /** "−6.0 dB · 9.1" for one point, "4 points" for several. */
+    readout: String,
+    /** How many points are selected: Delete's name ("Delete point", "Delete 4 points"). */
+    count: Int,
+    onStep: (direction: Int) -> Unit,
+    onNudge: (direction: Int) -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val target = TembraTheme.spacing.touchTargetMin
+    val air = readoutAir()
+    Layout(
+        content = { PointBarParts(readout, count, onStep, onNudge, onDelete, enabled) },
+        modifier = modifier,
+        measurePolicy = remember(target, air) { PointBarRowsPolicy(target, air) },
+    )
+}
+
+/**
+ * The bar's parts in the order both arrangements are given them: "−", the readout, "+", "Earlier", "Later" and Delete.
+ * They are the same six nodes under the same tags in one row and in two, so a test and a journey find them alike.
+ */
+@Composable
+private fun PointBarParts(readout: String, count: Int, onStep: (direction: Int) -> Unit, onNudge: (direction: Int) -> Unit, onDelete: () -> Unit, enabled: Boolean) {
+    PointBarButton(icon = TembraIcon.Remove, name = AutomationCopy.lower, onPress = { onStep(-1) }, enabled = enabled, testTag = AutomationTestTags.BAR_LOWER)
+    PointBarReadout(readout = readout, enabled = enabled, testTag = AutomationTestTags.BAR_READOUT)
+    PointBarButton(icon = TembraIcon.Add, name = AutomationCopy.raise, onPress = { onStep(1) }, enabled = enabled, testTag = AutomationTestTags.BAR_RAISE)
+    PointBarButton(icon = TembraIcon.ArrowLeft, name = AutomationCopy.earlier, onPress = { onNudge(-1) }, enabled = enabled, testTag = AutomationTestTags.BAR_EARLIER)
+    PointBarButton(icon = TembraIcon.ArrowRight, name = AutomationCopy.later, onPress = { onNudge(1) }, enabled = enabled, testTag = AutomationTestTags.BAR_LATER)
+    PointBarButton(
+        icon = TembraIcon.Delete,
+        name = AutomationCopy.deletePoints(count),
+        onPress = onDelete,
+        enabled = enabled,
+        repeats = false,
+        testTag = AutomationTestTags.BAR_DELETE,
     )
 }
 
@@ -370,6 +415,67 @@ private class PointBarPolicy(private val target: Dp, private val air: Dp) : Meas
         /** "Earlier" and "Later" among "+" and the buttons after it. */
         const val EARLIER = 1
         const val LATER = 2
+    }
+}
+
+/**
+ * The bar's two rows, each a [target] high: in the first "−" at the leading edge, "+" at the trailing one and the
+ * readout in the middle of what they leave, less the [air] on each side; in the second "Earlier" and "Later" from the
+ * leading edge and Delete at the trailing one. Every button is measured whole, whatever the bar is given, and the
+ * second row stands at the bar's foot.
+ */
+private class PointBarRowsPolicy(private val target: Dp, private val air: Dp) : MeasurePolicy {
+    override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
+        // A button keeps its target whatever the bar is given.
+        val whole = Constraints()
+        val lower = measurables[LOWER].measure(whole)
+        val raise = measurables[RAISE].measure(whole)
+        val earlier = measurables[EARLIER].measure(whole)
+        val later = measurables[LATER].measure(whole)
+        val delete = measurables[DELETE].measure(whole)
+        val row = target.roundToPx()
+        val sides = air.roundToPx() * 2
+        val ends = lower.width + raise.width
+        val room = if (constraints.hasBoundedWidth) (constraints.maxWidth - ends - sides).coerceAtLeast(0) else Constraints.Infinity
+        // The readout stands in its row alone: two lines that are higher than the row would run into the buttons under them.
+        val readout = measurables[READOUT].measure(Constraints(maxWidth = room, maxHeight = row))
+        val first = ends + if (readout.width > 0) readout.width + sides else 0
+        val second = earlier.width + later.width + delete.width
+        val width = constraints.constrainWidth(max(first, second))
+        val height = constraints.constrainHeight(row * 2)
+        // The second row ends where the bar does: under the first, or a pixel or two into it where the bar is given less.
+        val under = (height - row).coerceIn(0, row)
+        // What "−" and "+" leave is the readout's place.
+        val between = (width - ends).coerceAtLeast(0)
+        // "Earlier" stands to the left of "Later" whatever the reading order is, as the lane's time does: where the
+        // row is mirrored the two change slots, so that they do not change sides.
+        val mirrored = layoutDirection == LayoutDirection.Rtl
+        val leading = if (mirrored) later else earlier
+        val next = if (mirrored) earlier else later
+        return layout(width, height) {
+            lower.placeRelative(0, Alignment.CenterVertically.align(lower.height, row))
+            readout.placeRelative(lower.width + (between - readout.width) / 2, Alignment.CenterVertically.align(readout.height, row))
+            raise.placeRelative(width - raise.width, Alignment.CenterVertically.align(raise.height, row))
+            leading.placeRelative(0, under + Alignment.CenterVertically.align(leading.height, row))
+            next.placeRelative(leading.width, under + Alignment.CenterVertically.align(next.height, row))
+            delete.placeRelative(width - delete.width, under + Alignment.CenterVertically.align(delete.height, row))
+        }
+    }
+
+    /** The least the bar is, its wider row of buttons alone: the three of the second row. */
+    override fun IntrinsicMeasureScope.minIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int): Int = target.roundToPx() * SECOND_ROW
+
+    private companion object {
+        /** The bar's parts in the order they are composed in. */
+        const val LOWER = 0
+        const val READOUT = 1
+        const val RAISE = 2
+        const val EARLIER = 3
+        const val LATER = 4
+        const val DELETE = 5
+
+        /** How many buttons the second row holds. */
+        const val SECOND_ROW = 3
     }
 }
 

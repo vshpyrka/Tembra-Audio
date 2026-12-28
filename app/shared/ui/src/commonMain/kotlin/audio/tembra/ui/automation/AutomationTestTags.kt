@@ -8,8 +8,9 @@ import audio.tembra.ui.session.AutomationNotice
  * Every `testTag` of automation's parts (feature 015, contracts/automation-ui.md §13): aliases of [PerfAnchors], which
  * the journeys on both platforms mirror. Rows and places count from 0; the Master row's lane has a tag of its own.
  * Some tags are not anchors, because no journey reads them, and are spelled out here: the bar's readout, the track's
- * name on a strip that leads with it, and the two lists of a lane's settings themselves. A row of an effect's
- * settings is the anchors' list entry with its key built here ([listSetting]).
+ * name on a strip that leads with it, the two lists of a lane's settings themselves, and the two menus a secondary
+ * click opens over a lane. A row of an effect's settings is the anchors' list entry with its key built here
+ * ([listSetting]).
  */
 object AutomationTestTags {
     const val TRACK_MENU_ENTRY = PerfAnchors.TIMELINE_TRACK_MENU_AUTOMATION
@@ -55,6 +56,13 @@ object AutomationTestTags {
 
     /** A row of the lane's menu: `selectAll`, `clear`, `addPoint`. */
     fun laneMenuEntry(entry: String): String = PerfAnchors.automationLaneMenuEntry(entry)
+
+    /** The lane's menu as a secondary click on the lane opens it, at the pointer: the list itself, which its rows' tags begin with. */
+    const val LANE_MENU = "automation.lane.menu"
+
+    /** The menu a secondary click on a point opens, at the pointer, and a row of it: `delete`. */
+    const val POINT_MENU = "automation.point.menu"
+    fun pointMenuEntry(entry: String): String = "$POINT_MENU.$entry"
 
     /** The list of a lane's settings, which every row's tag begins with. */
     const val LIST = "automation.list"

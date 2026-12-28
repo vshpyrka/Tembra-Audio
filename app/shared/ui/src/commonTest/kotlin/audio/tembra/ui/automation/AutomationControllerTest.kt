@@ -549,6 +549,123 @@ class AutomationControllerTest {
         assertEquals(listOf(0.0, 4.0, 8.0), bed.places(volume))
     }
 
+    // --- A drag given up (contracts/automation-ui.md §4, the pointer column; spec FR-056) -----------------------------------
+
+    /**
+     * Spec FR-056: a drag that is given up puts its points back where the drag found them, which the engine is told,
+     * and leaves no step in the history: nothing of it can be done again, and an undo after it takes the step before
+     * it. The points stay selected.
+     */
+    @Test
+    fun aDragThatIsGivenUpPutsThePointsBackAndLeavesNoStep() = test(threePoints()) { bed ->
+        // A drag that is released first: the step before the one that is given up.
+        val touched = checkNotNull(bed.curve(volume)).points[1]
+        bed.move(volume, 1, listOf(touched.copy(beats = Beats(5.0))))
+        bed.controller.settle()
+        val found = checkNotNull(bed.curve(volume))
+
+        for (beats in listOf(5.5, 6.0, 6.5)) bed.move(volume, 1, listOf(found.points[1].copy(beats = Beats(beats))))
+        assertEquals(listOf(0.0, 6.5, 8.0), bed.places(volume))
+        val from = bed.t.mark()
+        bed.controller.cancelDrag(volume)
+        assertEquals(found, bed.curve(volume), "the curve is as the drag found it")
+        assertTrue(bed.automationCalls(from).isNotEmpty(), "the engine is not told that the points are back")
+        assertEquals(bed.selected(volume, first = 1), store.state(bed.project()).selection, "the point stays selected")
+        assertFalse(bed.t.session.state.value.canRedo, "a drag that was given up can be done again")
+        // The pointer's release closes a step that is no longer there.
+        bed.controller.settle()
+        assertEquals(found, bed.curve(volume))
+
+        bed.t.session.undo()
+        assertEquals(listOf(0.0, 4.0, 8.0), bed.places(volume), "an undo takes the step before the drag")
+    }
+
+    /** Spec FR-056: a bend handle's drag that is given up leaves the stretch with the bend the drag found, and no step. */
+    @Test
+    fun aBendHandlesDragThatIsGivenUpLeavesTheBendItFound() = test(threePoints()) { bed ->
+        bed.controller.openLane(drums)
+        bed.controller.setBend(volume, 0, BOWED)
+        bed.controller.settle()
+
+        for (y in listOf(0.7f, 0.4f)) bed.controller.setBend(volume, 0, Bend(0.5f, y))
+        assertEquals(listOf(Bend(0.5f, 0.4f), null, null), bed.bends(volume))
+        bed.controller.cancelDrag(volume)
+        assertEquals(listOf(BOWED, null, null), bed.bends(volume), "the stretch has the bend the drag found")
+        assertFalse(bed.t.session.state.value.canRedo, "a bend handle's drag that was given up can be done again")
+        bed.controller.settle()
+
+        bed.t.session.undo()
+        assertEquals(listOf<Bend?>(null, null, null), bed.bends(volume), "an undo takes the drag before it")
+    }
+
+    /**
+     * A drag is given up only while it is in the air: before it has moved anything, for another setting, after its
+     * release and after another edit there is nothing to take back, and the project stays as it is.
+     */
+    @Test
+    fun nothingIsTakenBackWhenNoDragOfTheSettingIsInTheAir() = test(threePoints()) { bed ->
+        val touched = checkNotNull(bed.curve(volume)).points[1]
+        var before = bed.project()
+        bed.controller.cancelDrag(volume)
+        assertSame(before, bed.project(), "nothing has been moved yet")
+
+        // A drag of the volume's point is in the air: the pan has none.
+        bed.move(volume, 1, listOf(touched.copy(beats = Beats(5.0))))
+        before = bed.project()
+        bed.controller.cancelDrag(pan)
+        assertSame(before, bed.project(), "the drag in the air is another setting's")
+
+        bed.controller.settle()
+        bed.controller.cancelDrag(volume)
+        assertSame(before, bed.project(), "the drag was released")
+
+        // A point added since the drag's last move: the last edit is not the drag's.
+        bed.move(volume, 1, listOf(touched.copy(beats = Beats(6.0))))
+        bed.controller.addPoint(volume, Beats(2.0))
+        before = bed.project()
+        bed.controller.cancelDrag(volume)
+        assertSame(before, bed.project(), "another edit was made since the drag's last move")
+        assertEquals(listOf(0.0, 2.0, 6.0, 8.0), bed.places(volume))
+    }
+
+    /**
+     * A run of steps of the point bar that still waits is no drag: a drag that begins within the run's half second and
+     * is given up before it has changed anything leaves the steps where they are.
+     */
+    @Test
+    fun aRunOfStepsThatStillWaitsIsNotTakenBackAsADrag() = test(threePoints()) { bed ->
+        bed.controller.openLane(drums)
+        bed.controller.select(volume, 1, 1)
+        val start = bed.valueOf(volume, 1)
+        bed.controller.step(1)
+        bed.controller.step(1)
+        val stepped = bed.project()
+
+        bed.controller.cancelDrag(volume)
+        assertSame(stepped, bed.project(), "the steps went with a drag that had changed nothing")
+        assertEquals(start + 2 * HALF_A_DECIBEL, bed.valueOf(volume, 1), VALUE)
+
+        // A bend handle's drag within the run's half second is taken back alone.
+        bed.controller.setBend(volume, 0, BOWED)
+        bed.controller.cancelDrag(volume)
+        assertEquals(listOf<Bend?>(null, null, null), bed.bends(volume), "the bend handle's drag is taken back")
+        assertEquals(start + 2 * HALF_A_DECIBEL, bed.valueOf(volume, 1), VALUE, "the steps before the drag stay")
+        bed.controller.settle()
+    }
+
+    /** Contracts/document-and-session.md §9: while a count-in or a take runs no drag is given up, as no point is moved. */
+    @Test
+    fun whileATakeRunsNoDragIsGivenUp() = test(threePoints()) { bed ->
+        val touched = checkNotNull(bed.curve(volume)).points[1]
+        bed.move(volume, 1, listOf(touched.copy(beats = Beats(5.0))))
+        bed.startTake(this)
+
+        val before = bed.project()
+        bed.controller.cancelDrag(volume)
+        assertSame(before, bed.project(), "a drag was given up during a take")
+        assertEquals(listOf(0.0, 5.0, 8.0), bed.places(volume))
+    }
+
     // --- The point bar: steps, nudges and Delete (T078; contracts/automation-ui.md §5, spec FR-024, FR-025) ----------------
 
     @Test
@@ -1994,6 +2111,10 @@ class AutomationControllerTest {
         callbacks.onMovePoints(volume, 1, listOf(point(5.0, bed.valueOf(volume, 1))))
         callbacks.onSettle()
         assertEquals(listOf(0.0, 5.0, 8.0), bed.places(volume))
+        callbacks.onMovePoints(volume, 1, listOf(point(6.0, bed.valueOf(volume, 1))))
+        callbacks.onCancelDrag(volume)
+        callbacks.onSettle()
+        assertEquals(listOf(0.0, 5.0, 8.0), bed.places(volume), "a drag given up is taken back")
         callbacks.onSetOn(volume, false)
         assertEquals(false, bed.curve(volume)?.on)
         callbacks.onClearSelection()

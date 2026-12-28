@@ -6,6 +6,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
@@ -21,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -54,7 +56,9 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.DpRect
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.automation.AutomationCurve
 import audio.tembra.core.automation.AutomationPoint
@@ -77,6 +81,7 @@ import audio.tembra.ui.session.LiveValue
 import audio.tembra.ui.testing.runComposeUiTest
 import audio.tembra.ui.theme.TembraTheme
 import kotlinx.collections.immutable.persistentListOf
+import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -99,6 +104,13 @@ import kotlin.test.assertTrue
  * size too: beside the readout the setting's value gives way before its name does, and it is back as soon as no point
  * is selected. In the short arrangement the strip leads with the track's colour and name, which give way before the
  * setting's name and never before a control. The bar's own parts are `PointBarTest`'s.
+ *
+ * In the header column (spec FR-024, FR-053, FR-054; contracts/automation-ui.md §2) the bar stands under the controls
+ * in two rows and takes the place of none of them: where each of its parts stands, in a column that reads from the
+ * right too and in one that has a pixel or two less than its rows, what it shows and reports, that it is unavailable
+ * while a take runs under a switch and a Close that still answer, and that at twice the font size every part of the
+ * column keeps its touch area and its row, the long name shortened with its beginning and its end kept. A phone's
+ * strip at twice the font size keeps its controls whole in the same way.
  *
  * The setting button opens the list of its row's settings (spec FR-012, FR-038; T088) in the strip and in the header
  * column, also while a take runs and while points are selected; a setting chosen there is reported with the lane's
@@ -313,6 +325,62 @@ class LaneHeaderTest {
                 }
             }
         }
+    }
+
+    /**
+     * The header column's arrangement in a column of its own width, the box tagged [COLUMN], at [fontScale] times the
+     * usual font size, with the project's [signature] and in the reading order [direction]. [lane] is read while the
+     * column is composed, so a case that keeps its lane in a state changes what the column shows. With [short] the box
+     * has that many pixels less than the column's four rows, as a track's row has where the rows were rounded up to
+     * whole pixels each.
+     */
+    private fun ComposeUiTest.setColumnIn(
+        fontScale: Float = 1f,
+        signature: TimeSignature = TimeSignature.Default,
+        direction: LayoutDirection = LayoutDirection.Ltr,
+        short: Int = 0,
+        lane: () -> LaneUi,
+    ) {
+        setContent {
+            val base = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale = fontScale)) {
+                TembraTheme {
+                    pixelDensity = LocalDensity.current
+                    // A box that is given no such limit is as tall as its column.
+                    val room = if (short > 0) Modifier.heightIn(max = with(LocalDensity.current) { (TARGET.roundToPx() * COLUMN_ROWS - short).toDp() }) else Modifier
+                    CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                        Box(Modifier.width(NARROW).then(room).background(TembraTheme.colors.surface).testTag(COLUMN)) {
+                            LaneColumn(lane = lane(), row = ROW, live = null, callbacks = callbacks, modifier = Modifier.fillMaxWidth(), signature = signature)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Where the part tagged [tag] stands in the box tagged [COLUMN], in whole pixels from the box's top left corner.
+     * In pixels, since the column's rows are a touch target rounded to whole pixels each: four of them are not four
+     * times 44 dp on a screen whose density is not a whole number.
+     */
+    private fun ComposeUiTest.placeInTheColumn(tag: String): IntRect {
+        val column = onNodeWithTag(COLUMN).fetchSemanticsNode().positionInRoot
+        val node = onNodeWithTag(tag).fetchSemanticsNode()
+        val left = (node.positionInRoot.x - column.x).roundToInt()
+        val top = (node.positionInRoot.y - column.y).roundToInt()
+        return IntRect(left, top, left + node.size.width, top + node.size.height)
+    }
+
+    /** A touch target in the pixels the column's rows are made of. */
+    private fun rowPx(): Int = with(pixelDensity) { TARGET.roundToPx() }
+
+    /** [place] is a whole touch target that begins [left] and [top] pixels into the column, to a pixel. */
+    private fun assertIsATargetAt(what: String, place: IntRect, left: Int, top: Int) {
+        val row = rowPx()
+        assertTrue(
+            place.left in (left - PLACE)..(left + PLACE) && place.top in (top - PLACE)..(top + PLACE) && place.width in (row - PLACE)..(row + PLACE) && place.height in (row - PLACE)..(row + PLACE),
+            "$what stands at $place, not as a target of $row px at $left, $top",
+        )
     }
 
     private fun ComposeUiTest.setPart(part: @Composable () -> Unit) {
@@ -666,6 +734,220 @@ class LaneHeaderTest {
         setStrip(volumeLane())
         assertTrue(layoutOf("Volume").hasItsRoom(), "the name was shortened in a strip of $WIDE")
         assertTrue(layoutOf(VolumeScale.format(-6f)).isWhole(), "the value was shortened: ${layoutOf(VolumeScale.format(-6f)).told()}")
+    }
+
+    // --- The point bar in the header column (FR-024, FR-053; contracts/automation-ui.md §2, §5) ---------------------------
+
+    /**
+     * The column has the room the strip has not: the bar stands under the controls, in two rows of a touch target
+     * each, and the setting button and the four controls stand where they stood without it.
+     */
+    @Test
+    fun inTheHeaderColumnThePointBarStandsUnderTheControlsInTwoRowsAndTakesNoPlaceOfTheirs() = runComposeUiTest {
+        var lane by mutableStateOf(volumeLane())
+        setColumnIn { lane }
+        val controls = listOf(AutomationTestTags.setting(ROW), AutomationTestTags.switch(ROW), AutomationTestTags.record(ROW), AutomationTestTags.menu(ROW), AutomationTestTags.close(ROW))
+        val row = rowPx()
+        val before = controls.map { placeInTheColumn(it) }
+        for (tag in BAR + AutomationTestTags.BAR_READOUT) onNodeWithTag(tag).assertDoesNotExist()
+        assertEquals(row * 2, sizeOf(COLUMN).height, "the column without a selection is its setting button over its controls")
+
+        lane = selectedLane()
+        waitForIdle()
+        assertEquals(before, controls.map { placeInTheColumn(it) }, "the setting button's and the controls' places with a point selected")
+        val width = sizeOf(COLUMN).width
+        assertEquals(row * COLUMN_ROWS, sizeOf(COLUMN).height, "the column with its bar: two rows more")
+        // The first row: "−" at the column's start, "+" at its end and the readout between them.
+        val lower = placeInTheColumn(AutomationTestTags.BAR_LOWER)
+        val raise = placeInTheColumn(AutomationTestTags.BAR_RAISE)
+        assertIsATargetAt("\"−\"", lower, left = 0, top = row * 2)
+        assertIsATargetAt("\"+\"", raise, left = width - row, top = row * 2)
+        val readout = placeInTheColumn(AutomationTestTags.BAR_READOUT)
+        assertTrue(readout.width > 0 && readout.height > 0, "the readout of a volume's point is left out of the column's bar")
+        assertTrue(
+            readout.left >= lower.right && readout.right <= raise.left && readout.top >= row * 2 && readout.bottom <= row * 3,
+            "the readout $readout leaves its place between \"−\" $lower and \"+\" $raise in the bar's first row",
+        )
+        // The second row: "Earlier" and "Later" from the column's start, Delete at its end.
+        assertIsATargetAt("\"Earlier\"", placeInTheColumn(AutomationTestTags.BAR_EARLIER), left = 0, top = row * 3)
+        assertIsATargetAt("\"Later\"", placeInTheColumn(AutomationTestTags.BAR_LATER), left = row, top = row * 3)
+        assertIsATargetAt("Delete", placeInTheColumn(AutomationTestTags.BAR_DELETE), left = width - row, top = row * 3)
+
+        // The selection cleared, the bar is gone and nothing else has moved.
+        lane = volumeLane()
+        waitForIdle()
+        for (tag in BAR + AutomationTestTags.BAR_READOUT) onNodeWithTag(tag).assertDoesNotExist()
+        assertEquals(before, controls.map { placeInTheColumn(it) }, "the setting button's and the controls' places after the selection was cleared")
+    }
+
+    /**
+     * The column's rows are a touch target rounded to whole pixels each, and a track's row is its 272 dp rounded once:
+     * on a screen whose density is not a whole number the bar is given a pixel or two less than its two rows. Its
+     * second row then ends at the bar's foot, so that nothing of the bar stands outside the track's row; the first row
+     * stays where it is and every button is whole.
+     */
+    @Test
+    fun aBarThatIsGivenTwoPixelsLessThanItsTwoRowsEndsItsSecondRowAtItsFoot() = runComposeUiTest {
+        setColumnIn(short = 2) { selectedLane() }
+        val row = rowPx()
+        val width = sizeOf(COLUMN).width
+        val height = sizeOf(COLUMN).height
+        assertEquals(row * COLUMN_ROWS - 2, height, "the case's own ground: the column has two pixels less than its four rows")
+        assertIsATargetAt("\"−\"", placeInTheColumn(AutomationTestTags.BAR_LOWER), left = 0, top = row * 2)
+        assertIsATargetAt("\"+\"", placeInTheColumn(AutomationTestTags.BAR_RAISE), left = width - row, top = row * 2)
+        assertIsATargetAt("\"Earlier\"", placeInTheColumn(AutomationTestTags.BAR_EARLIER), left = 0, top = height - row)
+        assertIsATargetAt("\"Later\"", placeInTheColumn(AutomationTestTags.BAR_LATER), left = row, top = height - row)
+        assertIsATargetAt("Delete", placeInTheColumn(AutomationTestTags.BAR_DELETE), left = width - row, top = height - row)
+        for (tag in listOf(AutomationTestTags.BAR_EARLIER, AutomationTestTags.BAR_LATER, AutomationTestTags.BAR_DELETE)) {
+            val place = placeInTheColumn(tag)
+            assertTrue(place.bottom <= height, "$tag $place stands outside a column of $height px")
+        }
+    }
+
+    /** A selection the curve does not have counts as none in the column too, as in the lane. */
+    @Test
+    fun inTheHeaderColumnASelectionTheCurveDoesNotHaveShowsNoBar() = runComposeUiTest {
+        var lane by mutableStateOf(selectedLane())
+        setColumnIn { lane }
+        onNodeWithTag(AutomationTestTags.BAR_DELETE).assertExists()
+        val none = listOf(
+            "a run past the curve's last point" to volumeLane().copy(selection = PointSelection(volume, first = 1, count = 2)),
+            "a point before the first" to volumeLane().copy(selection = PointSelection(volume, first = -1)),
+            "a run of no points" to volumeLane().copy(selection = PointSelection(volume, first = 0, count = 0)),
+            "a setting without a curve" to volumeLane(curve = null).copy(selection = PointSelection(volume, first = 0)),
+        )
+        for ((what, other) in none) {
+            lane = other
+            waitForIdle()
+            val shown = (BAR + AutomationTestTags.BAR_READOUT).filter { onAllNodesWithTag(it).fetchSemanticsNodes().isNotEmpty() }
+            assertTrue(shown.isEmpty(), "$what shows the bar in the column: $shown")
+            onNodeWithTag(AutomationTestTags.close(ROW)).assertExists()
+        }
+    }
+
+    @Test
+    fun theColumnsBarReadsOnePointInTheProjectsSignatureAndCountsSeveral() = runComposeUiTest {
+        var lane by mutableStateOf(selectedLane())
+        setColumnIn(signature = TimeSignature.ThreeFour) { lane }
+        // The curve's second point: −12 dB on the ninth beat, which is the third bar's third in 3/4 and its first in 4/4.
+        val inThree = AutomationCopy.pointReadout(PointReadout.of(Beats(8.0), -12f, VolumeScale, TimeSignature.ThreeFour))
+        assertNotEquals(AutomationCopy.pointReadout(PointReadout.of(Beats(8.0), -12f, VolumeScale, TimeSignature.FourFour)), inThree, "the case's own ground")
+        onNodeWithTag(AutomationTestTags.BAR_READOUT).assertTextEquals(inThree)
+        onNodeWithTag(AutomationTestTags.BAR_DELETE).assertContentDescriptionEquals(AutomationCopy.deletePoints(1))
+
+        lane = selectedLane(first = 0, count = 2)
+        waitForIdle()
+        onNodeWithTag(AutomationTestTags.BAR_READOUT).assertTextEquals("2 points")
+        onNodeWithTag(AutomationTestTags.BAR_DELETE).assertContentDescriptionEquals("Delete 2 points")
+    }
+
+    @Test
+    fun theColumnsBarStepsMovesAndRemovesAndTheControlsOverItStillAnswer() = runComposeUiTest {
+        setColumnIn { selectedLane() }
+        for (tag in BAR) onNodeWithTag(tag).assertIsEnabled().performClick()
+        assertEquals(listOf(-1, 1), steps)
+        assertEquals(listOf(-1, 1), nudges)
+        assertEquals(1, deletions)
+        assertTrue(turned.isEmpty() && armings.isEmpty() && closed.isEmpty(), "the column's bar reported as a control: $turned, $armings, $closed")
+
+        onNodeWithTag(AutomationTestTags.switch(ROW)).assertIsOn().performClick()
+        onNodeWithTag(AutomationTestTags.record(ROW)).performClick()
+        onNodeWithTag(AutomationTestTags.close(ROW)).performClick()
+        assertEquals(listOf<Pair<AutomationTarget, Boolean>>(volume to false), turned)
+        assertEquals(listOf<Pair<AutomationTarget, Boolean>>(volume to true), armings)
+        assertEquals(listOf<RackTarget>(RackTarget.Track(track)), closed)
+        assertEquals(listOf(-1, 1), steps, "a control over the bar stepped the selection")
+    }
+
+    /**
+     * Spec FR-038 and contracts/automation-ui.md §5: while a count-in or a take runs nothing is stepped, moved or
+     * removed. In the column the bar takes no control's place, so it stays for what is selected, unavailable, under
+     * the switch and Close, which keep working.
+     */
+    @Test
+    fun whileATakeRunsTheColumnsBarIsUnavailableUnderControlsThatStillAnswer() = runComposeUiTest {
+        val lane = selectedLane().copy(locked = true)
+        setColumnIn { lane }
+        for (tag in BAR) onNodeWithTag(tag).assertIsNotEnabled().performClick()
+        onNodeWithTag(AutomationTestTags.BAR_READOUT).assertTextEquals(AutomationCopy.pointReadout(PointReadout.of(Beats(8.0), -12f, VolumeScale, TimeSignature.Default)))
+        assertTrue(steps.isEmpty() && nudges.isEmpty() && deletions == 0, "the column's bar reported while a take runs: $steps, $nudges, $deletions")
+
+        onNodeWithTag(AutomationTestTags.switch(ROW)).assertIsEnabled().performClick()
+        assertEquals(listOf(lane.target to !lane.on), turned)
+        onNodeWithTag(AutomationTestTags.close(ROW)).assertIsEnabled().performClick()
+        assertEquals(listOf(lane.owner), closed)
+        onNodeWithTag(AutomationTestTags.record(ROW)).assertIsNotEnabled()
+    }
+
+    /** The lane's time runs from the left whatever the reading order is: the column is mirrored, "Earlier" and "Later" are not. */
+    @Test
+    fun inAColumnThatReadsFromTheRightEarlierStillStandsToTheLeftOfLater() = runComposeUiTest {
+        setColumnIn(direction = LayoutDirection.Rtl) { selectedLane() }
+        val row = rowPx()
+        val width = sizeOf(COLUMN).width
+        val earlier = placeInTheColumn(AutomationTestTags.BAR_EARLIER)
+        val later = placeInTheColumn(AutomationTestTags.BAR_LATER)
+        assertTrue(earlier.right <= later.left + PLACE, "\"Earlier\" $earlier stands to the right of \"Later\" $later")
+        // The pair stands at the column's start, which is its right edge here, and the rest is mirrored with the column.
+        assertIsATargetAt("\"Later\"", later, left = width - row, top = row * 3)
+        assertIsATargetAt("\"Earlier\"", earlier, left = width - row * 2, top = row * 3)
+        assertIsATargetAt("\"−\"", placeInTheColumn(AutomationTestTags.BAR_LOWER), left = width - row, top = row * 2)
+        assertIsATargetAt("\"+\"", placeInTheColumn(AutomationTestTags.BAR_RAISE), left = 0, top = row * 2)
+        assertIsATargetAt("Delete", placeInTheColumn(AutomationTestTags.BAR_DELETE), left = 0, top = row * 3)
+    }
+
+    /**
+     * Spec FR-053, FR-054: at twice the font size the column is as tall as at the usual one, every part keeps its
+     * touch area inside the column and its own row, the setting's long name is shortened with its beginning and its
+     * end kept and its value is whole. The bar's readout is whole between "−" and "+" or left out, never cut.
+     */
+    @Test
+    fun atTwiceTheFontSizeTheColumnsPartsAreWholeInTheirRowsAndTheLongNameIsShortened() = runComposeUiTest {
+        val lane = frequencyLane()
+        setColumnIn(fontScale = 2f) { lane }
+        val row = rowPx()
+        val width = sizeOf(COLUMN).width
+        assertEquals(row * COLUMN_ROWS, sizeOf(COLUMN).height, "the column's height at twice the font size")
+
+        // Each part in its row, from the column's top: the setting button, the controls, and the bar's two rows.
+        val rows = listOf(
+            listOf(AutomationTestTags.setting(ROW)),
+            listOf(AutomationTestTags.switch(ROW), AutomationTestTags.record(ROW), AutomationTestTags.menu(ROW), AutomationTestTags.close(ROW)),
+            listOf(AutomationTestTags.BAR_LOWER, AutomationTestTags.BAR_RAISE),
+            listOf(AutomationTestTags.BAR_EARLIER, AutomationTestTags.BAR_LATER, AutomationTestTags.BAR_DELETE),
+        )
+        for ((index, parts) in rows.withIndex()) {
+            val places = parts.map { placeInTheColumn(it) }
+            for ((part, place) in parts.zip(places)) {
+                assertTrue(place.width >= row - PLACE && place.height >= row - PLACE, "$part is $place at twice the font size, less than a touch target of $row px")
+                assertTrue(place.left >= -PLACE && place.right <= width + PLACE, "$part $place leaves the column of $width px")
+                assertTrue(place.top >= row * index - PLACE && place.bottom <= row * (index + 1) + PLACE, "$part $place leaves row $index of the column, $row px high")
+            }
+            for (next in 1 until places.size) {
+                assertTrue(places[next - 1].right <= places[next].left + PLACE, "${parts[next - 1]} ${places[next - 1]} runs under ${parts[next]} ${places[next]}")
+            }
+        }
+
+        val name = layoutOf(EQ_TITLE)
+        assertEquals(TextOverflow.MiddleEllipsis, name.layoutInput.overflow)
+        assertEquals(1, name.layoutInput.maxLines)
+        assertFalse(name.hasItsRoom(), "\"$EQ_TITLE\" is written whole in a column of $NARROW at twice the font size")
+        val value = lane.scale.format(lane.value)
+        assertTrue(showsItsValue(value), "the setting's value is left out of the column")
+        assertTrue(layoutOf(value).isWhole(), "the setting's value was shortened: ${layoutOf(value).told()}")
+        onNodeWithTag(AutomationTestTags.setting(ROW)).assertContentDescriptionEquals(AutomationCopy.settingButton(EQ_TITLE, value))
+
+        // The readout is said whatever is drawn of it, and what is drawn is whole in its place or nothing.
+        onNodeWithTag(AutomationTestTags.BAR_READOUT).assertTextEquals(AutomationCopy.pointReadout(PointReadout.of(Beats(34.5), 12_500f, lane.scale, TimeSignature.Default)))
+        val readout = placeInTheColumn(AutomationTestTags.BAR_READOUT)
+        if (readout.width > 0) {
+            val lower = placeInTheColumn(AutomationTestTags.BAR_LOWER)
+            val raise = placeInTheColumn(AutomationTestTags.BAR_RAISE)
+            assertTrue(
+                readout.left >= lower.right && readout.right <= raise.left && readout.top >= row * 2 && readout.bottom <= row * 3,
+                "the readout $readout leaves its place between \"−\" $lower and \"+\" $raise in the bar's first row",
+            )
+        }
     }
 
     // --- The list of settings (FR-012, FR-038; contracts/automation-ui.md §6) --------------------------------------------
@@ -1225,6 +1507,31 @@ class LaneHeaderTest {
         assertFalse(layoutOf(EQ_TITLE).hasItsRoom(), "\"$EQ_TITLE\" is written whole beside its value and five buttons in $PHONE at twice the font size")
     }
 
+    /**
+     * Spec FR-053, FR-054: without a selection the phone's strip at twice the font size is as high as at the usual
+     * one, its setting button and its four controls keep their touch areas side by side inside it, and the long name
+     * is what gives way, its beginning and its end kept, beside a value that is whole.
+     */
+    @Test
+    fun atTwiceTheFontSizeThePhonesStripKeepsItsControlsWholeAndShortensTheLongName() = runComposeUiTest {
+        val lane = volumeLane(title = LONG_TITLE).copy(value = -60f)
+        setStripIn(PHONE, lane, fontScale = 2f)
+        onNodeWithTag(STRIP).assertHeightIsEqualTo(STRIP_HEIGHT)
+        val parts = listOf(AutomationTestTags.setting(ROW), AutomationTestTags.switch(ROW), AutomationTestTags.record(ROW), AutomationTestTags.menu(ROW), AutomationTestTags.close(ROW))
+        for (tag in parts) onNodeWithTag(tag).assertWidthIsAtLeast(TARGET).assertHeightIsAtLeast(TARGET)
+        assertStandInTheStrip(parts)
+        for (tag in BAR + AutomationTestTags.BAR_READOUT) onNodeWithTag(tag).assertDoesNotExist()
+
+        val name = layoutOf(LONG_TITLE)
+        assertEquals(TextOverflow.MiddleEllipsis, name.layoutInput.overflow)
+        assertEquals(1, name.layoutInput.maxLines)
+        assertFalse(name.hasItsRoom(), "\"$LONG_TITLE\" is written whole beside four controls in $PHONE at twice the font size")
+        val value = VolumeScale.format(-60f)
+        assertTrue(showsItsValue(value), "the setting's value is left out of the strip without a bar")
+        assertTrue(layoutOf(value).isWhole(), "the setting's value was shortened: ${layoutOf(value).told()}")
+        onNodeWithTag(AutomationTestTags.setting(ROW)).assertContentDescriptionEquals(AutomationCopy.settingButton(LONG_TITLE, value))
+    }
+
     /** The value gives way to the readout and to nothing else: as soon as no point is selected it is on show again, whole, beside the name. */
     @Test
     fun theSettingsValueIsOnShowAgainAsSoonAsTheSelectionIsCleared() = runComposeUiTest {
@@ -1702,6 +2009,15 @@ class LaneHeaderTest {
 
         /** The box a case's strip stands in, as wide as the case's window. */
         const val STRIP = "strip"
+
+        /** The box a case's header column stands in, as wide as the column. */
+        const val COLUMN = "column"
+
+        /** The rows of the header column with its bar: the setting button, the controls and the bar's two. */
+        const val COLUMN_ROWS = 4
+
+        /** What a place in whole pixels may be off by. */
+        const val PLACE = 1
 
         /** The point bar's buttons from the leading edge. */
         val BAR = listOf(

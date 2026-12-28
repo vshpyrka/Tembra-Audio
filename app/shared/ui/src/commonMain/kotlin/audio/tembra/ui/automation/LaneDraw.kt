@@ -4,6 +4,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
@@ -59,7 +61,9 @@ import kotlin.math.round
  *
  * Beside the line it holds what shapes it (spec FR-027, FR-028): the bend handles of the selected points' stretches
  * ([writeBends]), which the lane draws and its handler measures a touch against, and the stretch a held touch is
- * marking ([marking]), the one part of it that is snapshot state.
+ * marking ([marking]). And it holds what the lane's handler tells the lane of a pointer (spec FR-056): where one
+ * hovers ([hover]), the menu a secondary click has opened ([menu]) and the drag that is under way ([drag]). These
+ * four are its snapshot state; the rest is plain.
  *
  * [curve] and [area] are kept in the lane's own pixels with `x` from the lane's left edge and `y` UP from its foot, as
  * a plot's `y` grows upwards, so that a distance measured on them is a distance on the screen; [pixels] writes such a
@@ -138,6 +142,15 @@ internal class LaneFrame {
 
     /** The stretch a held touch is marking (spec FR-028): written by the lane's handler, read where the band is drawn. */
     val marking = LaneMarking()
+
+    /** Where a pointer hovers over the lane (spec FR-056): written by the lane's handler, read where the point under it is drawn larger and by its readout. */
+    val hover = LaneHover()
+
+    /** The menu a secondary click has opened over the lane (spec FR-056): opened by the lane's handler, composed and closed by the lane. */
+    val menu = LaneMenuState()
+
+    /** The drag that is under way (spec FR-056): begun and ended by the lane's handler, given up by Escape. */
+    val drag = LaneDrag()
 
     /** Where the band begins and ends on the screen, as [writeBand] found it; [bandTo] is not right of [bandFrom] while there is none. */
     var bandFrom: Float = 0f
@@ -481,6 +494,35 @@ internal class LaneMarking {
 }
 
 /**
+ * Where a pointer hovers over the lane (spec FR-056; contracts/automation-ui.md §3, §4): its place in the lane's
+ * pixels and the point under it, by the point's place on the curve. Snapshot state: the lane's draw reads the point
+ * and draws again when the pointer comes over another, and the readout that follows the pointer reads both. Written
+ * by the lane's handler alone. A pointer hovers while it is over the lane with nothing pressed; a finger never does.
+ */
+@Stable
+internal class LaneHover {
+    /** Where the pointer is, in the lane's pixels; unspecified while none hovers over the lane. */
+    var at: Offset by mutableStateOf(Offset.Unspecified)
+        private set
+
+    /** The place on the curve of the point the pointer is over; [LaneTouch.NONE] while it is over none. */
+    var point: Int by mutableIntStateOf(LaneTouch.NONE)
+        private set
+
+    /** The pointer hovers at [at], over the point at [point] of the curve or over none. */
+    fun moveTo(at: Offset, point: Int) {
+        this.at = at
+        this.point = point
+    }
+
+    /** The pointer is pressed, has left the lane or is gone: nothing hovers. */
+    fun leave() {
+        at = Offset.Unspecified
+        point = LaneTouch.NONE
+    }
+}
+
+/**
  * Everything a lane's draw block needs of the theme (feature 015, contracts/automation-ui.md §3, data-model.md §6),
  * resolved once per theme, density and row colour so that a frame allocates nothing: the colours in their roles, the
  * strokes and the discs' paints as objects, every size in pixels. Tokens only: the line and its tint take the row's
@@ -762,5 +804,22 @@ internal fun DrawScope.drawLaneSelection(frame: LaneFrame, style: LaneStyle, sel
             }
             drawCurveHandle(centre, style.handle, amount = amount, focused = false)
         }
+    }
+}
+
+/**
+ * The point a pointer hovers over (contracts/automation-ui.md §3; spec FR-056), over everything else of the lane: the
+ * toolkit's handle at its marked size, as a selected point is drawn, so that the point under the pointer is larger
+ * than the disc it is at rest. Nothing for a selected point, which is drawn so already, for a point that is out of
+ * view and while the pointer is over no point. [LaneFrame.hover] is read here, in the draw phase: a pointer that
+ * comes over a point or leaves it draws the lane again and composes nothing.
+ */
+internal fun DrawScope.drawLaneHover(frame: LaneFrame, style: LaneStyle, selection: PointSelection?) {
+    val point = frame.hover.point
+    if (point == LaneTouch.NONE || selection != null && point in selection) return
+    val index = point - frame.firstPoint
+    if (index < 0 || index >= frame.pointCount) return
+    clipRect {
+        drawCurveHandle(Offset(frame.pointX(index), frame.pointY(index)), style.handle, amount = 1f, focused = false)
     }
 }

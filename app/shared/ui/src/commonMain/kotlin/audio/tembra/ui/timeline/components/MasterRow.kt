@@ -146,8 +146,17 @@ internal fun MasterRow(
                         modifier = Modifier.fillMaxWidth().height(spacing.touchTargetMin),
                     )
                 }
-                // The lane's controls stand under the title, in the column's own arrangement of them.
-                LaneColumn(lane = lane, row = index, live = live, callbacks = laneCallbacks, modifier = Modifier.fillMaxWidth(), playing = state.isPlaying)
+                // The lane's controls stand under the title, in the column's own arrangement of them, and the point bar
+                // under those while points are selected.
+                LaneColumn(
+                    lane = lane,
+                    row = index,
+                    live = live,
+                    callbacks = laneCallbacks,
+                    modifier = Modifier.fillMaxWidth(),
+                    playing = state.isPlaying,
+                    signature = state.timeSignature,
+                )
             }
             MasterLaneArea(
                 lane = shown,

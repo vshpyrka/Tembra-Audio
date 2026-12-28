@@ -526,6 +526,25 @@ class ProjectSession(
     }
 
     /**
+     * Takes back the run of moves of [target]'s points, or of bends of one of its stretches, that is still open: a
+     * drag that is given up (feature 015, spec FR-056: Escape during a drag puts the point back). The project is as it
+     * was before the run's first move, the engine hears it so, and the run leaves nothing in the history: no step to
+     * undo and none to redo, where [undo] would keep the drag to be done again. True when a run was taken back; false,
+     * and nothing changes, when the last edit was no such run of [target]: after [closeEditGroup], after an undo or a
+     * redo, after another edit, and when the drag has changed nothing yet.
+     */
+    fun cancelAutomationRun(target: AutomationTarget): Boolean {
+        val current = history ?: return false
+        val last = lastEdit
+        val open = last is MoveAutomationPoints && last.target == target || last is SetAutomationBend && last.target == target
+        if (!open || !current.canUndo) return false
+        // The run's first move was the step it has grown in since, and that step cleared what could be redone: one
+        // step back, with nothing put forward.
+        restore(current.undo().copy(future = current.future), current.present)
+        return true
+    }
+
+    /**
      * One step back; returns what the step changed, so the screen in front can name it when it is not on show (feature
      * 013, spec FR-015), or null when there was nothing to undo.
      */

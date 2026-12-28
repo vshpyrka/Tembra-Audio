@@ -71,6 +71,9 @@ class AutomationController(
     /** The wait that ends the run of steps in the air; null when no run waits. */
     private var stepRun: Job? = null
 
+    /** The step of the history the last step of the run that waits left: while the history stands there, the run is what is open. */
+    private var steppedAt = 0
+
     /** A removed curve's [notice] as this controller handed it to its screen, with the [project] the curve was removed in. */
     private class Offer(val notice: AutomationNotice.Cleared, val project: ProjectId?)
 
@@ -88,6 +91,7 @@ class AutomationController(
         onClearSelection = ::clearSelection,
         onMovePoints = ::movePoints,
         onSettle = ::settle,
+        onCancelDrag = ::cancelDrag,
         onStep = ::step,
         onNudge = ::nudge,
         onSetBend = ::setBend,
@@ -350,6 +354,23 @@ class AutomationController(
     }
 
     /**
+     * A drag given up (spec FR-056: Escape during a drag puts the point back): what the drag of [target]'s points, or
+     * of the bend handle of one of its stretches, has moved since it began is taken back, and the drag leaves no step
+     * in the history, neither to undo nor to redo. The selection stays: the points are the ones that were selected,
+     * back at their places. Nothing when no such drag has changed the curve, and refused where a move is: while a
+     * count-in or a take runs, and for a setting the pass has written. The drag's own release still calls [settle].
+     *
+     * A run of steps of the point bar that still waits is no drag: a drag that has changed nothing since the run's
+     * last step (a bend handle held where it stood, a move the selection no longer answers) takes nothing back, or
+     * the steps would go in its place.
+     */
+    fun cancelDrag(target: AutomationTarget) {
+        if (locked() || written(target)) return
+        if (stepRun != null && session.state.value.historyStep == steppedAt) return
+        session.cancelAutomationRun(target)
+    }
+
+    /**
      * The owner is going (its `onCleared`): a run of steps that still waits is closed now, since its wait ends with
      * the owner's scope and would close nothing, and the session, which outlives the owner, would count the next step
      * of the same points into this run. Nothing when no run waits: a drag in the air is not this controller's to end.
@@ -407,6 +428,7 @@ class AutomationController(
     private fun stepSettled() {
         stepRun?.cancel()
         val latest = session.state.value.historyStep
+        steppedAt = latest
         stepRun = scope.launch(CoroutineName("closeStepRun")) {
             delay(STEP_RUN_MILLIS)
             stepRun = null
