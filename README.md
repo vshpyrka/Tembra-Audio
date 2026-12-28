@@ -6,6 +6,10 @@ A free, open-source mobile DAW for Android and iOS. One shared C++ real-time aud
 audio work; a Kotlin Multiplatform control plane and a Compose Multiplatform UI run on top of it, so
 both platforms share the same DSP and the same screens.
 
+<a href="https://play.google.com/store/apps/details?id=com.tembraaudio">
+  <img src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png" width="240" alt="Get it on Google Play">
+</a>
+
 The project is at an early stage. You can record and arrange on the timeline and use the metronome
 and the tuner today. The mixer and effects come next. The app opens on Timeline with the project you had
 open last. Profile already appears in the navigation, but for now it only shows a placeholder.
