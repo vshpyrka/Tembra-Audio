@@ -28,9 +28,9 @@ with four tracks.
 
 <p>
   <img src="docs/screenshots/timeline-android-pixel6pro-playing.png" width="240" alt="Timeline playing the demo project: four tracks with waveforms, the playhead at bar 4 and the transport bar counting">
-  <img src="docs/screenshots/timeline-android-pixel6pro-track-menu.png" width="240" alt="A track's menu on the timeline with Track settings, Add audio, Move up, Move down and Delete track">
+  <img src="docs/screenshots/timeline-android-pixel6pro-track-menu.png" width="240" alt="A track's menu on the timeline with Track settings, Effects, Add audio, Move up, Move down and Delete track">
 </p>
-<img src="docs/screenshots/timeline-ios-ipadpro13-landscape.png" width="736" alt="The same demo project on an iPad Pro in landscape: a navigation rail, track headers with gain, mute and solo, the snap and tempo pills, and the overview strip above the transport bar">
+<img src="docs/screenshots/timeline-ios-ipadpro13-landscape.png" width="736" alt="The same demo project on an iPad Pro in landscape: a navigation rail, track headers with gain, mute and solo, the tempo pill, and the overview strip above the transport bar">
 
 ### Recording
 
@@ -60,10 +60,6 @@ you can lengthen, duplicate and open with a double tap. On Pads the pattern's ba
 edit, and you hear each change while it plays. Phones and tablets held upright show the pads with
 the selected sound's steps; wider windows show every sound's row at once. The edits share the
 project's undo history.
-
-<img src="docs/screenshots/pads-ios-iphone18pro-focus.png" width="240" alt="Pads on an iPhone: the Studio kit's eight sound pads, a miniature of the whole pattern, and the closed hat's sixteen steps with a hit on every other one">
-
-<img src="docs/screenshots/pads-ios-ipadpro13-grid.png" width="736" alt="Pads on an iPad Pro in landscape: every sound's row of sixteen steps at once, each with mute, solo and a level, and the kit, swing, pattern length and Follow above the grid">
 
 ### Metronome
 
