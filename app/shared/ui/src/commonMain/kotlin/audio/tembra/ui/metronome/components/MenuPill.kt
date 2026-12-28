@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
@@ -40,6 +39,7 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import audio.tembra.ui.designsystem.AnchoredDropdownMenu
 import audio.tembra.ui.designsystem.drawFocusRing
 import audio.tembra.ui.metronome.MetronomeCopy
 import audio.tembra.ui.perf.anchorRoot
@@ -68,7 +68,8 @@ internal enum class MenuPillLook {
  * opens the menu. [look] picks the drawing: [MenuPillLook.Accent] (the default) is the filled chip above,
  * [MenuPillLook.Plain] the click sound pill's quiet look (`surfaceContainerHigh`, hover and press
  * `surfaceContainerHighest`, `onSurface` text, `outline` chevron, no minimum height), for a pill at the end of a
- * labelled row. The menu is the same for both. [TimeSignatureMenu] and [StyleMenu] are this pill for their values.
+ * labelled row. The menu is the same for both and opens at the pill, under it or above it
+ * ([AnchoredDropdownMenu]). [TimeSignatureMenu] and [StyleMenu] are this pill for their values.
  */
 @Composable
 internal fun MenuPill(
@@ -158,7 +159,7 @@ internal fun MenuPill(
         }
         // Escape's close-overlay action closes it (feature 011, contracts/keyboard-shortcuts.md rule 4).
         if (open) RegisterOverlay { open = false }
-        DropdownMenu(
+        AnchoredDropdownMenu(
             expanded = open,
             onDismissRequest = { open = false },
             // Bounded height: see MetronomeDefaults.MenuMaxHeight (iOS popup layers can offer infinite height).

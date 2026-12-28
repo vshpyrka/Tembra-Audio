@@ -16,6 +16,7 @@ import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import audio.tembra.core.metronome.MetronomeSettings
+import audio.tembra.core.metronome.MetronomeStyle
 import audio.tembra.core.metronome.Subdivision
 import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.metronome.TimeSignature
@@ -226,6 +227,25 @@ class MetronomeSettingsSheetTest {
         val windowBottom = (0 until rootCount).maxOf { onAllNodes(isRoot())[it].getUnclippedBoundsInRoot().bottom.value }
         val style = onNodeWithTag(METRONOME_SHEET_STYLE_TAG).getUnclippedBoundsInRoot()
         assertTrue(style.bottom.value <= windowBottom, "the style pill $style is cut off by the window (bottom $windowBottom)")
+    }
+
+    /** The style row is the sheet's last, with no room under it: its list opens upward and still touches its pill. */
+    @Test
+    fun theStyleListOpensAtItsPill() = runComposeUiTest {
+        showSheet()
+        val pill = onNodeWithTag(METRONOME_SHEET_STYLE_TAG).fetchSemanticsNode()
+        val pillTop = pill.positionOnScreen.y
+        val pillBottom = pillTop + pill.size.height
+        onNodeWithTag(METRONOME_SHEET_STYLE_TAG).performClick()
+        waitForIdle()
+        val first = onNodeWithTag("$METRONOME_SHEET_STYLE_TAG.${MetronomeStyle.entries.first().id}").fetchSemanticsNode()
+        val last = onNodeWithTag("$METRONOME_SHEET_STYLE_TAG.${MetronomeStyle.entries.last().id}").fetchSemanticsNode()
+        val listTop = first.positionOnScreen.y
+        val listBottom = last.positionOnScreen.y + last.size.height
+        val gap = if (listTop >= pillBottom) listTop - pillBottom else pillTop - listBottom
+        // The list's own padding lies between its last entry and its edge.
+        val most = with(density) { 12.dp.toPx() }
+        assertTrue(gap in 0f..most, "the style list ($listTop to $listBottom) is $gap px from its pill ($pillTop to $pillBottom), at most $most")
     }
 
     @Test
