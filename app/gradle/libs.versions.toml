@@ -35,7 +35,7 @@ androidx-benchmark = "1.5.0"
 androidx-profileinstaller = "1.4.1"
 # Crash reporting (docs/crash-reporting.md): the Firebase Android BoM pins firebase-crashlytics-ndk and its graph, which
 # includes the closed-source play-services-* libraries the constitution allows for this SDK only (v1.4.0, Principle VI).
-firebase-bom = "35.2.0"
+firebase-bom = "35.3.0"
 # The official Gradle plugins, on build-logic's classpath beside AGP: google-services turns google-services.json into
 # resources; the Crashlytics plugin uploads the R8 mapping file and the engine's native symbols for release builds.
 google-services = "4.6.0"
