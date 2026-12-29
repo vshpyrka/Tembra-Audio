@@ -54,6 +54,8 @@ Open the mixer from the timeline while the project plays or records. Every track
 fader, a pan knob, mute and solo, and a level meter with a VU reading, and the master has its own.
 Every fader and pan move can be undone.
 
+<img src="docs/screenshots/mixer-android-pixel6pro.png" width="240" alt="The mixer open under the timeline while the demo project plays: a strip with a fader, solo, mute and a level meter for each of four tracks, and the master with its FX button">
+
 ### Effects
 
 Every track and the master have a rack of up to eight effects: distortion, a four-band parametric
@@ -61,6 +63,11 @@ EQ, a compressor, a reverb and a delay that can follow the project's tempo. Each
 sound as a curve you can shape by touch, and comes with presets. Reorder the effects, switch one or
 the whole rack off to compare, and undo any change. A track's effects are in its settings; the
 master's open from the FX button in the mixer.
+
+<p>
+  <img src="docs/screenshots/effects-android-pixel6pro.png" width="240" alt="A track's parametric EQ on a phone: the curve with its four numbered bands over the live spectrum, the band list, the band types and the frequency, gain and width knobs">
+</p>
+<img src="docs/screenshots/effects-android-pixeltablet-landscape.png" width="736" alt="The master's effects on a tablet in landscape while the project plays: a parametric EQ with its curve and spectrum beside a compressor with its curve, gain-reduction meter and knobs">
 
 ### Metronome
 
