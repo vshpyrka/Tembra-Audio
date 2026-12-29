@@ -10,9 +10,9 @@ both platforms share the same DSP and the same screens.
   <img src="https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png" width="240" alt="Get it on Google Play">
 </a>
 
-The project is at an early stage. You can record and arrange on the timeline and use the metronome
-and the tuner today. The mixer and effects come next. The app opens on Timeline with the project you had
-open last. Profile already appears in the navigation, but for now it only shows a placeholder.
+The project is at an early stage. Today you can record and arrange on the timeline, mix the tracks,
+put effects on them, and use the metronome and the tuner. The app opens on Timeline with the project
+you had open last. A drum sequencer is built too, but release builds hide it while it is being tested.
 
 ## What works now
 
@@ -48,18 +48,19 @@ arms the selected track, R records and I turns monitoring on or off.
 </p>
 <img src="docs/screenshots/recording-android-pixeltablet-landscape.png" width="736" alt="Recording on a Pixel Tablet in landscape: Record in the transport bar, the new track armed, and Take 1 growing under the demo project's four tracks">
 
-### Pads
+### Mixer
 
-Pads is the drum sequencer of the open project. Add a drum track and program its pattern on a grid
-of sixteenth-note steps: tap a step, or drag across a row to paint it. Each hit is soft, normal or
-accented. A drum track has eight sounds (kick, snare, clap, closed and open hat, low and high tom,
-crash), four kits (Studio, Vintage, Electro and Lo-Fi), swing, a level, mute and solo for each
-sound, and patterns of one to four bars in any time signature the project uses. Start from one of
-the built-in beats, or from an empty pattern. A pattern lies on the timeline as a pattern clip
-you can lengthen, duplicate and open with a double tap. On Pads the pattern's bars repeat while you
-edit, and you hear each change while it plays. Phones and tablets held upright show the pads with
-the selected sound's steps; wider windows show every sound's row at once. The edits share the
-project's undo history.
+Open the mixer from the timeline while the project plays or records. Every track has a strip with a
+fader, a pan knob, mute and solo, and a level meter with a VU reading, and the master has its own.
+Every fader and pan move can be undone.
+
+### Effects
+
+Every track and the master have a rack of up to eight effects: distortion, a four-band parametric
+EQ, a compressor, a reverb and a delay that can follow the project's tempo. Each effect draws its
+sound as a curve you can shape by touch, and comes with presets. Reorder the effects, switch one or
+the whole rack off to compare, and undo any change. A track's effects are in its settings; the
+master's open from the FX button in the mixer.
 
 ### Metronome
 
@@ -96,8 +97,8 @@ or book posture splits the screen at the hinge.
 
 On Chromebooks, Android desktop windows and iPad windows the app resizes live without stopping the
 audio. Controls show tooltips on hover, right-click opens a clip's or a project's menu, and the
-wheel or trackpad scrolls and zooms the timeline. Ctrl+1 to Ctrl+6 (⌘ on iPad) switch screens, and
-Ctrl+/ lists every shortcut. Audio files dropped on the timeline or the project list are imported,
+wheel or trackpad scrolls and zooms the timeline. Ctrl (⌘ on iPad) with a number key switches
+screens, and Ctrl+/ lists every shortcut. Audio files dropped on the timeline or the project list are imported,
 and WAV, FLAC and MP3 files open from the Files app as a new project.
 
 ## How it is built
@@ -109,7 +110,7 @@ Compose Multiplatform UI + ViewModels (Kotlin, shared)
 AudioEngine facade  ── JNI on Android, cinterop on iOS
         │  lock-free FIFOs and atomics
         ▼
-C++ real-time engine (tuner, metronome, clip playback, later mixer and effects)
+C++ real-time engine (tuner, metronome, clip playback, recording, mixer, effects)
         │
 Oboe (Android) · RemoteIO (iOS)
 ```
