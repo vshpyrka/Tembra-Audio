@@ -806,11 +806,16 @@ void TransportRenderer::renderBlock(float* out, uint32_t frames, const InputBloc
         bus_.setMaster(master);
     }
 
-    // 2. A pending seek: the clock moves, a release tail is cut, and the sources are asked for the new position.
+    // 2. A pending seek: the clock moves and the sources are asked for the new position. A pause's release is rendered
+    // where the music was, so a seek that comes with the pause, or while its release runs, waits until the release is
+    // over; moved first, the release would read sources that hold nothing of the new place (a hard cut, counted as
+    // starvation). A play or a record start does not wait: it cuts the release and starts at the seek's position. The
+    // seek is looked for before the command: one the host sent after its pause is then never seen without the pause.
     bool anchor = false;
     bool seekApplied = false;  // feature 014: the playhead was put somewhere in this block (the repeat's prologue asks)
     bool started = false;
-    if (clock_.applyPending()) {
+    const auto applySeek = [&] {
+        if (!clock_.applyPending()) return;
         anchor = true;
         seekApplied = true;
         sinceWrap_ = -1;
@@ -822,10 +827,13 @@ void TransportRenderer::renderBlock(float* out, uint32_t frames, const InputBloc
             readersDone();
         }
         if (clock_.playing) requestSources(clock_.frame);
-    }
+    };
+    const bool seekPending = clock_.hasPending();
+    const uint32_t command = command_.exchange(kNone, std::memory_order_acq_rel);
+    const bool releaseRuns = clock_.playing ? command == kPause : (releasing_ && command != kPlay);
+    if (seekPending && !releaseRuns) applySeek();
 
     // 3. Play and pause.
-    const uint32_t command = command_.exchange(kNone, std::memory_order_acq_rel);
     if (command == kPlay && !clock_.playing) {
         if (releasing_) endDrumVoices();  // feature 014, rule 11: a pause's release cut short by Play still ends every voice
         clock_.playing = true;
@@ -885,6 +893,7 @@ void TransportRenderer::renderBlock(float* out, uint32_t frames, const InputBloc
     if (recordCommand == kRecordStart && captureState_ == CaptureState::Armed) {
         const RecordRequest& request = recordRequests_.latest();
         appliedRecordSequence_ = request.sequence;
+        if (!clock_.playing) applySeek();  // one that waited for the release this start cuts
         if (!clock_.playing && request.preRoll > 0) {
             preRollReturnFrame_ = clock_.frame;
             preRollStart_ = request.start;

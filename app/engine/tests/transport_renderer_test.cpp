@@ -121,6 +121,64 @@ TEST_CASE("pause releases over 5 ms and keeps the position", "[transport][render
     REQUIRE(h.renderer().record().frame == 4096 + 1024);
 }
 
+TEST_CASE("a seek sent with a pause or inside its release waits for the release and starves no clip", "[transport][renderer]") {
+    // The stop at the end of the project sends both at once (ProjectSession.stopAtEnd): in one block the seek used to
+    // move the clock first, and the release then read four sources that held nothing of the new place.
+    constexpr uint32_t kRelease = 240;  // 5 ms
+    for (uint32_t block : kBlocks) {
+        for (uint32_t blocksBetween : {0u, 1u, 2u}) {
+            for (bool seekFirst : {false, true}) {
+                if (seekFirst && blocksBetween != 0) continue;
+                INFO("block " << block << ", blocks between " << blocksBetween << ", seek first " << seekFirst);
+                Harness h;
+                std::vector<ClipSpec> clips;
+                for (uint32_t t = 0; t < 4; ++t) clips.push_back({t, h.addSource(kLongSource, constant(0.1f)), 0.0, 0, kLongSource});
+                h.arrange(clips, 4);
+                h.play();
+                h.render(block * 40, block);
+                if (seekFirst) h.seek(0);
+                h.renderer().pause();
+                std::vector<float> tail = h.render(block * blocksBetween, block);
+                if (!seekFirst) h.seek(0);
+                const auto rest = h.render(4096, block);
+                tail.insert(tail.end(), rest.begin(), rest.end());
+                CHECK(h.renderer().starvation() == 0);
+                CHECK(tail[0] > 0.39f);
+                CHECK(std::abs(tail[kRelease / 2] - 0.2f) < 0.01f);
+                for (size_t i = 1; i < kRelease; ++i) REQUIRE(std::abs(tail[i] - tail[i - 1]) < 0.01f);
+                for (size_t i = kRelease; i < tail.size(); ++i) REQUIRE(tail[i] == 0.0f);
+                CHECK(h.renderer().record().frame == 0);
+                CHECK(h.renderer().record().playing == 0);
+                CHECK_FALSE(h.renderer().readersActive());
+            }
+        }
+    }
+}
+
+TEST_CASE("play and record right after a pause and a seek start at the seek's position", "[transport][renderer][capture]") {
+    const int64_t target = 200000;
+    for (bool record : {false, true}) {
+        INFO("record " << record);
+        Harness h;
+        tembra::ClipSource* source = h.addSource(kLongSource, offsetRamp(0.2f));
+        h.arrange({{0, source, 0.0, 0, kLongSource}});
+        if (record) h.arm();
+        h.play();
+        h.render(9600, 96);
+        h.renderer().pause();
+        h.render(96, 96);  // the release has 144 frames left
+        h.seek(target);
+        if (record) {
+            h.renderer().requestRecordStart(target, 0);
+        } else {
+            h.renderer().play();
+        }
+        h.render(96, 96);
+        CHECK(h.renderer().record().frame == target);
+        CHECK(h.renderer().record().playing == 1);
+    }
+}
+
 TEST_CASE("a seek while playing resumes within 100 ms of audio at the new position", "[transport][renderer]") {
     Harness h;
     tembra::ClipSource* source = h.addSource(kLongSource, offsetRamp(0.2f));
