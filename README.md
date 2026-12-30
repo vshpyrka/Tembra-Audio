@@ -100,6 +100,8 @@ a key, duplicate it or delete it. Edits are saved automatically.
 Separate layouts for phones (portrait and landscape), tablets and foldables. A foldable in tabletop
 or book posture splits the screen at the hinge.
 
+<img src="docs/screenshots/metronome-android-foldable-half-folded.png" width="480" alt="The metronome on a foldable half folded like a book: the time signature, beats and click sounds left of the hinge, the tempo dial and tap tempo right of it">
+
 ### Desktop windows, mouse and keyboard
 
 On Chromebooks, Android desktop windows and iPad windows the app resizes live without stopping the
@@ -107,6 +109,8 @@ audio. Controls show tooltips on hover, right-click opens a clip's or a project'
 wheel or trackpad scrolls and zooms the timeline. Ctrl (⌘ on iPad) with a number key switches
 screens, and Ctrl+/ lists every shortcut. Audio files dropped on the timeline or the project list are imported,
 and WAV, FLAC and MP3 files open from the Files app as a new project.
+
+<img src="docs/screenshots/mixer-android-chromebook.png" width="736" alt="Tembra Audio in a maximised desktop window: the demo project playing on the timeline with the mixer open below it">
 
 ## How it is built
 
