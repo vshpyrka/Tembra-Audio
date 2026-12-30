@@ -57,10 +57,40 @@ counted two passes or more in three seconds with the playhead inside the span.
   transport, as the real-engine drum tests of Phase 2 do. On iOS the figure comes from a
   device.
 
+## Pixel 6 Pro (2026-12-30, T095's device half)
+
+`19021FDEE001AH`, Android 17, main 2a3ca989, debug build of the engine's test APK, one run of the whole device lane
+(gradle-run log 0001; engine module 159 tests, no failure), run conditions applied. The `repeat armed` lines of logcat:
+
+| Path | Pixel 6 Pro | Bound |
+|---|---|---|
+| `play()` with a rule set while stopped, until armed | 63.6 ms | 50 ms for the call itself |
+| `setRepeat` while playing, until armed (a plain and a stretched head) | 78.5 ms | 200 ms (FR-057) |
+
+The second is inside FR-057's 200 ms. The first is above 50 ms, but it is not the call alone: it also holds the first block and the test's
+5 ms poll (see "What is measured"), so this figure neither shows nor rules out that Play stays inside its 50 ms on this phone.
+
+## Pixel 6 Pro, measurement build (2026-12-30, part of T159)
+
+Main `d30b5fc6`, `perf` build, the project of `repeat.md` (one bar at 240 BPM, a tempo-following tone, a drum track with a reverb, Loop on),
+read from Perfetto traces.
+
+| What | Section | Figure | Bound |
+|---|---|---|---|
+| Play with a rule set: the app's whole Play call, the transport's start included | `transport.play` | 1.6 to 8.1 ms, 11 calls | 50 ms |
+| Positioning the tempo-following clip's stretcher (its seek and warm-up), once per pass, 517 times | `engine.stretch` | median 9.9 ms, 95 % within 12.4 ms, longest 15.2 ms | 341 ms, for the whole of serving what follows the head |
+
+The second is the costly part of serving what follows a head, not all of it: the decoding and the wait for the streamer thread's turn
+are outside the section. That no head ran out is shown by `audio.starvation` and `audio.inexactPassages`, both 0 over the 515 passes.
+
+**A gap in the instrumentation.** contracts/perf-instrumentation.md says each head-build time is written to the log in a measurement build.
+No such line exists in the code; only the engine's device tests print an arm time. So the rest of T159's timings cannot be taken from
+any build of `d30b5fc6`, on either device, without a code change.
+
 ## Owed
 
 | What | Where | Task |
 |---|---|---|
-| The same two figures on the Pixel 6 Pro (`19021FDEE001AH`) | `tools/gradlew-device.sh 19021FDEE001AH :shared:engine:connectedAndroidDeviceTest`, the two `repeat armed` lines of logcat | T095's device half |
-| The figure on the iPhone 14 | the app on the device, quickstart §8 | T095's device half |
-| On both reference devices, from the measurement build's log lines: Loop switched on and the pattern's length changed at scripted distances from a span's end, with plain and with tempo-following clips; the time from a seek and from a tempo change to heads handed over (inside the 200 ms grace of rule 15); the time to serve what follows a tempo-following clip's head (inside the head's 341 ms); the time of Play with a rule set (inside 50 ms) | quickstart §14 | T159 |
+| The figure on the iPhone 14 | needs a log line in the app (see the gap above): the engine's tests run on the simulator only | T095's device half |
+| On both reference devices: Loop switched on and the pattern's length changed at scripted distances from a span's end, with plain and with tempo-following clips; the time from a seek and from a tempo change to heads handed over (inside the 200 ms grace of rule 15); the whole time to serve what follows a tempo-following clip's head (inside the head's 341 ms) | needs the log lines first; quickstart §14 | T159 |
+| The time of Play with a rule set (inside 50 ms) | iPhone 14 | T159 |
