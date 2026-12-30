@@ -133,7 +133,9 @@ stored consecutively; a reader draws only the first `completed_base_buckets` of 
 
 1. Prologue: load the newest arrangement, tempo and track-state snapshots; apply a pending
    seek (set the clock, mark every source for re-prime — the streamer, not the callback, primes);
-   apply play/pause commands.
+   apply play/pause commands. A seek that comes with a pause, or during its 5 ms release, is
+   applied once the release is over: the release is rendered where the music was. A play or a
+   record start cuts the release and applies the seek at once.
 2. If playing: compute the frames of every clip start and end inside `[pos, pos + frames)`
    through the tempo map, split the block at those frames, and for each segment pop each
    active clip's frames from its fifo (silence if dry), run the track strip (gain ramp ×

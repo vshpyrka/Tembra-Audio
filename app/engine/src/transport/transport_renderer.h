@@ -76,7 +76,8 @@ struct InputBlock {
  * block; play/pause are one command word (the last wins inside a block, like the metronome's); seek returns the
  * request's sequence so the host can tell when the callback has applied it. Priming is never done here: the host
  * primes synchronously while readersActive() is false, and otherwise the callback parks a source it cannot read and
- * the DiskStreamer serves the request (see ClipSource). Pause renders a 5 ms release tail without moving the clock.
+ * the DiskStreamer serves the request (see ClipSource). Pause renders a 5 ms release tail without moving the clock;
+ * a seek that comes with it or during it moves the clock once the tail is over.
  */
 class TransportRenderer {
 public:

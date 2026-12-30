@@ -34,6 +34,12 @@ public:
         return request.sequence;
     }
 
+    /**
+     * Callback: whether a posted request is not applied yet. A command the host stored before that request is visible
+     * to the callback once this says true.
+     */
+    bool hasPending() const { return pending_.load(std::memory_order_acquire) != applied_.load(std::memory_order_relaxed); }
+
     /** Callback: applies a newer request if one was posted; true when the position changed because of it. */
     bool applyPending() {
         const SeekRequest& request = requests_.latest();
