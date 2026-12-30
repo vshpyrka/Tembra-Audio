@@ -14,7 +14,7 @@ import org.junit.Test
 /**
  * Android's system shortcut list (feature 011, spec FR-022; research R6): what Meta+/ shows comes from
  * `MainActivity.onProvideKeyboardShortcuts`, built from the catalogue: one group per scope in the catalogue's order,
- * every chord of every entry with its label, Ctrl for the primary modifier and Shift where the chord has it.
+ * every chord of every entry this build lists with its label, Ctrl for the primary modifier and Shift where the chord has it.
  */
 class KeyboardShortcutsHelperTest {
 
@@ -27,11 +27,13 @@ class KeyboardShortcutsHelperTest {
             val groups = mutableListOf<KeyboardShortcutGroup>()
             instrumentation.runOnMainSync { activity.onProvideKeyboardShortcuts(groups, null, 0) }
 
-            assertEquals(ShortcutScope.entries.size, groups.size)
+            val shown = ShortcutCatalogue.shown(AndroidDrumSequencerShown)
+            val scopes = ShortcutScope.entries.filter { scope -> shown.any { it.scope == scope } }
+            assertEquals(scopes.size, groups.size)
             assertTrue("a group has no title", groups.all { !it.label.isNullOrBlank() })
             assertEquals(groups.size, groups.map { it.label.toString() }.toSet().size)
-            for ((group, scope) in groups.zip(ShortcutScope.entries)) {
-                val expected = ShortcutCatalogue.all.filter { it.scope == scope }.flatMap { shortcut -> shortcut.chords.map { shortcut.label to it } }
+            for ((group, scope) in groups.zip(scopes)) {
+                val expected = shown.filter { it.scope == scope }.flatMap { shortcut -> shortcut.chords.map { shortcut.label to it } }
                 val items = group.items
                 assertEquals("${group.label}", expected.size, items.size)
                 for ((item, entry) in items.zip(expected)) {

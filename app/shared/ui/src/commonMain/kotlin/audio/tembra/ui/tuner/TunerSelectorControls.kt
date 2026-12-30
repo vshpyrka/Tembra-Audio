@@ -52,6 +52,7 @@ import audio.tembra.ui.designsystem.SegmentedStyle
 import audio.tembra.ui.designsystem.TembraSegmentedControl
 import audio.tembra.ui.designsystem.TembraStatusPill
 import audio.tembra.ui.designsystem.TembraTabs
+import audio.tembra.ui.designsystem.TembraTooltipOverlay
 import audio.tembra.ui.designsystem.focusIdentity
 import audio.tembra.ui.resources.Res
 import audio.tembra.ui.resources.ic_instrument_cello_active
@@ -98,6 +99,7 @@ private fun instrumentIcon(instrument: Instrument, selected: Boolean, active: Bo
 /**
  * The instrument selector (spec FR-002): segmented outline pill with custom Guitar headstock and Cello PNG icons
  * in three states (selected, active/hovered/pressed, and inactive), `tuner.instrument`.
+ * The icons show no name, so hover and keyboard focus show it as a tooltip (feature 011, FR-011).
  *
  * Transitions between instruments animate as a cohesive unit:
  * - The selected lavender pill slides across with an elastic leading/trailing edge stretch.
@@ -367,6 +369,7 @@ private fun RowScope.InstrumentSegment(
                 )
             }
         }
+        TembraTooltipOverlay(text = entry.label, interactionSource = interactionSource)
     }
 }
 
