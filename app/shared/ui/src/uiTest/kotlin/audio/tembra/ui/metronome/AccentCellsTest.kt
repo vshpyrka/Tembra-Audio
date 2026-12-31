@@ -5,13 +5,17 @@ import androidx.compose.foundation.interaction.HoverInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
@@ -27,6 +31,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
 import audio.tembra.core.metronome.AccentPattern
@@ -92,6 +98,41 @@ class AccentCellsTest {
     }
 
     private fun Color.pinkness(): Float = red - green
+
+    /**
+     * The cells share the row's whole pixels, so a gap that is no whole number of them (4 dp at 450 dpi are 11.25 px) must
+     * not push the last one onto a second row (2026-12-31: 3/4 on a 1080 px wide phone at 450 dpi).
+     */
+    @Test
+    fun theCellsKeepOneRowAtEveryDensityWhereEachHas44dp() = runComposeUiTest {
+        var density by mutableFloatStateOf(1f)
+        var pattern by mutableStateOf(acccPattern)
+        var widthPx by mutableIntStateOf(320)
+        mainClock.autoAdvance = false
+        setContent {
+            TembraTheme {
+                CompositionLocalProvider(LocalDensity provides Density(density)) {
+                    Layout(content = {
+                        AccentCells(pattern = pattern, running = false, currentBeat = -1, telemetry = ScriptedBeatTelemetry(), onCycle = {}, gap = 4.dp)
+                    }) { measurables, _ ->
+                        val cells = measurables.single().measure(Constraints(maxWidth = widthPx))
+                        layout(cells.width, cells.height) { cells.place(0, 0) }
+                    }
+                }
+            }
+        }
+        for (dpi in listOf(213, 260, 420, 450, 560)) for (beats in 2..7) {
+            density = dpi / 160f
+            pattern = AccentPattern(List(beats) { BeatLevel.Click })
+            // As many neighbouring widths as there are cells: every remainder their share of the row can leave.
+            for (extra in 0 until beats) {
+                widthPx = (340 * density).roundToInt() + extra
+                repeat(2) { mainClock.advanceTimeByFrame() }
+                val tops = (1..beats).map { onNodeWithTag("metronome.cell.$it").fetchSemanticsNode().positionInRoot.y }
+                assertEquals(1, tops.distinct().size, "$beats cells in $widthPx px at $dpi dpi: $tops")
+            }
+        }
+    }
 
     @Test
     fun rendersOneCellPerBeatWithLabelsAndSemantics() = runComposeUiTest {

@@ -193,6 +193,22 @@ class TrackLaneGestureTest {
         assertTrue(taps.isEmpty())
     }
 
+    /** The clip takes the first 80 px of the lane: a finger on each side of its edge, in either order (2026-12-31). */
+    @Test
+    fun aPinchAcrossAClipsEdgeZoomsWhicheverFingerLandsFirst() = runComposeUiTest {
+        setLane()
+        val onClip = Offset(60f, 44f) to Offset(5f, 44f)
+        val onLane = Offset(120f, 44f) to Offset(300f, 44f)
+        for ((name, fingers) in listOf("the clip first" to (onClip to onLane), "the empty lane first" to (onLane to onClip))) {
+            zooms.clear()
+            val (first, second) = fingers
+            onNodeWithTag(TimelineTestTags.lane(0)).performTouchInput { pinch(first.first, first.second, second.first, second.second) }
+            waitForIdle()
+            assertTrue(zooms.fold(1.0) { acc, (_, f) -> acc * f } > 1.5, "$name: the fingers spread, zooms were $zooms")
+            assertTrue(taps.isEmpty() && moves.isEmpty(), "$name: neither a tap nor a lift: $taps, $moves")
+        }
+    }
+
     @Test
     fun aPlainDragScrollsWithTheContent() = runComposeUiTest {
         setLane()

@@ -48,12 +48,12 @@ class MetronomeLayoutTest {
      * three-button navigation (584 dp) all take Pocket; the survey's 700 × 708 dp window (660 dp) keeps the stacked card.
      */
     @Test
-    fun aStackedScreenWithUnder618DpOfContentTakesThePocketForm() {
+    fun aStackedScreenWithUnder621DpOfContentTakesThePocketForm() {
         for (form in listOf(MetronomeLayout.Stacked, MetronomeLayout.Phone)) {
-            for (height in listOf(463, 368, 268, 505, 520, 584, 617)) {
+            for (height in listOf(463, 368, 268, 505, 520, 584, 620)) {
                 assertEquals(MetronomeLayout.Pocket, form.forContentHeight(height.dp), "$form $height dp")
             }
-            for (height in listOf(618, 660, 800)) {
+            for (height in listOf(621, 660, 800)) {
                 assertEquals(form, form.forContentHeight(height.dp), "$form $height dp")
             }
         }

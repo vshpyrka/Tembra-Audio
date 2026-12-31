@@ -2,7 +2,8 @@ package audio.tembra.ui.metronome.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -75,27 +76,30 @@ internal fun AccentCells(
         // A bar-only cell is a 44 dp target: its padding around a 32 dp bar box.
         val formBarHeight = if (form == AccentCellsForm.BarOnly) target - MetronomeDefaults.CellPadding * 2 else TembraTheme.spacing.accentCellBarHeight
         val cellBarHeight = if (barHeight.isSpecified) barHeight else formBarHeight
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(gap),
-            maxItemsInEachRow = perRow,
-        ) {
-            pattern.levels.forEachIndexed { index, level ->
-                AccentCell(
-                    index = index,
-                    level = level,
-                    lit = { running && telemetry.litBeat(tick.longValue) == index },
-                    playing = index == currentBeat,
-                    onClick = { onCycle(index) },
-                    modifier = Modifier.width(cellWidth),
-                    testTag = "${cellTagPrefix(testTag)}.${index + 1}",
-                    barHeight = cellBarHeight,
-                    label = if (labelled) {
-                        { AccentCellLabel(level) }
-                    } else {
-                        null
-                    },
-                )
+        // Rows of our own, not a FlowRow: that one counts a gap of a fraction of a pixel up (4 dp at 450 dpi are 11.25 px),
+        // finds no room for cells that share the row's whole pixels, and drops the last one onto a second row.
+        Column(verticalArrangement = Arrangement.spacedBy(gap), horizontalAlignment = Alignment.CenterHorizontally) {
+            for (first in 0 until beats step perRow) {
+                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    for (index in first until minOf(first + perRow, beats)) {
+                        val level = pattern.levels[index]
+                        AccentCell(
+                            index = index,
+                            level = level,
+                            lit = { running && telemetry.litBeat(tick.longValue) == index },
+                            playing = index == currentBeat,
+                            onClick = { onCycle(index) },
+                            modifier = Modifier.width(cellWidth),
+                            testTag = "${cellTagPrefix(testTag)}.${index + 1}",
+                            barHeight = cellBarHeight,
+                            label = if (labelled) {
+                                { AccentCellLabel(level) }
+                            } else {
+                                null
+                            },
+                        )
+                    }
+                }
             }
         }
     }
