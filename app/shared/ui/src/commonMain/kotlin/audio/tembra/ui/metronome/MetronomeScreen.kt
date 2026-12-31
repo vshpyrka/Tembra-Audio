@@ -60,7 +60,7 @@ fun MetronomeScreen(modifier: Modifier = Modifier, viewModel: MetronomeViewModel
         )
     }
     if (state.loaded) {
-        // The screen's own height, not the window's: under MetronomeLayout.PocketBelow (618 dp) of content the dial-first
+        // The screen's own height, not the window's: under MetronomeLayout.PocketBelow (621 dp) of content the dial-first
         // Pocket form takes the place of a Stacked one that would scroll and cut its dial (a short desktop window,
         // 2026-10-16; the line where Stacked fits since 2026-12-05). Prepared over a few
         // frames before it shows (PreparedLayout), so opening the screen drops no frame.

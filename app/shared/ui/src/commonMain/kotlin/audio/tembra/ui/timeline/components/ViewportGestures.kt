@@ -11,6 +11,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isMetaPressed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -46,8 +47,10 @@ internal fun Modifier.viewportGestures(
             var mode: GestureMode? = null
             while (mode == null) {
                 val event = awaitPointerEvent()
-                // A clip that consumed the change owns this gesture (its lift and move); the lane stays out of it.
-                if (event.changes.any { it.isConsumed }) return@awaitEachGesture
+                // A clip that consumed a move owns this gesture (its lift and move); the lane stays out of it. A finger
+                // that has just come down is no such claim: a clip's tap handling consumes every down, and a pinch whose
+                // second finger lands on a clip is still the lane's.
+                if (event.changes.any { it.isConsumed && !it.changedToDownIgnoreConsumed() }) return@awaitEachGesture
                 val pressed = event.changes.filter { it.pressed }
                 if (pressed.isEmpty()) return@awaitEachGesture
                 zoomAccumulated *= event.calculateZoom()

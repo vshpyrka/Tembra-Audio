@@ -1540,6 +1540,31 @@ run was thrown away: the app had opened in a small desktop window. Holding them 
 - T161's startup and memory on an iPhone, and the head-build timings on the iPhone 14.
 - The Pixel Tablet's, OPPO's and Redmi's lanes ran outside Gradle, so they say nothing about warnings.
 
+### Three faults in the app found by the device tests, fixed (2026-12-31)
+
+Branch `fix/pinch-and-metronome-fit` from main `6f753268`. Each has a new test that failed on the Pixel 7 Pro before its fix.
+
+- **A pinch on the timeline with the first finger on the empty lane and the second on a clip did nothing.** `viewportGestures` gave the gesture up at
+  any consumed change, the second finger's coming down among them. A finger coming down no longer counts; a consumed move still does, so a clip's lift keeps its
+  gesture. Test: `TrackLaneGestureTest.aPinchAcrossAClipsEdgeZoomsWhicheverFingerLandsFirst`.
+- **The metronome's accent cells wrapped onto a second row at some densities** (3/4 on the Pixel 7 Pro set to 450 dpi). The cells shared the row's whole
+  pixels and the `FlowRow` found no room for the last one; they now stand in plain rows. In the app at 450 dpi 3/4 and 7/8 each keep one row.
+  Test: `AccentCellsTest.theCellsKeepOneRowAtEveryDensityWhereEachHas44dp`.
+- **The metronome scrolled by 2 px at its Pocket line.** The parts round up to pixels: at 420 dpi they need more than 618 dp, and at 260 dpi, the worst of the 18
+  densities measured, 620.3 dp. `MetronomeLayout.PocketBelow` is 621 dp, was 618. Test:
+  `MetronomeScreenTest.atThePocketLineTheColumnFitsAtEveryStandardDensity`.
+
+| Target | Metronome package (246 tests) | Timeline package (388 tests) |
+|---|---|---|
+| Pixel 7 Pro | 246 passed, `MetronomeScreenTest` among them | 388 passed |
+| Pixel 6 Pro | 246 passed | 388 passed upright; 7 failed in a run with the phone lying sideways, a window too low for those tests |
+| Pixel Tablet | 246 passed | 388 passed |
+| Redmi Note 5 | 246 passed | not run |
+| OPPO | 243 passed; `MetronomePhoneLayoutTest` x3 failed on its own setup, fixed on `fix/device-lane-tests` | not run |
+
+The iOS simulator passed both packages (632 tests). The devices' timeline runs came before the line went from 619 to 621 dp, which touches the metronome only. The
+Pads menu button is left as it is. No full lane was run.
+
 ### Two of the failures fixed afterwards (2026-12-30)
 
 - `KeyboardShortcutsHelperTest`: it expected every entry of the catalogue, "Open Profile" too, which every build hides since `dff1c059`; it now

@@ -12,6 +12,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -63,6 +64,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.DpSize
@@ -632,20 +634,22 @@ class MetronomeScreenTest {
     private val smallPhoneHost = DpSize(360.dp, 449.dp)
 
     /** Composes the [layout] screen once (Android allows one `setContent` per test); the returned setter switches host and state. */
-    private fun ComposeUiTest.setStackedForms(layout: MetronomeLayout = MetronomeLayout.Stacked): (DpSize, MetronomeUiState) -> Unit {
+    private fun ComposeUiTest.setStackedForms(layout: MetronomeLayout = MetronomeLayout.Stacked, density: () -> Float? = { null }): (DpSize, MetronomeUiState) -> Unit {
         var form by mutableStateOf(pixelHost to loaded)
         mainClock.autoAdvance = false
         setContent {
             TembraTheme {
                 pixelDensity = LocalDensity.current.density
-                Box(Modifier.requiredSize(form.first)) {
-                    MetronomeScreenContent(
-                        state = form.second,
-                        callbacks = callbacks,
-                        telemetry = telemetry,
-                        layout = layout,
-                        snackbarHostState = remember { SnackbarHostState() },
-                    )
+                CompositionLocalProvider(LocalDensity provides (density()?.let { Density(it) } ?: LocalDensity.current)) {
+                    Box(Modifier.requiredSize(form.first)) {
+                        MetronomeScreenContent(
+                            state = form.second,
+                            callbacks = callbacks,
+                            telemetry = telemetry,
+                            layout = layout,
+                            snackbarHostState = remember { SnackbarHostState() },
+                        )
+                    }
                 }
             }
         }
@@ -726,6 +730,18 @@ class MetronomeScreenTest {
     fun thePhoneFormFitsWithoutScrollingFromThePocketLine() = runComposeUiTest {
         assertStackedFitsAtThePocketLine(MetronomeLayout.Phone, widths = listOf(360.dp, 393.dp, 411.dp, 599.dp)) { width ->
             TimeSignature.entries.filter { width >= 393.dp || it != TimeSignature.SevenEight }
+        }
+    }
+
+    /** The parts round to pixels on their own, so the line has to leave room for that at every density, not this device's alone. */
+    @Test
+    fun atThePocketLineTheColumnFitsAtEveryStandardDensity() = runComposeUiTest {
+        var density by mutableFloatStateOf(1f)
+        val show = setStackedForms(MetronomeLayout.Phone) { density }
+        for (dpi in listOf(160, 213, 240, 260, 280, 300, 320, 340, 360, 390, 400, 420, 440, 450, 480, 560, 600, 640)) {
+            density = dpi / 160f
+            show(DpSize(384.dp, MetronomeLayout.PocketBelow), loaded.copy(settings = settingsFor(TimeSignature.FourFour)))
+            assertEquals(0f, scrollRange(), "$dpi dpi: the column scrolls")
         }
     }
 
