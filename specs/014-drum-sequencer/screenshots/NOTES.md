@@ -1550,3 +1550,43 @@ run was thrown away: the app had opened in a small desktop window. Holding them 
   and no warning?" Yes.
 - Run with `am instrument`: the shortcuts test passed on the Pixel Tablet and the Pixel 7 Pro, `TooltipCoverageTest` 6 of 6 on the Pixel Tablet (sideways,
   full screen), the tuner's 250 UI tests on the Pixel 7 Pro. Not run on the other phones or on iOS.
+
+### The tests' own failures fixed, and what turned out to be the app's (2026-12-31)
+
+Branch `fix/device-lane-tests` from main `6f753268`; tests only, no app code changed. Causes were measured first, with temporary log lines that
+are gone again. Run conditions applied before the runs; test APKs built through `gradle-run`, the device runs with `am instrument`.
+
+| Test | Cause, as measured | Fix |
+|---|---|---|
+| `PadsSizeMatrixTest.everyStepPad…` | The test's scaled density. The sound column (228 dp), the pad (96) and M and S (44 each) round on their own and the menu gets the rest: 61 px at 1.4229, 34 px at 0.809, the two recorded figures. | A lowered density goes on down to a quarter (`PadsHost`, `wholeTargets`), where those sizes are whole pixels; the tolerance stays 1 px |
+| `PadsSizeMatrixTest.whereAGapIsHalfAPixel…` | 819 px at 390 dpi do not fit a 720 px wide phone | Runs at 310 dpi (651 px, the same 1.25 px loss) everywhere, and at 390 dpi too where it fits. With the old fault put back in `FocusForm` it fails on the OPPO (pad 84 px high), as it should |
+| `ShellPadsTest.backOnPads…` | Not the touch slop. At 560 dpi the first finger landed on the empty lane and the second on the clip, and that pinch does nothing (app finding 1) | Both fingers land on the clip, in dp from its edge |
+| `MetronomePhoneLayoutTest`, 3 tests | A 390 dp host is centred in a 360 dp window, 15 dp of it outside | Bounds are read within the host |
+| `WindowResizeAudioTest` | The demo's end: the playhead kept time with the clock to 29.96 s and stopped at 31 s, after 32 changes of about 0.9 s | The fifty changes run in passes, each played from the start and left after 20 s |
+| `WindowFocusReturnTest` | The window ended at y = 1672 on a display 1600 px high whose taskbar starts at 1488: the transport bar was off the screen | `DesktopWindow.resizeTaskDpOnScreen` keeps the window above the taskbar |
+| `PlayheadOverlayTest` (repeat's wrap) | The test copied the whole picture once per column: 4 s a frame on the Redmi, the picture itself 0.08 s | One copy per picture |
+
+Results, whole classes (`PadsSizeMatrixTest`, `ShellPadsTest`, `MetronomePhoneLayoutTest`, `PlayheadOverlayTest`, 19 tests):
+
+| Target | Result |
+|---|---|
+| Pixel 6 Pro, Pixel 7 Pro, OPPO, Redmi Note 5 | 19 of 19 on each |
+| iOS simulator | 19 of 19 |
+| Pixel Tablet, `WindowResizeAudioTest` and `WindowFocusReturnTest` (3 tests) | 3 of 3 sideways, twice, and 3 of 3 upright |
+
+The four UI classes were not rerun on the Pixel Tablet, and no full lane was run.
+
+**The app's, not changed; each waits for the owner's word:**
+
+1. **A pinch on the timeline does nothing when the first finger is on the empty lane and the second on a clip.** Pixel 6 Pro and Pixel 7 Pro, 1 of 1 each: the
+   overview's window stays 300 dp wide; both fingers on the clip, or the clip first, zoom it to 113 dp. `viewportGestures` gives a gesture up when any
+   change is consumed before the slop; that the clip's tap handling consumes the second finger's down is read from the code, not traced.
+2. **The metronome's accent cells wrap into two rows at some densities.** Seen in the app on the Pixel 7 Pro set to 450 dpi: 3/4 puts its third cell on a second
+   row and the dial shrinks; 4/4 stays in one row there, and 3/4 does at the phone's own 420 dpi. In a 360 dp wide test box 4/4 wraps at 250, 290, 370,
+   410, 450, 530, 570 and 610 dpi. `AccentCells` counts the 4 dp gap rounded to whole pixels (11 of 11.25) and gives the cells all the rest; the row
+   apparently counts the gap larger.
+3. **`MetronomeScreenTest`'s 2 px scroll** (`thePhoneFormFits…`, `theStackedFormFits…`; still failing on the Pixel 7 Pro): at 420 dpi and exactly 618 dp of
+   height the column is 2 px too tall, on the Pixel 6 Pro set to that density too; at 619 dp it fits. The form needs 617.3 dp by
+   `MetronomeLayout.PocketBelow`'s own count, and its parts round up. Raising the line to 619 dp would end it.
+4. **The Pads menu button** is at most 0.75 px short of 44 dp at the standard densities (43.7 dp at 450 dpi, 43.8 at 420) and 1.5 px at a few odd ones (391,
+   431 dpi). Worked out from the layout's sums, not measured on a device.

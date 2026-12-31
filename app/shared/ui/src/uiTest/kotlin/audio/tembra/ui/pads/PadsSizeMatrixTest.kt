@@ -61,13 +61,13 @@ class PadsSizeMatrixTest {
     private var size by mutableStateOf(DpSize(360.dp, 740.dp))
     private var state by mutableStateOf<PadsUiState>(PadsFixtures.sequencer(PadsFixtures.pattern(0, 4)))
     private var fontScale by mutableFloatStateOf(1f)
-    private var askedDensity: Float? = null
+    private var askedDensity by mutableStateOf<Float?>(null)
     private var hostDensity = 1f
 
     private fun ComposeUiTest.setScreen() {
         setContent {
             TembraTheme {
-                PadsHost(size, fontScale, density = askedDensity, onDensity = { hostDensity = it }) {
+                PadsHost(size, fontScale, density = askedDensity, wholeTargets = askedDensity == null, onDensity = { hostDensity = it }) {
                     PadsScreenContent(
                         state = state,
                         callbacks = PadsCallbacks(),
@@ -174,13 +174,17 @@ class PadsSizeMatrixTest {
         // the pads beside the steps at the least height that holds them (two lines of steps, so the pads' lines decide
         // it), the dp the form counted left them 1.25 px short: a pad of 106 px, 43.5 dp. 336 dp is the least width
         // with the pads beside the steps, and 336 × 288 dp are 819 × 702 whole pixels at 39/16 px a dp, which the
-        // smallest test window holds (the Android 14 desktop emulator's, 824 × 706 px), so every target runs the case.
-        askedDensity = 2.4375f
+        // Android 14 desktop emulator's window (824 × 706 px) holds and a 720 px wide phone's does not. 310 dpi rounds the
+        // same way (8 dp are 15.5 px, the pads 1.25 px short), and its 651 × 558 px fit every target.
+        askedDensity = 1.9375f
         setScreen()
         show(StepGrid(beatsPerBar = 2, stepsPerBeat = 4), DpSize(336.dp, 288.dp))
-        assertEquals(2.4375f, hostDensity, "the window does not hold the box at 390 dpi")
+        assertEquals(1.9375f, hostDensity, "the window does not hold the box at 310 dpi")
         onNodeWithTag(PadsTestTags.FORM_FOCUS).assertExists()
-        assertLaidOutWell("2/4 at 336 × 288 at 390 dpi")
+        assertLaidOutWell("2/4 at 336 × 288 at 310 dpi")
+        askedDensity = 2.4375f
+        waitForIdle()
+        if (hostDensity == 2.4375f) assertLaidOutWell("2/4 at 336 × 288 at 390 dpi")
     }
 
     private fun ComposeUiTest.assertLaidOutWell(name: String, barAtItsLimit: Boolean = false) {
