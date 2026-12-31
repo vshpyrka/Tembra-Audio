@@ -69,7 +69,7 @@ import org.junit.Assume.assumeTrue
  * text inside it names: icon-only controls, and controls that show only a letter ("M", "S") or a value ("0.0dB") on the
  * Timeline, Tuner, Metronome and Projects destinations, the mixer window and a track's settings (disabled ones
  * included); it hovers each with the mouse and expects its name to appear as one more text on screen, the tooltip. The
- * failure lists every control that has none; a destination may have none at all (the tuner's controls all show text).
+ * failure lists every control that has none; a destination may have none at all.
  * (The navigation items' tooltips are `TembraNavigationRailTest`'s.)
  *
  * Android only: on the iOS simulator lane the test's synthetic mouse hover reaches a disabled button's `hoverable` but

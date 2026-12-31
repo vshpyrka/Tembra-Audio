@@ -24,7 +24,19 @@ The second figure is low because the files were read a minute earlier by the fir
 them in its file cache: the first run's 24 ms is the one to quote for a cold start. Neither run printed a failed
 sound (`DrumSoundsFailed` would have shown a message).
 
-## Pixel 6 Pro
+## Pixel 6 Pro (Android 17), measurement build, 2026-12-30
 
-Owed: the same three cases on the phone when it is connected, read from `adb logcat` (Kotlin's `println` goes to
-`System.out`, tag `System.out`).
+The `perf` build of main (`d30b5fc6`; release-like: R8, not debuggable), because release builds have hidden Pads since 2026-12-25.
+Each start followed `am force-stop`, and Android reported it as cold. The line is read from `adb logcat`, tag `System.out`; the taps
+were sent with `adb shell input tap`. The files were probably in the system's file cache (the app had been measured on this phone just
+before), so these are not first-start-after-reboot figures.
+
+| Case | What happened | Line printed | Within FR-049 |
+|---|---|---|---|
+| Cold start with the demo project (no drum track), then Pads opened | nothing printed before Pads was opened, the line right after | `Drum kits: 32 of 32 sounds loaded in 12 ms` | yes |
+| Cold start into the demo with one drum track (added on Pads in the run before) | the load starts as the project opens, Timeline on screen | `Drum kits: 32 of 32 sounds loaded in 11 ms` | yes |
+| The same start again, Pads opened and the kick's pad tapped at once | the kick became the selected sound; no message, no crash, nothing in the error log | `Drum kits: 32 of 32 sounds loaded in 11 ms` | yes |
+
+The third case was tried three times. In the first two the tap on Pads came before the app took touches (Timeline stayed on screen),
+so only the third one shows it. Whether the kick was heard was not checked: the phone was muted. With the load over in about 10 ms, a
+tap cannot in practice arrive before it ends.

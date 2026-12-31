@@ -1317,3 +1317,236 @@ with `--no-publish`: recorded under the card's `rounds/`, nothing pushed.
   Meta+/ list and the iPad's menu bar. Drum tracks and pattern clips already in a project still play, move, change
   length, duplicate and delete. At the owner's word the hidden build was not installed on any device; the phones
   keep the builds they have.
+
+## The remaining device tests on the merged main (2026-12-30)
+
+Started on main 2a3ca989 (PR #70 merged). Another session fast-forwarded this checkout to d30b5fc6 (PR #69: the root README
+and `docs/screenshots` only; `git diff 2a3ca989 d30b5fc6 -- app` is empty) at 12:03, so everything below is the app code of
+2a3ca989. One device at a time until 19:05, then up to four targets at once at the owner's word (each section names what ran beside it);
+`tools/apply-device-run-conditions.sh` before each lane, capture or round; Gradle through
+`gradle-run`, workflow `d6e5516fbd4757149298be03856dc7e0`. The app-module lanes ran with
+`-Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true`, so AGP did not uninstall the app and its projects.
+No box of `tasks.md` was ticked.
+
+### Pixel 6 Pro (`19021FDEE001AH`, Android 17, 1440 x 3120 at 560 dpi): the device lane (T044, T059, T071, T095, T104, T113, T120, T148)
+
+| Log | Question | Answer |
+|---|---|---|
+| 0001 | Is every shared module's device lane green on the Pixel 6 Pro at main 2a3ca989, with no Gradle or compiler warning? | no: `:shared:ui` 2 failures; core, engine and data green; no warning in the wrapper's summary (42 min 30 s) |
+| 0002 | Do the two `:shared:ui` failures repeat when only those classes run? | yes, both, the same messages |
+| 0003 | Is the app module's device lane green on the Pixel 6 Pro, MemoryLeakTest included? | no: 1 failure; `MemoryLeakTest` 5 of 5 passed; no warning in the summary |
+| 0004 | Does the `KeyboardShortcutsHelperTest` failure repeat when only that class runs? | yes, the same message |
+
+Counts (tests / failures / skipped): core 867 / 0 / 0, engine 159 / 0 / 0, data 219 / 0 / 0, UI 2 541 / 2 / 6, the app
+57 / 1 / 15. The six UI skips are `TooltipCoverageTest`'s desktop-window cases; the app's 15 are, by their names, desktop-window
+cases too.
+
+The failing tests, verbatim (each failed in the full lane and again alone):
+
+- `audio.tembra.ui.pads.PadsSizeMatrixTest.everyStepPadAndControlIsAtLeast44dpAndNothingOverlapsLeavesTheScreenOrScrollsSideways`:
+  `pads.sound.menu.kick is 61 x 63 px, under 44 dp, in 4 beats of 4 steps at 1012.0.dp × 700.0.dp`. The test stops at the
+  first size that fails, so the sizes and signatures after it are not checked on this phone.
+- `audio.tembra.ui.navigation.ShellPadsTest.backOnPadsShowsTheTimelineWithItsScrollAndZoomAsTheyWere`: `the gestures
+  changed neither scroll nor zoom: DpRect(left=30.0.dp, top=524.0.dp, right=330.0.dp, bottom=548.0.dp)`. It stops at its own
+  setup check, before Pads is opened, so it says nothing about the scroll and zoom on return. Its pinch and swipe use pixel
+  offsets; that they are too small at 560 dpi is a guess, not checked.
+- `audio.tembra.android.KeyboardShortcutsHelperTest.theSystemListHasOneGroupPerScopeWithEveryChord`: `Everywhere
+  expected:<9> but was:<8>`. The test counts `ShortcutCatalogue.all`; dff1c059 (12-27) hid Profile's shortcut from the list and
+  did not change this test.
+
+### Pixel 6 Pro: the pads journey, the load project and the kits (T143, T160's kit-load cases)
+
+- **The `pads` round** `20261230T105205Z_014-pads-check` (label `014-pads-check`, `--no-publish`, measurement build of `d30b5fc6`, 20
+  iterations of each phase): succeeded, no quality badge, battery 100, 28.2 °C. Every section the task asks for is in the trace.
+  `pads`: `pads.open`, `stepToggle`, `stepPaint`, `stepFrame`, `kitChange`, `timeline.patternClipDraw`, `engine.padToSound`,
+  `engine.editToSound`; `pads-load`: `stepPaint` and `stepFrame`. `pads.formChange` is 0, as expected on a phone that is not turned.
+  Late hits, inexact passages, xruns, starvation, callbacks over budget, overload notices and dropped meter frames are 0 in all 40
+  iterations. The master clipped 247 to 322 times per iteration in `pads` (the demo's own tracks plus the drums) and never in
+  `pads-load`. The one gate above its limit is `app.size_bytes` +47 % (see `evidence/size-and-startup.md`). The record is local, not
+  published.
+- **Two minutes of the load project** (quickstart §13 step 2; measurement build, Pads open, a stroke over a row of four steps about every
+  1.8 s, 68 strokes, sent with `adb shell input swipe`): xruns 0, late hits 0, inexact passages 0, starvation 0, over budget 0,
+  no overload notice, 64 drum voices, longest callback 1 519 µs. Read from the app's counters in a Perfetto trace, which
+  carry the health file's values: the measurement build is not debuggable, so the file itself cannot be pulled. That there is no
+  audible break was not checked (muted).
+- **The kits' load**: three cases, 10 to 12 ms; `evidence/kit-load.md`.
+- The step on the Redmi Note 5: see that phone's section below.
+
+### Pixel 6 Pro: the forms (T081) and the captures (T157)
+
+Quickstart §7 through adb on the measurement build; the overflow, sizes and forms are read from the accessibility tree.
+
+| Check | Result |
+|---|---|
+| Upright at 411 dp (the phone's own) and at 360 dp (`wm density 640`, reset afterwards): eight pads, overview, 16 steps, controls and transport bar together, nothing past the screen's sides | seen at both widths; at 360 dp every pad and step is at least 44 dp |
+| Sideways in 4/4 | steps in rows of eight, the overview gone |
+| Sideways in 2/4 | still the focus form |
+| Turned four times while the pattern played (snare selected, Level mode) | it played on: xruns, late hits, inexact passages and starvation 0; the sound and the mode as they were |
+| Largest font (`font_scale 2.0`) | nothing off the screen, but four of the eight pad names end in an ellipsis (Closed Hat, Open Hat, Low Tom, High Tom). Whether that counts as "clipped" is the owner's call |
+
+Seen besides, not judged: sideways, the step rows run on under the transport bar and need a vertical scroll. In 4/4 the first row of
+steps is whole and the second is cut; with two bars only the top of the first row shows (`padsFocusLandscape`).
+
+Captures: `android/pixel6pro/`, 11 states of `ScreenshotMatrix` with the demo-mode status bar; the notification, bell and
+do-not-disturb icons painted out. The dot at the right edge is the measurement build's "write engine health" control. `padsGrid`,
+`padsFocusTablet` and `timelineDrumExpanded` need a wider window. The first run failed after three states (`perf anchor 'pads.steps' not
+found at rest within 10000 ms`, right after a beat was picked from the "Beats" sheet); the same command passed at once when repeated.
+Holding the captures against the design reference is left to the owner, and `docs/screenshots` was renewed by PR #69.
+
+### Pixel 7 Pro (`33241FDH3000NZ`, Android 17): the device lane (T149)
+
+Main `d30b5fc6`, 2026-12-30 from 19:17, through `gradle-run` (same workflow), run conditions applied; for its first minutes a measurement round ran
+on the Pixel 6 Pro, and later the lanes of the Pixel Tablet, the OPPO and the Redmi beside it. **Not green: 3 failures, each repeated alone.**
+
+| Log | Question | Answer |
+|---|---|---|
+| 0010 | Is every shared module's device lane green on the Pixel 7 Pro at main d30b5fc6, with no Gradle or compiler warning? | no: `:shared:ui` 2 failures; no warning in the summary (44 min 49 s) |
+| 0011 | Is the app module's device lane green on the Pixel 7 Pro, MemoryLeakTest included? | no: 1 failure; `MemoryLeakTest` 5 of 5 passed |
+| 0012 | Do the two `MetronomeScreenTest` failures repeat when only that class runs? | yes, both |
+| 0013 | Does the `KeyboardShortcutsHelperTest` failure repeat when only that class runs? | yes |
+
+Counts (tests / failures / skipped): core 867 / 0 / 0, engine 159 / 0 / 1, data 219 / 0 / 0, UI 2 541 / 2 / 6, the app 57 / 1 / 15.
+
+- `audio.tembra.ui.metronome.MetronomeScreenTest.thePhoneFormFitsWithoutScrollingFromThePocketLine`: `Phone 360.0.dp × 618.0.dp, 4/4: the
+  column scrolls expected:<0.0> but was:<2.0>`
+- `audio.tembra.ui.metronome.MetronomeScreenTest.theStackedFormFitsWithoutScrollingFromThePocketLine`: `Stacked 504.0.dp × 618.0.dp, 4/4: the
+  column scrolls expected:<0.0> but was:<2.0>`. Both belong to the metronome, not to this feature; each stops at its first bad size.
+- `audio.tembra.android.KeyboardShortcutsHelperTest.theSystemListHasOneGroupPerScopeWithEveryChord`: as on the Pixel 6 Pro.
+- Skipped besides the usual 6 and 15: `NativeAudioEngineEffectsTest.theMonitoredInputComesBackAsEchoesThroughTheArmedTracksDelay` ("the input
+  fell to digital silence before the delay could hear it"), so the monitored echo is not checked on this phone.
+- `PadsSizeMatrixTest` and `ShellPadsTest`, which failed on the Pixel 6 Pro, pass here.
+
+### iPhone 18 Pro simulator (iOS 27.0): the recording and stress journeys (T070's simulator half)
+
+Round `20261230T175815Z_014-add-track-menu` (`--simulators --journeys recording,stress --no-publish`, a `Perf` build of `d30b5fc6`, the only
+simulator booted): succeeded, **both journeys reached their last step** through the "+ Track" menu.
+
+- 3 iterations instead of 20 (`TEST_RUNNER_TEMBRA_PERF_ITERATIONS=3`): this step checks the way through, not the figures. XCTest kept 1 of
+  the recording journey's 3 (it drops iterations whose signpost set differs) and all 3 of the stress journey's.
+- Sections recorded in every kept iteration: `recording`: `timeline.playheadFrame`, `timeline.projectSave`, `timeline.takeFrame`,
+  `timeline.waveform`, `transport.recordStop`; `stress`: `metronome.load`, `timeline.mixerFrame`, `timeline.playheadFrame`, `timeline.scroll`,
+  `tuner.frame`, `tuner.load`, `tuner.modeSwitch`.
+- `stress`: xruns, late hits, inexact passages, starvation and callbacks over budget 0; input overruns 3 (median).
+- A first round with 20 iterations stopped after the recording journey, which had passed, because the volume that holds the perf data was full. Lanes on
+  four Android devices ran beside this round.
+
+### OPPO CPH2239 (`O7PBYLZP4HMBW8S4`, ColorOS, API 30, 360 x 800 dp): the device lane (T151)
+
+2026-12-30, 19:37 to 20:16. **Not run through Gradle:** a lane held the checkout, so the test APKs that `gradle-run` had built
+(app code of `d30b5fc6`) were installed and run with `am instrument`, the same tests and the same counts; this run therefore says nothing about
+warnings. The lanes of the Pixel 7 Pro, the Pixel Tablet and the Redmi and the simulator round ran beside it.
+
+**Not green: 8 failures.** Counts (tests / failures / skipped): core 867 / 0 / 0, engine 159 / 1 / 1, data 219 / 0 / 0, UI 2 541 / 5 / 8, the app
+57 / 2 / 15. The UI and app failures repeated when only their classes ran.
+
+- `audio.tembra.engine.MetronomeTimingEndToEndTest.ticksAreFiveHundredMillisecondsApartAndTheFirstArrivesQuickly`: `start latency
+  157.033692 ms`; for its repeat see below.
+- `audio.tembra.ui.metronome.MetronomePhoneLayoutTest`, three tests: `thePhoneSettingsAndTheTransportKeepThePageMargin` (`the settings' left
+  inset: expected 16.0.dp, was 1.0.dp`), `theStackedDialCardKeepsThePageMargin` (`the dial card's left inset: expected 16.0.dp, was 1.0.dp`),
+  `thePhoneDialCardSpansTheWholeWidth` (`the dial card's left edge: expected 0.0.dp, was -15.0.dp`). The test's box is 390 dp wide and this
+  phone 360 dp: the 15 dp are half the difference, so this is the test on a narrow phone, not the app.
+- `audio.tembra.ui.pads.PadsSizeMatrixTest.whereAGapIsHalfAPixelThePadsBesideTheStepsStillTake44dp`: `the window does not hold the box at 390 dpi
+  expected:<2.4375> but was:<2.1423612>`: the test's own setup, the phone is too small for it.
+- `audio.tembra.ui.pads.PadsSizeMatrixTest.everyStepPadAndControlIsAtLeast44dpAndNothingOverlapsLeavesTheScreenOrScrollsSideways`:
+  `pads.sound.menu.kick is 34 x 36 px, under 44 dp, in 3 beats of 4 steps at 890.0.dp × 1000.0.dp`. The box is scaled down to the phone's window: at
+  720 px for 890 dp, 44 dp are 35.6 px, and the test allows one pixel less. The Pixel 6 Pro's failure (61 px where 44 dp are 62.6 px) misses by
+  the same 1.6 px. Rounding at a scaled density is likely, not proved; the button at a real tablet's density is not covered by either.
+- `audio.tembra.android.KeyboardShortcutsHelperTest.theSystemListHasOneGroupPerScopeWithEveryChord`: as on the other phones.
+- `audio.tembra.android.MemoryLeakTest.aStoppedPlaybackServiceIsCollected`: one leak, `PlaybackForegroundService` (95 bytes) held by the
+  static field `android.content.res.ResourcesImpl.mAppContext` through `ContextImpl.mOuterContext`. The holder is the phone's framework, and the test passes
+  on both Pixel phones: probably ColorOS's own. The other four leak tests pass.
+
+What ColorOS refuses: the brightness settings over adb (the phone was not dimmed, by agreement). Skipped: the performance-hint session
+("this system offers no hint sessions"), six `TooltipCoverageTest` cases (window too small), two trackpad gestures (Android 14 and later) and the
+app's 15 free-form window tests.
+
+The timing test's repeat on the OPPO: passed 3 of 3 when only its class ran (the Pixel Tablet's lane still running on its own).
+
+### Redmi Note 5 (`e9446ac2`, MIUI, API 28): the device lane and the load project (T152, T143's step on this phone)
+
+2026-12-30, 19:56 to 20:24, run like the OPPO's lane with the built test APKs and `am instrument`, not through Gradle, beside the other phones' lanes.
+
+**Not green: 2 failures.** Counts (tests / failures / skipped): core 867 / 0 / 0, engine 159 / 0 / 2, data 219 / 0 / 0, UI 2 541 / 1 / 8, the
+app 57 / 1 / 15; `MemoryLeakTest` 5 of 5 passed.
+
+- `audio.tembra.ui.timeline.PlayheadOverlayTest.acrossAWrapOfTheRepeatTheLineGoesBackToTheSpansStart`: `runTest did not complete within
+  the testTimeout of 1m`, again when only its class ran. No wrong position was reported. The test reads pictures of the screen for every frame of half
+  a beat; that this phone is too slow for its minute is likely, not checked. So the playhead at the repeat's wrap is not verified here.
+- `audio.tembra.android.KeyboardShortcutsHelperTest.theSystemListHasOneGroupPerScopeWithEveryChord`: as on the other phones.
+- Skipped: the monitored echo ("the input is digital silence on this device"), the performance-hint session, six `TooltipCoverageTest` cases, two
+  trackpad gestures (Android 14 and later) and the app's 15 free-form window tests.
+
+**The load project** (quickstart §13 step 2; measurement build of `d30b5fc6`, Pads open, Loop on, 65 strokes over a row of four steps in 122 s,
+sent with `adb shell input swipe`): the overload notice came **once** in the 55 pictures taken (one about every 2 s), on Pads, in the last quarter of the
+two minutes: "This device can't keep up with all the drums and effects. Mute a track or turn some effects off to stop the crackling." It was gone in the
+next picture. The transport kept playing and later strokes were drawn, so the app stayed usable. The health counters could not be read on
+this phone, and whether it crackled was not checked (muted).
+
+### The builds, and the measurements kept elsewhere (T159, T161)
+
+| Log | Question | Answer |
+|---|---|---|
+| 0005 | The measurement and benchmark APKs of `d30b5fc6` | built |
+| 0006 | The release APK of `d30b5fc6` | built; its Crashlytics upload tasks ran too (`google-services.json` is on this Mac), so a mapping file and native symbols were very likely sent to the project's Firebase |
+| 0007, 0008 | The release APK of `164227b0` without the upload tasks (dry run, then the build) | built, nothing uploaded |
+| 0009 | The measurement and benchmark APKs of `164227b0` | built |
+
+- **T161** (size, startup, memory against main before this feature): `evidence/size-and-startup.md`. The kits add 1.81 MB; startup, memory and
+  frame times unchanged on the Pixel 6 Pro; no iPhone was measured for startup and memory.
+- **T159, the measured part**: `evidence/repeat.md` (about 515 passes on the Pixel 6 Pro, about 511 on the iPhone 14, inexact passages 0 on
+  both) and `evidence/head-build.md` (Pixel 6 Pro; the scripted distances, seek and tempo timings have no log line in the code to read, and the
+  iPhone 14's timings were not taken).
+- The iPhone 14 now carries a `Perf` build of `d30b5fc6` in place of the build it had. Its demo project was saved in format 3 by a build of the
+  015-automation branch; this build lists it as unavailable, and the file was not changed.
+
+### Pixel Tablet (`3621105H803UFX`, 1280 x 800 dp): the device lane, the form checks and the captures (T150, T081's part, T157)
+
+2026-12-30. The lane ran like the OPPO's, with the built test APKs and `am instrument`, not through Gradle: sideways 19:37 to 20:25, upright 20:25 to
+20:54, beside the other phones' lanes. **Not green either way.** Counts (tests / failures / skipped):
+
+| | core | engine | data | UI | app |
+|---|---|---|---|---|---|
+| Sideways | 867 / 0 / 0 | 159 / 0 / 0 | 219 / 0 / 0 | 2 541 / 1 / 0 | 57 / 3 / 0 |
+| Upright | 867 / 0 / 0 | 159 / 0 / 0 | 219 / 0 / 0 | 2 541 / 0 / 8 | 57 / 2 / 0 |
+
+`MemoryLeakTest` passed 5 of 5 both ways. The failures:
+
+- `audio.tembra.ui.designsystem.TooltipCoverageTest.tuner` (sideways): `Tuner: controls without a tooltip: [Guitar, Cello]`, again alone in a full-screen
+  window. The case needs a window of 1200 x 780 dp, so of today's Android devices only this one runs it. The tuner's, not this feature's.
+- `audio.tembra.android.WindowResizeAudioTest.aPlayingProjectKeepsGoingThroughFiftyWindowChanges` (both ways): `the transport stopped at change 31`, then
+  32, and alone 29 and 30. In the last run the failure came 34 s after the audio stream started, and the demo is 31 s long; the test assumes its fifty
+  changes take less. Likely the end of the project and not an interruption; not proved.
+- `audio.tembra.android.desktop.WindowFocusReturnTest.theFocusedHeaderKeepsFocusAndThePlayheadKeepsGoing` (sideways; passed upright): the transport did
+  not play in the lane; alone, 4 of 4 failed with `no control tagged transport.play appeared`. The test asks for a window of 1200 x 800 dp, the
+  whole height of this display, so the transport bar likely lies under the taskbar. Not proved.
+- `audio.tembra.android.KeyboardShortcutsHelperTest.theSystemListHasOneGroupPerScopeWithEveryChord` (both ways): as on the phones.
+
+**The forms** (quickstart §7 step 3; measurement build of `d30b5fc6`, app full screen, the four-track load project):
+
+- Sideways the grid form with all eight rows, upright the focus form with larger pads.
+- Rotated twice while the pattern played: Snare, Level and bar 4 stayed chosen, the transport kept playing, and over the 25 s of the trace xruns,
+  starvation, late hits, inexact passages and callbacks over budget were all 0 (longest callback 857 µs). Not listened to.
+- The largest font (captures only): upright the pad names are whole; sideways "Closed Hat", "Open Hat", "Low Tom" and "High Tom" are cut with an ellipsis.
+
+**The captures**: 17 files in `android/pixel-tablet/` (9 sideways, 8 with `upright` in the name), the notification and do-not-disturb icons painted out. A first
+run was thrown away: the app had opened in a small desktop window. Holding them against the design reference is left to the owner.
+
+### Skipped in this pass
+
+- Left alone at the owner's word: T156, T158, T160's recorded taps, T166, T167, T169.
+- Everything that needs listening, a recording, a screen reader or judgement, among it T159's check of the repeat for dips, the OPPO's dimming by hand
+  and T157's comparison with the design reference.
+- T081's and T157's iOS simulators and `Tembra_Desktop_API37`: not run again; their earlier captures and results stand above.
+- T161's startup and memory on an iPhone, and the head-build timings on the iPhone 14.
+- The Pixel Tablet's, OPPO's and Redmi's lanes ran outside Gradle, so they say nothing about warnings.
+
+### Two of the failures fixed afterwards (2026-12-30)
+
+- `KeyboardShortcutsHelperTest`: it expected every entry of the catalogue, "Open Profile" too, which every build hides since `dff1c059`; it now
+  expects `ShortcutCatalogue.shown`. Test only.
+- `TooltipCoverageTest.tuner`: the instrument buttons have been icons again since `c9580e9d` and showed no name; hover and keyboard focus now show "Guitar" and
+  "Cello" (`TembraTooltipOverlay` in `TunerSelectorControls.kt`).
+- Gradle, workflow `f58adcc12eeda7155b8175128306af2b`, log 0001: "Do the debug app and the :androidApp and :shared:ui device test APKs build with both fixes
+  and no warning?" Yes.
+- Run with `am instrument`: the shortcuts test passed on the Pixel Tablet and the Pixel 7 Pro, `TooltipCoverageTest` 6 of 6 on the Pixel Tablet (sideways,
+  full screen), the tuner's 250 UI tests on the Pixel 7 Pro. Not run on the other phones or on iOS.
