@@ -194,10 +194,17 @@ class ShellPadsTest {
         setShell(shell)
         waitUntil(timeoutMillis = 10_000) { onAllNodes(hasTestTag(TimelineTestTags.clip(0))).fetchSemanticsNodes().isNotEmpty() }
         val untouched = onNodeWithTag(TimelineTestTags.OVERVIEW_WINDOW).getUnclippedBoundsInRoot()
+        // Both fingers land on the clip at every density, in dp from its left edge: a second finger on a clip after a
+        // first one on the empty lane does not zoom (seen at 560 dpi, NOTES.md 2026-12-31), which is not this test's matter.
+        val lane = onNodeWithTag(TimelineTestTags.lane(0)).fetchSemanticsNode().positionInRoot
+        val clip = onNodeWithTag(TimelineTestTags.clip(0)).fetchSemanticsNode().positionInRoot
+        val edge = clip.x - lane.x
         onNodeWithTag(TimelineTestTags.lane(0)).performTouchInput {
-            pinch(start0 = Offset(140f, 44f), end0 = Offset(60f, 44f), start1 = Offset(180f, 44f), end1 = Offset(260f, 44f))
+            val y = centerY
+            fun at(dp: Float) = Offset(edge + dp * density, y)
+            pinch(start0 = at(50f), end0 = at(10f), start1 = at(70f), end1 = at(110f))
         }
-        onNodeWithTag(TimelineTestTags.lane(0)).performTouchInput { swipeLeft(startX = 250f, endX = 50f) }
+        onNodeWithTag(TimelineTestTags.lane(0)).performTouchInput { swipeLeft(startX = 200f * density, endX = 80f * density) }
         waitForIdle()
         val before = onNodeWithTag(TimelineTestTags.OVERVIEW_WINDOW).getUnclippedBoundsInRoot()
         assertTrue(

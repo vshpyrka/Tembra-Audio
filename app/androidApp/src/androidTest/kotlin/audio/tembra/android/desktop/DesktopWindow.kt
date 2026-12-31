@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Rect
 import android.os.SystemClock
+import android.view.WindowInsets
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
@@ -88,6 +89,23 @@ object DesktopWindow {
         val bounds = windowBoundsPx()
         val density = context.resources.displayMetrics.density
         resizeTask(bounds.left, bounds.top, bounds.left + (widthDp * density).toInt(), bounds.top + (heightDp * density).toInt())
+    }
+
+    /**
+     * [resizeTaskDp] with the window kept above the taskbar and inside the display: at most [widthDp] × [heightDp], for a
+     * test that uses the controls at the window's foot (a tablet held sideways is 800 dp high, its taskbar included).
+     */
+    fun resizeTaskDpOnScreen(widthDp: Int, heightDp: Int) {
+        val bounds = windowBoundsPx()
+        val density = context.resources.displayMetrics.density
+        val display = resumedActivity().windowManager.maximumWindowMetrics
+        val bars = display.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars())
+        resizeTask(
+            bounds.left,
+            bounds.top,
+            minOf(bounds.left + (widthDp * density).toInt(), display.bounds.right - bars.right),
+            minOf(bounds.top + (heightDp * density).toInt(), display.bounds.bottom - bars.bottom),
+        )
     }
 
     /**

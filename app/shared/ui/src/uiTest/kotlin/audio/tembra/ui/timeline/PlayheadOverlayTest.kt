@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
@@ -69,7 +70,9 @@ class PlayheadOverlayTest {
     /** The columns in the playhead colour, from the left (the stroke spans several pixels at device densities). */
     private fun ComposeUiTest.playheadColumns(): List<Int> {
         val image = onRoot().captureToImage() // the overlay fills the test's box; the tagged node is the narrow accessible line
-        return (0 until image.width).filter { x -> image.averageColorAt(x, image.height / 2, radius = 0).distanceTo(playhead) < 0.15f }
+        // One copy of the pixels for all columns: a copy per column took 4 s a frame on a slow phone (Redmi Note 5).
+        val pixels = image.toPixelMap()
+        return (0 until pixels.width).filter { x -> pixels[x, pixels.height / 2].distanceTo(playhead) < 0.15f }
     }
 
     /** The centre of the columns in the playhead colour, or null without one. */

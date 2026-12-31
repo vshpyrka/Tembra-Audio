@@ -28,7 +28,7 @@ class WindowFocusReturnTest {
         DesktopWindow.assumeFreeform()
         DesktopApp.grantNotifications()
         DesktopWindow.launchFreeform()
-        DesktopWindow.resizeTaskDp(1200, 800)
+        DesktopWindow.resizeTaskDpOnScreen(1200, 800)
         DesktopApp.tap(PerfAnchors.NAV_TIMELINE)
         DesktopApp.find(PerfAnchors.TIMELINE_CLIP_FIRST)
         // From the start: the session keeps the playhead where an earlier test left it, and a start in the demo's last

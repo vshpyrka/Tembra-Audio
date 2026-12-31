@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
+import kotlin.math.floor
 import kotlin.math.nextDown
 import kotlin.math.roundToInt
 
@@ -19,12 +20,17 @@ import kotlin.math.roundToInt
  * lies inside the window, takes pointer input and shows in a capture. The dp sizes that the layout's rules count with
  * are untouched ([fittedDensity]). [density] asks for a density of the test's own instead of the platform's, which the
  * host keeps where the window holds the box at it. [onDensity] tells the test the pixels of a dp it ended with.
+ *
+ * With [wholeTargets] a lowered density goes on down to a quarter, at which the dp the layout counts in fours (a target's
+ * 44, a sound's pad, the sound column) are whole pixels. A fitted density is no device's, and at one like 0.809 the
+ * column, the pad and two of its buttons, each rounded on its own, leave the third button 1.6 px short of 44 dp.
  */
 @Composable
-internal fun PadsHost(size: DpSize, fontScale: Float = 1f, density: Float? = null, onDensity: (Float) -> Unit = {}, content: @Composable () -> Unit) {
+internal fun PadsHost(size: DpSize, fontScale: Float = 1f, density: Float? = null, wholeTargets: Boolean = false, onDensity: (Float) -> Unit = {}, content: @Composable () -> Unit) {
     val platform = density ?: LocalDensity.current.density
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val fit = fittedDensity(platform, constraints.maxWidth, constraints.maxHeight, size)
+        val fitted = fittedDensity(platform, constraints.maxWidth, constraints.maxHeight, size)
+        val fit = if (wholeTargets && fitted < platform) floor(fitted * 4) / 4 else fitted
         onDensity(fit)
         CompositionLocalProvider(LocalDensity provides Density(fit, fontScale)) {
             Box(Modifier.size(size)) { content() }

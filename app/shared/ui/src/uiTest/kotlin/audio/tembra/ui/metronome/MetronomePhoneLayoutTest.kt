@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -34,7 +35,7 @@ class MetronomePhoneLayoutTest {
         setContent {
             TembraTheme {
                 margin = TembraTheme.spacing.pageMargin
-                Box(modifier = Modifier.requiredSize(host)) {
+                Box(modifier = Modifier.requiredSize(host).testTag(HOST_TAG)) {
                     MetronomeScreenContent(
                         state = MetronomeUiState(loaded = true),
                         callbacks = MetronomeCallbacks.None,
@@ -48,7 +49,12 @@ class MetronomePhoneLayoutTest {
         repeat(3) { mainClock.advanceTimeByFrame() }
     }
 
-    private fun ComposeUiTest.bounds(tag: String): DpRect = onNodeWithTag(tag).getUnclippedBoundsInRoot()
+    /** The bounds within the host: a window narrower than the host centres it, its left edge outside the window. */
+    private fun ComposeUiTest.bounds(tag: String): DpRect {
+        val origin = onNodeWithTag(HOST_TAG).getUnclippedBoundsInRoot()
+        val bounds = onNodeWithTag(tag).getUnclippedBoundsInRoot()
+        return DpRect(bounds.left - origin.left, bounds.top - origin.top, bounds.right - origin.left, bounds.bottom - origin.top)
+    }
 
     private fun assertNear(expected: Dp, actual: Dp, what: String) =
         assertTrue(abs((expected - actual).value) < 0.5f, "$what: expected $expected, was $actual")
@@ -79,5 +85,9 @@ class MetronomePhoneLayoutTest {
         val card = bounds("metronome.dialCard")
         assertNear(margin, card.left, "the dial card's left inset")
         assertNear(host.width - margin, card.right, "the dial card's right edge")
+    }
+
+    private companion object {
+        const val HOST_TAG = "test.host"
     }
 }
