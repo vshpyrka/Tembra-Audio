@@ -169,7 +169,7 @@ so a short pane can size the meter to fit (research R9, landscape table).
 `TunerLayout` (pure, unit-tested): `Stacked` (width under 600 dp, or under 840 dp when the window
 is 480 dp or taller), `Wide` (840 dp or wider and 480 dp or taller), `Landscape` (600 dp or wider
 and shorter than 480 dp); `from(windowSizeClass)` reads window-core's width and height
-breakpoints. Since 2026-12-05 a width under 600 dp takes `Phone` (the instrument tabs, the mode
+breakpoints. Since 2026-12-05 a width under 600 dp takes `Phone` (the instrument icons, the mode
 button, the pill in the Auto Listen card: contracts/tuner-screen.md) and `Stacked` is the medium
 band of a tall window only; `Phone` gives way to `Pocket` under `PocketBelow` as `Stacked` does.
 `TunerLayout.pillInCard` (`Phone`, `Stacked`, `Wide`) says which forms carry the audio-state pill

@@ -21,8 +21,8 @@ import audio.tembra.ui.theme.TembraTheme
  * the stacked and pocket forms put the same two on one row that wraps only at large fonts; none of the three shows the
  * pill; wide and stacked have it in the Auto Listen card's top strip as on the phone, while the pocket form leaves it
  * out entirely (its meter's own status says the same). The tabletop form uses [TunerTabletopSettings]
- * instead and takes a one-row branch with the pill should it ever be passed; the phone form has one row of instrument
- * tabs and the button to the other mode ([ModeSwitchButton]). Phone landscape does not use this bar:
+ * instead and takes a one-row branch with the pill should it ever be passed; the phone form has one row of the
+ * instrument icons and the button to the other mode ([ModeSwitchButton]). Phone landscape does not use this bar:
  * [TunerSettingsColumn] holds the same controls in a column, pill included. It takes only the fields it renders, so
  * the 10 Hz reading never recomposes it.
  */
@@ -70,15 +70,15 @@ internal fun TunerSelectors(
             InstrumentControl(instrument = instrument, onInstrument = callbacks.onInstrument)
             ModeControl(mode = mode, onMode = callbacks.onMode)
         }
-        // The phone: instrument tabs and the one button that switches to the other mode, on one row (wrapping only at
-        // large fonts); the tabs stay put whatever the button's width, and the pill is in the Auto Listen card.
+        // The phone: the instrument icons and the one button that switches to the other mode, on one row (wrapping only at
+        // large fonts); the icons stay put whatever the button's width, and the pill is in the Auto Listen card.
         TunerLayout.Phone -> FlowRow(
             modifier = modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalArrangement = Arrangement.spacedBy(spacing.xs),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            InstrumentTabs(instrument = instrument, onInstrument = callbacks.onInstrument)
+            InstrumentControl(instrument = instrument, onInstrument = callbacks.onInstrument)
             ModeSwitchButton(to = if (mode == TunerMode.AutoListen) TunerMode.ByEar else TunerMode.AutoListen, onMode = callbacks.onMode)
         }
         TunerLayout.Landscape -> Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(spacing.xs)) {
