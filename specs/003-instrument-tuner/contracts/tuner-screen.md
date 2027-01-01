@@ -63,8 +63,8 @@ Phone (2026-12-05, the owner's experiment; `TunerLayout.Phone`, every compact-wi
 Session 2026-12-05):
 Column(testTag "screen.tuner", padding pageMargin, gap md)
 ├── FlowRow(SpaceBetween, wrapping only at large fonts)
-│   ├── TembraTabs(Guitar|Cello)                                  "tuner.instrument", tabs "tuner.instrument.<id>": content-width text, the selected one `primary` with a `focusRingWidth` underline
-│   └── ModeSwitchButton(to = the other mode)                     "tuner.mode.<id of that mode>": a rounded button with that mode's glyph and name, at least 44 dp tall; its label and glyph crossfade while its width glides, its right edge and the tabs staying put
+│   ├── InstrumentControl(Guitar|Cello)                           "tuner.instrument", segments "tuner.instrument.<id>": the icon control of every other form, announced by name, the name as a tooltip on hover and focus (2027-01-01; text tabs before)
+│   └── ModeSwitchButton(to = the other mode)                     "tuner.mode.<id of that mode>": a rounded button with that mode's glyph and name, at least 44 dp tall; its label and glyph crossfade while its width glides, its right edge and the instrument icons staying put
 └── the same AnimatedContent(state.mode) as above
     AutoListen → as above: the pill strip, the meter, the noise gate at the foot (feature 006)
     ByEar → TembraGradientCard "tuner.byEar", one scrolling column, no pill
@@ -138,7 +138,7 @@ Allow the microphone to use Auto Listen.", denied button "Allow microphone".
   order, 44 dp on every control, large-font render with `assertDisplayedWithin` on every label);
   `TunerMeterTest` (scripted `PitchTelemetry`: in-tune pill lit at 2 cents, Flat highlighted at −20,
   Sharp at +20, needle clamped at +80, resting state, semantics text).
-- `uiTest` (2026-12-05): `TunerPhoneLayoutTest` (the tabs, the mode button and its glide, the pill's
+- `uiTest` (2026-12-05): `TunerPhoneLayoutTest` (the instrument icons and their names, the mode button and its glide, the pill's
   corner and the meter staying put when it appears, one controls row at 360 and 390 dp, the string
   count's fade and the picker's glide both ways, the loop button, no pill in By Ear, the mode cards'
   overlap, frozen outgoing card, linear fade and reduce motion), `TunerLargeScreenLayoutTest` (the

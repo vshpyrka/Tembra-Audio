@@ -51,7 +51,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** The phone form of the tuner: instrument tabs, the one mode button, the pill in the Auto Listen card, the By Ear card's one row of string count, preset and loop icon at the card's top, with no pill. */
+/** The phone form of the tuner: the instrument icons, the one mode button, the pill in the Auto Listen card, the By Ear card's one row of string count, preset and loop icon at the card's top, with no pill. */
 @OptIn(ExperimentalTestApi::class)
 class TunerPhoneLayoutTest {
 
@@ -77,7 +77,29 @@ class TunerPhoneLayoutTest {
     private fun ComposeUiTest.bounds(tag: String): DpRect = onNodeWithTag(tag).getUnclippedBoundsInRoot()
 
     @Test
-    fun tabsSelectTheInstrument() = runComposeUiTest {
+    fun theInstrumentsAreIconsAnnouncedByName() = runComposeUiTest {
+        setScreen(listening)
+        for ((tag, name) in listOf("tuner.instrument.guitar" to "Guitar", "tuner.instrument.cello" to "Cello")) {
+            onNodeWithTag("$tag.surface", useUnmergedTree = true).assertExists()
+            onNodeWithTag(tag).assertContentDescriptionEquals(name)
+            onAllNodes(hasText(name), useUnmergedTree = true).assertCountEquals(0)
+        }
+    }
+
+    @Test
+    fun theInstrumentAndModeShareOneRowOnANarrowPhone() = runComposeUiTest {
+        val update = setScreen(listening, width = 360.dp)
+        for ((state, mode) in listOf(listening to "tuner.mode.byEar", byEar to "tuner.mode.autoListen")) {
+            update(state)
+            val instrument = bounds("tuner.instrument")
+            val button = bounds(mode)
+            assertTrue(instrument.right <= button.left, "the instrument selector $instrument runs into the mode button $button")
+            assertTrue(instrument.top < button.bottom && button.top < instrument.bottom, "$instrument and $button are not on one row")
+        }
+    }
+
+    @Test
+    fun theIconsSelectTheInstrument() = runComposeUiTest {
         var picked: Instrument? = null
         callbacks = TunerCallbacks.None.copy(onInstrument = { picked = it })
         setScreen(listening)
@@ -101,7 +123,7 @@ class TunerPhoneLayoutTest {
     }
 
     @Test
-    fun theTabsStayWhereTheyAreWhenTheModeButtonChanges() = runComposeUiTest {
+    fun theInstrumentsStayWhereTheyAreWhenTheModeButtonChanges() = runComposeUiTest {
         val update = setScreen(listening)
         val before = bounds("tuner.instrument.guitar")
         update(byEar)
@@ -359,12 +381,12 @@ class TunerPhoneLayoutTest {
         // Settled: Auto Listen's button names By Ear, By Ear's names Auto Listen.
         val set = pausedSwitch(listening)
         val toByEar = bounds("tuner.mode.byEar")
-        val tabs = bounds("tuner.instrument.guitar")
+        val instruments = bounds("tuner.instrument.guitar")
         set(byEar)
         mainClock.autoAdvance = true
         waitForIdle()
         val toAutoListen = bounds("tuner.mode.autoListen")
-        assertEquals(tabs, bounds("tuner.instrument.guitar"), "the tabs moved between the settled modes")
+        assertEquals(instruments, bounds("tuner.instrument.guitar"), "the instruments moved between the settled modes")
         set(listening)
         waitForIdle()
         mainClock.autoAdvance = false
@@ -375,7 +397,7 @@ class TunerPhoneLayoutTest {
         val high = maxOf(toByEar.width, toAutoListen.width)
         assertTrue(between.width > low && between.width < high, "at 100 ms the button's width ${between.width} is not between the settled widths ${toByEar.width} (By Ear) and ${toAutoListen.width} (Auto Listen)")
         assertTrue(abs(between.right.value - toAutoListen.right.value) <= 0.5f, "at 100 ms the button's right edge ${between.right} is not its settled ${toAutoListen.right} ($between, $toAutoListen)")
-        assertEquals(tabs, bounds("tuner.instrument.guitar"), "at 100 ms the guitar tab is not at its settled bounds")
+        assertEquals(instruments, bounds("tuner.instrument.guitar"), "at 100 ms the guitar icon is not at its settled bounds")
     }
 
     @Test

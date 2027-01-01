@@ -17,7 +17,7 @@ enum class TunerLayout {
     Stacked,
 
     /**
-     * The form of a compact-width window (the phone held upright): instrument tabs and one button that switches to
+     * The form of a compact-width window (the phone held upright): the instrument icons and one button that switches to
      * the other mode on a single row, the audio-state pill inside the Auto Listen card's top right corner, and the By
      * Ear card's string count (the numbers 6 and 7, guitar only), preset picker and loop icon toggle in one row above the
      * string cards, with no foot below them and no audio-state pill in that card.

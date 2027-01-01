@@ -103,6 +103,14 @@ screen and the screenshot for the tablet screen.
   fades as on the phone. Both forms keep their segmented selectors. The landscape, tabletop, book
   and pocket forms are unchanged; the book form keeps the pill in its controls card.
 
+### Session 2027-01-01
+
+- Q (the owner, after the Play build 981): Should a phone held upright keep the text tabs? → A: No.
+  It shows the instrument icons of every other form (the segmented outline control with the guitar
+  headstock and the cello, merged 2026-12-26), in place of the "Guitar" and "Cello" tabs of
+  2026-12-05. The names stay for accessibility services and as tooltips on hover and keyboard focus
+  (FR-024). This replaces the text-only decision of 2026-10-12.
+
 ## User Scenarios & Testing *(mandatory)*
 
 The users of this feature are guitarists and cellists who open Tembra Audio to get their
@@ -301,7 +309,7 @@ cards with the platform screen reader.
 **Acceptance Scenarios**:
 
 1. **Given** a window narrower than 600 dp, **When** either mode is shown, **Then** the
-   instrument tabs and the mode button share one row above the content (amended 2026-12-05;
+   instrument selector and the mode button share one row above the content (amended 2026-12-05;
    before, the selectors stacked in two rows), the meter fills the width, By Ear cards form two
    columns, and nothing is clipped or overlapping.
 2. **Given** a window 840 dp or wider and at least 480 dp tall, **When** either mode is shown,
@@ -363,14 +371,14 @@ cards with the platform screen reader.
   screen. The navigation control and back behaviour from feature 002 MUST remain unchanged (the
   shell's top bar, kept here, was removed on 2026-10-16 by feature 002's amended FR-007), and the Tuner MUST NOT show a transport bar or a right-hand panel at any width.
 - **FR-002**: The screen MUST offer, above the mode content: an instrument selector with exactly
-  two segments, "Guitar" and "Cello", as text without icons (clarified 2026-10-12); a mode selector with the segments "Auto
+  two segments, "Guitar" and "Cello", drawn as icons and announced by name (clarified 2027-01-01); a mode selector with the segments "Auto
   Listen" (microphone icon) and "By Ear" (ear icon); and an audio-state pill. For Guitar only,
   By Ear MUST offer a string-count selector with the segments "6-String" and "7-String" beside
   the tuning preset picker; like the picker (FR-017) it MUST NOT appear in Auto Listen
   (clarified 2026-09-28: Auto Listen is chromatic and does not use it). Exactly one segment of
   each selector MUST be selected at any time. *Amended 2026-12-05: in a window narrower than 600 dp
-  the instrument selector is drawn as two tabs, the mode selector as one button that names the
-  other mode and switches to it, and the string count as "6" and "7". Each keeps its full label
+  the mode selector is drawn as one button that names the other mode and switches to it, and the
+  string count as "6" and "7" (the instrument's two text tabs gave way to the icons on 2027-01-01). Each keeps its full label
   for accessibility services. FR-006 says where the pill sits.*
 - **FR-003**: The tuning presets MUST be the fixed lists below, in this order, with the first
   entry as the default for its instrument and string count. Each preset is shown by name with
@@ -506,7 +514,7 @@ cards with the platform screen reader.
 **Layout, input and accessibility**
 
 - **FR-023**: Both modes MUST adapt to the window: in windows narrower than 600 dp the instrument
-  tabs and the mode button share one row (amended 2026-12-05; before, two rows: instrument and
+  selector and the mode button share one row (amended 2026-12-05; before, two rows: instrument and
   pill; mode), the meter spans the content width and the cards form two columns; in windows 840
   dp or wider that are at least 480 dp tall the selectors share one row, the meter is centred in
   its card and the cards form three columns; between the two widths the layout follows the

@@ -51,7 +51,6 @@ import audio.tembra.ui.designsystem.SegmentWidths
 import audio.tembra.ui.designsystem.SegmentedStyle
 import audio.tembra.ui.designsystem.TembraSegmentedControl
 import audio.tembra.ui.designsystem.TembraStatusPill
-import audio.tembra.ui.designsystem.TembraTabs
 import audio.tembra.ui.designsystem.TembraTooltipOverlay
 import audio.tembra.ui.designsystem.focusIdentity
 import audio.tembra.ui.resources.Res
@@ -68,8 +67,7 @@ import org.jetbrains.compose.resources.painterResource
 import kotlin.math.max
 import kotlin.math.min
 
-// The three selectors' segments depend only on the enums, so they are built once rather than on every recomposition.
-private val instrumentItems = Instrument.entries.map { SegmentSpec(it.id, it.label) }
+// The string-count and mode selectors' segments depend only on the enums, so they are built once rather than on every recomposition.
 private val stringItems = GuitarStringCount.entries.map { SegmentSpec(it.count.toString(), it.label) }
 // Phone: the numbers alone, announced as before.
 private val stringNumberItems = GuitarStringCount.entries.map { SegmentSpec(it.count.toString(), it.label, text = it.count.toString()) }
@@ -371,18 +369,6 @@ private fun RowScope.InstrumentSegment(
         }
         TembraTooltipOverlay(text = entry.label, interactionSource = interactionSource)
     }
-}
-
-/** The instrument as tabs (the phone form): the same ids, `tuner.instrument.<id>`. */
-@Composable
-internal fun InstrumentTabs(instrument: Instrument, onInstrument: (Instrument) -> Unit, modifier: Modifier = Modifier) {
-    TembraTabs(
-        items = instrumentItems,
-        selectedId = instrument.id,
-        onSelect = { id -> Instrument.entries.firstOrNull { it.id == id }?.let(onInstrument) },
-        modifier = modifier,
-        testTag = "tuner.instrument",
-    )
 }
 
 /** The string-count selector (spec FR-003): small, subtle accent, `tuner.strings`; callers show it for guitars only; [numbersOnly] draws "6" and "7" (the phone form), still announced as the labels. */
