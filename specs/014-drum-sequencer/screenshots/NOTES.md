@@ -1615,3 +1615,73 @@ The four UI classes were not rerun on the Pixel Tablet, and no full lane was run
    `MetronomeLayout.PocketBelow`'s own count, and its parts round up. Raising the line to 619 dp would end it.
 4. **The Pads menu button** is at most 0.75 px short of 44 dp at the standard densities (43.7 dp at 450 dpi, 43.8 at 420) and 1.5 px at a few odd ones (391,
    431 dpi). Worked out from the layout's sums, not measured on a device.
+
+### The full device lane on main (2027-01-01)
+
+Main `f8c62286`, built from a clean checkout of it, so the uncommitted instrument icons in the working copy were not in it and are not tested. No code was changed.
+Quickstart §3's run conditions were applied to every device first; the devices ran side by side. Passed / failed / skipped:
+
+| Target | core | engine | data | UI | app, with `MemoryLeakTest` |
+|---|---|---|---|---|---|
+| Pixel 6 Pro | 867/0/0 | 158/**1**/0 | 219/0/0 | 2538/0/6 | 42/0/15 |
+| Pixel 7 Pro | 867/0/0 | 158/0/1 | 219/0/0 | 2538/0/6 | 42/0/15 |
+| Pixel Tablet, sideways | 867/0/0 | 159/0/0 | 219/0/0 | 2544/0/0 full screen | 57/0/0 |
+| Pixel Tablet, upright | 867/0/0 | 159/0/0 | 219/0/0 | 2538/0/6 full screen | 57/0/0 |
+| OPPO CPH2239 | 867/0/0 | 157/**1**/1 | 219/0/0 | 2536/0/8 | 41/**1**/15, second run |
+| Redmi Note 5 | 867/0/0 | 157/0/2 | 219/0/0 | 2536/0/8 | 42/0/15 |
+| iPhone 18 Pro simulator, `checkIos` | 867/0/0 | 159/0/0 | 219/0/0 | 2551/0/0 | none |
+
+**Failures on the devices:**
+
+- Pixel 6 Pro, `TransportTimingEndToEndTest.audibleSecondsFollowWallTimeWithoutStarvation`: `fifo starvation during playback (6 after settling, rose at [] s)
+  expected:<0> but was:<6>`. Alone it passed 3 of 3. The cause was not looked for.
+- OPPO, `MetronomeTimingEndToEndTest.ticksAreFiveHundredMillisecondsApartAndTheFirstArrivesQuickly`: `start latency 160.470154 ms`. Alone it passed 3 of 3. It
+  failed on 2026-12-30 too.
+- OPPO, `MemoryLeakTest.aStoppedPlaybackServiceIsCollected`: `leakcanary.NoLeakAssertionFailedError: Application memory leaks were detected:` the static
+  `ResourcesImpl.mAppContext` → `ContextImpl.mOuterContext` → `PlaybackForegroundService`. The same leak as on 2026-12-30, held by ColorOS's framework; the
+  other devices pass.
+- OPPO, first app run only: `MemoryLeakTest.padsOpenedAndLeftIsCollected` (`no control tagged nav.item.pads appeared`) and
+  `aRecreatedAndClosedMainWindowIsCollected` (`no control tagged nav.item.tuner appeared`). ColorOS's "Use USB to" panel had opened over the app when the phone
+  reconnected. With the panel closed both passed in the second run, the one in the table.
+
+**The Pixel Tablet's UI tests ran twice.** The tablet was in its desktop mode, so the first run opened in a floating window: upright (576 × 921 dp) 2536/0/8,
+sideways (921 × 576 dp) 2526/10/8. Run again full screen, all ten passed; the table has those runs. The ten, in the 1843 × 1056 px window:
+
+| Test | Message |
+|---|---|
+| `SecondaryClickTest.bothTrackHeaderFormsOpenTheTrackMenuAtThePointerAndDoNotSelect` | `the menu (Offset(418.0, 323.0) – Offset(738.0, 931.0) px) is not at the pointer Offset(418.0, 627.0) px` |
+| `SecondaryClickTest.aProjectCardOpensItsMenuAtThePointerAndDoesNotOpenTheProject` | `the menu (Offset(478.0, 511.0) – Offset(798.0, 1023.0) px) is not at the pointer Offset(478.0, 767.0) px` |
+| `MixerStripTest.aSecondaryClickOpensTheTrackMenuAtThePointer` | `the menu (Offset(418.0, 267.0) – Offset(738.0, 875.0) px) is not at the pointer Offset(418.0, 567.0) px` |
+| `TembraMenuAtPointerTest.aCornerOfTheListIsAtThePointerWhicheverWayItOpens` | `a list (Rect.fromLTRB(398.0, 307.0, 718.0, 819.0)) has not room on both sides of a pointer in Rect.fromLTRB(358.0, 267.0, 2201.0, 1131.0): the window is too small for this case` |
+| `EffectsNarrowWindowTest.aSecondaryClickOpensTheCardsMenuWithACornerAtThePointerInsideTheWindow` | `Cannot start a mouse gesture outside the Compose root bounds, mouse position is Offset(216.0, 1112.0) and bounds are Rect.fromLTRB(0.0, 0.0, 1843.0, 1056.0)` |
+| `EffectsLargeFontTest.at360DpEveryOpenCardItsHeaderAndTheTransportBarAreWhole` | `Assert failed: The component with TestTag = 'effects.knob.0.drive' is not displayed!` |
+| `EffectsLargeFontTest.atTheLargestFontEveryOpenCardItsHeaderAndTheTransportBarAreWhole` | `Assert failed: The component with TestTag = 'effects.chip.0.tube' is not displayed!` |
+| `MetronomeSettingsSheetTest.theSheetOpensFullyExpanded` | `the style pill DpRect(left=661.0.dp, top=496.0.dp, right=765.0.dp, bottom=540.0.dp) is cut off by the window (bottom 528.0)` |
+| `TrackSettingsInlineRowTest.theChevronOpensTheInlineRowUnderTheHeaderAndAnotherTrackReplacesIt` | `expected:<[expand(t1), expand(t2), expand(null)]> but was:<[expand(t1), expand(t2)]>` |
+| `TunerScreenLayoutTest.reduceMotionStillMovesNeedle` | `needle did not move under reduce motion: Color(0.1254902, 0.10980392, 0.17254902, 1.0, sRGB IEC61966-2.1) -> Color(0.1254902, 0.10980392, 0.17254902, 1.0, sRGB IEC61966-2.1)` |
+
+Whether any of the ten also shows a fault a person would meet in so low a window was not looked into.
+
+**Skipped by the tests themselves:**
+
+- `TooltipCoverageTest`, 6: needs a window of 1200 × 780 dp. Ran and passed on the tablet sideways in full screen only.
+- `TrackpadGesturesTest`, 2, on the OPPO and the Redmi: needs Android 14.
+- The app module's 15 free-form window tests on the four phones: no such windows there. They ran and passed on the tablet.
+- `AndroidBackTest` and `LaidOutWindowSizeTest` in the tablet's floating window; passed full screen.
+- `OutputCallbackHintTest` on the OPPO and the Redmi: no hint sessions.
+- `NativeAudioEngineEffectsTest.theMonitoredInputComesBackAsEchoesThroughTheArmedTracksDelay` on the Redmi and the Pixel 7 Pro: the microphone gave digital silence.
+
+**Not run:** the desktop emulators, the iPad's `TembraDesktopTests`, any test lane on the iPhone 14, `checkAndroidHost`, `engineHostTest`, and everything that needs
+listening, a recording, a screen reader or judgement.
+
+**Gradle**, workflow `06bd995add4a25f6efe84751c6275cb7`:
+
+- "Do the app and all five modules' device test APKs build from a clean main f8c62286 with no warnings?" Yes.
+- "Does checkIos pass on the iPhone 18 Pro simulator on a clean main f8c62286?" Yes: 3,796 passed, 0 failed, 0 skipped.
+- "Does the Android release build of a clean main f8c62286 build with no warnings?" Yes.
+
+The Android device runs themselves went through `am instrument`, not `checkAndroidDevice`.
+
+**Afterwards** the release build of this main was installed on the four phones, the Pixel Tablet and the iPhone 14, without launching it. The projects on the
+Android devices were compared with copies made before the app tests and are unchanged, and the settings changed for the runs were put back. One is left: the OPPO's
+`usb_remeber_selection` went from 1 to 0 when its USB panel opened or was closed, and ColorOS refuses to have it set over adb.
