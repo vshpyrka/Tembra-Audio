@@ -243,17 +243,18 @@ class TrackHeaderTest {
     }
 
     @Test
-    fun disarmedCompactRowKeepsTheChipAndHasNoRecord() = runComposeUiTest {
+    fun disarmedCompactRowOmitsTheChipAndHasNoRecord() = runComposeUiTest {
         setCompact(narrow = true)
-        onNodeWithText("Guitar", useUnmergedTree = true).assertExists()
+        onNodeWithText("Guitar", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithTag(TimelineTestTags.header(1)).assertContentDescriptionEquals("Track 2, Guitar, −2.4dB, muted")
         onNodeWithTag(TimelineTestTags.record(1)).assertDoesNotExist()
         onNodeWithTag(TimelineTestTags.arm(1)).assertIsOff()
     }
 
     @Test
-    fun armedButNotRecordHereKeepsTheChip() = runComposeUiTest {
+    fun armedButNotRecordHereOmitsTheChipAndHasNoRecord() = runComposeUiTest {
         setCompact(item = track.copy(armed = true, recordHere = false), narrow = true)
-        onNodeWithText("Guitar", useUnmergedTree = true).assertExists()
+        onNodeWithText("Guitar", useUnmergedTree = true).assertDoesNotExist()
         onNodeWithTag(TimelineTestTags.record(1)).assertDoesNotExist()
     }
 
