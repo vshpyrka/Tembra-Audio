@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,6 +30,8 @@ import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import audio.tembra.ui.testing.runComposeUiTest
+import audio.tembra.ui.theme.LocalTembraMotion
+import audio.tembra.ui.theme.TembraMotion
 import audio.tembra.ui.theme.TembraTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -44,6 +47,8 @@ class MasterVolumePopupTest {
 
     private val volumes = mutableListOf<Int>()
     private var dismissed = 0
+    private val open = mutableStateOf(true)
+    private var reduceMotion = false
 
     /** [percent] is held as state: a volume reported through `onVolume` is shown back, as the screen's state does. */
     private fun ComposeUiTest.setPopup(percent: Int = 80, onPercent: ((Int) -> Unit) -> Unit = {}) {
@@ -51,17 +56,20 @@ class MasterVolumePopupTest {
             TembraTheme {
                 var current by remember { mutableStateOf(percent) }
                 onPercent { current = it }
-                Box(Modifier.fillMaxSize().testTag(WINDOW), contentAlignment = Alignment.BottomStart) {
-                    Box(Modifier.padding(start = 4.dp, bottom = 10.dp).size(44.dp).testTag(ANCHOR)) {
-                        MasterVolumePopup(
-                            percent = current,
-                            onVolume = {
-                                volumes += it
-                                current = it
-                            },
-                            onDismiss = { dismissed++ },
-                            clearance = CLEARANCE,
-                        )
+                CompositionLocalProvider(LocalTembraMotion provides TembraMotion(reduceMotion = reduceMotion)) {
+                    Box(Modifier.fillMaxSize().testTag(WINDOW), contentAlignment = Alignment.BottomStart) {
+                        Box(Modifier.padding(start = 4.dp, bottom = 10.dp).size(44.dp).testTag(ANCHOR)) {
+                            MasterVolumePopup(
+                                open = open.value,
+                                percent = current,
+                                onVolume = {
+                                    volumes += it
+                                    current = it
+                                },
+                                onDismiss = { dismissed++ },
+                                clearance = CLEARANCE,
+                            )
+                        }
                     }
                 }
             }
@@ -138,6 +146,34 @@ class MasterVolumePopupTest {
         tapThroughTheWindow(onNodeWithTag(WINDOW))
         assertEquals(2, dismissed, "a tap outside did not ask to dismiss")
         assertEquals(emptyList(), volumes)
+    }
+
+    /** The card stays while it shrinks back into the button and is gone once it has; opening it again on the way keeps it. */
+    @Test
+    fun theCardStaysComposedUntilItHasShrunkAway() = runComposeUiTest {
+        setPopup()
+        waitForIdle()
+        mainClock.autoAdvance = false
+        open.value = false
+        mainClock.advanceTimeBy(100)
+        onNodeWithTag(MASTER_POPUP_TAG).assertExists()
+        open.value = true
+        mainClock.advanceTimeBy(600)
+        onNodeWithTag(MASTER_POPUP_TAG).assertExists()
+        open.value = false
+        mainClock.advanceTimeBy(600)
+        onNodeWithTag(MASTER_POPUP_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun reduceMotionClosesTheCardAtOnce() = runComposeUiTest {
+        reduceMotion = true
+        setPopup()
+        waitForIdle()
+        mainClock.autoAdvance = false
+        open.value = false
+        repeat(4) { mainClock.advanceTimeByFrame() }
+        onNodeWithTag(MASTER_POPUP_TAG).assertDoesNotExist()
     }
 
     private fun ComposeUiTest.screenBounds(tag: String): Rect {
