@@ -64,6 +64,12 @@ class ExpressiveSliderTest {
     }
 
     @Test
+    fun aGivenUnfilledColourReplacesTheGreyAlone() = runComposeUiTest {
+        val parts = partsAt(0.1f, 0.9f) { MasterVolumeSlider(percent = 75, onVolume = {}, testTag = TAG, unfilled = Color.Blue) }
+        assertEquals(listOf("filled", "other ${Color.Blue}"), parts)
+    }
+
+    @Test
     fun theGainFillsToItsLevel() = runComposeUiTest {
         assertEquals(listOf("filled", "empty", "empty"), partsAt(0.1f, 0.6f, 0.9f) { GainSlider(gain = GainDb.clamped(-40f), onGain = {}, testTag = TAG) })
     }

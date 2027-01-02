@@ -18,6 +18,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
@@ -35,10 +36,10 @@ internal object ExpressiveSliderDefaults {
 
 /** The theme's `secondaryContainer` is a strong magenta, so the unfilled part keeps the design system's grey. */
 @Composable
-private fun expressiveSliderColors(): SliderColors = SliderDefaults.colors(
+private fun expressiveSliderColors(unfilled: Color = TembraTheme.colors.surfaceContainerHighest): SliderColors = SliderDefaults.colors(
     thumbColor = TembraTheme.colors.primary,
     activeTrackColor = TembraTheme.colors.primary,
-    inactiveTrackColor = TembraTheme.colors.surfaceContainerHighest,
+    inactiveTrackColor = unfilled,
 )
 
 /**
@@ -90,12 +91,17 @@ internal fun ExpressiveSliderThumb(interactionSource: MutableInteractionSource, 
 /**
  * Material 3 Expressive's track, filled from its start to the handle. [endStop] draws the dot that marks where the grey
  * part ends, which the design asks for unless the slider's ends are labelled. No step is marked: the app's sliders have
- * up to 199 of them.
+ * up to 199 of them. [unfilled] is the grey part's colour, for a slider on a surface that the usual grey fades into.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ExpressiveSliderTrack(state: SliderState, modifier: Modifier = Modifier, endStop: Boolean = true) {
-    val colors = expressiveSliderColors()
+internal fun ExpressiveSliderTrack(
+    state: SliderState,
+    modifier: Modifier = Modifier,
+    endStop: Boolean = true,
+    unfilled: Color = TembraTheme.colors.surfaceContainerHighest,
+) {
+    val colors = expressiveSliderColors(unfilled)
     val dot = colors.activeTrackColor
     SliderDefaults.Track(
         sliderState = state,

@@ -174,7 +174,13 @@ internal fun MasterVolumePopup(
                 horizontalArrangement = Arrangement.spacedBy(masterPercentGap()),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                MasterVolumeSlider(percent = percent, onVolume = onVolume, modifier = Modifier.width(PopupSliderWidth))
+                MasterVolumeSlider(
+                    percent = percent,
+                    onVolume = onVolume,
+                    modifier = Modifier.width(PopupSliderWidth),
+                    // The sliders' usual grey is all but the card's own colour.
+                    unfilled = TembraTheme.colors.outlineVariant,
+                )
                 MasterVolumePercent(percent = percent)
             }
         }

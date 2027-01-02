@@ -4,8 +4,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * What the app's sliders share (the metronome's tempo slider, feature 004 research R10, and the tuner's noise gate,
- * feature 006 research R9): the 6 dp track and the 16 dp handle with its state layer.
+ * The tuner's noise gate and the developer gallery's sliders (feature 006 research R9): the 6 dp track and the 16 dp
+ * handle with its state layer, whose strength the Expressive handle shares. The other sliders take
+ * [ExpressiveSliderDefaults].
  */
 internal object TembraSliderDefaults {
     val TrackHeight: Dp = 6.dp

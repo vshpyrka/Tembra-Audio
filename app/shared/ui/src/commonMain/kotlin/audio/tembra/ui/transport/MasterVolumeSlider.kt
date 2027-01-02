@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -41,7 +42,7 @@ import kotlin.math.roundToInt
  * keys 10 %; it reads "Master volume, 80 percent" and keeps Material's range semantics for `setProgress`. Changes
  * reach [onVolume] while dragging, so the engine's 10 ms ramp follows the finger (SC-006). The wide bar shows it inline
  * ([MasterVolumeInline]); the phone bar inside the speaker button's pop-up ([MasterVolumePopup]). The track's part
- * from its start to the handle is drawn in `primary`, the rest stays `surfaceContainerHighest`.
+ * from its start to the handle is drawn in `primary`, the rest in [unfilled].
  */
 @Composable
 internal fun MasterVolumeSlider(
@@ -50,6 +51,7 @@ internal fun MasterVolumeSlider(
     modifier: Modifier = Modifier,
     interactionSource: MutableInteractionSource? = null,
     testTag: String = TAG,
+    unfilled: Color = TembraTheme.colors.surfaceContainerHighest,
 ) {
     val source = interactionSource ?: remember { MutableInteractionSource() }
     val current by rememberUpdatedState(percent)
@@ -84,7 +86,7 @@ internal fun MasterVolumeSlider(
         steps = 99,
         interactionSource = source,
         thumb = { ExpressiveSliderThumb(source) },
-        track = { ExpressiveSliderTrack(it) },
+        track = { ExpressiveSliderTrack(it, unfilled = unfilled) },
     )
 }
 
