@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -39,6 +40,7 @@ import audio.tembra.ui.theme.TembraIcons
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.components.DeleteTrackDialog
 import audio.tembra.ui.timeline.components.GainReadout
+import audio.tembra.ui.timeline.components.InstrumentGlyphs
 import audio.tembra.ui.timeline.components.InstrumentLabelMenu
 import audio.tembra.ui.timeline.components.MuteSoloButton
 import audio.tembra.ui.timeline.TimelineCopy
@@ -112,7 +114,20 @@ internal fun TrackSettingsForm(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(TrackSettingsCopy.label, style = TembraTheme.typography.bodyLarge, color = colors.onSurface)
-                Text(state.labelText, style = TembraTheme.typography.bodyLarge, color = colors.primary)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    state.label?.let { label ->
+                        Icon(
+                            imageVector = TembraIcons.vector(InstrumentGlyphs.of(label)),
+                            contentDescription = null,
+                            tint = colors.primary,
+                            modifier = Modifier.size(spacing.pickerIconSize),
+                        )
+                    }
+                    Text(state.labelText, style = TembraTheme.typography.bodyLarge, color = colors.primary)
+                }
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing.md)) {

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -40,6 +41,7 @@ import audio.tembra.ui.designsystem.pointerMenuAnchor
 import audio.tembra.ui.designsystem.pointerMenuItem
 import audio.tembra.ui.designsystem.rememberPointerMenuAnchor
 import audio.tembra.ui.theme.TembraIcon
+import audio.tembra.ui.theme.TembraIcons
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.TimelineCopy
 import audio.tembra.ui.timeline.TimelineTestTags
@@ -133,7 +135,17 @@ internal fun TrackHeader(
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(spacing.sm), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Box(Modifier.size(DotSize).background(if (track.audible) tint else tint.copy(alpha = DimmedAlpha), CircleShape))
+            val leadColor = if (track.audible) tint else tint.copy(alpha = DimmedAlpha)
+            if (track.label != null) {
+                Icon(
+                    imageVector = TembraIcons.vector(InstrumentGlyphs.of(track.label)),
+                    contentDescription = null,
+                    tint = leadColor,
+                    modifier = Modifier.size(LeadIconSize),
+                )
+            } else {
+                Box(Modifier.size(DotSize).background(leadColor, CircleShape))
+            }
             Text(
                 text = track.name,
                 style = TembraTheme.typography.labelLarge,

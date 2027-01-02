@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -40,6 +41,7 @@ import audio.tembra.ui.designsystem.pointerMenuAnchor
 import audio.tembra.ui.designsystem.pointerMenuItem
 import audio.tembra.ui.designsystem.rememberPointerMenuAnchor
 import audio.tembra.ui.theme.TembraIcon
+import audio.tembra.ui.theme.TembraIcons
 import audio.tembra.ui.theme.TembraTheme
 import audio.tembra.ui.timeline.TimelineTestTags
 import audio.tembra.ui.timeline.TrackUi
@@ -135,9 +137,20 @@ internal fun TrackHeaderCompact(
         horizontalArrangement = Arrangement.spacedBy(spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(DotSize).background(if (track.audible) tint else tint.copy(alpha = DimmedAlpha), CircleShape))
-        // The name and what follows it share all the room the controls leave, the name taking what the chip does not: a
-        // spacer beside the name would halve that room and cut a short name off. What is left stays empty before M.
+        val leadColor = if (track.audible) tint else tint.copy(alpha = DimmedAlpha)
+        val leadSize = if (track.label != null) LeadIconSize else DotSize
+        if (track.label != null) {
+            Icon(
+                imageVector = TembraIcons.vector(InstrumentGlyphs.of(track.label)),
+                contentDescription = null,
+                tint = leadColor,
+                modifier = Modifier.size(LeadIconSize),
+            )
+        } else {
+            Box(Modifier.size(DotSize).background(leadColor, CircleShape))
+        }
+        // The name and what follows it share all the room the controls leave, with the instrument shown in place of
+        // the leading dot.
         Row(
             modifier = Modifier.weight(1f),
             horizontalArrangement = Arrangement.spacedBy(spacing.xs),
@@ -149,13 +162,11 @@ internal fun TrackHeaderCompact(
                 color = if (track.audible) colors.onSurface else colors.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false).widthIn(min = NameMinWidth).padding(start = max(spacing.xs, nameStart - spacing.md - DotSize - spacing.xs)),
+                modifier = Modifier.weight(1f, fill = false).widthIn(min = NameMinWidth).padding(start = max(spacing.xs, nameStart - spacing.md - leadSize - spacing.xs)),
             )
-            // While armed with Record available here the chip makes room for the Record control (contract, "Layout rules").
+            // While armed with Record available here keep the Record control beside the name (contract, "Layout rules").
             if (track.armed && track.recordHere) {
                 RecordButton(state = recordState, onRecord = onRecord, testTag = TimelineTestTags.record(index))
-            } else {
-                track.label?.let { InstrumentChip(it) }
             }
         }
         MuteSoloButton(letter = "M", description = MUTE_DESCRIPTION, checked = track.muted, tint = tint, onCheckedChange = onMute, testTag = TimelineTestTags.mute(index))
@@ -207,4 +218,5 @@ internal const val TRACK_MENU_DESCRIPTION = "Track menu"
 internal val HeaderHeight = 56.dp
 internal val NameMinWidth = 72.dp
 internal val DotSize = 10.dp
+internal val LeadIconSize = 20.dp
 internal const val DimmedAlpha = 0.4f
