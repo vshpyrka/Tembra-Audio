@@ -1,15 +1,10 @@
 package audio.tembra.ui.transport
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
@@ -33,20 +28,20 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import audio.tembra.ui.designsystem.ExpressiveSliderThumb
+import audio.tembra.ui.designsystem.ExpressiveSliderTrack
 import audio.tembra.ui.designsystem.TembraSlider
-import audio.tembra.ui.designsystem.TembraSliderDefaults
-import audio.tembra.ui.designsystem.TembraSliderThumb
 import audio.tembra.ui.perf.PerfAnchors
 import audio.tembra.ui.theme.TembraTheme
 import kotlin.math.roundToInt
 
 /**
- * The master volume (spec FR-007): a Material slider over 0–100 % in whole steps on the design system's 6 dp track and
- * 16 dp `primary` handle ([TembraSliderThumb], as the tempo slider and the noise gate). Arrows move it 1 %, the page
+ * The master volume (spec FR-007): a Material slider over 0–100 % in whole steps on Material 3 Expressive's track and
+ * handle ([ExpressiveSliderTrack], [ExpressiveSliderThumb], as the tempo, the gain and the pan). Arrows move it 1 %, the page
  * keys 10 %; it reads "Master volume, 80 percent" and keeps Material's range semantics for `setProgress`. Changes
  * reach [onVolume] while dragging, so the engine's 10 ms ramp follows the finger (SC-006). The wide bar shows it inline
  * ([MasterVolumeInline]); the phone bar inside the speaker button's pop-up ([MasterVolumePopup]). The track's part
- * from its start to the handle's centre is drawn in `primary`, the rest stays `surfaceContainerHighest`.
+ * from its start to the handle is drawn in `primary`, the rest stays `surfaceContainerHighest`.
  */
 @Composable
 internal fun MasterVolumeSlider(
@@ -56,7 +51,6 @@ internal fun MasterVolumeSlider(
     interactionSource: MutableInteractionSource? = null,
     testTag: String = TAG,
 ) {
-    val colors = TembraTheme.colors
     val source = interactionSource ?: remember { MutableInteractionSource() }
     val current by rememberUpdatedState(percent)
     val currentOnVolume by rememberUpdatedState(onVolume)
@@ -89,35 +83,9 @@ internal fun MasterVolumeSlider(
         valueRange = VolumeRange,
         steps = 99,
         interactionSource = source,
-        thumb = { TembraSliderThumb(source) },
-        track = { sliderState ->
-            // Material lays the track out between the handle's centre at 0 % and at 100 %, so a fraction of the track's
-            // width ends under the handle's centre on both platforms; the value is read from the slider's own state, so
-            // the fill follows the finger without a frame's lag.
-            val fraction = masterFillFraction(sliderState.value, VolumeRange)
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(TembraSliderDefaults.TrackHeight)
-                    .background(colors.surfaceContainerHighest, CircleShape),
-            ) {
-                if (fraction > 0f) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth(fraction)
-                            .height(TembraSliderDefaults.TrackHeight)
-                            .background(colors.primary, CircleShape),
-                    )
-                }
-            }
-        },
+        thumb = { ExpressiveSliderThumb(source) },
+        track = { ExpressiveSliderTrack(it) },
     )
-}
-
-/** The share of the track in `primary`: [value] in [range] as a fraction, 0 at the start and 1 at the end. */
-internal fun masterFillFraction(value: Float, range: ClosedFloatingPointRange<Float>): Float {
-    val span = range.endInclusive - range.start
-    return if (span <= 0f) 0f else ((value - range.start) / span).coerceIn(0f, 1f)
 }
 
 /**
