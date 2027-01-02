@@ -14,6 +14,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -45,6 +46,7 @@ import audio.tembra.core.project.Pan
 import audio.tembra.core.project.TrackId
 import audio.tembra.ui.designsystem.FaderDefaults
 import audio.tembra.ui.designsystem.ScrollbarShown
+import audio.tembra.ui.designsystem.VuDialHeight
 import audio.tembra.ui.session.InputTelemetry
 import audio.tembra.ui.shortcuts.LocalOverlayStack
 import audio.tembra.ui.shortcuts.OverlayStack
@@ -288,6 +290,61 @@ class MixerSheetTest {
         assertTrue(calls.any { it.startsWith("gain(t2,") }, "the fader did not move: $calls")
         assertTrue(calls.none { it.startsWith("height") || it == "toggle" }, "the sheet moved under the fader drag: $calls")
         assertEquals("settled", calls.last())
+    }
+
+    private fun ComposeUiTest.dialRoom(): Dp =
+        onNodeWithTag(MixerTestTags.solo(0)).getUnclippedBoundsInRoot().top - onNodeWithTag(MixerTestTags.number(0)).getUnclippedBoundsInRoot().bottom
+
+    /** The dial comes out with the sheet on its way up and goes back with it on its way down, without a jump at either end. */
+    @Test
+    fun theDialComesOutAndGoesBackWithTheSheet() = runComposeUiTest {
+        setSheet(lanes = 600.dp, frozen = true)
+        val closed = dialRoom()
+        onNodeWithTag(MixerTestTags.vu(0)).assertDoesNotExist()
+
+        fun walk(height: MixerHeight): List<Dp> {
+            callbacks.onMixerHeight(height)
+            return List(FRAMES_OF_A_MOVE) {
+                mainClock.advanceTimeByFrame()
+                dialRoom()
+            }
+        }
+
+        val up = walk(MixerHeight.Full)
+        val open = dialRoom()
+        onNodeWithTag(MixerTestTags.vu(0)).assertIsDisplayed()
+        assertTrue(open > closed + VuDialHeight, "the full strip has $open between its number and Solo, the compact one $closed")
+        assertTrue(up.zipWithNext().all { (a, b) -> b >= a - 0.5.dp }, "the room shrinks on the way up: $up")
+        assertTrue(up.count { it > closed + 1.dp && it < open - 1.dp } >= 3, "the dial jumps out: $up")
+
+        val down = walk(MixerHeight.Half)
+        assertTrue(down.zipWithNext().all { (a, b) -> b <= a + 0.5.dp }, "the room grows on the way down: $down")
+        assertTrue(down.count { it > closed + 1.dp && it < open - 1.dp } >= 3, "the dial jumps away: $down")
+        assertNear(closed, dialRoom(), "the room at the half height again")
+        onNodeWithTag(MixerTestTags.vu(0)).assertDoesNotExist()
+    }
+
+    /** Under a finger the dial is part of the way out while the sheet is, before anything has settled. */
+    @Test
+    fun theDialFollowsAFingerBetweenTheHeights() = runComposeUiTest {
+        setSheet(lanes = 600.dp)
+        val closed = dialRoom()
+        onNodeWithTag(MixerTestTags.HANDLE).performTouchInput {
+            down(center)
+            repeat(10) { moveBy(Offset(0f, -18f * densityScale)) }
+        }
+        waitForIdle()
+        onNodeWithTag(MixerTestTags.vu(0)).assertExists()
+        val partly = dialRoom()
+        assertEquals(emptyList(), calls, "the sheet settled under the finger")
+        onNodeWithTag(MixerTestTags.HANDLE).performTouchInput {
+            repeat(10) { moveBy(Offset(0f, -18f * densityScale)) }
+            up()
+        }
+        waitForIdle()
+        assertEquals(listOf("height(Full)"), calls)
+        val open = dialRoom()
+        assertTrue(partly > closed + 1.dp && partly < open - 1.dp, "the room under the finger is $partly, between $closed and $open")
     }
 
     /** Data model §5 (T082): the anchors at the four reference widths; the half sheet is never under 240 dp; the expanded one leaves 192 dp of lanes. */
@@ -550,6 +607,8 @@ class MixerSheetTest {
     }
 
     private companion object {
+        /** More than the 300 ms the sheet takes between its heights, in 16 ms frames. */
+        const val FRAMES_OF_A_MOVE = 30
         const val LANES_MARKER = "lanes.top"
         const val LANES_BOX = "lanes.box"
         val LANES_MARKER_HEIGHT = 40.dp

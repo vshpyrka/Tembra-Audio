@@ -35,6 +35,8 @@ internal fun MixerStripRow(
     listState: LazyListState = rememberLazyListState(),
     /** False while a take runs: the strips' menus offer no move or delete (feature 010, spec FR-018). */
     canReorder: Boolean = true,
+    /** How far the full form's controls are out, while the sheet moves between its heights. */
+    reveal: StripReveal = StripReveal.Shown,
 ) {
     val spacing = TembraTheme.spacing
     LaunchedEffect(listState) {
@@ -61,6 +63,7 @@ internal fun MixerStripRow(
                 isFirst = strip.index == 0,
                 isLast = strip.index == strips.lastIndex,
                 canReorder = canReorder,
+                reveal = reveal,
             )
         }
     }

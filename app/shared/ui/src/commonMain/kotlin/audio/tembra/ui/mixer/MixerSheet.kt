@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,6 +69,10 @@ import kotlin.math.roundToInt
  * Back (a `NavigationBackHandler` registered inside the Timeline entry, so it outranks the shell's back stack while the
  * sheet is open) and the shell's close-overlay action (Escape, ⌘.) close it. Composed while open or still animating
  * shut; otherwise it takes no space. `paneTitle` "Mixer", tag `mixer.sheet`.
+ *
+ * Between the half and the full height the strips' VU dial and pan knob come out with the sheet itself: [StripReveal]
+ * is the offset's share of that way, read in layout and draw, so they follow a finger as they follow the handle's
+ * button, and go back the same way. They are composed while the sheet is anywhere past the half height.
  *
  * The meters (research R6; spec FR-015): the root's `drawWithContent` reads [telemetry] once per frame into one shared
  * snapshot inside the `timeline.mixerFrame` section and then draws the strips, whose meters and dials read that
@@ -146,6 +151,26 @@ internal fun MixerSheet(
     }
     // The meters' feed (research R6): one snapshot per sheet, the frame tick while open, the 10 Hz mirror for semantics.
     val feed = rememberMeterFeed(active = ui.open, strips = ui.strips, inputTelemetry = inputTelemetry)
+    val reveal = remember(state) {
+        StripReveal {
+            val offset = state.offset
+            val fraction = when {
+                currentUi.anchors.singleAnchor || offset.isNaN() -> Float.NaN
+                // At rest the height says it, not the offset: after a resize the anchors are a frame behind the box.
+                state.settledAt(MixerSheetValue.Full) -> 1f
+                state.settledAt(MixerSheetValue.Half) -> 0f
+                else -> revealFraction(-offset, -state.anchors.positionOf(MixerSheetValue.Half), -state.anchors.positionOf(MixerSheetValue.Full))
+            }
+            if (fraction.isNaN()) 1f else fraction
+        }
+    }
+    val pastHalf by remember(reveal) { derivedStateOf { reveal.fraction() > 0f } }
+    // The state's form is the asked height's; on the way the full height's controls are on the strips too.
+    val form = if (pastHalf && ui.form == StripForm.Compact && !ui.anchors.singleAnchor && ui.anchors.full > ui.anchors.half) {
+        StripForm.of(MixerHeight.Full, ui.anchors.full.value)
+    } else {
+        ui.form
+    }
     // Under a keyboard (X on a desktop, where the input mode is the keyboard): an opening sheet moves the focus to the
     // handle, so Tab walks the strips next instead of the toolbar and every track header; a closing one hands it back
     // to the toolbar's Mixer button, so X and Tab carry on from there (the T092 desktop pass's two findings). The close
@@ -236,7 +261,7 @@ internal fun MixerSheet(
                 modifier = Modifier.focusRequester(handleFocus),
             )
             Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                MixerStripRow(strips = ui.strips, form = ui.form, selectedIndex = ui.selectedIndex, callbacks = callbacks, feed = feed, modifier = Modifier.weight(1f), canReorder = ui.canReorder)
+                MixerStripRow(strips = ui.strips, form = form, selectedIndex = ui.selectedIndex, callbacks = callbacks, feed = feed, modifier = Modifier.weight(1f), canReorder = ui.canReorder, reveal = reveal)
                 MasterStrip(master = ui.master, callbacks = callbacks, feed = feed, modifier = Modifier.padding(end = spacing.pageMargin))
             }
         }
