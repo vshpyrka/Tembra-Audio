@@ -1,5 +1,11 @@
 package audio.tembra.ui.transport
 
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.rememberTransition
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,11 +16,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -83,9 +92,7 @@ internal fun MasterVolumeButton(
                     }
                 },
         )
-        if (open) {
-            MasterVolumePopup(percent = percent, onVolume = onVolume, onDismiss = { open = false }, clearance = popupClearance)
-        }
+        MasterVolumePopup(open = open, percent = percent, onVolume = onVolume, onDismiss = { open = false }, clearance = popupClearance)
     }
 }
 
@@ -98,25 +105,54 @@ internal fun MasterVolumeButton(
  * card answers an Escape that reaches Compose itself, sent to its focused slider. The card is the root of a window of
  * its own, so it carries [anchorRoot] for the journeys' UiAutomator, and its first measure is the `transport.masterPopup`
  * section (contracts/perf-instrumentation.md).
+ *
+ * It grows out of the button and shrinks back into it: the card fades and scales between [CLOSED_SCALE] and its full
+ * size about the point of its edge nearest the anchor's centre, over the theme's standard motion, in draw alone, so its
+ * layout and the slider's bounds are final from the first frame. It stays composed until it has shrunk away; while it
+ * does, it no longer takes the focus, so the next touch reaches the screen below. Reduce motion shows and hides it at once.
  */
 @Composable
 internal fun MasterVolumePopup(
+    open: Boolean,
     percent: Int,
     onVolume: (Int) -> Unit,
     onDismiss: () -> Unit,
     clearance: Dp = 0.dp,
 ) {
+    // The card outlives `open` by its closing motion.
+    val shown = remember { MutableTransitionState(false) }
+    shown.targetState = open
+    if (!shown.currentState && !shown.targetState) return
     val daw = TembraTheme.daw
     val spacing = TembraTheme.spacing
+    val motion = TembraTheme.motion
     val density = LocalDensity.current
     val margin = spacing.sm
+    val spec: FiniteAnimationSpec<Float> =
+        if (motion.reduceMotion) snap() else tween(motion.standardDuration, easing = motion.standardEasing)
+    val transition = rememberTransition(shown, label = "masterVolumePopup")
+    val scale = transition.animateFloat(transitionSpec = { spec }, label = "scale") { if (it) 1f else CLOSED_SCALE }
+    val alpha = transition.animateFloat(transitionSpec = { spec }, label = "alpha") { if (it) 1f else 0f }
     val position = remember(density, clearance, margin) {
         with(density) { AboveAnchor(clearance = clearance.roundToPx(), margin = margin.roundToPx()) }
     }
-    RegisterOverlay(onDismiss)
-    Popup(popupPositionProvider = position, onDismissRequest = onDismiss, properties = PopupProperties(focusable = true)) {
+    if (open) RegisterOverlay(onDismiss)
+    Popup(
+        popupPositionProvider = position,
+        // A closing card has nothing left to dismiss: a tap on the button meanwhile opens it again, and its own report of a
+        // touch outside must not undo that.
+        onDismissRequest = if (open) onDismiss else null,
+        properties = PopupProperties(focusable = open),
+    ) {
         Surface(
             modifier = Modifier
+                // Read in the draw phase: the motion recomposes and measures nothing.
+                .graphicsLayer {
+                    this.alpha = alpha.value
+                    scaleX = scale.value
+                    scaleY = scale.value
+                    transformOrigin = TransformOrigin(position.originX, position.originY)
+                }
                 .anchorRoot()
                 .traceFirstMeasure(PerfSection.TRANSPORT_MASTER_POPUP)
                 .testTag(MASTER_POPUP_TAG)
@@ -147,9 +183,15 @@ internal fun MasterVolumePopup(
 
 /**
  * [clearance] px above the anchor, centred on it and at least [margin] px inside the window's sides; below the anchor by
- * the same clearance only when the window has no room above it.
+ * the same clearance only when the window has no room above it. Placing the card also fixes the point it grows from,
+ * as fractions of its size: [originX] under the anchor's centre, [originY] on the edge that faces the anchor.
  */
 private class AboveAnchor(private val clearance: Int, private val margin: Int) : PopupPositionProvider {
+    var originX by mutableFloatStateOf(0.5f)
+        private set
+    var originY by mutableFloatStateOf(1f)
+        private set
+
     override fun calculatePosition(
         anchorBounds: IntRect,
         windowSize: IntSize,
@@ -161,12 +203,19 @@ private class AboveAnchor(private val clearance: Int, private val margin: Int) :
         val x = if (rightmost < margin) (windowSize.width - popupContentSize.width) / 2 else centred.coerceIn(margin, rightmost)
         val above = anchorBounds.top - clearance - popupContentSize.height
         val y = if (above >= 0) above else anchorBounds.bottom + clearance
+        if (popupContentSize.width > 0) {
+            originX = ((anchorBounds.left + anchorBounds.width / 2f - x) / popupContentSize.width).coerceIn(0f, 1f)
+        }
+        originY = if (above >= 0) 1f else 0f
         return IntOffset(x, y)
     }
 }
 
 internal const val MASTER_BUTTON_TAG = PerfAnchors.TRANSPORT_MASTER_BUTTON
 internal const val MASTER_POPUP_TAG = "transport.master.popup"
+
+/** The card's size when it starts to grow and when it has shrunk away. */
+private const val CLOSED_SCALE = 0.8f
 
 /** The pop-up's slider: wider than the phone bar could ever give it inline. */
 private val PopupSliderWidth = 200.dp
