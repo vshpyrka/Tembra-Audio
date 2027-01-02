@@ -1,8 +1,11 @@
 package audio.tembra.ui.tuner
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -18,7 +21,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -34,6 +39,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.ContentScale
@@ -41,11 +47,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.tuner.GuitarStringCount
 import audio.tembra.core.tuner.Instrument
 import audio.tembra.core.tuner.TunerMode
-import audio.tembra.ui.designsystem.SegmentAccent
 import audio.tembra.ui.designsystem.SegmentSpec
 import audio.tembra.ui.designsystem.SegmentWidths
 import audio.tembra.ui.designsystem.SegmentedStyle
@@ -67,11 +74,25 @@ import org.jetbrains.compose.resources.painterResource
 import kotlin.math.max
 import kotlin.math.min
 
-// The string-count and mode selectors' segments depend only on the enums, so they are built once rather than on every recomposition.
-private val stringItems = GuitarStringCount.entries.map { SegmentSpec(it.count.toString(), it.label) }
-// Phone: the numbers alone, announced as before.
-private val stringNumberItems = GuitarStringCount.entries.map { SegmentSpec(it.count.toString(), it.label, text = it.count.toString()) }
+// The mode selector's segments depend only on the enum, so they are built once rather than on every recomposition.
 private val modeItems = TunerMode.entries.map { SegmentSpec(it.id, it.label, if (it == TunerMode.AutoListen) TembraIcon.Mic else TembraIcon.Hearing) }
+
+private val STRING_KEYCAP_GAP = 4.dp
+private val STRING_KEYCAP_HEIGHT = 44.dp
+private val STRING_KEYCAP_MIN_WIDTH = 42.dp
+private val STRING_KEYCAP_RADIUS = 9.dp
+private val STRING_KEYCAP_PAD_COMPACT = 9.dp
+private val STRING_KEYCAP_PAD_WIDE = 12.dp
+private val STRING_KEYCAP_LED_WIDTH_OFF = 14.dp
+private val STRING_KEYCAP_LED_WIDTH_ON = 18.dp
+private val STRING_KEYCAP_LED_HEIGHT = 2.5.dp
+private val STRING_KEYCAP_LED_TOP = 5.dp
+private val STRING_KEYCAP_CONTENT_TOP_OFFSET = 4.dp
+private val STRING_KEYCAP_BEVEL_HEIGHT = 2.dp
+private val STRING_PEG_GLYPH_WIDTH = 10.dp
+private val STRING_PEG_GLYPH_HEIGHT = 15.dp
+private val PEG_YS_SIX = floatArrayOf(0.22f, 0.50f, 0.78f)
+private val PEG_YS_SEVEN = floatArrayOf(0.15f, 0.38f, 0.61f, 0.85f)
 
 private val INSTRUMENT_PILL_HEIGHT = 38.dp
 private val INSTRUMENT_SEGMENT_HEIGHT = 30.dp
@@ -371,7 +392,12 @@ private fun RowScope.InstrumentSegment(
     }
 }
 
-/** The string-count selector (spec FR-003): small, subtle accent, `tuner.strings`; callers show it for guitars only; [numbersOnly] draws "6" and "7" (the phone form), still announced as the labels. */
+/**
+ * The string-count selector (spec FR-003): two separate DAW hardware keycaps (`tuner.strings`) with an illuminated
+ * top LED strip, subtle recessed bottom bevel, and mini tuning-peg dot pattern (3+3 for 6-string, 4+3 for 7-string).
+ * Intentionally distinct from the sliding capsule [InstrumentControl] above it. Callers show it for guitars only;
+ * [numbersOnly] draws "6" and "7" (the phone form), still announced as the full labels.
+ */
 @Composable
 internal fun StringCountControl(
     guitarStrings: GuitarStringCount,
@@ -380,17 +406,225 @@ internal fun StringCountControl(
     widths: SegmentWidths = SegmentWidths.Content,
     numbersOnly: Boolean = false,
 ) {
-    TembraSegmentedControl(
-        items = if (numbersOnly) stringNumberItems else stringItems,
-        selectedId = guitarStrings.count.toString(),
-        onSelect = { id -> GuitarStringCount.entries.firstOrNull { it.count.toString() == id }?.let(onGuitarStrings) },
-        style = SegmentedStyle.Small,
-        modifier = modifier,
-        accent = SegmentAccent.Subtle,
-        widths = widths,
-        testTag = "tuner.strings",
-    )
+    val equalWidth = widths == SegmentWidths.Equal
+    Row(
+        modifier = modifier.testTag("tuner.strings"),
+        horizontalArrangement = Arrangement.spacedBy(STRING_KEYCAP_GAP),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        for (entry in GuitarStringCount.entries) {
+            StringCountKeycap(
+                entry = entry,
+                selected = entry == guitarStrings,
+                equalWidth = equalWidth,
+                numbersOnly = numbersOnly,
+                onSelect = onGuitarStrings,
+            )
+        }
+    }
 }
+
+@Composable
+private fun RowScope.StringCountKeycap(
+    entry: GuitarStringCount,
+    selected: Boolean,
+    equalWidth: Boolean,
+    numbersOnly: Boolean,
+    onSelect: (GuitarStringCount) -> Unit,
+) {
+    val colors = TembraTheme.colors
+    val spacing = TembraTheme.spacing
+    val motion = TembraTheme.motion
+    val interactionSource = remember { MutableInteractionSource() }
+    val hovered by interactionSource.collectIsHoveredAsState()
+    val pressed by interactionSource.collectIsPressedAsState()
+    val focused by interactionSource.collectIsFocusedAsState()
+    val active = hovered || pressed
+
+    val animSpec = if (motion.reduceMotion) snap<Color>() else tween<Color>(motion.effectiveDuration, easing = motion.standardEasing)
+    val selectedFill = lerp(colors.surfaceContainerHigh, colors.primaryContainer, 0.14f)
+    val idleFill = lerp(colors.surfaceContainerLowest, colors.surfaceContainerLow, 0.55f)
+    val targetFill = when {
+        selected -> selectedFill
+        pressed -> colors.surfaceContainer
+        hovered -> colors.surfaceContainerLow
+        else -> idleFill
+    }
+    val fill by animateColorAsState(targetValue = targetFill, animationSpec = animSpec, label = "stringKeycapFill")
+
+    val targetBorder = when {
+        focused -> colors.primary
+        selected -> colors.primaryContainer.copy(alpha = 0.65f)
+        active -> colors.outline.copy(alpha = 0.72f)
+        else -> colors.outlineVariant.copy(alpha = 0.55f)
+    }
+    val border by animateColorAsState(targetValue = targetBorder, animationSpec = animSpec, label = "stringKeycapBorder")
+
+    val targetLed = if (selected) colors.primary else colors.outlineVariant.copy(alpha = 0.55f)
+    val ledColor by animateColorAsState(targetValue = targetLed, animationSpec = animSpec, label = "stringKeycapLed")
+
+    val ledGlowAlpha by animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
+        animationSpec = if (motion.reduceMotion) snap() else tween(motion.effectiveDuration, easing = motion.standardEasing),
+        label = "stringKeycapLedGlow",
+    )
+
+    val targetContent = when {
+        selected -> colors.onSurface
+        active -> colors.onSurfaceVariant
+        else -> colors.outline
+    }
+    val contentColor by animateColorAsState(targetValue = targetContent, animationSpec = animSpec, label = "stringKeycapContent")
+
+    val tag = "tuner.strings.${entry.count}"
+    val drawnText = if (numbersOnly) entry.count.toString() else entry.label
+    val primaryGlow = colors.primaryContainer
+    val ledGlow = colors.primary
+    val focusStroke = spacing.focusRingWidth
+    val seamStroke = spacing.seam
+
+    Box(
+        modifier = Modifier
+            .then(if (equalWidth) Modifier.weight(1f) else Modifier)
+            .testTag(tag)
+            .focusIdentity(tag)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .selectable(
+                selected = selected,
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Tab,
+                onClick = { if (!selected) onSelect(entry) },
+            )
+            .semantics { contentDescription = entry.label }
+            .minimumInteractiveComponentSize(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            modifier = Modifier
+                .testTag("$tag.surface")
+                .then(
+                    if (equalWidth) {
+                        Modifier.fillMaxWidth()
+                    } else {
+                        Modifier.widthIn(min = STRING_KEYCAP_MIN_WIDTH)
+                    },
+                )
+                .height(STRING_KEYCAP_HEIGHT)
+                .drawBehind {
+                    val cornerPx = STRING_KEYCAP_RADIUS.toPx()
+                    val outerCorner = CornerRadius(cornerPx)
+
+                    // Subtle outer halo behind the lit keycap.
+                    if (ledGlowAlpha > 0.01f) {
+                        drawRoundRect(
+                            color = primaryGlow.copy(alpha = 0.14f * ledGlowAlpha),
+                            topLeft = Offset(-1.dp.toPx(), -1.dp.toPx()),
+                            size = Size(size.width + 2.dp.toPx(), size.height + 2.dp.toPx()),
+                            cornerRadius = CornerRadius(cornerPx + 1.dp.toPx()),
+                        )
+                    }
+
+                    // Keycap body.
+                    drawRoundRect(color = fill, cornerRadius = outerCorner)
+
+                    // Recessed bottom bevel lip for tactile hardware depth.
+                    val bevelH = STRING_KEYCAP_BEVEL_HEIGHT.toPx()
+                    val bevelAlpha = if (selected) 0.28f else 0.44f
+                    drawRoundRect(
+                        color = Color.Black.copy(alpha = bevelAlpha),
+                        topLeft = Offset(1.dp.toPx(), size.height - bevelH - 0.5.dp.toPx()),
+                        size = Size(size.width - 2.dp.toPx(), bevelH),
+                        cornerRadius = CornerRadius(cornerPx / 2f),
+                    )
+
+                    // Border stroke (thickens cleanly on keyboard focus).
+                    val strokeW = if (focused) focusStroke.toPx() else seamStroke.toPx()
+                    val inset = strokeW / 2f
+                    drawRoundRect(
+                        color = border,
+                        topLeft = Offset(inset, inset),
+                        size = Size(size.width - strokeW, size.height - strokeW),
+                        cornerRadius = CornerRadius(cornerPx - inset),
+                        style = Stroke(width = strokeW),
+                    )
+
+                    // Top illuminated LED bar (widens and glows softly when selected).
+                    val ledW = lerp(STRING_KEYCAP_LED_WIDTH_OFF.toPx(), STRING_KEYCAP_LED_WIDTH_ON.toPx(), ledGlowAlpha)
+                    val ledH = STRING_KEYCAP_LED_HEIGHT.toPx()
+                    val ledLeft = (size.width - ledW) / 2f
+                    val ledTop = STRING_KEYCAP_LED_TOP.toPx()
+                    val ledCorner = CornerRadius(ledH / 2f)
+                    if (ledGlowAlpha > 0.01f) {
+                        val haloExpand = 2.dp.toPx()
+                        drawRoundRect(
+                            color = ledGlow.copy(alpha = 0.34f * ledGlowAlpha),
+                            topLeft = Offset(ledLeft - haloExpand, ledTop - haloExpand * 0.65f),
+                            size = Size(ledW + haloExpand * 2f, ledH + haloExpand * 1.3f),
+                            cornerRadius = CornerRadius((ledH + haloExpand * 1.3f) / 2f),
+                        )
+                    }
+                    drawRoundRect(
+                        color = ledColor,
+                        topLeft = Offset(ledLeft, ledTop),
+                        size = Size(ledW, ledH),
+                        cornerRadius = ledCorner,
+                    )
+                }
+                .padding(
+                    start = if (numbersOnly) STRING_KEYCAP_PAD_COMPACT else STRING_KEYCAP_PAD_WIDE,
+                    end = if (numbersOnly) STRING_KEYCAP_PAD_COMPACT else STRING_KEYCAP_PAD_WIDE,
+                    top = STRING_KEYCAP_CONTENT_TOP_OFFSET,
+                ),
+            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            HeadstockPegGlyph(
+                isSevenString = entry == GuitarStringCount.Seven,
+                tint = contentColor,
+                accentDot = if (selected) colors.primary else contentColor,
+            )
+            Text(
+                text = drawnText,
+                style = TembraTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "\"tnum\" 1"),
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** Mini headstock tuning-peg dots: 3+3 for 6-string, 4+3 for 7-string (the extra low-B peg sits at bottom-left). */
+@Composable
+private fun HeadstockPegGlyph(
+    isSevenString: Boolean,
+    tint: Color,
+    accentDot: Color,
+) {
+    Canvas(modifier = Modifier.size(width = STRING_PEG_GLYPH_WIDTH, height = STRING_PEG_GLYPH_HEIGHT)) {
+        val leftX = size.width * 0.25f
+        val rightX = size.width * 0.75f
+        val radius = 1.2.dp.toPx()
+        if (isSevenString) {
+            for (i in 0..2) {
+                val y = size.height * PEG_YS_SEVEN[i]
+                drawCircle(color = tint, radius = radius, center = Offset(leftX, y))
+                drawCircle(color = tint, radius = radius, center = Offset(rightX, y))
+            }
+            // Extra 7th low-B peg dot.
+            drawCircle(color = accentDot, radius = radius, center = Offset(leftX, size.height * PEG_YS_SEVEN[3]))
+        } else {
+            for (f in PEG_YS_SIX) {
+                val y = size.height * f
+                drawCircle(color = tint, radius = radius, center = Offset(leftX, y))
+                drawCircle(color = tint, radius = radius, center = Offset(rightX, y))
+            }
+        }
+    }
+}
+
+private fun lerp(start: Float, stop: Float, fraction: Float): Float = start + (stop - start) * fraction
 
 /** The mode selector (spec FR-001): small, primary accent, `tuner.mode`. */
 @Composable
