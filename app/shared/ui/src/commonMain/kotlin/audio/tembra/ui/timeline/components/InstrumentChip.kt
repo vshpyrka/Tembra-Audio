@@ -33,9 +33,8 @@ internal fun InstrumentChip(label: InstrumentLabel, modifier: Modifier = Modifie
         horizontalArrangement = Arrangement.spacedBy(spacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        InstrumentGlyphs.of(label)?.let { icon ->
-            Icon(imageVector = TembraIcons.vector(icon), contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(spacing.segmentIconSmall))
-        }
+        val icon = InstrumentGlyphs.of(label)
+        Icon(imageVector = TembraIcons.vector(icon), contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(spacing.segmentIconSmall))
         Text(label.displayName, style = TembraTheme.typography.labelSmall, color = colors.onSurfaceVariant, maxLines = 1)
     }
 }

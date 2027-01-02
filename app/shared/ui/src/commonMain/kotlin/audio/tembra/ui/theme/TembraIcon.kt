@@ -35,6 +35,18 @@ import audio.tembra.ui.resources.ic_grid_on_24
 import audio.tembra.ui.resources.ic_grid_view_24
 import audio.tembra.ui.resources.ic_hearing_24
 import audio.tembra.ui.resources.ic_instant_mix_24
+import audio.tembra.ui.resources.ic_label_bass_24
+import audio.tembra.ui.resources.ic_label_brass_24
+import audio.tembra.ui.resources.ic_label_drums_24
+import audio.tembra.ui.resources.ic_label_guitar_24
+import audio.tembra.ui.resources.ic_label_keys_24
+import audio.tembra.ui.resources.ic_label_loops_24
+import audio.tembra.ui.resources.ic_label_other_24
+import audio.tembra.ui.resources.ic_label_percussion_24
+import audio.tembra.ui.resources.ic_label_strings_24
+import audio.tembra.ui.resources.ic_label_synth_24
+import audio.tembra.ui.resources.ic_label_vocals_24
+import audio.tembra.ui.resources.ic_label_woodwind_24
 import audio.tembra.ui.resources.ic_library_music_24
 import audio.tembra.ui.resources.ic_metronome_24
 import audio.tembra.ui.resources.ic_mic_24
@@ -181,4 +193,17 @@ enum class TembraIcon(internal val resource: DrawableResource) {
     DrumLowTom(Res.drawable.ic_drum_low_tom_24),
     DrumHighTom(Res.drawable.ic_drum_high_tom_24),
     DrumCrash(Res.drawable.ic_drum_crash_24),
+    // Timeline instrument label glyphs (solid filled Style D + Style C "Other", tintable 24dp vectors).
+    LabelVocals(Res.drawable.ic_label_vocals_24),
+    LabelGuitar(Res.drawable.ic_label_guitar_24),
+    LabelBass(Res.drawable.ic_label_bass_24),
+    LabelDrums(Res.drawable.ic_label_drums_24),
+    LabelPercussion(Res.drawable.ic_label_percussion_24),
+    LabelKeys(Res.drawable.ic_label_keys_24),
+    LabelSynth(Res.drawable.ic_label_synth_24),
+    LabelStrings(Res.drawable.ic_label_strings_24),
+    LabelBrass(Res.drawable.ic_label_brass_24),
+    LabelWoodwind(Res.drawable.ic_label_woodwind_24),
+    LabelLoops(Res.drawable.ic_label_loops_24),
+    LabelOther(Res.drawable.ic_label_other_24),
 }

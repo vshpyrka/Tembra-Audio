@@ -4,18 +4,22 @@ import audio.tembra.core.project.InstrumentLabel
 import audio.tembra.ui.theme.TembraIcon
 
 /**
- * The glyph an instrument label shows beside its text (contracts/design-system-additions.md "Icons"): Material Symbols
- * has none for Guitar, Bass, Drums, Percussion, Synth, Brass and Woodwind, whose chips show the text only, as the
- * tuner's selector does.
+ * The tintable 24 dp glyph each instrument label shows beside its text in [InstrumentLabelMenu] and [InstrumentChip].
+ * All twelve labels carry a solid tintable icon (`ic_label_*_24.xml`, traced from the approved artwork).
  */
 internal object InstrumentGlyphs {
-    fun of(label: InstrumentLabel): TembraIcon? = when (label) {
-        InstrumentLabel.Vocals -> TembraIcon.Mic
-        InstrumentLabel.Keys -> TembraIcon.Piano
-        InstrumentLabel.Strings, InstrumentLabel.Other -> TembraIcon.MusicNote
-        InstrumentLabel.Loops -> TembraIcon.GraphicEq
-        InstrumentLabel.Guitar, InstrumentLabel.Bass, InstrumentLabel.Drums, InstrumentLabel.Percussion,
-        InstrumentLabel.Synth, InstrumentLabel.Brass, InstrumentLabel.Woodwind,
-        -> null
+    fun of(label: InstrumentLabel): TembraIcon = when (label) {
+        InstrumentLabel.Vocals -> TembraIcon.LabelVocals
+        InstrumentLabel.Guitar -> TembraIcon.LabelGuitar
+        InstrumentLabel.Bass -> TembraIcon.LabelBass
+        InstrumentLabel.Drums -> TembraIcon.LabelDrums
+        InstrumentLabel.Percussion -> TembraIcon.LabelPercussion
+        InstrumentLabel.Keys -> TembraIcon.LabelKeys
+        InstrumentLabel.Synth -> TembraIcon.LabelSynth
+        InstrumentLabel.Strings -> TembraIcon.LabelStrings
+        InstrumentLabel.Brass -> TembraIcon.LabelBrass
+        InstrumentLabel.Woodwind -> TembraIcon.LabelWoodwind
+        InstrumentLabel.Loops -> TembraIcon.LabelLoops
+        InstrumentLabel.Other -> TembraIcon.LabelOther
     }
 }
