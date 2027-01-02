@@ -189,7 +189,7 @@ class NoiseGateSliderTest {
 
     /**
      * Where the fill ends, in pixels from the left of the slider node: the end of the run of [fill]-coloured pixels that
-     * starts just past the place the handle's disc covers at "Off". -1 when there is no such run.
+     * starts just past the place the handle covers at "Off". -1 when there is no such run.
      */
     private fun ComposeUiTest.fillEndPx(fill: Color): Int {
         val pixels = onNodeWithTag("tuner.noiseGate.slider").captureToImage().toPixelMap()
@@ -400,15 +400,18 @@ class NoiseGateSliderTest {
         // A size in dp lands on whole pixels (44 dp is 107.25 px on the fold emulator), so the half dp that Compose's
         // own size assertions allow is allowed here.
         assertTrue(handle.width >= 44.dp - 0.5.dp && handle.height >= 44.dp - 0.5.dp, "the handle's touch box is $handle")
-        // The disc drawn in the box keeps its 16 dp and sits at the box's centre.
+        // The handle drawn in the box is the Expressive bar, 4 dp wide and 44 dp tall, at the box's centre.
         val slider = onNodeWithTag("tuner.noiseGate.slider").getUnclippedBoundsInRoot()
         val pixels = onNodeWithTag("tuner.noiseGate.slider").captureToImage().toPixelMap()
         val centreX = (((handle.left + handle.right).value / 2f - slider.left.value) * pixelDensity).roundToInt()
         val centreY = pixels.height / 2
-        assertTrue(pixels[centreX, centreY].distanceTo(primary) < 0.1f, "no disc at the centre of the handle's box")
-        val outside = (14f * pixelDensity).roundToInt()
-        assertTrue(pixels[centreX - outside, centreY].distanceTo(primary) > 0.1f, "the disc is wider than 16 dp to the left")
-        assertTrue(pixels[centreX, centreY - outside].distanceTo(primary) > 0.1f, "the disc is taller than 16 dp")
+        assertTrue(pixels[centreX, centreY].distanceTo(primary) < 0.1f, "no handle at the centre of its box")
+        val beside = (4f * pixelDensity).roundToInt()
+        assertTrue(pixels[centreX - beside, centreY].distanceTo(primary) > 0.1f, "the handle is wider than 4 dp to the left")
+        assertTrue(pixels[centreX + beside, centreY].distanceTo(primary) > 0.1f, "the handle is wider than 4 dp to the right")
+        val above = (18f * pixelDensity).roundToInt()
+        assertTrue(pixels[centreX, centreY - above].distanceTo(primary) < 0.1f, "the handle does not reach up")
+        assertTrue(pixels[centreX, centreY + above].distanceTo(primary) < 0.1f, "the handle does not reach down")
     }
 
     @Test

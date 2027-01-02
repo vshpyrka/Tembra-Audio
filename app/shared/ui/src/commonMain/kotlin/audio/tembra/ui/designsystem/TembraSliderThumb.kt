@@ -15,12 +15,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import audio.tembra.ui.theme.TembraTheme
 
 /**
- * The handle of the noise gate and the developer gallery's sliders: a `primary` disc, always
- * [TembraSliderDefaults.ThumbSize] across and centred in its box, with a state layer on hover, press, drag and focus
- * read from the slider's own [interactionSource], and the focus ring. The box is the handle's touch target: `ThumbSize`
- * wide and a touch target tall unless the caller's [modifier] gives a larger one (it comes first on the root, so a
- * caller's `Modifier.size` wins). The gallery keeps the default; the noise gate makes it a touch target in both
- * directions (feature 006, spec FR-018).
+ * The handle of the developer gallery's sliders: a `primary` disc, always [TembraSliderDefaults.ThumbSize] across and
+ * centred in its box, with a state layer on hover, press, drag and focus read from the slider's own
+ * [interactionSource], and the focus ring. The box is the handle's touch target: `ThumbSize` wide and a touch target
+ * tall unless the caller's [modifier] gives a larger one (it comes first on the root, so a caller's `Modifier.size`
+ * wins). The app's other sliders take [ExpressiveSliderThumb].
  */
 @Composable
 internal fun TembraSliderThumb(interactionSource: MutableInteractionSource, modifier: Modifier = Modifier) {
