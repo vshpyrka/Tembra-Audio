@@ -1,14 +1,9 @@
 package audio.tembra.ui.tracksettings
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -21,17 +16,18 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import audio.tembra.core.project.Pan
+import audio.tembra.ui.designsystem.ExpressiveCenteredSliderTrack
+import audio.tembra.ui.designsystem.ExpressiveSliderThumb
 import audio.tembra.ui.designsystem.TembraSlider
-import audio.tembra.ui.designsystem.TembraSliderDefaults
-import audio.tembra.ui.designsystem.TembraSliderThumb
 import audio.tembra.ui.theme.TembraTheme
 import kotlin.math.roundToInt
 
 /**
  * The track's pan in the settings form (feature 012, spec FR-007; contracts/mixer-ui.md "PanSlider"): a slider over
- * −100 … 100 in whole percent on the design system's track and handle, hard left at its left end, the centre in the
- * middle, with the readout ("L 35", "C", "R 20") after it. Reads "Pan, L 35" and keeps Material's range semantics for
- * `setProgress`; changes reach [onPan] while dragging, the release [onSettled] (one undo step, FR-005).
+ * −100 … 100 in whole percent on Material 3 Expressive's centered track, filled from the middle towards the side the
+ * sound leans to, hard left at its left end, with the readout ("L 35", "C", "R 20") after it. Reads "Pan, L 35" and
+ * keeps Material's range semantics for `setProgress`; changes reach [onPan] while dragging, the release [onSettled]
+ * (one undo step, FR-005).
  */
 @Composable
 internal fun PanSlider(
@@ -64,15 +60,8 @@ internal fun PanSlider(
             steps = 2 * Pan.MAX - 1,
             onValueChangeFinished = onSettled,
             interactionSource = source,
-            thumb = { TembraSliderThumb(source) },
-            track = {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(TembraSliderDefaults.TrackHeight)
-                        .background(colors.surfaceContainerHighest, CircleShape),
-                )
-            },
+            thumb = { ExpressiveSliderThumb(source) },
+            track = { ExpressiveCenteredSliderTrack(it) },
         )
         Text(
             text = pan.readout,

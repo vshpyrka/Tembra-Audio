@@ -1,13 +1,8 @@
 package audio.tembra.ui.metronome.components
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -27,17 +22,17 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import audio.tembra.core.metronome.Tempo
 import audio.tembra.core.metronome.TempoMarking
+import audio.tembra.ui.designsystem.ExpressiveSliderThumb
+import audio.tembra.ui.designsystem.ExpressiveSliderTrack
 import audio.tembra.ui.designsystem.TembraSlider
-import audio.tembra.ui.designsystem.TembraSliderDefaults
-import audio.tembra.ui.designsystem.TembraSliderThumb
 import audio.tembra.ui.metronome.MetronomeCopy
 import audio.tembra.ui.theme.TembraTheme
 import kotlin.math.roundToInt
 
 /**
  * The tempo slider under the dial (research R8, R10): a Material [Slider] over 40–240 in whole numbers, restyled with
- * the design's 6 dp `surfaceContainerHighest` track and the design system's 16 dp `primary` handle
- * ([TembraSliderThumb], shared with the tuner's noise gate since feature 006), between the end labels "40" and "240";
+ * Material 3 Expressive's track, filled to the tempo, and its upright `primary` handle
+ * ([ExpressiveSliderTrack], [ExpressiveSliderThumb]), between the end labels "40" and "240";
  * the handle's box is 44 dp tall, so the slider is a whole touch target. Left and Right come from Material, Up and Down
  * from [TembraSlider]; the page keys move the tempo by ten, as on the dial. The handle keeps Material's feedback: a `primary` state layer on hover,
  * press, drag and focus, and the focus ring.
@@ -91,16 +86,10 @@ internal fun TempoSlider(
             valueRange = Tempo.MIN.toFloat()..Tempo.MAX.toFloat(),
             steps = Tempo.MAX - Tempo.MIN - 1,
             interactionSource = source,
-            // The drawn handle is 16 dp; its box is a touch target tall, which makes the slider (and its node) 44 dp.
-            thumb = { TembraSliderThumb(source) },
-            track = {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(TembraSliderDefaults.TrackHeight)
-                        .background(colors.surfaceContainerHighest, CircleShape),
-                )
-            },
+            // The handle is a touch target tall, which makes the slider (and its node) 44 dp.
+            thumb = { ExpressiveSliderThumb(source) },
+            // The printed 40 and 240 mark the ends, so the track needs no dot there.
+            track = { ExpressiveSliderTrack(it, endStop = false) },
         )
         Text(text = Tempo.MAX.toString(), style = labelStyle, color = colors.outline)
     }
