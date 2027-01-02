@@ -60,6 +60,7 @@ Android captures use the status-bar demo mode; the iPad capture comes from `Temb
 
 - `competitor-native-audio-analysis.md` — the competitor binary analysis (source of truth).
 - `handoff-competitor-analysis.md` — session handoff notes for that analysis (device, tooling, method).
+- `expressive-slider-audit.md` — every slider in the app against the Material 3 Expressive slider designs, with a recommendation for each (2027-01-02).
 
 ## External sources
 
