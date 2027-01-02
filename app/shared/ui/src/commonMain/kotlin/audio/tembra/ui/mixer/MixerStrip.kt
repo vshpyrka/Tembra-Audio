@@ -74,6 +74,8 @@ internal fun MixerStrip(
     isFirst: Boolean = false,
     isLast: Boolean = false,
     canReorder: Boolean = true,
+    /** How far the dial and the knob are out, while the sheet moves between its heights. */
+    reveal: StripReveal = StripReveal.Shown,
 ) {
     val daw = TembraTheme.daw
     val colors = TembraTheme.colors
@@ -156,6 +158,7 @@ internal fun MixerStrip(
             onResetClip = onResetClip,
             onSelect = onSelect,
             text = text,
+            reveal = reveal,
         )
     }
 }
@@ -172,6 +175,7 @@ private fun StripBody(
     onResetClip: () -> Unit,
     onSelect: () -> Unit,
     text: Color,
+    reveal: StripReveal,
 ) {
     val colors = TembraTheme.colors
     val spacing = TembraTheme.spacing
@@ -181,25 +185,35 @@ private fun StripBody(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(spacing.xs),
     ) {
-        StripLabel(
-            text = strip.number.toString(),
-            style = TembraTheme.typographyExtras.tabularParam,
-            color = text,
-            selected = selected,
-            onSelect = onSelect,
-            testTag = MixerTestTags.number(index),
-        )
-        if (form.showsVu) {
-            VuDial(levels = feed.levels, index = index, tick = feed.tick, level = feed.mirror.strip(index), testTag = MixerTestTags.vu(index))
-        }
-        if (form.showsPan) {
-            PanKnob(
-                pan = strip.pan,
-                onPan = { callbacks.onPan(strip.id, it) },
-                onSettled = callbacks.onPanSettled,
-                description = MixerCopy.panDescription(strip.name),
-                testTag = MixerTestTags.pan(index),
+        // The number and, under it, what the full forms add. One child of the strip's column, with the gaps above the
+        // dial and the knob inside the revealed block: at a fraction of 0 it takes no room, so neither end of the way jumps.
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            StripLabel(
+                text = strip.number.toString(),
+                style = TembraTheme.typographyExtras.tabularParam,
+                color = text,
+                selected = selected,
+                onSelect = onSelect,
+                testTag = MixerTestTags.number(index),
             )
+            if (form.showsPan) {
+                Column(
+                    modifier = Modifier.revealedBy(reveal).padding(top = spacing.xs),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(spacing.xs),
+                ) {
+                    if (form.showsVu) {
+                        VuDial(levels = feed.levels, index = index, tick = feed.tick, level = feed.mirror.strip(index), testTag = MixerTestTags.vu(index))
+                    }
+                    PanKnob(
+                        pan = strip.pan,
+                        onPan = { callbacks.onPan(strip.id, it) },
+                        onSettled = callbacks.onPanSettled,
+                        description = MixerCopy.panDescription(strip.name),
+                        testTag = MixerTestTags.pan(index),
+                    )
+                }
+            }
         }
         // The design's verdicts (contracts/mixer-ui.md): Solo lit in lavender, Mute dim; the same state as the header's S and M (FR-010).
         Row(horizontalArrangement = Arrangement.Center) {
